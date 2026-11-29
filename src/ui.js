@@ -542,6 +542,7 @@ export function clearInputs() {
   inp.jid = null;
   inp.firing = 0;
   inp.handbrake = 0;
+  inp.wheelie = 0;
   inp.horn = 0;
   if (D.kn) D.kn.style.transform = '';
 }
@@ -2074,14 +2075,17 @@ export function initUI() {
   bind(D.bMute, () => { toggleMuteAction(); });
   bind(D.bW, () => { if (G.paused || G.busy || runtime.mOpen) return; cycleWeaponSafe(); });
   bind(D.bP, () => { if (G.paused || G.busy || runtime.mOpen) return; playClick(); phToggle(!runtime.phO); });
-  bind(D.bWl, () => {
-    if (G.paused || G.busy || runtime.mOpen) return;
+  D.bWl.onpointerdown = e => {
+    e.preventDefault();
+    if (G.paused || G.busy || runtime.mOpen || SH.open) return;
     const v = P.veh;
-    if (v && (v.type === 'moto' || v.bike) && Math.abs(v.v) > 5) {
-      v.wl = 2.8;
+    if (v && (v.type === 'moto' || v.bike)) {
+      input.wheelie = 1;
+      try { D.bWl.setPointerCapture(e.pointerId); } catch (_) {}
       playClick();
     }
-  });
+  };
+  D.bWl.onpointerup = D.bWl.onpointercancel = D.bWl.onpointerleave = () => { input.wheelie = 0; };
   bind(D.bRd, cycleRadioAction);
   bind(D.bFp, toggleFirstPersonAction);
   bind(D.bMap, () => { if (G.busy) return; playClick(); runtime.mOpen ? closeMap() : openMap(); });
@@ -2416,6 +2420,7 @@ export function updateUI(dt) {
       GameState.input.run = 0;
     } else {
       GameState.input.handbrake = 0;
+      GameState.input.wheelie = 0;
       GameState.input.horn = 0;
     }
   }
@@ -2426,8 +2431,10 @@ export function updateUI(dt) {
     : P.cur ? '🔫 DISPARAR' : P.hold === 'bate' ? '🏏 BATEAR' : '👊 PEGAR');
 
   const isTwoWheel = inVeh && (P.veh.type === 'moto' || !!P.veh.bike);
+  const wpNow = isTwoWheel ? (P.veh.wp || 0) : 0;
   setDisplay(D.bWl, isTwoWheel ? 'inline-flex' : 'none');
-  setClass(D.bWl, 'wl-off', !isTwoWheel || Math.abs(P.veh.v || 0) <= 5);
+  setClass(D.bWl, 'wl-off', !isTwoWheel || (Math.abs(P.veh.v || 0) <= 2.5 && wpNow <= 0.05));
+  setClass(D.bWl, 'wl-danger', isTwoWheel && wpNow > 1.08);
 
   setDisplay(D.bRd, (inVeh && !P.veh.bike) || ownsPortableRadio() ? 'inline-flex' : 'none');
   setClass(D.bFp, 'fp-on', !!GameState.input.fp);

@@ -208,6 +208,7 @@ export const GameState = {
     camYaw: 0,
     firing: 0,
     handbrake: 0,
+    wheelie: 0,
     dragCooldown: 0,
     fp: 0
   },
@@ -407,6 +408,7 @@ export function resetWorldState() {
     v.v = 0;
     v.wl = 0;
     v.wp = 0;
+    v.wpVel = 0;
   }
   time.dayN = 0;
   time.pT = 9;

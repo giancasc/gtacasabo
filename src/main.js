@@ -42,7 +42,7 @@ loadOptions();
 
 /* 2. Inicializar subsistemas en orden determinista */
 initAudio({ isMenuVisible });
-initPhysics({ dmg });
+initPhysics({ dmg, say });
 initWorld({ person, say, sms, fade, invalidateHG });
 initEntities({ say, snd, sms, onPlayerFaint: handlePlayerFaint });
 initMissions({ say, snd, sms, dlg, openScene, formatLines, fade });

@@ -1,0 +1,1849 @@
+/* ===== src/physics.js — Colisiones HG, física vehicular realista (inercia/drift/suspensión), peatonal y cámara spring ===== */
+import { GameState, SCRATCH, MX, MZ, PERSON_SCALE, cl, es_, rnd, registerResetHandler } from './state.js';
+import { Cam, R, FrustumCull } from './graphics.js';
+import { onSlab } from './world.js';
+import { animateHumanoid } from './humanoid.js';
+import { RagdollSystem } from './ragdoll.js';
+
+/* Inicialización defensiva del contrato compartido */
+GameState.hooks = GameState.hooks || {};
+GameState.fx = GameState.fx || {};
+if (GameState.fx.shake == null) GameState.fx.shake = 0;
+if (GameState.fx.hitstop == null) GameState.fx.hitstop = 0;
+if (GameState.fx.dmgFlash == null) GameState.fx.dmgFlash = 0;
+if (GameState.fx.fainting == null) GameState.fx.fainting = false;
+if (GameState.fx.reticle == null) GameState.fx.reticle = false;
+if (GameState.fx.reticleLock == null) GameState.fx.reticleLock = false;
+if (GameState.fx.speedKmh == null) GameState.fx.speedKmh = 0;
+
+let HG = null;
+let HGn = -1;
+let _hs = 0;
+let _dmgFn = () => {};
+let _sayFn = () => {};
+
+/* Estado interno de física y cámara */
+let _coyoteT = 0;
+let _wasGrounded = true;
+let _lastStepIdx = 0;
+let _lastVeh = null;
+let _prevHorn = false;
+let _hornCd = 0;
+let _skidVfxT = 0;
+let _skidWasOn = false;
+let _wheelieSparkT = 0;
+let _curFov = 62;
+let _camInited = false;
+
+/* Parámetros físicos por tipo de vehículo */
+const VEH_STATS = {
+  bike: {
+    mass: 110, mxs: 10, ac: 7.5, brake: 16, rev: -3,
+    steerMax: 0.72, steerRate: 6.5, steerReturn: 8.5,
+    wheelbase: 1.25, latGrip: 13.5, driftGrip: 6.5, gripPeak: 5.5,
+    yawDamp: 7.5, hbYawBoost: 1.0, drag: 0.018, rollRes: 0.9,
+    rollScale: 0.34, pitchScale: 0.0022, motoLean: true
+  },
+  moto: {
+    mass: 240, mxs: 40, ac: 25, brake: 34, rev: -7,
+    steerMax: 0.62, steerRate: 5.8, steerReturn: 7.5,
+    wheelbase: 1.55, latGrip: 14.5, driftGrip: 4.8, gripPeak: 8.5,
+    yawDamp: 6.2, hbYawBoost: 1.22, drag: 0.0085, rollRes: 0.55,
+    rollScale: 0.48, pitchScale: 0.0032, motoLean: true
+  },
+  car: {
+    mass: 1350, mxs: 34, ac: 16.5, brake: 29, rev: -11,
+    steerMax: 0.56, steerRate: 4.6, steerReturn: 6.2,
+    wheelbase: 2.65, latGrip: 12.8, driftGrip: 3.1, gripPeak: 7.2,
+    yawDamp: 4.6, hbYawBoost: 1.48, drag: 0.0068, rollRes: 0.48,
+    rollScale: 0.095, pitchScale: 0.0028, motoLean: false
+  },
+  patrol: {
+    mass: 1520, mxs: 44, ac: 22.5, brake: 34, rev: -13,
+    steerMax: 0.56, steerRate: 5.1, steerReturn: 6.6,
+    wheelbase: 2.68, latGrip: 14.2, driftGrip: 3.4, gripPeak: 8.2,
+    yawDamp: 5.0, hbYawBoost: 1.46, drag: 0.0062, rollRes: 0.44,
+    rollScale: 0.085, pitchScale: 0.0025, motoLean: false
+  },
+  yukon: {
+    mass: 2550, mxs: 42, ac: 20.5, brake: 27, rev: -13,
+    steerMax: 0.50, steerRate: 3.9, steerReturn: 5.4,
+    wheelbase: 3.05, latGrip: 11.4, driftGrip: 2.9, gripPeak: 6.8,
+    yawDamp: 4.1, hbYawBoost: 1.38, drag: 0.0076, rollRes: 0.52,
+    rollScale: 0.115, pitchScale: 0.0033, motoLean: false
+  },
+  truck: {
+    mass: 5800, mxs: 21, ac: 9.5, brake: 19, rev: -7,
+    steerMax: 0.44, steerRate: 3.0, steerReturn: 4.4,
+    wheelbase: 3.85, latGrip: 9.5, driftGrip: 3.4, gripPeak: 5.8,
+    yawDamp: 3.8, hbYawBoost: 1.18, drag: 0.0115, rollRes: 0.65,
+    rollScale: 0.12, pitchScale: 0.0036, motoLean: false
+  },
+  electric: {
+    mass: 1750, mxs: 54, ac: 31, brake: 40, rev: -16,
+    steerMax: 0.56, steerRate: 5.4, steerReturn: 7.0,
+    wheelbase: 2.78, latGrip: 16.0, driftGrip: 4.2, gripPeak: 9.2,
+    yawDamp: 5.4, hbYawBoost: 1.45, drag: 0.0052, rollRes: 0.36,
+    rollScale: 0.055, pitchScale: 0.0020, motoLean: false, instantTorque: true
+  },
+  lambo: {
+    mass: 1380, mxs: 58, ac: 33, brake: 44, rev: -16,
+    steerMax: 0.58, steerRate: 5.8, steerReturn: 7.4,
+    wheelbase: 2.62, latGrip: 17.0, driftGrip: 4.5, gripPeak: 9.8,
+    yawDamp: 5.8, hbYawBoost: 1.48, drag: 0.0048, rollRes: 0.34,
+    rollScale: 0.048, pitchScale: 0.0018, motoLean: false
+  }
+};
+
+function getVehStats(v) {
+  if (v.bike) return VEH_STATS.bike;
+  return VEH_STATS[v.type] || VEH_STATS.car;
+}
+
+function getVehicleSeatSpec(v) {
+  const isMoto = v.type === 'moto' || !!v.bike;
+  const isCarLike = v.type === 'car' || v.type === 'electric' || v.type === 'patrol' || v.type === 'lambo';
+  const lx = isMoto ? 0 : isCarLike ? 0.38 : v.type === 'yukon' ? 0.42 : -0.45;
+  const lz = isMoto ? -0.2 : v.type === 'lambo' ? -0.14 : v.type === 'electric' ? -0.1 : (v.type === 'car' || v.type === 'patrol') ? -0.05 : v.type === 'yukon' ? 0.3 : -0.1;
+  const baseScale = isMoto ? 0.9 : v.type === 'lambo' ? 0.62 : v.type === 'electric' ? 0.66 : (v.type === 'car' || v.type === 'patrol') ? 0.68 : v.type === 'yukon' ? 0.76 : 0.8;
+  const baseYOff = isMoto ? 0.35 : v.type === 'lambo' ? -0.2 : v.type === 'electric' ? -0.14 : (v.type === 'car' || v.type === 'patrol') ? -0.1 : v.type === 'yukon' ? 0.02 : 0.2;
+  const doorLx = isMoto ? 0.95 : (lx < 0 ? -1.75 : v.type === 'yukon' ? 1.58 : 1.44);
+  const doorLz = isMoto ? -0.15 : lz;
+  return { isMoto, lx, lz, baseScale, baseYOff, doorLx, doorLz };
+}
+
+function resetVehState(v) {
+  v.vx = 0;
+  v.vz = 0;
+  v.v = 0;
+  v.yawVel = 0;
+  v.steerAngle = 0;
+  v.roll = 0;
+  v.rollVel = 0;
+  v.pitch = 0;
+  v.pitchVel = 0;
+  v.wl = 0;
+  v.wp = 0;
+  v.wpVel = 0;
+}
+
+export function initPhysics(deps = {}) {
+  if (deps.dmg) _dmgFn = deps.dmg;
+  if (deps.say) _sayFn = deps.say;
+  GameState.hooks = GameState.hooks || {};
+  GameState.hooks.enterVehicle = enterVehicle;
+  registerResetHandler(() => {
+    _coyoteT = 0;
+    _wasGrounded = true;
+    _lastStepIdx = 0;
+    _lastVeh = null;
+    _prevHorn = false;
+    _hornCd = 0;
+    _skidVfxT = 0;
+    _wheelieSparkT = 0;
+    _camInited = false;
+    _curFov = 62;
+    const P = GameState.P;
+    P.vx = 0;
+    P.vz = 0;
+    for (const v of GameState.world.vehs) {
+      resetVehState(v);
+    }
+    if (GameState.fx) {
+      GameState.fx.shake = 0;
+      GameState.fx.hitstop = 0;
+      GameState.fx._inHitstop = false;
+      GameState.fx.speedKmh = 0;
+    }
+    if (_skidWasOn) {
+      _skidWasOn = false;
+      GameState.hooks?.onSkid?.(0);
+    }
+  });
+}
+
+export function invalidateHG() {
+  HGn = -1;
+}
+
+export function hgBuild() {
+  const colliders = GameState.world.colliders;
+  HG = new Map();
+  HGn = colliders.length;
+  for (let i = 0; i < colliders.length; i++) {
+    const c = colliders[i];
+    const a0 = Math.floor(c[0] / 16), a1 = Math.floor(c[2] / 16);
+    const b0 = Math.floor(c[1] / 16), b1 = Math.floor(c[3] / 16);
+    for (let a = a0; a <= a1; a++) {
+      for (let b = b0; b <= b1; b++) {
+        const k = a * 4096 + b;
+        let l = HG.get(k);
+        if (!l) HG.set(k, (l = []));
+        l.push(c);
+      }
+    }
+  }
+}
+
+/* Colisión círculo-segmento para hojas sólidas de portón (ej. portón automático EV) */
+function hitSolidGate(o, r, g) {
+  const tx = g.dir * Math.cos(g.ang);
+  const tz = -g.dir * Math.sin(g.ang);
+  const rx = o.x - g.hx;
+  const rz = o.z - g.hz;
+  const proj = cl(rx * tx + rz * tz, 0, g.len);
+  const qx = g.hx + tx * proj;
+  const qz = g.hz + tz * proj;
+  const dx = o.x - qx;
+  const dz = o.z - qz;
+  const distSq = dx * dx + dz * dz;
+  const minDist = r + (g.halfT || 0.09);
+  if (distSq >= minDist * minDist) return false;
+  if (distSq > 1e-10) {
+    const d = Math.sqrt(distSq);
+    o.x += (dx / d) * (minDist - d);
+    o.z += (dz / d) * (minDist - d);
+  } else {
+    const nx = -g.dir * Math.sin(g.ang);
+    const nz = -g.dir * Math.cos(g.ang);
+    o.x += nx * minDist;
+    o.z += nz * minDist;
+  }
+  return true;
+}
+
+/* Física de contacto cuerpo-portón batiente (empuje bidireccional con inercia angular) */
+function resolveSwingGateContact(g, body, r, mass, hooks) {
+  const theta = g.ang;
+  const tx = g.dir * Math.cos(theta);
+  const tz = -g.dir * Math.sin(theta);
+  const nx = -g.dir * Math.sin(theta);
+  const nz = -g.dir * Math.cos(theta);
+  const rx = body.x - g.hx;
+  const rz = body.z - g.hz;
+  const proj = cl(rx * tx + rz * tz, 0, g.len);
+  const qx = g.hx + tx * proj;
+  const qz = g.hz + tz * proj;
+  const dx = body.x - qx;
+  const dz = body.z - qz;
+  const distSq = dx * dx + dz * dz;
+  const minDist = r + (g.halfT || 0.09);
+  if (distSq >= minDist * minDist) return false;
+
+  let cx, cz, pen;
+  if (distSq > 1e-10) {
+    const d = Math.sqrt(distSq);
+    cx = dx / d;
+    cz = dz / d;
+    pen = minDist - d;
+  } else {
+    const vDot = (body.vx || 0) * nx + (body.vz || 0) * nz;
+    const sgn = vDot > 0 ? -1 : 1;
+    cx = nx * sgn;
+    cz = nz * sgn;
+    pen = minDist;
+  }
+
+  const J = -(nx * cx + nz * cz) * proj;
+  const atLimit = (J > 0 && g.ang >= g.maxAng - 1e-4) || (J < 0 && g.ang <= g.minAng + 1e-4);
+  const effJ = atLimit ? 0 : J;
+
+  const wBody = 1 / mass;
+  const wGate = (effJ * effJ) / g.inertia;
+  const totalW = wBody + wGate;
+
+  if (totalW > 1e-8) {
+    const dTheta = (pen * (effJ / g.inertia)) / totalW;
+    const newAng = cl(g.ang + dTheta, g.minAng, g.maxAng);
+    const actualDTheta = newAng - g.ang;
+    g.ang = newAng;
+    const gateMoved = effJ * actualDTheta;
+    const bodyMove = Math.max(0, pen - gateMoved);
+    body.x += cx * bodyMove;
+    body.z += cz * bodyMove;
+
+    const gvx = nx * proj * g.omega;
+    const gvz = nz * proj * g.omega;
+    const relVn = ((body.vx || 0) - gvx) * cx + ((body.vz || 0) - gvz) * cz;
+    if (relVn < 0) {
+      const imp = -(1 + 0.05) * relVn / totalW;
+      const dOmega = (imp * effJ) / g.inertia;
+      g.omega = cl(g.omega + dOmega, -9.0, 9.0);
+      const bodyScale = (wGate > 0 && mass <= 1.5) ? 0.55 : 1.0;
+      if (body.vx != null && body.vz != null) {
+        body.vx += (imp * wBody * bodyScale) * cx;
+        body.vz += (imp * wBody * bodyScale) * cz;
+      }
+      if (Math.abs(dOmega) > 0.65 && (g.sndCd || 0) <= 0) {
+        g.sndCd = 0.45;
+        hooks?.onGatePush?.(cl(Math.abs(dOmega) / 4, 0.25, 1));
+      }
+    }
+  }
+  return true;
+}
+
+function collideSwingGates(body, r, mass, hooks) {
+  if (GameState.G.inside >= 0) return;
+  const gates = GameState.world.gates;
+  if (!gates || !gates.length) return;
+  for (let iter = 0; iter < 2; iter++) {
+    for (let i = 0; i < gates.length; i++) {
+      const g = gates[i];
+      if (g.kind !== 'swing') continue;
+      if (Math.abs(body.x - g.hx) > g.len + r + 0.5 || Math.abs(body.z - g.hz) > g.len + r + 0.5) continue;
+      resolveSwingGateContact(g, body, r, mass, hooks);
+    }
+  }
+}
+
+/* Colisión OBB (caja orientada) entre jugador a pie y autos / motos / patrullas */
+function resolvePlayerVehicleOBB(P, r, vx, vz, va, hx, hz, hTop) {
+  const maxR = hz + r + 1.2;
+  const dx = P.x - vx;
+  const dz = P.z - vz;
+  if (Math.abs(dx) > maxR || Math.abs(dz) > maxR) return false;
+  if (P.y >= onSlab(vx, vz) + hTop - 0.15) return false;
+
+  const cs = Math.cos(va);
+  const sn = Math.sin(va);
+  const lx = dx * cs - dz * sn;
+  const lz = dx * sn + dz * cs;
+
+  const cx = cl(lx, -hx, hx);
+  const cz = cl(lz, -hz, hz);
+  const ox = lx - cx;
+  const oz = lz - cz;
+  const d2 = ox * ox + oz * oz;
+  if (d2 >= r * r) return false;
+
+  let plx = 0, plz = 0;
+  if (d2 > 1e-8) {
+    const d = Math.sqrt(d2);
+    const push = r - d;
+    plx = (ox / d) * push;
+    plz = (oz / d) * push;
+  } else {
+    const penX = hx - Math.abs(lx) + r;
+    const penZ = hz - Math.abs(lz) + r;
+    if (penX < penZ) plx = lx >= 0 ? penX : -penX;
+    else plz = lz >= 0 ? penZ : -penZ;
+  }
+
+  const wx = plx * cs + plz * sn;
+  const wz = -plx * sn + plz * cs;
+  P.x += wx;
+  P.z += wz;
+
+  const wLen = Math.hypot(wx, wz);
+  if (wLen > 1e-6) {
+    const nx = wx / wLen;
+    const nz = wz / wLen;
+    const vn = (P.vx || 0) * nx + (P.vz || 0) * nz;
+    if (vn < 0) {
+      P.vx -= vn * nx;
+      P.vz -= vn * nz;
+    }
+  }
+  return true;
+}
+
+function collidePlayerVehicles(P, r) {
+  if (GameState.G.inside >= 0) return;
+  const { world } = GameState;
+  const vehs = world.vehs;
+  for (let i = 0; i < vehs.length; i++) {
+    const w = vehs[i];
+    let hx = 0.96, hz = 2.15, hTop = 1.45;
+    if (w.bike) { hx = 0.34; hz = 0.92; hTop = 1.05; }
+    else if (w.type === 'moto') { hx = 0.44; hz = 1.02; hTop = 1.15; }
+    else if (w.type === 'truck') { hx = 1.08; hz = 2.68; hTop = 2.05; }
+    else if (w.type === 'yukon') { hx = 1.12; hz = 2.48; hTop = 1.85; }
+    else if (w.type === 'electric') { hx = 1.02; hz = 2.32; hTop = 1.42; }
+    else if (w.type === 'lambo') { hx = 0.98; hz = 2.38; hTop = 1.45; }
+    resolvePlayerVehicleOBB(P, r, w.x, w.z, w.a, hx, hz, hTop);
+  }
+  const cops = world.cops;
+  for (let i = 0; i < cops.length; i++) {
+    const c = cops[i];
+    resolvePlayerVehicleOBB(P, r, c.x, c.z, c.a, 0.96, 2.15, 1.45);
+  }
+  const gc = world.GC;
+  for (let i = 0; i < gc.length; i++) {
+    const c = gc[i];
+    resolvePlayerVehicleOBB(P, r, c.x, c.z, c.a, 0.96, 2.15, 1.45);
+  }
+}
+
+function isEvGatewayClear(gateCx, gateCz) {
+  const { P, world } = GameState;
+  if (!P.veh && Math.abs(P.x - gateCx) < 4.0 && P.z > gateCz - 3.9 && P.z < gateCz + 1.4) {
+    return false;
+  }
+  const vehs = world.vehs;
+  for (let i = 0; i < vehs.length; i++) {
+    const veh = vehs[i];
+    if (Math.abs(veh.x - gateCx) < 4.4 && veh.z > gateCz - 4.4 && veh.z < gateCz + 2.4) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function updateGates(simDt, hooks) {
+  if (GameState.G.inside >= 0) return;
+  const gates = GameState.world.gates;
+  if (!gates || !gates.length) return;
+  const ev = GameState.runtime.ev;
+  const inEv = !!(ev && GameState.P.veh === ev);
+
+  for (let i = 0; i < gates.length; i++) {
+    const g = gates[i];
+    if (g.sndCd > 0) g.sndCd = Math.max(0, g.sndCd - simDt);
+
+    if (g.kind === 'swing') {
+      if (g.ang === 0 && g.omega === 0) continue;
+      const alpha = -g.springK * g.ang - g.dampK * g.omega;
+      g.omega += alpha * simDt;
+      g.ang += g.omega * simDt;
+      if (g.ang > g.maxAng) {
+        g.ang = g.maxAng;
+        if (g.omega > 0) g.omega *= -0.15;
+      } else if (g.ang < g.minAng) {
+        g.ang = g.minAng;
+        if (g.omega < 0) g.omega *= -0.15;
+      }
+      if (Math.abs(g.ang) < 0.003 && Math.abs(g.omega) < 0.008) {
+        g.ang = 0;
+        g.omega = 0;
+      }
+    } else if (g.kind === 'ev_auto') {
+      const evDist = ev ? Math.hypot(ev.x - g.gateCx, ev.z - g.gateCz) : 999;
+      const wantOpen = inEv && evDist < 40;
+      const targetOpen = wantOpen || (g.wasOpen && !isEvGatewayClear(g.gateCx, g.gateCz));
+      if (targetOpen !== g.wasOpen) {
+        g.wasOpen = targetOpen;
+        if (g.isPrimary) {
+          hooks?.onElectricGate?.(targetOpen);
+          if (g.ledMat) g.ledMat.color.setHex(targetOpen ? 0x00e5ff : 0xff3d00);
+        }
+      }
+      const targetAng = targetOpen ? g.openAng : 0;
+      const diff = targetAng - g.ang;
+      if (Math.abs(diff) > 1e-4) {
+        const maxSpeed = 2.6;
+        const step = Math.sign(diff) * Math.min(Math.abs(diff), maxSpeed * cl(Math.abs(diff) * 2.2 + 0.3, 0.3, 1) * simDt);
+        g.ang += step;
+        g.omega = simDt > 1e-5 ? step / simDt : 0;
+      } else {
+        g.ang = targetAng;
+        g.omega = 0;
+      }
+    }
+
+    if (g.pivot) g.pivot.rotation.y = g.ang;
+  }
+}
+
+function hitAabb(o, r, x0, z0, x1, z1) {
+  const px = cl(o.x, x0, x1);
+  const pz = cl(o.z, z0, z1);
+  const dx = o.x - px;
+  const dz = o.z - pz;
+  let d = dx * dx + dz * dz;
+  if (d >= r * r) return false;
+  if (d > 1e-6) {
+    d = Math.sqrt(d);
+    o.x += (dx / d) * (r - d);
+    o.z += (dz / d) * (r - d);
+  } else {
+    const dl = o.x - x0, dr = x1 - o.x;
+    const dt_ = o.z - z0, db = z1 - o.z;
+    const mn = Math.min(dl, dr, dt_, db);
+    if (mn === dl) o.x = x0 - r;
+    else if (mn === dr) o.x = x1 + r;
+    else if (mn === dt_) o.z = z0 - r;
+    else o.z = z1 + r;
+  }
+  return true;
+}
+
+/* Colisión círculo-AABB con deduplicación y expulsión por cara más cercana */
+export function hit(o, r) {
+  const colliders = GameState.world.colliders;
+  if (HGn !== colliders.length) hgBuild();
+  let h = false;
+  const st = ++_hs;
+  const a0 = Math.floor((o.x - r) / 16), a1 = Math.floor((o.x + r) / 16);
+  const b0 = Math.floor((o.z - r) / 16), b1 = Math.floor((o.z + r) / 16);
+  for (let a = a0; a <= a1; a++) {
+    for (let b = b0; b <= b1; b++) {
+      const l = HG.get(a * 4096 + b);
+      if (!l) continue;
+      for (let i = 0; i < l.length; i++) {
+        const c = l[i];
+        if (c._s === st) continue;
+        c._s = st;
+        const px = cl(o.x, c[0], c[2]);
+        const pz = cl(o.z, c[1], c[3]);
+        const dx = o.x - px;
+        const dz = o.z - pz;
+        let d = dx * dx + dz * dz;
+        if (d < r * r) {
+          h = true;
+          if (d > 1e-6) {
+            d = Math.sqrt(d);
+            o.x += (dx / d) * (r - d);
+            o.z += (dz / d) * (r - d);
+          } else {
+            const dl = o.x - c[0], dr = c[2] - o.x;
+            const dt_ = o.z - c[1], db = c[3] - o.z;
+            const mn = Math.min(dl, dr, dt_, db);
+            if (mn === dl) o.x = c[0] - r;
+            else if (mn === dr) o.x = c[2] + r;
+            else if (mn === dt_) o.z = c[1] - r;
+            else o.z = c[3] + r;
+          }
+        }
+      }
+    }
+  }
+  if (GameState.G.inside < 0) {
+    if (Math.abs(o.x - MX) < 20 && Math.abs(o.z - (MZ + 17.4)) < 10) {
+      const gates = GameState.world.gates;
+      for (let i = 0; i < gates.length; i++) {
+        const g = gates[i];
+        if (g.kind !== 'swing' && hitSolidGate(o, r, g)) {
+          h = true;
+        }
+      }
+    }
+    if (r > 0.7 && Math.abs(o.x - MX) < 10 && Math.abs(o.z - (MZ + 2.5)) < 8) {
+      if (hitAabb(o, r, MX - 4.2, MZ, MX + 4.2, MZ + 3.6)) h = true;
+      if (hitAabb(o, r, MX - 3.1, MZ + 3.525, MX + 3.1, MZ + 4.925)) h = true;
+    }
+  }
+  return h;
+}
+
+/* Raymarch contra HG (para disparos, LOS policía y cámara anti-muros) */
+export function rayWall(x0, z0, fx, fz, maxD, step = 1) {
+  const colliders = GameState.world.colliders;
+  if (HGn !== colliders.length) hgBuild();
+  for (let s = step; s < maxD; s += step) {
+    const x = x0 + fx * s;
+    const z = z0 + fz * s;
+    const l = HG.get(Math.floor(x / 16) * 4096 + Math.floor(z / 16));
+    if (!l) continue;
+    for (let i = 0; i < l.length; i++) {
+      const c = l[i];
+      if (x >= c[0] && x <= c[2] && z >= c[1] && z <= c[3]) return s;
+    }
+  }
+  return maxD;
+}
+
+/* Entrada con caminata hacia la puerta del conductor */
+export function enterVehicle(v) {
+  const { G, P, SH, SEAT, runtime } = GameState;
+  if (!v || P.veh || G.inside >= 0 || G.paused || G.busy || SH.open || SEAT.on) return;
+  if (P.ragdollT > 0 || (runtime.pm && RagdollSystem.isActive(runtime.pm))) return;
+
+  const spec = getVehicleSeatSpec(v);
+  const cs = Math.cos(v.a);
+  const sn_ = Math.sin(v.a);
+  let dLx = spec.doorLx;
+  const dLz = spec.doorLz;
+
+  _probe.x = v.x + cs * dLx + sn_ * dLz;
+  _probe.z = v.z - sn_ * dLx + cs * dLz;
+  if (Math.abs(_probe.x) > G.lim || Math.abs(_probe.z) > G.lim || hit(_probe, 0.42)) {
+    dLx = -spec.doorLx;
+  }
+
+  const dxP = P.x - v.x;
+  const dzP = P.z - v.z;
+  const localX = dxP * cs - dzP * sn_;
+  const localZ = dxP * sn_ + dzP * cs;
+  const waypoints = [];
+  if (localX * dLx < -0.25) {
+    const endZ = localZ >= 0 ? (v.r + 0.75) : -(v.r + 0.75);
+    waypoints.push({ lx: dLx * 0.65, lz: endZ });
+  }
+  waypoints.push({ lx: dLx, lz: dLz });
+
+  P.enteringVeh = {
+    v,
+    phase: 'walk',
+    t: 0,
+    waypoints,
+    wpIdx: 0,
+    startX: P.x,
+    startY: P.y,
+    startZ: P.z,
+    startA: P.a
+  };
+}
+
+/* Salida segura de vehículo probando offsets libres */
+const _probe = { x: 0, z: 0 };
+export function exitVehicle() {
+  const { P, G, runtime } = GameState;
+  const v = P.veh;
+  if (!v) return;
+  const cs = Math.cos(v.a);
+  const sn_ = Math.sin(v.a);
+  const offs = [
+    [cs * 2.6, -sn_ * 2.6],
+    [-cs * 2.6, sn_ * 2.6],
+    [-sn_ * (v.r + 1.4), -cs * (v.r + 1.4)],
+    [sn_ * (v.r + 1.4), cs * (v.r + 1.4)],
+    [cs * 3.6, -sn_ * 3.6],
+    [-cs * 3.6, sn_ * 3.6]
+  ];
+  const LIM = G.lim;
+  let ex = v.x + cs * 2.6;
+  let ez = v.z - sn_ * 2.6;
+  for (let i = 0; i < offs.length; i++) {
+    const cx = v.x + offs[i][0];
+    const cz = v.z + offs[i][1];
+    if (Math.abs(cx) > LIM || Math.abs(cz) > LIM) continue;
+    _probe.x = cx;
+    _probe.z = cz;
+    if (!hit(_probe, 0.5)) {
+      ex = cx;
+      ez = cz;
+      break;
+    }
+  }
+  const enclosed = !v.bike && v.type !== 'moto';
+  const ejectVx = v.vx || 0;
+  const ejectVz = v.vz || 0;
+  const ejectSpd = Math.hypot(ejectVx, ejectVz);
+  v.yawVel = 0;
+  v.steerAngle = 0;
+  v.wl = 0;
+  v.wp = 0;
+  v.wpVel = 0;
+  GameState.input.wheelie = 0;
+  /* Conserva una fracción de inercia si el jugador se baja en movimiento */
+  v.vx *= 0.45;
+  v.vz *= 0.45;
+  v.v = v.vx * sn_ + v.vz * cs;
+
+  const endX = cl(ex, -LIM, LIM);
+  const endZ = cl(ez, -LIM, LIM);
+  _probe.x = endX;
+  _probe.z = endZ;
+  hit(_probe, 0.5);
+  const endY = onSlab(_probe.x, _probe.z);
+
+  P.vy = 0;
+  P.vx = 0;
+  P.vz = 0;
+  P.veh = null;
+  _lastVeh = null;
+  GameState.fx.speedKmh = 0;
+  if (_skidWasOn) {
+    _skidWasOn = false;
+    GameState.hooks?.onSkid?.(0);
+  }
+  if (enclosed) GameState.hooks?.onDoor?.();
+  if (ejectSpd > 13) {
+    P.x = _probe.x;
+    P.z = _probe.z;
+    P.y = endY;
+    if (runtime.pm) {
+      runtime.pm.position.set(P.x, P.y, P.z);
+      runtime.pm.rotation.set(0, P.a, 0);
+      runtime.pm.visible = !GameState.input.fp;
+    }
+    GameState.hooks?.ragdollPlayer?.(ejectVx * 0.72, 2.8, ejectVz * 0.72, 'chest', 1.3);
+  } else {
+    const spec = getVehicleSeatSpec(v);
+    const seatX = v.x + cs * spec.lx + sn_ * spec.lz;
+    const seatZ = v.z - sn_ * spec.lx + cs * spec.lz;
+    const seatY = onSlab(v.x, v.z) + spec.baseYOff + 0.78 * spec.baseScale * (1 - PERSON_SCALE);
+    P.x = seatX;
+    P.y = seatY;
+    P.z = seatZ;
+    P.a = v.a;
+    P.exitingVeh = {
+      t: 0,
+      dur: spec.isMoto ? 0.22 : 0.28,
+      startX: seatX,
+      startY: seatY,
+      startZ: seatZ,
+      endX: _probe.x,
+      endY,
+      endZ: _probe.z,
+      startA: v.a,
+      endA: Math.atan2(_probe.x - seatX, _probe.z - seatZ),
+      startScale: spec.baseScale,
+      isMoto: spec.isMoto
+    };
+    if (runtime.pm) {
+      runtime.pm.position.set(P.x, P.y, P.z);
+      runtime.pm.rotation.set(0, P.a, 0);
+      runtime.pm.scale.setScalar(spec.baseScale * PERSON_SCALE);
+      runtime.pm.visible = !GameState.input.fp;
+    }
+  }
+}
+
+/* Expulsión violenta de moto/bici por loop-out, caída lateral o choque en wheelie */
+function ejectFromMoto(v, impX, impY, impZ, dmgAmt, msg) {
+  const { G, P, fx, input, runtime, hooks } = GameState;
+  const LIM = G.lim || 190;
+  const spec = getVehicleSeatSpec(v);
+  const cs = Math.cos(v.a), sn_ = Math.sin(v.a);
+  const wlLift = Math.sin(v.wp || 0) * (v.bike ? 0.75 : 0.8);
+  P.x = cl(v.x + cs * spec.lx + sn_ * spec.lz, -LIM, LIM);
+  P.z = cl(v.z - sn_ * spec.lx + cs * spec.lz, -LIM, LIM);
+  P.y = onSlab(v.x, v.z) + spec.baseYOff + 0.78 * spec.baseScale * (1 - PERSON_SCALE) + wlLift;
+  P.vy = 0;
+  P.vx = 0;
+  P.vz = 0;
+  if (runtime.pm) {
+    runtime.pm.scale.setScalar(PERSON_SCALE);
+    runtime.pm.position.set(P.x, P.y, P.z);
+    runtime.pm.rotation.set(0, v.a, 0);
+    runtime.pm.visible = true;
+  }
+  v.wp = 0;
+  v.wpVel = 0;
+  v.wl = 0;
+  v.steerAngle = 0;
+  v.yawVel = (v.yawVel || 0) + (Math.random() < 0.5 ? 1 : -1) * rnd(3.5, 6.5);
+  v.roll = (Math.random() < 0.5 ? 1 : -1) * 0.85;
+  v.vx *= 0.68;
+  v.vz *= 0.68;
+  v.v = v.vx * sn_ + v.vz * cs;
+  P.veh = null;
+  _lastVeh = null;
+  fx.speedKmh = 0;
+  input.wheelie = 0;
+  if (_skidWasOn) {
+    _skidWasOn = false;
+    hooks?.onSkid?.(0);
+  }
+  const spd = Math.hypot(v.vx, v.vz);
+  hooks?.onCrash?.(Math.max(9, spd));
+  fx.shake = Math.min(1, (fx.shake || 0) + cl(spd / 22, 0.25, 0.85));
+  hooks?.spawnSparks?.(v.x, onSlab(v.x, v.z) + 0.45, v.z, 16, 0xffaa33);
+  if (dmgAmt > 0) _dmgFn(dmgAmt);
+  hooks?.ragdollPlayer?.(impX, impY, impZ, 'pelvis', 2.1);
+  if (msg) _sayFn(msg);
+}
+
+/* Dinámica angular realista de wheelie (equilibrio, freno trasero, wobble y loop-out) */
+function updateWheeliePhysics(v, st, throttle, hb, ix, wheelieInput, vLong, spd2d, nFwdX, nFwdZ, simDt) {
+  if (!st.motoLean) return false;
+  const { fx, hooks } = GameState;
+  if (v.wp == null) v.wp = 0;
+  if (v.wpVel == null) v.wpVel = 0;
+
+  const balanceAng = 0.88; // ~50.4° punto de equilibrio real
+  const canLift = vLong > (v.bike ? 3.2 : 2.4);
+  const pullInput = wheelieInput && canLift;
+
+  const gravTorque = v.wp > 0.001 ? -6.2 * Math.sin(balanceAng - v.wp) : 0;
+  const speedFactor = cl((vLong - 1.8) / 5.5, 0.25, 1.0);
+  const pullTorque = pullInput ? (v.bike ? 6.6 : 7.5) * speedFactor : 0;
+
+  const speedRatio = cl(Math.abs(vLong) / st.mxs, 0, 1);
+  let engineTorque = 0;
+  if (throttle > 0.08 && canLift && (v.wp > 0.06 || pullInput)) {
+    const baseEng = v.bike ? 1.45 : (v.wp > 0.08 ? 4.5 : 2.4);
+    engineTorque = throttle * baseEng * (1 - 0.52 * speedRatio);
+  }
+
+  let brakeTorque = 0;
+  if (v.wp > 0.005 && (hb || throttle < -0.1)) {
+    brakeTorque = hb ? -14.0 : -10.5 * Math.abs(throttle);
+  }
+  if (v.wp > 0 && vLong <= 1.2) {
+    brakeTorque -= 5.0;
+  }
+
+  const dampTorque = -v.wpVel * (v.wp > 0.04 ? 2.5 : 4.2);
+  const wpAcc = gravTorque + pullTorque + engineTorque + brakeTorque + dampTorque;
+
+  v.wpVel += wpAcc * simDt;
+  v.wp += v.wpVel * simDt;
+
+  if (v.wp <= 0) {
+    if (v.wpVel < -3.6) {
+      const slam = Math.abs(v.wpVel);
+      hooks.onCrash?.(Math.min(12, slam * 1.5));
+      fx.shake = Math.min(1, (fx.shake || 0) + cl(slam * 0.055, 0.1, 0.42));
+      v.pitchVel += slam * 0.35;
+      if (slam > 5.8 && spd2d > 13) {
+        v.rollVel += (Math.random() < 0.5 ? 1 : -1) * 3.8;
+        _dmgFn(cl((slam - 5.2) * 3.2, 4, 13));
+        _sayFn('¡Bajaste la moto de golpe!');
+      }
+    }
+    v.wp = 0;
+    v.wpVel = 0;
+  }
+
+  v.wl = v.wp > 0.12 ? 1 : 0;
+
+  if (v.wp > 0.18) {
+    const wlFrac = cl((v.wp - 0.15) / 0.85, 0, 1);
+    const wobbleScale = (Math.abs(ix) * 3.6 + cl((spd2d - 16) / 14, 0, 1) * 1.9) * wlFrac;
+    v.rollVel += (-ix * 3.4 * wlFrac + (Math.random() - 0.5) * wobbleScale * 2.4) * simDt;
+    if (v.wp > 0.28 && Math.abs(v.roll) > 0.56) {
+      const side = Math.sign(v.roll);
+      const rightX = Math.cos(v.a), rightZ = -Math.sin(v.a);
+      ejectFromMoto(
+        v,
+        v.vx * 0.8 + rightX * side * 4.5,
+        cl(2.8 + spd2d * 0.12, 3.0, 6.2),
+        v.vz * 0.8 + rightZ * side * 4.5,
+        cl(10 + spd2d * 0.95, 12, 42),
+        '¡Perdiste el equilibrio haciendo wheelie!'
+      );
+      return true;
+    }
+  }
+
+  if (v.wp >= 1.12 && v.wp < 1.38) {
+    _wheelieSparkT -= simDt;
+    if (_wheelieSparkT <= 0) {
+      _wheelieSparkT = 0.045;
+      const rearDist = v.bike ? 0.75 : 0.85;
+      hooks.spawnSparks?.(
+        v.x - nFwdX * rearDist,
+        onSlab(v.x, v.z) + 0.14,
+        v.z - nFwdZ * rearDist,
+        4,
+        0xffaa33
+      );
+      fx.shake = Math.min(1, (fx.shake || 0) + 0.08);
+    }
+    v.vx *= Math.exp(-1.8 * simDt);
+    v.vz *= Math.exp(-1.8 * simDt);
+    v.v = v.vx * nFwdX + v.vz * nFwdZ;
+  }
+
+  if (v.wp >= 1.38) {
+    ejectFromMoto(
+      v,
+      v.vx * 0.45 - nFwdX * 4.8,
+      cl(3.8 + spd2d * 0.14, 4.0, 7.5),
+      v.vz * 0.45 - nFwdZ * 4.8,
+      cl(14 + spd2d * 1.15, 16, 52),
+      '¡Te pasaste de rosca! Te diste vuelta'
+    );
+    return true;
+  }
+
+  return false;
+}
+
+/* Salto con coyote time ~100ms */
+export function jump() {
+  const { G, P, SH, runtime } = GameState;
+  if (G.paused || G.busy || runtime.mOpen || P.veh || SH.open) return;
+  if (P.ragdollT > 0 || RagdollSystem.isActive(runtime.pm)) return;
+  if (P.y <= onSlab(P.x, P.z) + 0.04 || _coyoteT > 0) {
+    P.vy = 8.5;
+    _coyoteT = 0;
+    _wasGrounded = false;
+    GameState.hooks?.onJump?.();
+  }
+}
+
+export function updatePhysics(dt) {
+  const { G, P, SH, SEAT, input, world, runtime, time } = GameState;
+  const hooks = GameState.hooks || (GameState.hooks = {});
+  const fx = GameState.fx || (GameState.fx = {});
+  const { keys } = input;
+  const pm = runtime.pm;
+  const LIM = G.lim;
+
+  /* Limitar dt para estabilidad numérica de resortes y derrapes */
+  const simDt = Math.min(dt, 0.05);
+
+  /* Hitstop de impacto */
+  if (fx.hitstop > 0) {
+    fx._inHitstop = true;
+    fx.hitstop = Math.max(0, fx.hitstop - dt);
+  } else {
+    fx._inHitstop = false;
+  }
+
+  /* Cooldown de drag manual de cámara y bocina */
+  if (input.dragCooldown > 0) input.dragCooldown = Math.max(0, input.dragCooldown - dt);
+  if (_hornCd > 0) _hornCd = Math.max(0, _hornCd - dt);
+  if (fx.shake > 0) fx.shake = Math.max(0, fx.shake - dt * 2.5);
+
+  if (G.busy || SEAT.on) {
+    input.jx = 0;
+    input.jy = 0;
+    for (const k in keys) keys[k] = 0;
+  }
+
+  let ix = cl(input.jx + (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0), -1, 1);
+  let iy = cl(input.jy + (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0), -1, 1);
+  if (SH.open) ix = iy = 0;
+
+  const v = P.veh;
+
+  /* Detectar entrada a vehículo */
+  if (v !== _lastVeh) {
+    if (v && !_lastVeh) {
+      if (!v.bike && v.type !== 'moto') hooks.onDoor?.();
+      if (v.vx == null) v.vx = Math.sin(v.a) * (v.v || 0);
+      if (v.vz == null) v.vz = Math.cos(v.a) * (v.v || 0);
+      if (v.yawVel == null) v.yawVel = 0;
+      if (v.steerAngle == null) v.steerAngle = 0;
+    } else if (!v && _lastVeh) {
+      fx.speedKmh = 0;
+      if (_skidWasOn) {
+        _skidWasOn = false;
+        hooks.onSkid?.(0);
+      }
+    }
+    _lastVeh = v;
+  }
+
+  /* Bocina en vehículo (o alternar sirena en patrulla robada) */
+  const hornPressed = !!(v && !SH.open && !G.busy && (input.horn || keys.KeyH));
+  if (hornPressed) {
+    if (!_prevHorn) {
+      if (v.type === 'patrol') {
+        v.sirenOn = !v.sirenOn;
+        _hornCd = 0.35;
+      } else {
+        if (!input.horn) hooks.onHorn?.();
+        _hornCd = 0.42;
+      }
+      const npcs = world.npcs;
+      for (let i = 0; i < npcs.length; i++) {
+        const n = npcs[i];
+        if (!n.dn && Math.hypot(n.x - v.x, n.z - v.z) < 16) {
+          n.md = 2;
+          n.mt = 4;
+        }
+      }
+    } else if (_hornCd <= 0 && v.type !== 'patrol') {
+      _hornCd = 0.42;
+      hooks.onHorn?.();
+    }
+  }
+  _prevHorn = hornPressed;
+
+  /* Simulación de movimiento */
+  if (!fx._inHitstop) {
+    if (v && v.raceLock) {
+      v.vx = 0; v.vz = 0; v.v = 0; v.yawVel = 0; v.steerAngle = 0;
+      P.x = v.x; P.z = v.z; P.y = 0; P.vx = 0; P.vz = 0;
+      fx.speedKmh = 0;
+    } else if (v) {
+      const st = getVehStats(v);
+      if (v.vx == null) v.vx = Math.sin(v.a) * (v.v || 0);
+      if (v.vz == null) v.vz = Math.cos(v.a) * (v.v || 0);
+      if (v.yawVel == null) v.yawVel = 0;
+      if (v.steerAngle == null) v.steerAngle = 0;
+      if (v.roll == null) v.roll = 0;
+      if (v.rollVel == null) v.rollVel = 0;
+      if (v.pitch == null) v.pitch = 0;
+      if (v.pitchVel == null) v.pitchVel = 0;
+
+      const fwdX = Math.sin(v.a), fwdZ = Math.cos(v.a);
+      const rightX = Math.cos(v.a), rightZ = -Math.sin(v.a);
+
+      let vLong = v.vx * fwdX + v.vz * fwdZ;
+      let vLat = v.vx * rightX + v.vz * rightZ;
+      const prevLong = vLong;
+      const prevLat = vLat;
+
+      const throttle = -iy; // +1 acelerar, -1 frenar/reversa
+      const hb = !!(input.handbrake || keys.Space);
+      const wheelieInput = !!(input.wheelie || input.run || keys.ShiftLeft || keys.ShiftRight);
+      const spd = Math.hypot(vLong, vLat);
+
+      /* Desbloqueo de 6ª marcha (overdrive) al límite con Shift (Mayús) */
+      if (!v.overdrive && vLong >= st.mxs * 0.78 && (keys.ShiftLeft || keys.ShiftRight || input.run)) {
+        v.overdrive = true;
+      } else if (v.overdrive && vLong < st.mxs * 0.60) {
+        v.overdrive = false;
+      }
+      const effectiveMxs = v.overdrive ? st.mxs * 1.32 : st.mxs;
+
+      /* 1. Dirección progresiva sensible a la velocidad (reducida si la rueda delantera está en el aire) */
+      const speedSteerScale = 1 / (1 + spd * 0.032);
+      const wheelieSteerScale = st.motoLean && (v.wp || 0) > 0.12 ? cl(1 - (v.wp / 0.85) * 0.82, 0.14, 1.0) : 1.0;
+      const targetSteer = -ix * st.steerMax * speedSteerScale * wheelieSteerScale;
+      const steerK = 1 - Math.exp(-(Math.abs(ix) > 0.05 ? st.steerRate : st.steerReturn) * simDt);
+      v.steerAngle += (targetSteer - v.steerAngle) * steerK;
+
+      /* 2. Fuerzas longitudinales: motor, freno, resistencia aerodinámica (v^2) y rodadura */
+      let longForce = 0;
+      const isBraking = (throttle < -0.1 && vLong > 0.6) || (throttle > 0.1 && vLong < -0.6);
+
+      if (hb) {
+        /* Freno de mano: frena el eje trasero sin clavar instantáneamente a 0 */
+        const hbBrake = v.bike ? st.brake * 0.9 : st.brake * 0.58;
+        if (Math.abs(vLong) > 0.1) {
+          longForce -= Math.sign(vLong) * hbBrake;
+        } else {
+          vLong = 0;
+        }
+      } else if (isBraking) {
+        longForce += Math.sign(throttle) * st.brake;
+      } else if (Math.abs(throttle) > 0.08) {
+        /* Curva de potencia: par instantáneo en eléctricos, progresivo en combustión */
+        const maxRef = throttle > 0 ? effectiveMxs : Math.abs(st.rev);
+        const speedRatio = cl(Math.abs(vLong) / maxRef, 0, 1);
+        const torqueCurve = st.instantTorque
+          ? 1.0 - 0.38 * speedRatio * speedRatio
+          : 1.0 - 0.62 * speedRatio * speedRatio;
+        const accelMul = (v.overdrive && throttle > 0) ? 1.18 : 1.0;
+        longForce += throttle * st.ac * accelMul * Math.max(st.instantTorque ? 0.32 : 0.18, torqueCurve);
+      }
+
+      /* Resistencia aerodinámica cuadrática + rodadura */
+      const aeroDrag = -st.drag * vLong * Math.abs(vLong);
+      const rollingDrag = Math.abs(vLong) > 0.05 ? -Math.sign(vLong) * st.rollRes : 0;
+      longForce += aeroDrag + rollingDrag;
+
+      vLong += longForce * simDt;
+      if (!isBraking && Math.abs(throttle) <= 0.08 && Math.abs(vLong) < 0.08) vLong = 0;
+      vLong = cl(vLong, st.rev, effectiveMxs);
+
+      const longAccel = (vLong - prevLong) / Math.max(simDt, 1e-4);
+
+      /* 3. Transferencia de peso (frenar = más peso adelante / menos atrás; acelerar = viceversa) */
+      const weightTransfer = cl(-longAccel * 0.016, -0.32, 0.35);
+      const frontLoad = 1 + weightTransfer; // >1 al frenar -> gira mejor
+      const rearLoad = 1 - weightTransfer;  // <1 al frenar -> la cola se suelta más fácil
+
+      /* 4. Dinámica de giro (modelo bicicleta con inercia rotacional y sobreviraje) */
+      const dirSign = vLong >= -0.2 ? 1 : -1;
+      const lowSpdBlend = cl(spd / 2.8, 0, 1);
+
+      /* Velocidad angular ideal de Ackermann */
+      const ackermannYaw = (vLong / st.wheelbase) * Math.tan(v.steerAngle) * frontLoad;
+
+      /* Sobreviraje al aplicar acelerador o freno de mano mientras hay ángulo de deriva */
+      const slipAngle = spd > 1.2 ? Math.atan2(vLat, Math.abs(vLong) + 0.5) : 0;
+      const powerOversteer = (!v.bike && throttle > 0.45 && Math.abs(slipAngle) > 0.14 && vLong > 5)
+        ? Math.sign(v.steerAngle || -slipAngle) * 0.45 * throttle
+        : 0;
+
+      const hbMultiplier = (hb && spd > 5 && !v.bike) ? st.hbYawBoost : 1.0;
+      const targetYaw = (ackermannYaw * hbMultiplier + powerOversteer) * lowSpdBlend;
+
+      /* Auto-alineación natural (caster): cuando hacés contravolante, ayuda a estabilizar */
+      const alignTorque = -slipAngle * (hb ? 0.65 : 2.1) * dirSign * lowSpdBlend;
+
+      const yawAccel = (targetYaw - v.yawVel) * st.yawDamp + alignTorque;
+      v.yawVel += yawAccel * simDt;
+      v.yawVel = cl(v.yawVel, -3.4, 3.4);
+      if (spd < 0.15) v.yawVel *= Math.exp(-12 * simDt);
+
+      v.a += v.yawVel * simDt;
+
+      /* 5. Reproyectar velocidad sobre la nueva orientación del chasis */
+      const nFwdX = Math.sin(v.a), nFwdZ = Math.cos(v.a);
+      const nRightX = Math.cos(v.a), nRightZ = -Math.sin(v.a);
+
+      const worldVx = vLong * fwdX + vLat * rightX;
+      const worldVz = vLong * fwdZ + vLat * rightZ;
+      let newLong = worldVx * nFwdX + worldVz * nFwdZ;
+      let newLat = worldVx * nRightX + worldVz * nRightZ;
+
+      /* 6. Fuerza lateral de neumáticos con saturación (curva tipo Pacejka simplificada) */
+      const absLat = Math.abs(newLat);
+      let baseGrip = hb ? st.driftGrip : st.latGrip * cl(rearLoad, 0.72, 1.25);
+
+      /* Si el auto supera el pico de agarre, las cubiertas patinan y pierden adherencia progresivamente */
+      const saturation = 1 / (1 + Math.pow(absLat / st.gripPeak, 1.55));
+      const effectiveGrip = baseGrip * (0.34 + 0.66 * saturation);
+
+      const latDecel = Math.min(absLat, effectiveGrip * Math.max(1.0, absLat * 0.35) * simDt);
+      newLat -= Math.sign(newLat) * latDecel;
+
+      /* Arrastre longitudinal por ir cruzado (drifting frena ligeramente el avance) */
+      if (absLat > 2.2) {
+        const scrubDrag = cl((absLat - 2.2) * 0.085, 0, 0.95);
+        newLong *= Math.exp(-scrubDrag * simDt);
+      }
+
+      /* Reconstruir velocidad global */
+      v.vx = newLong * nFwdX + newLat * nRightX;
+      v.vz = newLong * nFwdZ + newLat * nRightZ;
+      v.v = newLong;
+
+      const spd2d = Math.hypot(v.vx, v.vz);
+      fx.speedKmh = Math.round(spd2d * 3.6);
+      const ratio = vLong / Math.max(st.mxs, 1);
+      fx.gear = vLong < -0.5 ? 'R'
+        : Math.abs(vLong) < 0.8 ? 'N'
+        : v.overdrive && ratio > 0.80 ? '6ª'
+        : ratio < 0.2 ? '1ª'
+        : ratio < 0.4 ? '2ª'
+        : ratio < 0.6 ? '3ª'
+        : ratio < 0.78 ? '4ª'
+        : '5ª';
+      fx.gearReady = !v.overdrive && vLong >= st.mxs * 0.78;
+
+      /* 7. Derrape: audio + partículas en ambas ruedas traseras */
+      const slipRatio = spd2d > 4.0 ? cl(Math.abs(newLat) / 7.5, 0, 1) : 0;
+      const hardBrake = (hb && spd2d > 5.0) ? cl(spd2d / 16, 0.4, 1) : 0;
+      const skidIntensity = v.bike ? 0 : Math.max(slipRatio, hardBrake);
+
+      if (skidIntensity > 0.03 || _skidWasOn) {
+        hooks.onSkid?.(skidIntensity);
+        _skidWasOn = skidIntensity > 0.03;
+      }
+
+      if (skidIntensity > 0.25) {
+        _skidVfxT -= simDt;
+        if (_skidVfxT <= 0) {
+          _skidVfxT = 0.038;
+          const wy = onSlab(v.x, v.z) + 0.16;
+          const rearDist = v.type === 'moto' ? 0.85 : (v.type === 'electric' || v.type === 'lambo') ? 1.4 : 1.35;
+          const rx = v.x - nFwdX * rearDist;
+          const rz = v.z - nFwdZ * rearDist;
+          const smokeCol = hb ? 0xdde2e6 : 0xc2c9cf;
+          if (v.type === 'moto') {
+            hooks.spawnSparks?.(rx, wy, rz, 3, smokeCol);
+          } else {
+            const trackHalf = v.type === 'truck' ? 0.95 : (v.type === 'electric' || v.type === 'lambo') ? 0.86 : 0.72;
+            hooks.spawnSparks?.(rx + nRightX * trackHalf, wy, rz + nRightZ * trackHalf, 2, smokeCol);
+            hooks.spawnSparks?.(rx - nRightX * trackHalf, wy, rz - nRightZ * trackHalf, 2, smokeCol);
+          }
+        }
+      } else {
+        _skidVfxT = 0;
+      }
+
+      /* 8. Suspensión realista con resorte-amortiguador (roll y pitch) */
+      const latAccel = (newLat - prevLat) / Math.max(simDt, 1e-4) + v.yawVel * newLong;
+      const targetRoll = st.motoLean
+        ? cl(-v.steerAngle * cl(spd2d / 14, 0, 1) * st.rollScale * 1.45, -0.52, 0.52)
+        : cl(latAccel * 0.0085 * (st.rollScale / 0.095), -0.16, 0.16);
+      const targetPitch = cl(-longAccel * st.pitchScale, -0.09, 0.105);
+
+      const springK = st.motoLean ? ((v.wp || 0) > 0.22 ? 16 : 42) : 34;
+      const dampK = st.motoLean ? ((v.wp || 0) > 0.22 ? 4.2 : 11) : 8.5;
+      v.rollVel += ((targetRoll - v.roll) * springK - v.rollVel * dampK) * simDt;
+      v.roll += v.rollVel * simDt;
+      v.pitchVel += ((targetPitch - v.pitch) * springK - v.pitchVel * dampK) * simDt;
+      v.pitch += v.pitchVel * simDt;
+
+      /* 8b. Física realista de wheelie (equilibrio, wobble, loop-out) */
+      const ejectedByWheelie = updateWheeliePhysics(v, st, throttle, hb, ix, wheelieInput, newLong, spd2d, nFwdX, nFwdZ, simDt);
+
+      if (!ejectedByWheelie) {
+        /* 9. Integración de posición y colisión contra muros con respuesta realista */
+        const preX = v.x;
+        const preZ = v.z;
+        v.x += v.vx * simDt;
+        v.z += v.vz * simDt;
+        const postX = v.x;
+        const postZ = v.z;
+
+        if (hit(v, v.r)) {
+          const pushX = v.x - postX;
+          const pushZ = v.z - postZ;
+          const pushL = Math.hypot(pushX, pushZ);
+          let impactSpd = 0;
+          if (pushL > 1e-5) {
+            const nx = pushX / pushL;
+            const nz = pushZ / pushL;
+            const vn = v.vx * nx + v.vz * nz;
+            if (vn < 0) {
+              impactSpd = -vn;
+              /* Restitución baja + fricción tangencial al raspar pared */
+              const restitution = impactSpd > 8 ? 1.18 : 1.06;
+              v.vx -= vn * nx * restitution;
+              v.vz -= vn * nz * restitution;
+              v.vx *= 0.84;
+              v.vz *= 0.84;
+
+              /* El choque rasante induce giro y sacude la suspensión */
+              const cross = nFwdX * nz - nFwdZ * nx;
+              v.yawVel += cross * cl(impactSpd * 0.14, -1.8, 1.8);
+              v.pitchVel += cl(impactSpd * 0.04, 0, 0.8);
+            }
+            if (impactSpd > 3.5) {
+              hooks.onCrash?.(impactSpd);
+              fx.shake = Math.min(1, (fx.shake || 0) + cl(impactSpd / 24, 0.1, 0.78));
+              hooks.spawnSparks?.(
+                v.x - nx * v.r * 0.8,
+                onSlab(v.x, v.z) + 0.65,
+                v.z - nz * v.r * 0.8,
+                Math.min(18, 4 + (impactSpd | 0)),
+                0xffcc44
+              );
+            }
+          } else {
+            impactSpd = Math.hypot(v.vx, v.vz);
+            v.x = preX;
+            v.z = preZ;
+            v.vx *= 0.25;
+            v.vz *= 0.25;
+            v.yawVel *= 0.3;
+          }
+          v.v = v.vx * nFwdX + v.vz * nFwdZ;
+          if (impactSpd > 11) {
+            _dmgFn(impactSpd * (v.type === 'yukon' ? 0.1 : (v.type === 'electric' || v.type === 'lambo') ? 0.14 : 0.22));
+          }
+          if ((v.type === 'moto' || v.bike) && (v.wp || 0) > 0.18 && impactSpd > 5.5) {
+            ejectFromMoto(
+              v,
+              v.vx * 0.85,
+              cl(3.0 + impactSpd * 0.15, 3.0, 6.8),
+              v.vz * 0.85,
+              cl(12 + impactSpd * 1.1, 14, 48),
+              '¡Chocaste haciendo wheelie!'
+            );
+          }
+        }
+
+        collideSwingGates(v, v.r, 12.0, hooks);
+        hit(v, v.r);
+
+        if (Math.abs(v.x) > 190) { v.x = cl(v.x, -190, 190); v.vx *= 0.2; }
+        if (Math.abs(v.z) > 190) { v.z = cl(v.z, -190, 190); v.vz *= 0.2; }
+
+        /* 10. Colisiones vehículo-vehículo con conservación de momento por masa */
+        if (P.veh === v) {
+          const vehs = world.vehs;
+          const m1 = st.mass;
+          for (let i = 0; i < vehs.length; i++) {
+            const w = vehs[i];
+            if (w === v) continue;
+            const dx = w.x - v.x, dz = w.z - v.z;
+            const d = Math.hypot(dx, dz), r = v.r + w.r;
+            if (d < r && d > 0.01) {
+              const m2 = getVehStats(w).mass;
+              const totalM = m1 + m2;
+              const w1Ratio = m2 / totalM;
+              const w2Ratio = m1 / totalM;
+
+              const nx = dx / d, nz = dz / d;
+              const overlap = r - d;
+              w.x += nx * overlap * (0.25 + 0.75 * w2Ratio);
+              w.z += nz * overlap * (0.25 + 0.75 * w2Ratio);
+              v.x -= nx * overlap * (0.25 + 0.75 * w1Ratio);
+              v.z -= nz * overlap * (0.25 + 0.75 * w1Ratio);
+              hit(w, w.r);
+              w.x = cl(w.x, -190, 190);
+              w.z = cl(w.z, -190, 190);
+
+              const relVn = (v.vx - (w.vx || 0)) * nx + (v.vz - (w.vz || 0)) * nz;
+              if (relVn > 0) {
+                const restitution = 0.35;
+                const j = (1 + restitution) * relVn / (1 / m1 + 1 / m2);
+                w.vx = (w.vx || 0) + (j / m2) * nx;
+                w.vz = (w.vz || 0) + (j / m2) * nz;
+                v.vx -= (j / m1) * nx;
+                v.vz -= (j / m1) * nz;
+
+                const cross = nFwdX * nz - nFwdZ * nx;
+                v.yawVel += cross * cl(relVn * 0.08 * w1Ratio, -1.2, 1.2);
+                v.v = v.vx * nFwdX + v.vz * nFwdZ;
+
+                if (relVn > 4.2) {
+                  hooks.onCrash?.(relVn);
+                  fx.shake = Math.min(1, (fx.shake || 0) + cl(relVn / 26, 0.1, 0.58));
+                  hooks.spawnSparks?.(
+                    (v.x + w.x) * 0.5,
+                    onSlab(v.x, v.z) + 0.65,
+                    (v.z + w.z) * 0.5,
+                    Math.min(14, 3 + (relVn | 0)),
+                    0xffcc44
+                  );
+                  if (P.veh === v && (v.type === 'moto' || v.bike) && (v.wp || 0) > 0.18 && relVn > 5.5) {
+                    ejectFromMoto(
+                      v,
+                      v.vx * 0.85,
+                      cl(3.0 + relVn * 0.15, 3.0, 6.8),
+                      v.vz * 0.85,
+                      cl(12 + relVn * 1.1, 14, 48),
+                      '¡Chocaste haciendo wheelie!'
+                    );
+                    break;
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+
+      if (P.veh === v) {
+        P.x = v.x;
+        P.z = v.z;
+        P.y = 0;
+        P.vx = v.vx;
+        P.vz = v.vz;
+
+        /* Auto-centrado de cámara siguiendo parcialmente el ángulo de deriva en derrapes */
+        if (input.dragCooldown <= 0 && !input.did && spd2d > 2) {
+          const velYaw = Math.atan2(v.vx, v.vz);
+          let slipDiff = velYaw - v.a;
+          slipDiff = Math.atan2(Math.sin(slipDiff), Math.cos(slipDiff));
+          const targetCamYaw = v.a + (v.v > 0 ? slipDiff * 0.38 : 0);
+          let dAng = targetCamYaw - input.camYaw;
+          dAng = Math.atan2(Math.sin(dAng), Math.cos(dAng));
+          input.camYaw += dAng * (1 - Math.exp(-3.1 * dt));
+        }
+      }
+    } else if (!SEAT.on) {
+      fx.speedKmh = 0;
+      if (P.vx == null) P.vx = 0;
+      if (P.vz == null) P.vz = 0;
+
+      const isPlayerRagdoll = !!(pm && RagdollSystem.isActive(pm));
+      if (isPlayerRagdoll) {
+        P.enteringVeh = null;
+        const pPos = RagdollSystem.getPelvisPos(pm);
+        P.x = cl(pPos.x, -LIM, LIM);
+        P.z = cl(pPos.z, -LIM, LIM);
+        P.y = Math.max(onSlab(P.x, P.z), pPos.y - 0.6 * PERSON_SCALE);
+        P.vx = 0;
+        P.vz = 0;
+        P.vy = 0;
+        P.pc = 0;
+      } else if (P.enteringVeh) {
+        const ent = P.enteringVeh;
+        const tv = ent.v;
+        const tvSpd = tv ? Math.hypot(tv.vx || 0, tv.vz || 0) : 99;
+        if (!tv || G.inside >= 0 || G.busy || SH.open || tvSpd > 6.5 || (ent.phase === 'walk' && (Math.abs(ix) > 0.25 || Math.abs(iy) > 0.25))) {
+          P.enteringVeh = null;
+        } else {
+          const spec = getVehicleSeatSpec(tv);
+          const cs = Math.cos(tv.a), sn_ = Math.sin(tv.a);
+          if (ent.phase === 'walk') {
+            const wp = ent.waypoints[ent.wpIdx] || ent.waypoints[ent.waypoints.length - 1];
+            const tx = tv.x + cs * wp.lx + sn_ * wp.lz;
+            const tz = tv.z - sn_ * wp.lx + cs * wp.lz;
+            const dx = tx - P.x, dz = tz - P.z;
+            const d = Math.hypot(dx, dz);
+            if (d < 0.34) {
+              ent.wpIdx++;
+              if (ent.wpIdx >= ent.waypoints.length) {
+                ent.phase = 'board';
+                ent.t = 0;
+                ent.startX = P.x;
+                ent.startY = P.y;
+                ent.startZ = P.z;
+                ent.startA = P.a;
+                if (!spec.isMoto) hooks.onDoor?.();
+              }
+            } else {
+              const isWanted = P.want > 0;
+              const spd = isWanted ? 8.2 : 4.6;
+              const tgtA = Math.atan2(dx, dz);
+              const dA = Math.atan2(Math.sin(tgtA - P.a), Math.cos(tgtA - P.a));
+              P.a += dA * (1 - Math.exp(-14 * dt));
+              const stepD = Math.min(d, spd * dt);
+              P.x = cl(P.x + (dx / d) * stepD, -LIM, LIM);
+              P.z = cl(P.z + (dz / d) * stepD, -LIM, LIM);
+              hit(P, 0.42);
+              P.y = onSlab(P.x, P.z);
+              P.vx = 0; P.vz = 0; P.vy = 0;
+              P.ph += dt * spd * 1.44;
+              const stepIdx = Math.floor(P.ph / Math.PI);
+              if (stepIdx !== _lastStepIdx) {
+                _lastStepIdx = stepIdx;
+                hooks.onStep?.(isWanted);
+              }
+              if (pm) {
+                pm.position.set(P.x, P.y, P.z);
+                pm.rotation.set(0, P.a, 0);
+                animateHumanoid(pm, isWanted ? 'run' : 'walk', { ph: P.ph, speed: spd, lockArmR: false }, dt);
+              }
+            }
+          }
+          if (ent.phase === 'board') {
+            ent.t += dt;
+            const dur = spec.isMoto ? 0.22 : 0.28;
+            const u = cl(ent.t / dur, 0, 1);
+            const k = es_(u);
+            const seatX = tv.x + cs * spec.lx + sn_ * spec.lz;
+            const seatZ = tv.z - sn_ * spec.lx + cs * spec.lz;
+            const seatY = onSlab(tv.x, tv.z) + spec.baseYOff + 0.78 * spec.baseScale * (1 - PERSON_SCALE);
+            P.x = ent.startX + (seatX - ent.startX) * k;
+            P.y = ent.startY + (seatY - ent.startY) * k;
+            P.z = ent.startZ + (seatZ - ent.startZ) * k;
+            const dA = Math.atan2(Math.sin(tv.a - ent.startA), Math.cos(tv.a - ent.startA));
+            P.a = ent.startA + dA * k;
+            if (pm) {
+              pm.position.set(P.x, P.y, P.z);
+              pm.scale.setScalar((1 + (spec.baseScale - 1) * k) * PERSON_SCALE);
+              pm.rotation.set(0, P.a, 0);
+              animateHumanoid(pm, spec.isMoto ? 'sit_moto' : 'sit_car', { steer: tv.steerAngle || 0 }, dt);
+            }
+            if (u >= 1) {
+              P.veh = tv;
+              P.enteringVeh = null;
+            }
+          }
+        }
+      } else if (P.exitingVeh) {
+        const ex = P.exitingVeh;
+        ex.t += dt;
+        const u = cl(ex.t / ex.dur, 0, 1);
+        const k = es_(u);
+        P.x = ex.startX + (ex.endX - ex.startX) * k;
+        P.y = ex.startY + (ex.endY - ex.startY) * k + Math.sin(u * Math.PI) * 0.18;
+        P.z = ex.startZ + (ex.endZ - ex.startZ) * k;
+        const dA = Math.atan2(Math.sin(ex.endA - ex.startA), Math.cos(ex.endA - ex.startA));
+        P.a = ex.startA + dA * k;
+        if (pm) {
+          pm.position.set(P.x, P.y, P.z);
+          pm.scale.setScalar((ex.startScale + (1 - ex.startScale) * k) * PERSON_SCALE);
+          pm.rotation.set(0, P.a, 0);
+          if (u < 0.45) {
+            animateHumanoid(pm, ex.isMoto ? 'sit_moto' : 'sit_car', { steer: 0 }, dt);
+          } else {
+            animateHumanoid(pm, 'walk', { ph: u * 3.2, speed: 4.0, lockArmR: false }, dt);
+          }
+        }
+        if (u >= 1) {
+          hit(P, 0.5);
+          P.y = onSlab(P.x, P.z);
+          if (pm) {
+            pm.position.set(P.x, P.y, P.z);
+            pm.scale.setScalar(PERSON_SCALE);
+          }
+          P.exitingVeh = null;
+        }
+      } else {
+        const f = -iy;
+        const mg_ = Math.min(1, Math.hypot(ix, iy));
+        if (mg_ > 0.1) {
+          const sp_ = (input.run ? 8.5 : 5.7) * (P.sp > 0 ? 1.5 : 1) * mg_ * (P.fx > 0 ? 0.85 : 1);
+          const dx = Math.sin(input.camYaw) * f - Math.cos(input.camYaw) * ix;
+          const dz = Math.cos(input.camYaw) * f + Math.sin(input.camYaw) * ix;
+          const l = Math.hypot(dx, dz) || 1;
+          const tx = (dx / l) * sp_;
+          const tz = (dz / l) * sp_;
+          const accK = 1 - Math.exp(-16 * dt);
+          P.vx += (tx - P.vx) * accK;
+          P.vz += (tz - P.vz) * accK;
+          if (!input.firing) P.a = Math.atan2(dx, dz);
+        } else {
+          const decel = Math.exp(-18 * dt);
+          P.vx *= decel;
+          P.vz *= decel;
+          if (Math.hypot(P.vx, P.vz) < 0.05) { P.vx = 0; P.vz = 0; }
+        }
+
+        const prevPx = P.x;
+        const prevPz = P.z;
+        const prevPy = P.y;
+        P.x += P.vx * dt;
+        P.z += P.vz * dt;
+
+        /* Bloquear escalones/pórticos demasiado altos (>0.32m) sin impedir subir escaleras normales */
+        if (onSlab(P.x, P.z) > prevPy + 0.32) {
+          const canX = onSlab(P.x, prevPz) <= prevPy + 0.32;
+          const canZ = onSlab(prevPx, P.z) <= prevPy + 0.32;
+          if (!canX) { P.x = prevPx; P.vx = 0; }
+          if (!canZ) { P.z = prevPz; P.vz = 0; }
+          if (canX && canZ) { P.x = prevPx; P.z = prevPz; P.vx = 0; P.vz = 0; }
+        }
+
+        const moveSpd = Math.hypot(P.vx, P.vz);
+        const g = onSlab(P.x, P.z);
+        const preGround = P.y <= g + 0.04 && P.vy <= 0.1;
+        if (preGround) _coyoteT = 0.11;
+        else _coyoteT = Math.max(0, _coyoteT - dt);
+
+        const preVy = P.vy;
+        P.vy -= 25 * dt;
+        P.y += P.vy * dt;
+        if (P.y < g) {
+          if (!_wasGrounded && preVy < -3.5) {
+            hooks.onLand?.(-preVy);
+          }
+          P.y = g;
+          P.vy = 0;
+          _wasGrounded = true;
+        } else if (P.y > g + 0.06) {
+          _wasGrounded = false;
+        }
+
+        /* Pasos sincronizados con la zancada */
+        const isRun = (input.run || P.sp > 0) && moveSpd > 5.2;
+        if (_wasGrounded && moveSpd > 0.7) {
+          P.ph += dt * moveSpd * (isRun ? 1.52 : 1.44);
+          const stepIdx = Math.floor(P.ph / Math.PI);
+          if (stepIdx !== _lastStepIdx) {
+            _lastStepIdx = stepIdx;
+            hooks.onStep?.(!!input.run || P.sp > 0);
+          }
+        }
+
+        hit(P, 0.5);
+        collideSwingGates(P, 0.5, 1.0, hooks);
+        collidePlayerVehicles(P, 0.45);
+        hit(P, 0.5);
+        P.x = cl(P.x, -LIM, LIM);
+        P.z = cl(P.z, -LIM, LIM);
+        P.pc = Math.max(0, P.pc - dt);
+        if (pm) {
+          pm.position.set(P.x, P.y, P.z);
+          pm.rotation.y = P.a;
+          pm.rotation.x = 0;
+          const lockArmR = !!(P.cur || runtime.eqT > 0 || runtime.phO || P.pc > 0);
+          if (P.pc <= 0) {
+            if (P.y > g + 0.14) {
+              animateHumanoid(pm, 'air', { lockArmR }, dt);
+            } else if (moveSpd > 0.25) {
+              animateHumanoid(pm, isRun ? 'run' : 'walk', { ph: P.ph, speed: moveSpd, lockArmR }, dt);
+            }
+          }
+        }
+      }
+    }
+
+    /* Cajas empujables */
+    const crates = world.crates;
+    const crateDamp = Math.exp(-3.7 * dt);
+    const perf = !!GameState.O.perf;
+    const wantSunSh = R.shadowMap.enabled;
+    const maxCrateD = perf ? 48 : 115;
+    const maxCrateD2 = maxCrateD * maxCrateD;
+    const rCrate = (v ? v.r : 0.5) + 0.6;
+    const rCrate2 = rCrate * rCrate;
+    for (let i = 0; i < crates.length; i++) {
+      const c = crates[i];
+      const dx = c.x - P.x, dz = c.z - P.z;
+      const dSq = dx * dx + dz * dz;
+      const cVis = dSq < maxCrateD2 && (dSq < 400 || FrustumCull.intersects(c.x, 0.6, c.z, 1.2));
+      if (c.m.visible !== cVis) c.m.visible = cVis;
+      const cSh = wantSunSh && dSq < 1225;
+      if (c._sh !== cSh) { c._sh = cSh; c.m.castShadow = cSh; }
+      if (dSq < rCrate2 && dSq > 1e-4) {
+        const d = Math.sqrt(dSq);
+        const s = Math.max(4, v ? Math.hypot(v.vx || 0, v.vz || 0) : 4);
+        c.vx = (dx / d) * s;
+        c.vz = (dz / d) * s;
+        c._placed = false;
+      }
+      if (c._placed && Math.abs(c.vx) < 1e-4 && Math.abs(c.vz) < 1e-4) continue;
+      if (Math.abs(c.vx) < 0.02 && Math.abs(c.vz) < 0.02) { c.vx = 0; c.vz = 0; c._placed = true; }
+      c.x += c.vx * dt;
+      c.z += c.vz * dt;
+      c.vx *= crateDamp;
+      c.vz *= crateDamp;
+      if (hit(c, 0.5)) { c.vx *= -0.4; c.vz *= -0.4; }
+      c.x = cl(c.x, -188, 188);
+      c.z = cl(c.z, -188, 188);
+      c.m.position.set(c.x, onSlab(c.x, c.z) + 0.45, c.z);
+      c.m.rotation.y += Math.hypot(c.vx, c.vz) * dt * 0.5;
+    }
+
+    /* Actualización de vehículos: inercia de estacionados, ruedas, inclinación y willy */
+    const vehs = world.vehs;
+    const maxVehD = perf ? 80 : 160;
+    const shDist = !wantSunSh ? 0 : (G.q <= 1 ? 26 : 36);
+    const parkedDamp = Math.exp(-3.2 * dt);
+    const tiltResetK = 1 - Math.exp(-8 * dt);
+    for (let i = 0; i < vehs.length; i++) {
+      const w = vehs[i];
+      if (w !== v) {
+        if (w.vx || w.vz) {
+          w.x += (w.vx || 0) * dt;
+          w.z += (w.vz || 0) * dt;
+          w.vx *= parkedDamp;
+          w.vz *= parkedDamp;
+          if (Math.hypot(w.vx, w.vz) < 0.05) { w.vx = 0; w.vz = 0; }
+          hit(w, w.r);
+          collideSwingGates(w, w.r, 10.0, hooks);
+          hit(w, w.r);
+          w.x = cl(w.x, -190, 190);
+          w.z = cl(w.z, -190, 190);
+          w.v = w.vx * Math.sin(w.a) + w.vz * Math.cos(w.a);
+        } else {
+          w.v = 0;
+        }
+        w.roll = (w.roll || 0) * (1 - tiltResetK);
+        w.pitch = (w.pitch || 0) * (1 - tiltResetK);
+        w.rollVel = 0;
+        w.pitchVel = 0;
+      }
+
+      const dist = Math.hypot(w.x - P.x, w.z - P.z);
+      const idleParked = w._placed && w._px === w.x && w._pz === w.z && w._pa === w.a && w !== v && !w.vx && !w.vz && Math.abs(w.roll || 0) < 1e-4 && Math.abs(w.pitch || 0) < 1e-4 && !(w.wp > 0.01) && !(w.wl > 0);
+      let vy = w._vy || 0;
+      if (!idleParked) {
+        vy = onSlab(w.x, w.z);
+        w._vy = vy;
+        w.m.position.set(w.x, vy, w.z);
+        w.m.rotation.y = w.a;
+        w.m.rotation.z = w.roll || 0;
+        w._placed = (w !== v);
+        w._px = w.x; w._pz = w.z; w._pa = w.a;
+      }
+      const inRange = dist < maxVehD;
+      const vVis = inRange && (dist < 25 || w === v || FrustumCull.intersects(w.x, vy + 1.1, w.z, w.r + 1.8));
+      if (w.m.visible !== vVis) w.m.visible = vVis;
+
+      if (hooks.updateVehicleDetail) hooks.updateVehicleDetail(w, dist, w === v);
+
+      const nearSh = wantSunSh && dist < shDist;
+      if (w._sh !== nearSh || w._shRev !== w.m._detailRev) {
+        w._sh = nearSh;
+        w._shRev = w.m._detailRev;
+        if (hooks.setVehicleShadow) hooks.setVehicleShadow(w, nearSh);
+        else w.m.traverse(o => { if (o.isMesh && !(o.material && o.material.userData && o.material.userData.nc)) o.castShadow = nearSh; });
+      }
+      if (idleParked) continue;
+
+      /* Rotación de ruedas proporcional a velocidad */
+      if (w.m.wheels && Math.abs(w.v) > 0.05) {
+        const wheels = w.m.wheels;
+        for (let k = 0; k < wheels.length; k++) {
+          const wh = wheels[k];
+          wh.rotation.x += (w.v / (wh.userData.radius || 0.4)) * dt;
+        }
+      }
+
+      /* Wheelie en moto/bici + pitch del chasis */
+      if ((w.type === 'moto' || w.bike) && (w.wp || 0) > 0.01) {
+        if (w !== P.veh) {
+          w.wp = Math.max(0, (w.wp || 0) - 2.5 * dt);
+          w.wpVel = 0;
+          w.wl = 0;
+        }
+        const rearZ = w.bike ? 0.75 : 0.8;
+        w.m.rotation.x = -w.wp + (w.pitch || 0) * 0.3;
+        w.m.position.y += Math.sin(w.wp) * rearZ;
+      } else {
+        w.m.rotation.x = w.pitch || 0;
+      }
+    }
+
+    /* Vehículos en movimiento golpeando al jugador a pie -> ragdoll */
+    if (!v && G.inside < 0 && !SH.open && !SEAT.on) {
+      for (let i = 0; i < vehs.length; i++) {
+        const w = vehs[i];
+        const wSpd = Math.hypot(w.vx || 0, w.vz || 0);
+        if (wSpd > 4.2 && Math.hypot(P.x - w.x, P.z - w.z) < w.r + 0.55) {
+          if (!(w._hitPlayerCd > 0)) {
+            w._hitPlayerCd = 0.7;
+            _dmgFn(cl(wSpd * 0.85, 6, 22));
+            hooks.ragdollPlayer?.(w.vx * 1.1, cl(wSpd * 0.32, 2.8, 8.5), w.vz * 1.1, 'pelvis', 1.8);
+            hooks.onCrash?.(wSpd);
+          }
+        }
+        if (w._hitPlayerCd > 0) w._hitPlayerCd -= dt;
+      }
+    }
+
+    /* Jugador sentado en vehículo */
+    const sit = !!(P.veh && !SH.open);
+    if (pm) {
+      if (!SH.open && !runtime.SC && !(G.inside === 4 && SEAT.on)) {
+        pm.visible = !input.fp;
+      }
+      if (sit) {
+        const spec = getVehicleSeatSpec(v);
+        const cs = Math.cos(v.a), sn_ = Math.sin(v.a);
+        const baseScale = spec.baseScale;
+        pm.scale.setScalar(baseScale * PERSON_SCALE);
+        const wlLift = ((v.type === 'moto' || v.bike) && (v.wp || 0) > 0.01) ? Math.sin(v.wp) * (v.bike ? 0.75 : 0.8) : 0;
+        pm.position.set(
+          v.x + cs * spec.lx + sn_ * spec.lz,
+          onSlab(v.x, v.z) + spec.baseYOff + 0.78 * baseScale * (1 - PERSON_SCALE) + wlLift,
+          v.z - sn_ * spec.lx + cs * spec.lz
+        );
+        pm.rotation.set(
+          ((v.type === 'moto' || v.bike) && (v.wp || 0) > 0.01 ? -v.wp : 0) + (v.pitch || 0) * 0.4,
+          v.a,
+          v.roll || 0
+        );
+        animateHumanoid(pm, spec.isMoto ? 'sit_moto' : 'sit_car', { steer: v.steerAngle || 0 }, dt);
+      } else if (!RagdollSystem.isActive(pm) && !P.enteringVeh) {
+        pm.scale.setScalar(PERSON_SCALE);
+        pm.rotation.z = 0;
+        if (input.fp) P.a = input.camYaw;
+      }
+    }
+
+    /* NPCs y policías cercanos empujan las rejas batientes */
+    if (G.inside < 0 && world.gates && world.gates.length) {
+      const npcs = world.npcs;
+      for (let i = 0; i < npcs.length; i++) {
+        const n = npcs[i];
+        if (!n.dn && Math.abs(n.x - MX) < 16 && Math.abs(n.z - (MZ + 17.4)) < 8) collideSwingGates(n, 0.5, 0.9, hooks);
+      }
+      const cops = world.cops;
+      for (let i = 0; i < cops.length; i++) {
+        const c = cops[i];
+        if (!c.dn && Math.abs(c.x - MX) < 16 && Math.abs(c.z - (MZ + 17.4)) < 8) collideSwingGates(c, 0.5, 0.9, hooks);
+      }
+    }
+
+    updateGates(simDt, hooks);
+  }
+
+  /* Cámara con spring follow, anti-muros contra HG, shake y FOV dinámico */
+  SH.t = cl(SH.t + (SH.open ? dt : -dt) / 1.3, 0, 1);
+  const e = SH.t * SH.t * (3 - 2 * SH.t);
+  const camK = 1 - Math.exp(-10 * dt);
+
+  if (runtime.SC) {
+    const sc = runtime.SC;
+    sc.t += dt;
+    const a = sc.t * 0.25, o = sc.o;
+    const cx = Math.cos(a) * 0.7, sx = Math.sin(a) * 0.7;
+    SCRATCH.camTarget.set(
+      o.x + sc.ux * 3.4 - sc.uz * 1.6 + sx,
+      1.9 * PERSON_SCALE + 0.15 * Math.sin(sc.t),
+      o.z + sc.uz * 3.4 + sc.ux * 1.6 + cx
+    );
+    SCRATCH.lk.set(o.x, 1.6 * PERSON_SCALE, o.z);
+    if (!_camInited || Cam.position.distanceTo(SCRATCH.camTarget) > 35) {
+      Cam.position.copy(SCRATCH.camTarget);
+    } else {
+      Cam.position.lerp(SCRATCH.camTarget, camK);
+    }
+    _camInited = true;
+    Cam.lookAt(SCRATCH.lk);
+  } else if (G.inside === 4 && SEAT.on) {
+    SCRATCH.camTarget.set(P.x, SEAT.y + 1.85, P.z + 2.3);
+    if (!_camInited || Cam.position.distanceTo(SCRATCH.camTarget) > 35) {
+      Cam.position.copy(SCRATCH.camTarget);
+    } else {
+      Cam.position.lerp(SCRATCH.camTarget, camK);
+    }
+    _camInited = true;
+    Cam.lookAt(2320, 0.5, 2000);
+  } else if (input.fp && !SH.open && SH.t <= 0) {
+    const pitch = input.camPitch || 0;
+    const cosPitch = Math.cos(pitch);
+    const sinPitch = Math.sin(pitch);
+    if (v) {
+      const fpY = v.type === 'moto' ? 1.38 : v.type === 'truck' ? 1.62 : v.type === 'yukon' ? 1.65 : (v.type === 'lambo' || v.type === 'electric') ? 1.08 : 1.28;
+      const fpFwd = v.type === 'moto' ? 0.16 : v.type === 'truck' ? 0.35 : 0.32;
+      Cam.position.set(
+        v.x + Math.sin(v.a) * fpFwd,
+        P.y + fpY,
+        v.z + Math.cos(v.a) * fpFwd
+      );
+      SCRATCH.lk.set(
+        Cam.position.x + Math.sin(input.camYaw) * 14 * cosPitch,
+        Cam.position.y - 0.18 + sinPitch * 14,
+        Cam.position.z + Math.cos(input.camYaw) * 14 * cosPitch
+      );
+    } else {
+      const eyeY = P.y + 1.72 * PERSON_SCALE;
+      Cam.position.set(
+        P.x + Math.sin(input.camYaw) * 0.12,
+        eyeY,
+        P.z + Math.cos(input.camYaw) * 0.12
+      );
+      SCRATCH.lk.set(
+        Cam.position.x + Math.sin(input.camYaw) * 12 * cosPitch,
+        eyeY - 0.35 + sinPitch * 12,
+        Cam.position.z + Math.cos(input.camYaw) * 12 * cosPitch
+      );
+    }
+    _camInited = true;
+    if (fx.shake > 0.005) {
+      const amp = fx.shake * fx.shake * 0.35;
+      Cam.position.x += rnd(-amp, amp);
+      Cam.position.y += rnd(-amp * 0.6, amp * 0.6);
+      Cam.position.z += rnd(-amp, amp);
+      SCRATCH.lk.x += rnd(-amp * 0.5, amp * 0.5);
+      SCRATCH.lk.y += rnd(-amp * 0.4, amp * 0.4);
+    }
+    Cam.lookAt(SCRATCH.lk);
+  } else if (G.inside >= 0 && !SH.open && SH.t <= 0) {
+    const r = world.R_[G.inside];
+    const pitch = input.camPitch || 0;
+    SCRATCH.camTarget.set(
+      cl(P.x - Math.sin(input.camYaw) * 2.9, r.x - r.w / 2 + 0.8, r.x + r.w / 2 - 0.8),
+      Math.max(P.y + 0.65, P.y + 1.85 - Math.sin(pitch) * 1.2),
+      cl(P.z - Math.cos(input.camYaw) * 2.9, 2000 - r.d / 2 + 0.8, 2000 + r.d / 2 - 0.8)
+    );
+    SCRATCH.lk.set(P.x, P.y + 1.45 * PERSON_SCALE + Math.sin(pitch) * 1.2, P.z);
+    if (!_camInited || Cam.position.distanceTo(SCRATCH.camTarget) > 35) {
+      Cam.position.copy(SCRATCH.camTarget);
+    } else {
+      Cam.position.lerp(SCRATCH.camTarget, camK);
+    }
+    _camInited = true;
+    if (fx.shake > 0.005) {
+      const amp = fx.shake * fx.shake * 0.35;
+      SCRATCH.lk.x += rnd(-amp, amp);
+      SCRATCH.lk.y += rnd(-amp * 0.7, amp * 0.7);
+      SCRATCH.lk.z += rnd(-amp, amp);
+    }
+    Cam.lookAt(SCRATCH.lk);
+  } else {
+    const baseDist = v ? 4.9 : 3.1;
+    const backX = -Math.sin(input.camYaw);
+    const backZ = -Math.cos(input.camYaw);
+    let safeDist = baseDist;
+    if (G.inside < 0 && !SH.open && SH.t <= 0) {
+      const dC = rayWall(P.x, P.z, backX, backZ, baseDist + 0.6, 0.5);
+      const sideX = Math.cos(input.camYaw) * 0.35;
+      const sideZ = -Math.sin(input.camYaw) * 0.35;
+      const lite = !!GameState.O.perf;
+      const dL = lite ? dC : rayWall(P.x + sideX, P.z + sideZ, backX, backZ, baseDist + 0.4, 0.75);
+      const dR = lite ? dC : rayWall(P.x - sideX, P.z - sideZ, backX, backZ, baseDist + 0.4, 0.75);
+      const minW = Math.min(dC, dL, dR);
+      safeDist = Math.max(1.25, Math.min(baseDist, minW - 0.65));
+    }
+    const pitch = input.camPitch || 0;
+    const yBase = v ? 2.45 : 1.85;
+    const yOff = Math.max(0.55, yBase * (0.68 + 0.32 * (safeDist / baseDist)) - Math.sin(pitch) * safeDist * 0.75);
+    const shoulder = v ? 0 : 0.55;
+    const rightX = -Math.cos(input.camYaw) * shoulder;
+    const rightZ = Math.sin(input.camYaw) * shoulder;
+    SCRATCH.camTarget.set(
+      P.x + backX * safeDist + rightX,
+      P.y + yOff,
+      P.z + backZ * safeDist + rightZ
+    );
+    SCRATCH.lk.set(P.x + rightX, P.y + (v ? 1.5 : 1.55 * PERSON_SCALE) + Math.sin(pitch) * 1.6, P.z + rightZ);
+
+    if (SH.s && e > 0) {
+      SCRATCH.v1.set(SH.s.cam[0], SH.s.cam[1], SH.s.cam[2]);
+      SCRATCH.v2.set(SH.s.look[0], SH.s.look[1], SH.s.look[2]);
+      SCRATCH.camTarget.lerp(SCRATCH.v1, e);
+      SCRATCH.lk.lerp(SCRATCH.v2, e);
+    }
+
+    if (!_camInited || Cam.position.distanceTo(SCRATCH.camTarget) > 35) {
+      Cam.position.copy(SCRATCH.camTarget);
+    } else {
+      Cam.position.lerp(SCRATCH.camTarget, camK);
+    }
+    _camInited = true;
+
+    if (fx.shake > 0.005) {
+      const amp = fx.shake * fx.shake * 0.45;
+      Cam.position.x += rnd(-amp, amp);
+      Cam.position.y += rnd(-amp * 0.6, amp * 0.6);
+      Cam.position.z += rnd(-amp, amp);
+      SCRATCH.lk.x += rnd(-amp * 0.5, amp * 0.5);
+      SCRATCH.lk.y += rnd(-amp * 0.4, amp * 0.4);
+    }
+    Cam.lookAt(SCRATCH.lk);
+  }
+
+  /* FOV dinámico vehicular + zoom tienda + efecto relax */
+  const vehSpd = v ? Math.hypot(v.vx || 0, v.vz || 0) : 0;
+  const baseFov = v ? (62 + cl(vehSpd / 40, 0, 1) * 16) : 62;
+  const targetFov = baseFov - 24 * e + (P.fx > 0 ? Math.sin(time.last / 600) * 2.5 : 0);
+  _curFov += (targetFov - _curFov) * (1 - Math.exp(-8 * dt));
+  if (Math.abs(_curFov - Cam.fov) > 1e-3) {
+    Cam.fov = _curFov;
+    Cam.updateProjectionMatrix();
+  }
+}

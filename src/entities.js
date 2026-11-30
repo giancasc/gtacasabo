@@ -547,6 +547,8 @@ export function truck() {
   return pickupAdd(g);
 }
 
+const bmx = { tpl: null, list: [] };
+
 export function bike() {
   const g = new THREE.Group();
   wheel(g, 0, 0.75, 0.35);
@@ -557,6 +559,8 @@ export function bike() {
   bx(g, 0.1, 0.05, 0.3, 0x222222, 0, 0.98, -0.35, null, false);
   g.rotation.order = 'YXZ';
   WORLD_ROOT.add(g);
+  wrapLowPoly(g);
+  bmx.tpl ? useBikeModel(bmx, 'bmx', g) : bmx.list.push(g);
   return g;
 }
 
@@ -634,6 +638,7 @@ export function loadVehicleModels() {
     };
     loadRaceBike('assets/models/ducati_lenovo.glb', ducati, 'ducati');
     loadRaceBike('assets/models/dynavolt.glb', dynavolt, 'dynavolt');
+    loadRaceBike('assets/models/bmx.glb', bmx, 'bmx');
 
     /* Mazda RX-7 1993 (autos civiles sin modelo) */
     loader.load('assets/models/1993_mazda_rx-7.glb', gl => {
@@ -4158,10 +4163,22 @@ export function initEntities(deps) {
     runtime.mansionKeyDrop = { m: kg, lb: klb, x: bx0, z: bz0, active: 0 };
   }
 
-  /* Bicicletas */
-  for (let i = 0; i < 5; i++) {
-    const s = i < 2 ? { x: 7.2, z: -52 + i * 7 } : spot();
-    world.vehs.push({ m: bike(), x: s.x, z: s.z, a: rnd(0, 6), v: 0, vx: 0, vz: 0, roll: 0, pitch: 0, type: 'moto', bike: 1, r: 0.9 });
+  /* Bicicletas en plazas y algunas cuadras residenciales (solo casas) */
+  const bikeSpots = [
+    /* Plaza (3, 2) -> (-24, -72) */
+    { x: -18, z: -61 }, { x: -30, z: -83 },
+    /* Plaza (1, 5) -> (-120, 72) */
+    { x: -114, z: 83 }, { x: -126, z: 61 },
+    /* Cuadras residenciales (solo casas) */
+    { x: O + 1 * P_ + 40.5, z: O + 1 * P_ + 28 },
+    { x: O + 1 * P_ + 7.5,  z: O + 3 * P_ + 18 },
+    { x: O + 3 * P_ + 28,   z: O + 1 * P_ + 40.5 },
+    { x: O + 4 * P_ + 40.5, z: O + 2 * P_ + 20 },
+    { x: O + 5 * P_ + 18,   z: O + 3 * P_ + 7.5 }
+  ];
+  for (let i = 0; i < bikeSpots.length; i++) {
+    const s = bikeSpots[i];
+    world.vehs.push({ m: bike(), x: s.x, z: s.z, a: rnd(0, 6.28), v: 0, vx: 0, vz: 0, roll: 0, pitch: 0, type: 'moto', bike: 1, r: 0.9 });
   }
 
   /* Peatones */

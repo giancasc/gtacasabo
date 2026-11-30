@@ -357,7 +357,7 @@ function collidePlayerVehicles(P, r) {
     let hx = 0.96, hz = 2.15, hTop = 1.45;
     if (w.bike) { hx = 0.34; hz = 0.92; hTop = 1.05; }
     else if (w.type === 'moto') { hx = 0.44; hz = 1.02; hTop = 1.15; }
-    else if (w.type === 'truck') { hx = 1.32; hz = 3.85; hTop = 3.1; }
+    else if (w.type === 'truck') { hx = 1.08; hz = 2.68; hTop = 2.05; }
     else if (w.type === 'yukon') { hx = 1.12; hz = 2.48; hTop = 1.85; }
     else if (w.type === 'electric') { hx = 1.02; hz = 2.32; hTop = 1.42; }
     else if (w.type === 'lambo') { hx = 0.98; hz = 2.38; hTop = 1.45; }
@@ -631,18 +631,16 @@ export function exitVehicle() {
   v.vz *= 0.45;
   v.v = v.vx * sn_ + v.vz * cs;
 
-  P.x = cl(ex, -LIM, LIM);
-  P.z = cl(ez, -LIM, LIM);
-  hit(P, 0.5);
-  P.y = onSlab(P.x, P.z);
+  const endX = cl(ex, -LIM, LIM);
+  const endZ = cl(ez, -LIM, LIM);
+  _probe.x = endX;
+  _probe.z = endZ;
+  hit(_probe, 0.5);
+  const endY = onSlab(_probe.x, _probe.z);
+
   P.vy = 0;
   P.vx = 0;
   P.vz = 0;
-  if (runtime.pm) {
-    runtime.pm.position.set(P.x, P.y, P.z);
-    runtime.pm.rotation.set(0, P.a, 0);
-    runtime.pm.visible = true;
-  }
   P.veh = null;
   _lastVeh = null;
   GameState.fx.speedKmh = 0;
@@ -652,7 +650,44 @@ export function exitVehicle() {
   }
   if (enclosed) GameState.hooks?.onDoor?.();
   if (ejectSpd > 13) {
+    P.x = _probe.x;
+    P.z = _probe.z;
+    P.y = endY;
+    if (runtime.pm) {
+      runtime.pm.position.set(P.x, P.y, P.z);
+      runtime.pm.rotation.set(0, P.a, 0);
+      runtime.pm.visible = !GameState.input.fp;
+    }
     GameState.hooks?.ragdollPlayer?.(ejectVx * 0.72, 2.8, ejectVz * 0.72, 'chest', 1.3);
+  } else {
+    const spec = getVehicleSeatSpec(v);
+    const seatX = v.x + cs * spec.lx + sn_ * spec.lz;
+    const seatZ = v.z - sn_ * spec.lx + cs * spec.lz;
+    const seatY = onSlab(v.x, v.z) + spec.baseYOff + 0.78 * spec.baseScale * (1 - PERSON_SCALE);
+    P.x = seatX;
+    P.y = seatY;
+    P.z = seatZ;
+    P.a = v.a;
+    P.exitingVeh = {
+      t: 0,
+      dur: spec.isMoto ? 0.22 : 0.28,
+      startX: seatX,
+      startY: seatY,
+      startZ: seatZ,
+      endX: _probe.x,
+      endY,
+      endZ: _probe.z,
+      startA: v.a,
+      endA: Math.atan2(_probe.x - seatX, _probe.z - seatZ),
+      startScale: spec.baseScale,
+      isMoto: spec.isMoto
+    };
+    if (runtime.pm) {
+      runtime.pm.position.set(P.x, P.y, P.z);
+      runtime.pm.rotation.set(0, P.a, 0);
+      runtime.pm.scale.setScalar(spec.baseScale * PERSON_SCALE);
+      runtime.pm.visible = !GameState.input.fp;
+    }
   }
 }
 
@@ -903,7 +938,11 @@ export function updatePhysics(dt) {
 
   /* Simulación de movimiento */
   if (!fx._inHitstop) {
-    if (v) {
+    if (v && v.raceLock) {
+      v.vx = 0; v.vz = 0; v.v = 0; v.yawVel = 0; v.steerAngle = 0;
+      P.x = v.x; P.z = v.z; P.y = 0; P.vx = 0; P.vz = 0;
+      fx.speedKmh = 0;
+    } else if (v) {
       const st = getVehStats(v);
       if (v.vx == null) v.vx = Math.sin(v.a) * (v.v || 0);
       if (v.vz == null) v.vz = Math.cos(v.a) * (v.v || 0);
@@ -926,6 +965,14 @@ export function updatePhysics(dt) {
       const hb = !!(input.handbrake || keys.Space);
       const wheelieInput = !!(input.wheelie || input.run || keys.ShiftLeft || keys.ShiftRight);
       const spd = Math.hypot(vLong, vLat);
+
+      /* Desbloqueo de 6ª marcha (overdrive) al límite con Shift (Mayús) */
+      if (!v.overdrive && vLong >= st.mxs * 0.78 && (keys.ShiftLeft || keys.ShiftRight || input.run)) {
+        v.overdrive = true;
+      } else if (v.overdrive && vLong < st.mxs * 0.60) {
+        v.overdrive = false;
+      }
+      const effectiveMxs = v.overdrive ? st.mxs * 1.32 : st.mxs;
 
       /* 1. Dirección progresiva sensible a la velocidad (reducida si la rueda delantera está en el aire) */
       const speedSteerScale = 1 / (1 + spd * 0.032);
@@ -950,12 +997,13 @@ export function updatePhysics(dt) {
         longForce += Math.sign(throttle) * st.brake;
       } else if (Math.abs(throttle) > 0.08) {
         /* Curva de potencia: par instantáneo en eléctricos, progresivo en combustión */
-        const maxRef = throttle > 0 ? st.mxs : Math.abs(st.rev);
+        const maxRef = throttle > 0 ? effectiveMxs : Math.abs(st.rev);
         const speedRatio = cl(Math.abs(vLong) / maxRef, 0, 1);
         const torqueCurve = st.instantTorque
           ? 1.0 - 0.38 * speedRatio * speedRatio
           : 1.0 - 0.62 * speedRatio * speedRatio;
-        longForce += throttle * st.ac * Math.max(st.instantTorque ? 0.32 : 0.18, torqueCurve);
+        const accelMul = (v.overdrive && throttle > 0) ? 1.18 : 1.0;
+        longForce += throttle * st.ac * accelMul * Math.max(st.instantTorque ? 0.32 : 0.18, torqueCurve);
       }
 
       /* Resistencia aerodinámica cuadrática + rodadura */
@@ -965,7 +1013,7 @@ export function updatePhysics(dt) {
 
       vLong += longForce * simDt;
       if (!isBraking && Math.abs(throttle) <= 0.08 && Math.abs(vLong) < 0.08) vLong = 0;
-      vLong = cl(vLong, st.rev, st.mxs);
+      vLong = cl(vLong, st.rev, effectiveMxs);
 
       const longAccel = (vLong - prevLong) / Math.max(simDt, 1e-4);
 
@@ -1033,6 +1081,16 @@ export function updatePhysics(dt) {
 
       const spd2d = Math.hypot(v.vx, v.vz);
       fx.speedKmh = Math.round(spd2d * 3.6);
+      const ratio = vLong / Math.max(st.mxs, 1);
+      fx.gear = vLong < -0.5 ? 'R'
+        : Math.abs(vLong) < 0.8 ? 'N'
+        : v.overdrive && ratio > 0.80 ? '6ª'
+        : ratio < 0.2 ? '1ª'
+        : ratio < 0.4 ? '2ª'
+        : ratio < 0.6 ? '3ª'
+        : ratio < 0.78 ? '4ª'
+        : '5ª';
+      fx.gearReady = !v.overdrive && vLong >= st.mxs * 0.78;
 
       /* 7. Derrape: audio + partículas en ambas ruedas traseras */
       const slipRatio = spd2d > 4.0 ? cl(Math.abs(newLat) / 7.5, 0, 1) : 0;
@@ -1282,7 +1340,8 @@ export function updatePhysics(dt) {
                 if (!spec.isMoto) hooks.onDoor?.();
               }
             } else {
-              const spd = 4.6;
+              const isWanted = P.want > 0;
+              const spd = isWanted ? 8.2 : 4.6;
               const tgtA = Math.atan2(dx, dz);
               const dA = Math.atan2(Math.sin(tgtA - P.a), Math.cos(tgtA - P.a));
               P.a += dA * (1 - Math.exp(-14 * dt));
@@ -1296,12 +1355,12 @@ export function updatePhysics(dt) {
               const stepIdx = Math.floor(P.ph / Math.PI);
               if (stepIdx !== _lastStepIdx) {
                 _lastStepIdx = stepIdx;
-                hooks.onStep?.(false);
+                hooks.onStep?.(isWanted);
               }
               if (pm) {
                 pm.position.set(P.x, P.y, P.z);
                 pm.rotation.set(0, P.a, 0);
-                animateHumanoid(pm, 'walk', { ph: P.ph, speed: spd, lockArmR: false }, dt);
+                animateHumanoid(pm, isWanted ? 'run' : 'walk', { ph: P.ph, speed: spd, lockArmR: false }, dt);
               }
             }
           }
@@ -1329,6 +1388,35 @@ export function updatePhysics(dt) {
               P.enteringVeh = null;
             }
           }
+        }
+      } else if (P.exitingVeh) {
+        const ex = P.exitingVeh;
+        ex.t += dt;
+        const u = cl(ex.t / ex.dur, 0, 1);
+        const k = es_(u);
+        P.x = ex.startX + (ex.endX - ex.startX) * k;
+        P.y = ex.startY + (ex.endY - ex.startY) * k + Math.sin(u * Math.PI) * 0.18;
+        P.z = ex.startZ + (ex.endZ - ex.startZ) * k;
+        const dA = Math.atan2(Math.sin(ex.endA - ex.startA), Math.cos(ex.endA - ex.startA));
+        P.a = ex.startA + dA * k;
+        if (pm) {
+          pm.position.set(P.x, P.y, P.z);
+          pm.scale.setScalar((ex.startScale + (1 - ex.startScale) * k) * PERSON_SCALE);
+          pm.rotation.set(0, P.a, 0);
+          if (u < 0.45) {
+            animateHumanoid(pm, ex.isMoto ? 'sit_moto' : 'sit_car', { steer: 0 }, dt);
+          } else {
+            animateHumanoid(pm, 'walk', { ph: u * 3.2, speed: 4.0, lockArmR: false }, dt);
+          }
+        }
+        if (u >= 1) {
+          hit(P, 0.5);
+          P.y = onSlab(P.x, P.z);
+          if (pm) {
+            pm.position.set(P.x, P.y, P.z);
+            pm.scale.setScalar(PERSON_SCALE);
+          }
+          P.exitingVeh = null;
         }
       } else {
         const f = -iy;
@@ -1635,18 +1723,21 @@ export function updatePhysics(dt) {
     _camInited = true;
     Cam.lookAt(2320, 0.5, 2000);
   } else if (input.fp && !SH.open && SH.t <= 0) {
+    const pitch = input.camPitch || 0;
+    const cosPitch = Math.cos(pitch);
+    const sinPitch = Math.sin(pitch);
     if (v) {
-      const fpY = v.type === 'moto' ? 1.38 : v.type === 'truck' ? 2.35 : v.type === 'yukon' ? 1.65 : (v.type === 'lambo' || v.type === 'electric') ? 1.08 : 1.28;
-      const fpFwd = v.type === 'moto' ? 0.16 : v.type === 'truck' ? 2.35 : 0.32;
+      const fpY = v.type === 'moto' ? 1.38 : v.type === 'truck' ? 1.62 : v.type === 'yukon' ? 1.65 : (v.type === 'lambo' || v.type === 'electric') ? 1.08 : 1.28;
+      const fpFwd = v.type === 'moto' ? 0.16 : v.type === 'truck' ? 0.35 : 0.32;
       Cam.position.set(
         v.x + Math.sin(v.a) * fpFwd,
         P.y + fpY,
         v.z + Math.cos(v.a) * fpFwd
       );
       SCRATCH.lk.set(
-        Cam.position.x + Math.sin(input.camYaw) * 14,
-        Cam.position.y - 0.18,
-        Cam.position.z + Math.cos(input.camYaw) * 14
+        Cam.position.x + Math.sin(input.camYaw) * 14 * cosPitch,
+        Cam.position.y - 0.18 + sinPitch * 14,
+        Cam.position.z + Math.cos(input.camYaw) * 14 * cosPitch
       );
     } else {
       const eyeY = P.y + 1.72 * PERSON_SCALE;
@@ -1656,9 +1747,9 @@ export function updatePhysics(dt) {
         P.z + Math.cos(input.camYaw) * 0.12
       );
       SCRATCH.lk.set(
-        Cam.position.x + Math.sin(input.camYaw) * 12,
-        eyeY - 0.35,
-        Cam.position.z + Math.cos(input.camYaw) * 12
+        Cam.position.x + Math.sin(input.camYaw) * 12 * cosPitch,
+        eyeY - 0.35 + sinPitch * 12,
+        Cam.position.z + Math.cos(input.camYaw) * 12 * cosPitch
       );
     }
     _camInited = true;
@@ -1673,12 +1764,13 @@ export function updatePhysics(dt) {
     Cam.lookAt(SCRATCH.lk);
   } else if (G.inside >= 0 && !SH.open && SH.t <= 0) {
     const r = world.R_[G.inside];
+    const pitch = input.camPitch || 0;
     SCRATCH.camTarget.set(
       cl(P.x - Math.sin(input.camYaw) * 2.9, r.x - r.w / 2 + 0.8, r.x + r.w / 2 - 0.8),
-      P.y + 1.85,
+      Math.max(P.y + 0.65, P.y + 1.85 - Math.sin(pitch) * 1.2),
       cl(P.z - Math.cos(input.camYaw) * 2.9, 2000 - r.d / 2 + 0.8, 2000 + r.d / 2 - 0.8)
     );
-    SCRATCH.lk.set(P.x, P.y + 1.45 * PERSON_SCALE, P.z);
+    SCRATCH.lk.set(P.x, P.y + 1.45 * PERSON_SCALE + Math.sin(pitch) * 1.2, P.z);
     if (!_camInited || Cam.position.distanceTo(SCRATCH.camTarget) > 35) {
       Cam.position.copy(SCRATCH.camTarget);
     } else {
@@ -1693,7 +1785,7 @@ export function updatePhysics(dt) {
     }
     Cam.lookAt(SCRATCH.lk);
   } else {
-    const baseDist = v ? 7.8 : 3.1;
+    const baseDist = v ? 4.9 : 3.1;
     const backX = -Math.sin(input.camYaw);
     const backZ = -Math.cos(input.camYaw);
     let safeDist = baseDist;
@@ -1707,14 +1799,18 @@ export function updatePhysics(dt) {
       const minW = Math.min(dC, dL, dR);
       safeDist = Math.max(1.25, Math.min(baseDist, minW - 0.65));
     }
-    const yBase = v ? 3.5 : 1.85;
-    const yOff = yBase * (0.68 + 0.32 * (safeDist / baseDist));
+    const pitch = input.camPitch || 0;
+    const yBase = v ? 2.45 : 1.85;
+    const yOff = Math.max(0.55, yBase * (0.68 + 0.32 * (safeDist / baseDist)) - Math.sin(pitch) * safeDist * 0.75);
+    const shoulder = v ? 0 : 0.55;
+    const rightX = -Math.cos(input.camYaw) * shoulder;
+    const rightZ = Math.sin(input.camYaw) * shoulder;
     SCRATCH.camTarget.set(
-      P.x + backX * safeDist,
+      P.x + backX * safeDist + rightX,
       P.y + yOff,
-      P.z + backZ * safeDist
+      P.z + backZ * safeDist + rightZ
     );
-    SCRATCH.lk.set(P.x, P.y + (v ? 1.5 : 1.55 * PERSON_SCALE), P.z);
+    SCRATCH.lk.set(P.x + rightX, P.y + (v ? 1.5 : 1.55 * PERSON_SCALE) + Math.sin(pitch) * 1.6, P.z + rightZ);
 
     if (SH.s && e > 0) {
       SCRATCH.v1.set(SH.s.cam[0], SH.s.cam[1], SH.s.cam[2]);

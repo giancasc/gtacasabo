@@ -232,6 +232,19 @@ function peuAdd(g, variant = 'sport', sportColor = null) {
   return g;
 }
 
+const mazda = { tpl: null, list: [] };
+
+function useMazda(g) {
+  if (!mazda.tpl || g.userData.mazda) return;
+  g.userData.mazda = 1;
+  attachGlbDetail(g, mazda.tpl.clone());
+}
+
+function mazdaAdd(g) {
+  mazda.tpl ? useMazda(g) : mazda.list.push(g);
+  return g;
+}
+
 export function car(opts = null) {
   const isSport = !!(opts && opts.sport);
   const bodyCol = isSport ? pick(SPORT_COLORS) : pick(CIVIL_COLORS);
@@ -248,8 +261,8 @@ export function car(opts = null) {
     wheel(g, s * 0.98, 1.32, 0.38);
     wheel(g, s * 0.98, -1.32, 0.38);
   }
-  if (isSport) wrapLowPoly(g);
-  return isSport ? peuAdd(g, 'sport', bodyCol) : g;
+  wrapLowPoly(g);
+  return isSport ? peuAdd(g, 'sport', bodyCol) : mazdaAdd(g);
 }
 
 /* Superauto eléctrico (nuevo tipo 'electric' con soporte para modelo 3D GLB) */
@@ -472,19 +485,23 @@ export function applyLamboModel(url, targetLength = 4.75) {
 }
 
 const vespa = { tpl: null, list: [] };
+const ducati = { tpl: null, list: [] };
+const dynavolt = { tpl: null, list: [] };
 
-function useVespa(g) {
-  if (!vespa.tpl || g.userData.vespa) return;
-  g.userData.vespa = 1;
-  attachGlbDetail(g, vespa.tpl.clone());
+function useBikeModel(store, key, g) {
+  if (!store.tpl || g.userData[key]) return;
+  g.userData[key] = 1;
+  attachGlbDetail(g, store.tpl.clone());
 }
+
+function useVespa(g) { useBikeModel(vespa, 'vespa', g); }
 
 function vespaAdd(g) {
   vespa.tpl ? useVespa(g) : vespa.list.push(g);
   return g;
 }
 
-export function moto() {
+export function moto(variant = 'vespa') {
   const g = new THREE.Group();
   bx(g, 0.35, 0.5, 1.7, pick([0xd32f2f, 0x1976d2, 0x222222, 0xff6f00]), 0, 0.75, 0, null, true);
   bx(g, 0.8, 0.08, 0.1, 0x222222, 0, 1.15, 0.6, null, false);
@@ -493,19 +510,41 @@ export function moto() {
   wheel(g, 0, 0.8, 0.38);
   wheel(g, 0, -0.8, 0.38);
   wrapLowPoly(g);
+  if (variant === 'ducati') {
+    ducati.tpl ? useBikeModel(ducati, 'ducati', g) : ducati.list.push(g);
+    return g;
+  }
+  if (variant === 'dynavolt') {
+    dynavolt.tpl ? useBikeModel(dynavolt, 'dynavolt', g) : dynavolt.list.push(g);
+    return g;
+  }
   return vespaAdd(g);
+}
+
+const pickup = { tpl: null, list: [] };
+
+function usePickup(g) {
+  if (!pickup.tpl || g.userData.pickup) return;
+  g.userData.pickup = 1;
+  attachGlbDetail(g, pickup.tpl.clone());
+}
+
+function pickupAdd(g) {
+  pickup.tpl ? usePickup(g) : pickup.list.push(g);
+  return g;
 }
 
 export function truck() {
   const g = new THREE.Group();
-  bx(g, 2.4, 2, 2, pick([0xc62828, 0x1565c0, 0xef6c00]), 0, 1.5, 2.4, null, true);
-  bx(g, 2.6, 2.6, 5.4, 0xe0e0e0, 0, 2.3, -1.2, null, true);
-  bx(g, 2.2, 0.7, 0.1, 0x223344, 0, 2.1, 3.42, null, false);
+  bx(g, 2.0, 0.9, 5.2, pick([0xc62828, 0x1565c0, 0xef6c00, 0x37474f]), 0, 0.75, 0, null, true);
+  bx(g, 1.85, 0.75, 2.1, 0x223344, 0, 1.45, 0.4, GL, false);
   for (const s of [-1, 1]) {
-    bx(g, 0.4, 0.3, 0.1, 0, s * 0.8, 1, 3.45, hl, false);
-    for (const z of [2.4, -0.5, -2.5]) wheel(g, s * 1.2, z, 0.55);
+    bx(g, 0.35, 0.25, 0.1, 0, s * 0.7, 0.85, 2.6, hl, false);
+    wheel(g, s * 1.0, 1.6, 0.45);
+    wheel(g, s * 1.0, -1.6, 0.45);
   }
-  return g;
+  wrapLowPoly(g);
+  return pickupAdd(g);
 }
 
 export function bike() {
@@ -553,6 +592,124 @@ export function loadVehicleModels() {
       return;
     }
     const loader = new THREE.GLTFLoader();
+
+    /* Ducati Lenovo & Dynavolt (motos de carrera) */
+    const loadRaceBike = (url, store, key) => {
+      loader.load(url, gl => {
+        const root = gl.scene;
+        const paint = new Map();
+        const cv = sm => {
+          if (!sm) return M(0x222222);
+          if (paint.has(sm)) return paint.get(sm);
+          if (sm.map) { sm.map.encoding = THREE.sRGBEncoding; markShared(sm.map); }
+          const m = new THREE.MeshLambertMaterial({
+            map: sm.map || null,
+            color: sm.color ? sm.color.clone() : new THREE.Color(0xffffff),
+            side: sm.side || THREE.FrontSide
+          });
+          markShared(m);
+          paint.set(sm, m);
+          return m;
+        };
+        root.traverse(o => {
+          if (o.isMesh) {
+            markShared(o.geometry);
+            o.material = cv(o.material);
+            o.castShadow = true;
+          }
+        });
+        root.updateMatrixWorld(true);
+        let bb = new THREE.Box3().setFromObject(root);
+        const sz = bb.getSize(new THREE.Vector3());
+        root.scale.multiplyScalar(2.15 / Math.max(sz.z, 0.01));
+        root.updateMatrixWorld(true);
+        bb = new THREE.Box3().setFromObject(root);
+        root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+        const w = new THREE.Group();
+        w.add(root);
+        store.tpl = w;
+        store.list.forEach(g => useBikeModel(store, key, g));
+        store.list.length = 0;
+      }, undefined, e => console.warn(url + ' GLB load error:', e));
+    };
+    loadRaceBike('assets/models/ducati_lenovo.glb', ducati, 'ducati');
+    loadRaceBike('assets/models/dynavolt.glb', dynavolt, 'dynavolt');
+
+    /* Mazda RX-7 1993 (autos civiles sin modelo) */
+    loader.load('assets/models/1993_mazda_rx-7.glb', gl => {
+      const root = gl.scene;
+      const paint = new Map();
+      const cv = sm => {
+        if (!sm) return M(0x37474f);
+        if (paint.has(sm)) return paint.get(sm);
+        if (sm.map) { sm.map.encoding = THREE.sRGBEncoding; markShared(sm.map); }
+        const m = new THREE.MeshLambertMaterial({
+          map: sm.map || null,
+          color: sm.color ? sm.color.clone() : new THREE.Color(0xffffff),
+          side: sm.side || THREE.FrontSide
+        });
+        markShared(m);
+        paint.set(sm, m);
+        return m;
+      };
+      root.traverse(o => {
+        if (o.isMesh) {
+          markShared(o.geometry);
+          o.material = cv(o.material);
+          o.castShadow = true;
+        }
+      });
+      root.updateMatrixWorld(true);
+      let bb = new THREE.Box3().setFromObject(root);
+      const sz = bb.getSize(new THREE.Vector3());
+      root.scale.multiplyScalar(4.25 / Math.max(sz.z, 0.01));
+      root.updateMatrixWorld(true);
+      bb = new THREE.Box3().setFromObject(root);
+      root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+      const w = new THREE.Group();
+      w.add(root);
+      mazda.tpl = w;
+      mazda.list.forEach(useMazda);
+      mazda.list.length = 0;
+    }, undefined, e => console.warn('Mazda RX-7 GLB load error:', e));
+
+    /* Pickup Truck (camiones) */
+    loader.load('assets/models/Pickup Truck by Quaternius - qn4grQgHm8.glb', gl => {
+      const root = gl.scene;
+      const paint = new Map();
+      const cv = sm => {
+        if (!sm) return M(0x455a64);
+        if (paint.has(sm)) return paint.get(sm);
+        if (sm.map) { sm.map.encoding = THREE.sRGBEncoding; markShared(sm.map); }
+        const m = new THREE.MeshLambertMaterial({
+          map: sm.map || null,
+          color: sm.color ? sm.color.clone() : new THREE.Color(0xffffff),
+          side: sm.side || THREE.FrontSide
+        });
+        markShared(m);
+        paint.set(sm, m);
+        return m;
+      };
+      root.traverse(o => {
+        if (o.isMesh) {
+          markShared(o.geometry);
+          o.material = cv(o.material);
+          o.castShadow = true;
+        }
+      });
+      root.updateMatrixWorld(true);
+      let bb = new THREE.Box3().setFromObject(root);
+      const sz = bb.getSize(new THREE.Vector3());
+      root.scale.multiplyScalar(5.4 / Math.max(sz.z, 0.01));
+      root.updateMatrixWorld(true);
+      bb = new THREE.Box3().setFromObject(root);
+      root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+      const w = new THREE.Group();
+      w.add(root);
+      pickup.tpl = w;
+      pickup.list.forEach(usePickup);
+      pickup.list.length = 0;
+    }, undefined, e => console.warn('Pickup Truck GLB load error:', e));
 
     /* Peugeot 208 WRX (solo deportivos y patrullas) */
     loader.load('assets/models/peugeot.glb', gl => {
@@ -1026,7 +1183,7 @@ export function spawnVeh(t, x, z, a, opts = null) {
   WORLD_ROOT.add(g);
   const v = {
     m: g, x, z, a, v: 0, vx: 0, vz: 0, roll: 0, pitch: 0,
-    type: t, r: { car: 1.7, moto: 1, truck: 2.8, electric: 1.85, lambo: 1.85 }[t] || 1.7
+    type: t, r: { car: 1.7, moto: 1, truck: 2.1, electric: 1.85, lambo: 1.85 }[t] || 1.7
   };
   if (opts && opts.locked) v.locked = 1;
   GameState.world.vehs.push(v);
@@ -1236,6 +1393,32 @@ export function hurt(n, vx, vz, fromPlayer = true, dmgAmt = 100, hitOpts = null)
   const spd = Math.hypot(vx, vz);
   const hitZone = o.hitZone || (fromCar ? 'pelvis' : 'chest');
   const vy = o.vy != null ? o.vy : (fromCar ? cl(spd * 0.34, 2.8, 9.5) : o.isBat ? 4.6 : o.isShotgun ? 4.2 : 2.1);
+
+  if (n._colosseumBoss) {
+    if (n.dead) return;
+    n.hp = (n.hp == null ? 600 : n.hp) - dmgAmt;
+    n.aggro = 1;
+    if (n.hp > 0) {
+      n.x = cl(n.x + vx * 0.03, 2774, 2826);
+      n.z = cl(n.z + vz * 0.03, 1974, 2026);
+      hit(n, 1.2);
+      setF(n.m, 3);
+      spawnSparks(n.x, 3.2 * PERSON_SCALE, n.z, 12, 0x76ff03);
+      _say('👽 Alien Colosal: ' + Math.max(1, Math.ceil(n.hp)) + ' HP');
+      return;
+    }
+    n.dead = 1;
+    n.dn = 99;
+    n.vx = vx;
+    n.vz = vz;
+    if (n.lb) n.lb.visible = false;
+    setF(n.m, 4);
+    RagdollSystem.trigger(n.m, { vx, vy: Math.max(vy, 3.2), vz, hitZone, duration: 99, stayDown: true });
+    spawnSparks(n.x, 3.2 * PERSON_SCALE, n.z, 26, 0x76ff03);
+    GameState.P.money += 5000;
+    _say('👽 ¡Derrotaste al Alien Colosal del Coliseo! +$5000');
+    return;
+  }
 
   if (n._mansionBoss) {
     if (n.dead) return;
@@ -1531,7 +1714,7 @@ function findAimTarget(range, coneCos = 0.95) {
   for (let i = 0; i < world.npcs.length; i++) {
     const n = world.npcs[i];
     if (n.dn > 0 || n.arr > 0 || n.dead) continue;
-    evalTarget(n.x, n.z, (n._debt || n.th || n._mansionBoss) ? 14 : 0);
+    evalTarget(n.x, n.z, (n._debt || n.th || n._mansionBoss || n._colosseumBoss) ? 14 : 0);
   }
   /* Hinchas */
   for (let i = 0; i < world.GS.length; i++) {
@@ -3887,6 +4070,63 @@ export function initEntities(deps) {
     world.npcs.push(boss);
     runtime.mansionBoss = boss;
 
+    /* Jefe Alien Humanoide Obeso del Coliseo (4x más alto que el jugador, en room 7) */
+    const ax0 = 2800, az0 = 2016;
+    const am = person(0x558b2f, 0x3e2723, 0x7cb342, INTERIORS_ROOT);
+    const ab = am.body;
+    if (ab) {
+      ab.chest.scale.set(1.55, 1.15, 1.5);
+      ab.spine.scale.set(1.45, 1.05, 1.45);
+      ab.hips.scale.set(1.38, 1.05, 1.38);
+      for (const limb of [ab.upperArmL, ab.upperArmR, ab.lowerArmL, ab.lowerArmR, ab.thighL, ab.thighR, ab.shinL, ab.shinR]) {
+        if (limb) limb.scale.set(1.35, 1, 1.35);
+      }
+      const bellyMat = markShared(new THREE.MeshLambertMaterial({ color: 0x7cb342 }));
+      const belly = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 10), bellyMat);
+      belly.scale.set(1.15, 0.95, 1.1);
+      belly.position.set(0, 0.08, 0.22);
+      ab.spine.add(belly);
+
+      const eyeMat = markShared(new THREE.MeshPhongMaterial({ color: 0x090b10, specular: 0xffffff, shininess: 120 }));
+      const glintMat = markShared(new THREE.MeshBasicMaterial({ color: 0x76ff03 }));
+      const eyeGeo = markShared(new THREE.SphereGeometry(0.135, 12, 10));
+      const glintGeo = markShared(new THREE.SphereGeometry(0.05, 8, 8));
+      for (const side of [-1, 1]) {
+        const eye = new THREE.Mesh(eyeGeo, eyeMat);
+        eye.scale.set(1.05, 1.25, 0.85);
+        eye.position.set(side * 0.13, 0.14, 0.19);
+        const glint = new THREE.Mesh(glintGeo, glintMat);
+        glint.position.set(0, 0.02, 0.11);
+        eye.add(glint);
+        ab.head.add(eye);
+      }
+    }
+    am.scale.setScalar(4 * PERSON_SCALE);
+    am.position.set(ax0, 0, az0);
+    am.rotation.y = Math.PI;
+    am.visible = false;
+    const alb = label('👽 ALIEN COLOSAL', ax0, 8.6 * PERSON_SCALE, az0, 0.65, INTERIORS_ROOT);
+    alb.visible = false;
+    const colBoss = {
+      m: am, lb: alb, x: ax0, z: az0, hx: ax0, hz: az0, ax: 0, dir: 1, ph: 0,
+      dn: 0, dead: 0, hp: 600, aggro: 1, atkCd: 0, ang: 0, vx: 0, vz: 0, _colosseumBoss: 1
+    };
+    world.npcs.push(colBoss);
+    GameState.hooks.onEnterColosseum = () => {
+      if (colBoss.dead) {
+        colBoss.dead = 0;
+        colBoss.dn = 0;
+        colBoss.hp = 600;
+        colBoss.x = ax0;
+        colBoss.z = az0;
+        RagdollSystem.stop?.(colBoss.m);
+        colBoss.m.scale.setScalar(4 * PERSON_SCALE);
+        colBoss.m.position.set(ax0, 0, az0);
+        colBoss.m.rotation.set(0, Math.PI, 0);
+      }
+      _say('👽 ¡Peleá contra el Alien Colosal en el Coliseo!');
+    };
+
     /* Objeto 3D de la llave dorada que suelta al morir */
     const kg = new THREE.Group();
     const kGold = markShared(new THREE.MeshBasicMaterial({ color: 0xffd54f }));
@@ -4327,6 +4567,49 @@ export function updateEntities(dt) {
     const g = onSlab(n.x, n.z);
     const dxN = n.x - P.x, dzN = n.z - P.z;
     const dSq = dxN * dxN + dzN * dzN;
+    if (n._colosseumBoss) {
+      const inCol = G.inside === 7;
+      if (!inCol || n.dead) {
+        n.m.visible = false;
+        if (n.lb) n.lb.visible = false;
+        continue;
+      }
+      n.m.visible = true;
+      n.m.rotation.x = 0;
+      n.atkCd = Math.max(0, (n.atkCd || 0) - dt);
+      if (n.punchT > 0) n.punchT = Math.max(0, n.punchT - dt);
+      const dp = Math.sqrt(dSq);
+      const ang = Math.atan2(P.x - n.x, P.z - n.z);
+      n.m.rotation.y = ang;
+      let mv = false;
+      if (dp > 4.2) {
+        n.x = cl(n.x + Math.sin(ang) * 3.8 * dt, 2772, 2828);
+        n.z = cl(n.z + Math.cos(ang) * 3.8 * dt, 1972, 2028);
+        hit(n, 1.2);
+        mv = true;
+      } else if (n.atkCd <= 0 && !P.veh) {
+        n.atkCd = 1.35;
+        n.punchT = 0.5;
+        n.punchSide = n.punchSide ? 0 : 1;
+        dmg(18);
+        ragdollPlayer(Math.sin(ang) * 12, 3.6, Math.cos(ang) * 12, 'chest', 1.45);
+        _snd('punch');
+      }
+      n.m.position.set(n.x, 0, n.z);
+      if (n.lb) {
+        n.lb.visible = true;
+        n.lb.position.set(n.x, 8.6 * PERSON_SCALE, n.z);
+      }
+      if (n.punchT > 0) {
+        animateHumanoid(n.m, 'punch', { t: 1 - n.punchT / 0.5, side: n.punchSide }, dt);
+      } else if (mv) {
+        n.ph += dt * 4.5;
+        animateHumanoid(n.m, 'walk', { ph: n.ph, speed: 3.8 }, dt);
+      } else {
+        animateHumanoid(n.m, 'idle', {}, dt);
+      }
+      continue;
+    }
     const nVis = (n.arr > 0 || (n._mansionBoss && n.dead && GameState.mansion.hasDoorKey))
       ? false
       : (dSq < maxNpcD2 && (dSq < 400 || FrustumCull.intersects(n.x, g + 1.0, n.z, 1.4)));
@@ -4618,8 +4901,8 @@ export function updateEntities(dt) {
       if (!w.m.visible) continue;
       const dxB = w.x - P.x, dzB = w.z - P.z;
       if (dxB * dxB + dzB * dzB > maxBlobD2) continue;
-      const sx = w.type === 'truck' ? 3.2 : w.type === 'yukon' ? 2.8 : (w.type === 'electric' || w.type === 'lambo') ? 2.6 : w.type === 'moto' ? 1.0 : 2.4;
-      const sz = w.type === 'truck' ? 8.0 : w.type === 'yukon' ? 5.6 : (w.type === 'electric' || w.type === 'lambo') ? 4.8 : w.type === 'moto' ? 2.1 : 4.6;
+      const sx = w.type === 'truck' ? 2.6 : w.type === 'yukon' ? 2.8 : (w.type === 'electric' || w.type === 'lambo') ? 2.6 : w.type === 'moto' ? 1.0 : 2.4;
+      const sz = w.type === 'truck' ? 5.6 : w.type === 'yukon' ? 5.6 : (w.type === 'electric' || w.type === 'lambo') ? 4.8 : w.type === 'moto' ? 2.1 : 4.6;
       BlobShadows.add(w.x, w._vy != null ? w._vy : onSlab(w.x, w.z), w.z, sx, sz, w.a);
     }
     for (let i = 0; i < world.cops.length; i++) {

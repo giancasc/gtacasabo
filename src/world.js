@@ -244,15 +244,16 @@ export function inn(d) {
     iL.visible = true;
     GraphicsController.syncSunShadowActive(false);
     const r = world.R_[d.i];
-    iL.position.set(r.x, d.i === 6 ? 7.5 : 3, 2000);
-    iL.distance = d.i === 4 ? 85 : d.i === 6 ? 95 : 40;
-    iL.intensity = d.i === 4 ? 0.75 : d.i === 6 ? 0.85 : 1.1;
+    iL.position.set(r.x, d.i === 7 ? 14 : d.i === 6 ? 7.5 : 3, 2000);
+    iL.distance = d.i === 7 ? 120 : d.i === 4 ? 85 : d.i === 6 ? 95 : 40;
+    iL.intensity = d.i === 7 ? 1.25 : d.i === 4 ? 0.75 : d.i === 6 ? 0.85 : 1.1;
     P.x = r.x;
     P.z = 2000 - r.d / 2 + 3.6;
     P.a = 0;
     input.camYaw = 0;
     P.y = 0;
     P.vy = 0;
+    if (d.i === 7) GameState.hooks?.onEnterColosseum?.();
     _say(d.n);
   });
 }
@@ -1040,10 +1041,24 @@ export function initWorld(deps) {
     shops.push({ x, z: z - 7, t: 'lele' });
   };
   const kiosk = (x, z) => {
-    B(4, 3, 4, pick([0xff7043, 0x26a69a, 0x42a5f5, 0xffca28]), x, 0.2, z, true);
-    B(1.8, 0.25, 4.8, 0xe53935, x + 2.9, 2.5, z, false);
-    label('KIOSCO', x + 2, 5.4, z, 0.5);
-    B(0.9, 1.1, 3.4, 0x5d4037, x + 3.6, 0.2, z, true);
+    const wallCol = pick([0xff7043, 0x26a69a, 0x42a5f5, 0xffca28]);
+    /* Base, estructura principal más grande y cornisa de techo */
+    B(6.8, 0.18, 7.2, 0xb0bec5, x + 0.3, 0.2, z, false);
+    B(6, 3.6, 6.4, wallCol, x, 0.2, z, true);
+    B(6.4, 0.38, 6.8, 0x263238, x, 3.75, z, false);
+    /* Ventana iluminada frontal + marco */
+    B(0.18, 1.5, 4.6, 0x263238, x + 3.02, 1.35, z, false);
+    B(0.12, 1.25, 4.2, 0xffe082, x + 3.06, 1.45, z, false);
+    /* Toldo rayado rojo y blanco */
+    for (let s = -2; s <= 2; s++) {
+      B(2.1, 0.22, 1.15, (s & 1) ? 0xffffff : 0xe53935, x + 4.0, 2.85, z + s * 1.15, false);
+    }
+    label('KIOSCO', x + 2.4, 6.0, z, 0.62);
+    /* Mostrador amplio y heladera de bebidas */
+    B(1.0, 1.15, 5.0, 0x5d4037, x + 3.85, 0.2, z, true);
+    B(1.08, 0.14, 5.1, 0xd7ccc8, x + 3.85, 1.32, z, false);
+    B(0.95, 2.0, 1.0, 0x1e88e5, x + 3.45, 0.2, z - 2.95, true);
+    B(0.1, 1.45, 0.78, 0xb3e5fc, x + 3.94, 0.55, z - 2.95, false);
     const k = _personFn(0xffffff, 0x37474f, 0xf1c27d, WORLD_ROOT);
     const a = new THREE.Group();
     const ar = new THREE.Mesh(UNIT_BOX, M(0xffffff));
@@ -1053,13 +1068,13 @@ export function initWorld(deps) {
     a.add(ar);
     k.add(a);
     k.arm = a;
-    k.position.set(x + 2.6, 0.2, z);
+    k.position.set(x + 3.1, 0.2, z);
     k.rotation.y = Math.PI / 2;
     k.visible = false;
     k.scale.setScalar(0.01);
     shops.push({
-      x: x + 4.5, z, t: 'kiosk', npc: k, items: ['alf', 'mate', 'gas', 'bot', 'bate', 'chal'],
-      cam: [x + 8, 1.7, z + 3], look: [x + 2.6, 1.5 * PERSON_SCALE, z],
+      x: x + 5.1, z, t: 'kiosk', npc: k, items: ['alf', 'mate', 'gas', 'bot', 'bate', 'chal'],
+      cam: [x + 9.2, 1.9, z + 3.4], look: [x + 3.0, 1.5 * PERSON_SCALE, z],
       hi: ['¡Buenas, vecino! Bienvenido al kiosco. ¿Qué te sirvo hoy?', '¡Epa, pasá! Tengo de todo, mirá lo que hay.']
     });
   };
@@ -1140,6 +1155,9 @@ export function initWorld(deps) {
     }
     B(18, 9, 18, 0x978f7c, 146, 0.2, 146, true);
     B(19, 1, 19, 0x6f6858, 146, 9.2, 146, false);
+    B(3.2, 4.4, 0.3, 0x4e342e, 146, 0.2, 136.9, false);
+    label('COLISEO', 146, 5.4, 136.4, 0.5);
+    DOORS.push({ x: 146, z: 135.2, i: 7, n: 'COLISEO DE LA FORTALEZA', p: 0, outZ: 134.8, outA: Math.PI });
     cyl(0.15, 10, 0xdddddd, 146, 10.2, 146, false);
     B(2.6, 1.5, 0.1, 0x6ab7ff, 147.4, 18, 146, false);
     for (let i = 0; i < 14; i++) {
@@ -1840,6 +1858,7 @@ export function initWorld(deps) {
           house(x, z, 10, 9, 0, s);
         }
         const x = cx + s * 11.5;
+        if (i === 2 && j === 6 && s === 1) continue;
         if (s === 1 && kb.has(i + ',' + j)) kiosk(x, cz);
         else if (Math.random() < 0.1) tree(x, cz);
         else house(x, cz, 9, 12, 1, s);
@@ -2046,6 +2065,58 @@ export function initWorld(deps) {
       tl.visible = false;
       INTERIORS_ROOT.add(tl);
       worldRefs.stadiumLights.push(tl);
+    }
+
+    /* ===== COLISEO DE LA FORTALEZA — INTERIOR TIPO TARDIS (72m x 72m, room 7) ===== */
+    {
+      const fx = 2800, fz = 2000, fw = 72, fd = 72;
+      R_[7] = { x: fx, d: fd, w: fw };
+      const addCol = (w, h, d, col, x, y, z, solid = false) => {
+        const m = new THREE.Mesh(UNIT_BOX, M(col));
+        m.scale.set(w, h, d);
+        m.position.set(x, y + h / 2, z);
+        INTERIORS_ROOT.add(m);
+        if (solid) colliders.push([x - w / 2, z - d / 2, x + w / 2, z + d / 2]);
+        return m;
+      };
+      /* Suelo de arena y círculo central de combate */
+      addCol(fw, 0.25, fd, 0x7d7463, fx, -0.25, fz, false);
+      addCol(54, 0.26, 54, 0xd7b889, fx, -0.22, fz, false);
+      const colCylGeo = markShared(new THREE.CylinderGeometry(1, 1, 1, 16));
+      const ring = new THREE.Mesh(colCylGeo, M(0xc49e6c));
+      ring.scale.set(16, 0.08, 16);
+      ring.position.set(fx, 0.01, fz);
+      INTERIORS_ROOT.add(ring);
+
+      /* Muros exteriores y gradas escalonadas del Coliseo */
+      addCol(fw, 14, 0.8, 0x8a8374, fx, 0, fz + fd / 2, true);
+      addCol(fw, 14, 0.8, 0x8a8374, fx, 0, fz - fd / 2, true);
+      addCol(0.8, 14, fd, 0x8a8374, fx - fw / 2, 0, fz, true);
+      addCol(0.8, 14, fd, 0x8a8374, fx + fw / 2, 0, fz, true);
+
+      for (let t = 0; t < 3; t++) {
+        const th = 1.4 * (t + 1);
+        const off = 28 + t * 2.2;
+        addCol(58 + t * 4, th, 2.2, 0x978f7c, fx, 0, fz + off, true);
+        addCol(2.2, th, 58 + t * 4, 0x978f7c, fx - off, 0, fz, true);
+        addCol(2.2, th, 58 + t * 4, 0x978f7c, fx + off, 0, fz, true);
+      }
+
+      /* Columnas de piedra alrededor de la arena */
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        const px = fx + Math.cos(a) * 26;
+        const pz = fz + Math.sin(a) * 26;
+        const p = new THREE.Mesh(colCylGeo, M(0xa19986));
+        p.scale.set(0.85, 11, 0.85);
+        p.position.set(px, 5.5, pz);
+        INTERIORS_ROOT.add(p);
+        colliders.push([px - 0.85, pz - 0.85, px + 0.85, pz + 0.85]);
+      }
+
+      /* Puerta de salida */
+      addCol(2.8, 3.8, 0.25, 0x4e342e, fx, 0, fz - fd / 2 + 0.5, false);
+      label('SALIDA', fx, 4.3, fz - fd / 2 + 0.9, 0.4);
     }
 
     /* ===== MANSIÓN PRIVADA — INTERIOR PALACIEGO TIPO TARDIS (64m x 52m x 9m, room 6) ===== */

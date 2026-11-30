@@ -6,7 +6,7 @@ import {
   Cam, WORLD_ROOT, W2, M, UNIT_BOX, UNIT_CYL, UNIT_SPH, UNIT_BAG, disposeObj, FrustumCull
 } from './graphics.js';
 import { spot, nearP, label, onSlab } from './world.js';
-import { person, setF, bx, attachAuto, animateHumanoid } from './entities.js';
+import { person, setF, bx, attachAuto, animateHumanoid, moto } from './entities.js';
 
 /* Inicialización defensiva del contrato compartido */
 GameState.hooks = GameState.hooks || {};
@@ -182,6 +182,40 @@ function spawnMissionEntities(cur) {
     if (cur.tk && cur.tk.m) cur.tk.m.visible = false;
     if (cur.tk && cur.tk.lb) cur.tk.lb.visible = false;
     cur.runner = mkAbuelaRunner(d.x, d.z, s.x, s.z);
+  } else if (d.id === 'moto_race') {
+    const s = d.s[0];
+    if (cur.tk && cur.tk.m) cur.tk.m.visible = false;
+    if (cur.tk && cur.tk.lb) cur.tk.lb.visible = false;
+    const ducatiM = moto('ducati');
+    const dx = -74, dz = 118.5;
+    ducatiM.position.set(dx, onSlab(dx, dz), dz);
+    ducatiM.rotation.set(0, Math.PI / 2, 0);
+    WORLD_ROOT.add(ducatiM);
+    const ducatiVeh = { m: ducatiM, x: dx, z: dz, a: Math.PI / 2, v: 0, vx: 0, vz: 0, roll: 0, pitch: 0, type: 'moto', r: 1, raceLock: true };
+    GameState.world.vehs.push(ducatiVeh);
+    cur.raceVehs = [ducatiVeh];
+
+    GameState.P.enteringVeh = null;
+    GameState.P.exitingVeh = null;
+    GameState.P.veh = ducatiVeh;
+    GameState.P.x = dx;
+    GameState.P.z = dz;
+    GameState.P.a = Math.PI / 2;
+
+    const dynaM = moto('dynavolt');
+    const rx = -74, rz = 121.5;
+    dynaM.position.set(rx, onSlab(rx, rz), rz);
+    dynaM.rotation.set(0, Math.PI / 2, 0);
+    WORLD_ROOT.add(dynaM);
+    const rival = person(0xd32f2f, 0x111111, 0xf1c27d, WORLD_ROOT);
+    const helmet = new THREE.Mesh(UNIT_SPH, M(0x111111));
+    helmet.scale.setScalar(0.24);
+    attachAuto(rival, helmet, 0, 1.88, 0);
+    setF(rival, 1);
+    rival.position.set(rx, onSlab(rx, rz) + 0.55, rz);
+    rival.rotation.set(0, Math.PI / 2, 0);
+    cur.runner = { m: rival, bike: dynaM, x: rx, z: rz, tx: s.x, tz: s.z, speed: 19.5, done: false };
+    cur.raceState = { phase: 'rollout', t: 0, dur: 2.2, cd: 3, lastCd: 4, ducati: ducatiVeh };
   }
 }
 
@@ -202,7 +236,21 @@ export function cleanCur() {
   }
   if (cur.runner) {
     disposeObj(cur.runner.m);
+    if (cur.runner.bike) disposeObj(cur.runner.bike);
     cur.runner = null;
+  }
+  if (cur.raceVehs) {
+    for (let i = 0; i < cur.raceVehs.length; i++) {
+      const rv = cur.raceVehs[i];
+      if (GameState.P.veh === rv) {
+        GameState.P.veh = null;
+        if (runtime.pm) runtime.pm.visible = !GameState.input.fp;
+      }
+      const idx = world.vehs.indexOf(rv);
+      if (idx >= 0) world.vehs.splice(idx, 1);
+      disposeObj(rv.m);
+    }
+    cur.raceVehs = null;
   }
   if (cur.tk && cur.tk.m) cur.tk.m.visible = true;
   if (cur.tk && cur.tk.lb) cur.tk.lb.visible = true;
@@ -540,6 +588,7 @@ export function initMissions(deps) {
     { id: 'hincha', who: 'Hincha Loco', x: 96, z: -24, col: [0x1565c0, 0xffffff, 0xc68642], md: 3, acc: [new THREE.BoxGeometry(0.5, 0.12, 0.34), 0xe53935, 0, 1.5, 0.12], r: 850, n: 'Taxi al Estadio', d: '¡¡Hoy juega Nacional!! Llevame al estadio YA, en tu vehículo.', s: [{ k: 'pick', x: 96, z: -24, r: 6, txt: 'Acercate al Hincha en un vehículo' }, go(EST, 14, 'Llevá al Hincha al Estadio', 1)] },
     { id: 'tito', who: 'Tito el Paranoico', x: -96, z: 72, col: [0x43a047, 0x333333, 0xffdbac], md: 5, acc: [new THREE.ConeGeometry(0.2, 0.5, 8), 0xcfd8dc, 0, 2.18, 0], r: 1000, n: 'Luces en el cielo', d: 'Los marcianos me hablan por la antena. Andá a ver las 3 luces: Balcón, Liceo y Fortaleza.', s: [go(findLM('balc'), 16, 'Luz 1/3: Balcón del Cerro'), go(findLM('liceo'), 18, 'Luz 2/3: Liceo'), go(findLM('fort'), 18, 'Luz 3/3: Fortaleza'), { k: 'go', x: -96, z: 72, r: 4, txt: 'Contale a Tito lo que viste' }] },
     { id: 'abuela', who: 'Abuela Rita', x: 48, z: -120, col: [0xff7043, 0x1a237e, 0xf1c27d], md: 1, acc: [new THREE.BoxGeometry(0.5, 0.07, 0.5), 0xffeb3b, 0, 1.95, 0], r: 550, time: 22, n: 'La abuela corredora', d: '¡A ver si me alcanzás, pibe! Corré hasta la esquina en 22 segundos.', s: [go({ x: 48, z: -24 }, 6, '¡Corré hasta la esquina!')] },
+    { id: 'moto_race', who: 'El Piloto', x: -72, z: 120, ry: Math.PI / 2, col: [0xd32f2f, 0x111111, 0xf1c27d], md: 4, acc: [new THREE.SphereGeometry(0.22, 10, 8), 0x111111, 0, 1.92, 0], r: 1800, time: 45, n: 'Carrera de motos', d: '¿Te animás a correrme una picada? Las motos están escondidas acá entre las casas. ¡Salgamos a la calle!', s: [go({ x: -48, z: -120 }, 10, '¡Llegá a la meta antes que el rival!', 1)] },
     { id: 'ham', who: 'El Hambriento', x: -144, z: 24, col: [0xd32f2f, 0xfdd835, 0x8d5524], md: 2, acc: [new THREE.CylinderGeometry(0.18, 0.18, 0.3, 10), 0xfdd835, 0, 2.05, 0], r: 1500, n: 'Hambre canina', d: 'Tengo un hambre... Traeme 2 pizzas de Lele y te pago el doble.', s: [{ k: 'give', x: -144, z: 24, r: 4, txt: 'Llevale 2 pizzas (Lele) al Hambriento' }] }
   ];
 
@@ -668,24 +717,91 @@ export function updateMissions(dt) {
         }
       }
     }
-    if (cur.runner && !cur.runner.done) {
+    const rs = cur.raceState;
+    if (rs && rs.phase === 'rollout') {
+      rs.t += dt;
+      const u = cl(rs.t / rs.dur, 0, 1);
+      const k = u * u * (3 - 2 * u);
+      const dv = rs.ducati;
+      const r = cur.runner;
+      /* Tramo 1: salir hacia la calle (+X); Tramo 2: girar al norte (-Z) y alinearse */
+      const turnU = cl((u - 0.65) / 0.35, 0, 1);
+      const turnK = turnU * turnU * (3 - 2 * turnU);
+      const ang = Math.PI / 2 + (Math.PI / 2) * turnK;
+      dv.x = -74 + (-49.8 - -74) * k;
+      dv.z = 118.5 + (120 - 118.5) * k;
+      dv.a = ang;
+      dv.m.position.set(dv.x, onSlab(dv.x, dv.z), dv.z);
+      dv.m.rotation.set(0, ang, 0);
+      P.x = dv.x; P.z = dv.z; P.a = ang;
+      if (GameState.runtime.pm) {
+        GameState.runtime.pm.position.set(dv.x, onSlab(dv.x, dv.z), dv.z);
+        GameState.runtime.pm.rotation.set(0, ang, 0);
+      }
+      GameState.input.camYaw += Math.atan2(Math.sin(ang - GameState.input.camYaw), Math.cos(ang - GameState.input.camYaw)) * (1 - Math.exp(-5 * dt));
+
+      if (r && r.bike) {
+        r.x = -74 + (-46.2 - -74) * k;
+        r.z = 121.5 + (120 - 121.5) * k;
+        const ry = onSlab(r.x, r.z);
+        r.bike.position.set(r.x, ry, r.z);
+        r.bike.rotation.set(0, ang, 0);
+        r.m.position.set(r.x, ry + 0.55, r.z);
+        r.m.rotation.set(0, ang, 0);
+        animateHumanoid(r.m, 'sit_moto', { steer: 0 }, dt);
+      }
+      if (u >= 1) {
+        rs.phase = 'countdown';
+        rs.cd = 3;
+        rs.lastCd = 4;
+      }
+    } else if (rs && rs.phase === 'countdown') {
+      rs.cd -= dt;
+      const ceil = Math.max(0, Math.ceil(rs.cd));
+      if (ceil > 0 && ceil < rs.lastCd) {
+        rs.lastCd = ceil;
+        _say('🏁 ' + ceil + '...');
+        _snd('click');
+      }
+      if (cur.runner && cur.runner.bike) {
+        animateHumanoid(cur.runner.m, 'sit_moto', { steer: 0 }, dt);
+      }
+      if (rs.cd <= 0) {
+        rs.phase = 'race';
+        rs.ducati.raceLock = false;
+        _say('🏁 ¡YA! ¡Corré hasta la meta!');
+        _snd('click');
+      }
+    } else if (cur.runner && !cur.runner.done) {
       const r = cur.runner;
       const dx = r.tx - r.x, dz = r.tz - r.z, d = Math.hypot(dx, dz);
-      if (d > 1.2) {
+      if (d > (r.bike ? 8 : 1.2)) {
         r.x += (dx / d) * r.speed * dt;
         r.z += (dz / d) * r.speed * dt;
-        r.ph += dt * 11;
-        r.m.position.set(r.x, onSlab(r.x, r.z), r.z);
-        r.m.rotation.y = Math.atan2(dx, dz);
-        animateHumanoid(r.m, 'run', { ph: r.ph, speed: r.speed }, dt);
+        const ang = Math.atan2(dx, dz);
+        const ry = onSlab(r.x, r.z);
+        if (r.bike) {
+          r.bike.position.set(r.x, ry, r.z);
+          r.bike.rotation.set(0, ang, 0);
+          r.m.position.set(r.x, ry + 0.55, r.z);
+          r.m.rotation.set(0, ang, 0);
+          animateHumanoid(r.m, 'sit_moto', { steer: 0 }, dt);
+        } else {
+          r.ph += dt * 11;
+          r.m.position.set(r.x, ry, r.z);
+          r.m.rotation.y = ang;
+          animateHumanoid(r.m, 'run', { ph: r.ph, speed: r.speed }, dt);
+        }
       } else {
         r.done = true;
-        animateHumanoid(r.m, 'idle', {}, dt);
+        if (r.bike) endMission(false, 'el rival llegó primero');
+        else animateHumanoid(r.m, 'idle', {}, dt);
       }
     }
 
     const d = cur.d, s = d.s[cur.i];
-    if (d.time) {
+    const raceActive = !cur.raceState || cur.raceState.phase === 'race';
+    if (d.time && raceActive) {
       cur.t -= dt;
       if (cur.t <= 0) { endMission(false, 'se acabó el tiempo'); }
     }
@@ -740,7 +856,12 @@ export function updateMissions(dt) {
         }
         missionHudState.active = true;
         missionHudState.title = d.n;
-        missionHudState.stepText = d.s[Math.min(cur.i, d.s.length - 1)].txt;
+        const rs = cur.raceState;
+        missionHudState.stepText = rs && rs.phase === 'rollout'
+          ? 'Saliendo a la calle...'
+          : rs && rs.phase === 'countdown'
+            ? 'Preparate: ' + Math.max(1, Math.ceil(rs.cd)) + '...'
+            : d.s[Math.min(cur.i, d.s.length - 1)].txt;
         missionHudState.distText = (p ? ((Math.hypot(P.x - p.x, P.z - p.z) | 0) + ' m') : '') + (d.time ? ' · ⏱ ' + (cur.t | 0) + 's' : '');
       }
     }
@@ -790,9 +911,8 @@ export function updateMissions(dt) {
   if (!WP) {
     missionHudState.wpVisible = false;
   } else {
-    const vis = G.inside < 0;
-    if (rib) rib.visible = vis;
-    if (bm_) bm_.visible = vis;
+    if (rib) rib.visible = false;
+    if (bm_) bm_.visible = false;
     const d = Math.hypot(WP.x - P.x, WP.z - P.z);
     if (d < 6) {
       setWP(null);
@@ -800,9 +920,7 @@ export function updateMissions(dt) {
     } else {
       rtT -= dt;
       if (rtT <= 0) { rtT = 0.8; routeUpd(false); }
-      if (rib) rib.material.opacity = 0.6 + 0.25 * Math.sin(time.last / 260);
-      if (bm_) bm_.position.set(WP.x, 30, WP.z);
-      missionHudState.wpVisible = vis;
+      missionHudState.wpVisible = G.inside < 0;
       missionHudState.wpText = '📍 Destino · ' + (d | 0) + ' m';
     }
   }

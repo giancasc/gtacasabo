@@ -34,6 +34,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font:600 14px var
 #reticle i:nth-child(3){top:50%;left:0;width:5px;height:1.5px;transform:translateY(-50%)}
 #reticle i:nth-child(4){top:50%;right:0;width:5px;height:1.5px;transform:translateY(-50%)}
 #reticle span{position:absolute;left:50%;top:50%;width:4px;height:4px;border-radius:50%;background:#fff;transform:translate(-50%,-50%);box-shadow:0 0 3px #000}
+#reticle.dot-only i{display:none}
+#reticle.dot-only span{width:5px;height:5px;background:#fff;box-shadow:0 0 3px rgba(0,0,0,.95),0 0 1px #000}
 #reticle.lock{width:20px;height:20px}
 #reticle.lock i{background:var(--gta-red);box-shadow:0 0 5px var(--gta-red)}
 #reticle.lock span{background:var(--gta-red);width:5px;height:5px}
@@ -211,7 +213,11 @@ body.is-desktop #inv .inv-key{display:inline-block}
 #wpt{display:none;background:var(--gta-bg);border:1px solid rgba(255,45,149,.6);border-radius:3px;padding:3px 11px;font-size:12px;font-weight:700;box-shadow:0 2px 8px rgba(0,0,0,.6)}
 
 /* ===== Velocímetro vehicular (esquina inferior derecha estilo GTA 5) ===== */
-#spd{position:fixed;right:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 206px);z-index:10;display:none;align-items:baseline;gap:5px;background:var(--gta-bg);border:1px solid var(--gta-border);border-right:3px solid var(--gta-green);border-radius:3px;padding:6px 12px;box-shadow:0 3px 12px rgba(0,0,0,.65);pointer-events:none}
+#spd{position:fixed;right:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 206px);z-index:10;display:none;flex-direction:column;align-items:flex-end;gap:1px;background:var(--gta-bg);border:1px solid var(--gta-border);border-right:3px solid var(--gta-green);border-radius:3px;padding:6px 12px;box-shadow:0 3px 12px rgba(0,0,0,.65);pointer-events:none}
+#spd-row{display:flex;align-items:baseline;gap:5px}
+#gear{font:800 34px var(--ui-font);line-height:1;letter-spacing:.6px;color:var(--gta-gold);text-shadow:0 1px 3px #000}
+#gear.od{color:#45e5ff}
+#gear.ready{color:#fff;animation:bl .6s infinite}
 #spd strong{font-family:var(--gta-font);font-size:30px;line-height:.95;font-weight:normal;color:#fff;min-width:34px;text-align:right;-webkit-text-stroke:1px #000;paint-order:stroke fill}
 #spd small{font:700 11px var(--ui-font);color:var(--gta-green);text-transform:uppercase;letter-spacing:.6px}
 body.is-desktop #spd{bottom:44px}
@@ -440,7 +446,7 @@ body.perf-mode *{box-shadow:none!important}
   </div>
 </div>
 
-<div id="spd"><strong id="spd-v">0</strong><small>km/h</small></div>
+<div id="spd"><div id="gear">N</div><div id="spd-row"><strong id="spd-v">0</strong><small>km/h</small></div></div>
 <div id="fx"></div>
 <div id="dmg-fx"></div>
 <div id="lt"></div>

@@ -1820,8 +1820,12 @@ export function animateHumanoid(g, mode, params, dt = 0.016) {
       a.lt = rnd(1.5, 4);
       a.ly = pick([-0.75, -0.4, 0, 0.4, 0.75]);
       if (Math.random() < 0.35) { a.ar = 1.4; a.ai = Math.random() < 0.5 ? 0 : 1; }
+      else if (!g.sm && !p.lockArmR && Math.random() < 0.28) { a.comb = 1.9; }
     }
     a.ar = Math.max(0, a.ar - dt);
+    a.comb = Math.max(0, (a.comb || 0) - dt);
+    const combP = a.comb > 0 ? 1 - a.comb / 1.9 : 0;
+    const combW = a.comb > 0 ? Math.sin(Math.PI * combP) : 0;
     const br = Math.sin(a.t * 2.2);
 
     lerpR(b.hips, 0, 0, 0);
@@ -1829,7 +1833,7 @@ export function animateHumanoid(g, mode, params, dt = 0.016) {
     lerpR(b.chest, -br * 0.02, 0, 0);
     b.chest.scale.set(1 + br * 0.02, 1 + br * 0.015, 1 + br * 0.025);
     lerpR(b.neck, Math.sin(a.t * 0.9) * 0.04, a.ly * 0.35, 0, 1 - Math.exp(-3 * dt));
-    lerpR(b.head, Math.sin(a.t * 0.9) * 0.03, a.ly * 0.65, 0, 1 - Math.exp(-3 * dt));
+    lerpR(b.head, Math.sin(a.t * 0.9) * 0.03 - combW * 0.16, a.ly * 0.65 * (1 - combW * 0.7), 0, 1 - Math.exp(-3 * dt));
 
     lerpR(b.thighL, -0.04, 0, -0.035);
     lerpR(b.thighR, 0.02, 0, 0.035);
@@ -1843,6 +1847,12 @@ export function animateHumanoid(g, mode, params, dt = 0.016) {
         if ((i === 0 && p.lockArmL) || (i === 1 && p.lockArmR)) continue;
         const ua = i === 0 ? b.upperArmL : b.upperArmR;
         const la = i === 0 ? b.lowerArmL : b.lowerArmR;
+        if (i === 1 && combW > 0.01) {
+          const sweep = Math.sin(combP * Math.PI * 2) * 0.22;
+          lerpR(ua, -2.55 * combW + sweep * 0.4, 0, -0.785 * combW);
+          lerpR(la, -0.26 - 1.45 * combW - sweep, 0, 0);
+          continue;
+        }
         let lift = a.ar > 0 && i === a.ai ? Math.sin(Math.PI * (1 - a.ar / 1.4)) : 0;
         if (g.sm && i === 1) {
           const u = (a.t % 4) / 4;

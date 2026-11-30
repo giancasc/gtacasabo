@@ -206,6 +206,7 @@ export const GameState = {
     lx: 0,
     run: 0,
     camYaw: 0,
+    camPitch: 0,
     firing: 0,
     handbrake: 0,
     wheelie: 0,
@@ -523,6 +524,7 @@ export function newGame() {
   time.dayN = 0;
   time.pT = 9;
   input.camYaw = 0;
+  input.camPitch = 0;
 }
 
 export function applySave(s, onSlabFn, validWeatherMap) {
@@ -540,6 +542,7 @@ export function applySave(s, onSlabFn, validWeatherMap) {
     ragdollT: 0, ragdollImmunity: 0
   });
   input.camYaw = P.a;
+  input.camPitch = 0;
   for (const k in P.inv) P.inv[k] = 0;
   Object.assign(P.inv, s.inv || {});
   G.own = Object.assign({}, s.own || {});

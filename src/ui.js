@@ -531,8 +531,29 @@ export function dlg(html, buttons) {
   d.style.display = 'block';
 }
 
+/* ---------- Pointer Lock (Desktop) ---------- */
+function canLockPointer() {
+  const { G, SH, runtime } = GameState;
+  return !isTouchUIActive() && G.started && !G.paused && !G.busy && !SH.open && !runtime.mOpen && !runtime.phO && !runtime.SC;
+}
+
+function lockPointer() {
+  if (!canLockPointer() || !D.c || document.pointerLockElement === D.c) return;
+  try {
+    const p = D.c.requestPointerLock?.();
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+  } catch (_) {}
+}
+
+function unlockPointer() {
+  if (document.pointerLockElement) {
+    try { document.exitPointerLock?.(); } catch (_) {}
+  }
+}
+
 /* ---------- Inputs ---------- */
 export function clearInputs() {
+  unlockPointer();
   const inp = GameState.input;
   for (const k in inp.keys) inp.keys[k] = 0;
   inp.run = 0;
@@ -925,6 +946,7 @@ export function phToggle(o) {
   GameState.runtime.phO = o ? 1 : 0;
   D.ph.style.display = o ? 'block' : 'none';
   if (o) {
+    unlockPointer();
     phv = 'home';
     unr = 0;
     D.nt.style.display = 'none';
@@ -1383,6 +1405,7 @@ export function start() {
   pH = P.hp;
   time.last = performance.now();
   GraphicsController.markDirty();
+  lockPointer();
   say('¡Bienvenido a Casabó!');
 }
 
@@ -1406,6 +1429,7 @@ export function resume() {
   G.pm = 0;
   time.last = performance.now();
   GraphicsController.markDirty();
+  lockPointer();
 }
 
 /* ---------- Minimapa HiDPI y Mapa HD ---------- */
@@ -1803,7 +1827,7 @@ export function initUI() {
     mapx: $('mapx'), mapLegend: $('map-legend'),
     job: $('job'), jobL1: $('job-l1'), jobL2: $('job-l2'), jobArw: $('job-arw'),
     sc: $('sc'), wpt: $('wpt'), fpsd: $('fpsd'),
-    spd: $('spd'), spdV: $('spd-v'), reticle: $('reticle'),
+    spd: $('spd'), spdV: $('spd-v'), gear: $('gear'), reticle: $('reticle'),
     cb: $('cb'), cloud: $('cloud'), cloudSpeaker: $('cloud-w'), cloudText: $('cloud-t'),
     cloudHint: $('cloud-u'), cloudActions: $('cloud-actions'), cloudOk: $('cloud-ok'), cloudNo: $('cloud-no'),
     misHud: $('mis-hud'), misTitle: $('mis-t'), misStep: $('mis-s'), misDist: $('mis-d'), arw: $('arw')
@@ -2020,8 +2044,16 @@ export function initUI() {
   D.js.onpointermove = e => { if (e.pointerId === input.jid) mvJoy(e); };
   D.js.onpointerup = D.js.onpointercancel = () => { input.jid = null; input.jx = 0; input.jy = 0; D.kn.style.transform = ''; };
 
-  /* Drag de cámara en canvas con setPointerCapture */
-  D.c.onpointerdown = e => { input.did = e.pointerId; input.lx = e.clientX; try { D.c.setPointerCapture(input.did); } catch (_) {} };
+  /* Cámara: Pointer Lock en desktop (sin mantener clic) + drag táctil en canvas */
+  D.c.onpointerdown = e => {
+    if (e.pointerType === 'mouse' && canLockPointer()) {
+      lockPointer();
+      return;
+    }
+    input.did = e.pointerId;
+    input.lx = e.clientX;
+    try { D.c.setPointerCapture(input.did); } catch (_) {}
+  };
   D.c.onpointermove = e => {
     if (e.pointerId === input.did) {
       input.camYaw -= (e.clientX - input.lx) * 0.006;
@@ -2030,6 +2062,17 @@ export function initUI() {
     }
   };
   D.c.onpointerup = D.c.onpointercancel = () => { input.did = null; };
+
+  document.addEventListener('mousemove', e => {
+    if (document.pointerLockElement !== D.c) return;
+    if (G.paused || G.busy || runtime.mOpen || SH.open || runtime.SC) return;
+    const dx = cl(e.movementX || 0, -120, 120);
+    const dy = cl(e.movementY || 0, -120, 120);
+    if (dx === 0 && dy === 0) return;
+    input.camYaw -= dx * 0.0028;
+    input.camPitch = cl((input.camPitch || 0) - dy * 0.0022, -0.55, 0.75);
+    input.dragCooldown = 1.5;
+  });
 
   /* Botones táctiles con modo vehículo (Freno de mano / Bocina) y fuego continuo */
   const bind = (el, f) => { if (el) el.onpointerdown = e => { e.preventDefault(); f(); }; };
@@ -2400,11 +2443,12 @@ export function updateUI(dt) {
     }
   }
 
-  /* Retícula central al equipar arma / fx.reticle */
-  const showReticle = (typeof fx.reticle === 'boolean' ? fx.reticle : !!P.cur)
-    && !P.veh && G.started && !G.paused && !G.busy && !SH.open && !runtime.mOpen;
-  setDisplay(D.reticle, showReticle ? 'block' : 'none');
-  setClass(D.reticle, 'lock', !!fx.reticleLock);
+  /* Retícula central: punto blanco siempre visible al jugar, cruz completa al equipar arma */
+  const playing = G.started && !G.paused && !G.busy && !SH.open && !runtime.mOpen && !runtime.SC;
+  const armedReticle = (typeof fx.reticle === 'boolean' ? fx.reticle : !!P.cur) && !P.veh;
+  setDisplay(D.reticle, playing ? 'block' : 'none');
+  setClass(D.reticle, 'dot-only', !armedReticle);
+  setClass(D.reticle, 'lock', armedReticle && !!fx.reticleLock);
 
   /* Botones contextuales + modo vehículo (freno mano, bocina, willy, velocímetro) */
   if (slowUiTick) {
@@ -2444,6 +2488,10 @@ export function updateUI(dt) {
     const kmh = Number.isFinite(fx.speedKmh) ? Math.round(Math.abs(fx.speedKmh)) : Math.round(Math.abs(P.veh.v || 0) * 3.6);
     setDisplay(D.spd, 'flex');
     setText(D.spdV, kmh);
+    const gearLabel = fx.gear || 'N';
+    setText(D.gear, fx.gearReady ? gearLabel + ' · ⇧' : gearLabel);
+    setClass(D.gear, 'od', gearLabel === '6ª');
+    setClass(D.gear, 'ready', !!fx.gearReady);
   } else {
     setDisplay(D.spd, 'none');
   }

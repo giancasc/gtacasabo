@@ -10,7 +10,7 @@ import {
   BlobShadows, disposeObj, markShared, FrustumCull, onGraphicsApply
 } from './graphics.js';
 import { onSlab, spot, label, out } from './world.js';
-import { hit, rayWall } from './physics.js';
+import { hit, rayWall, updateVehicleWheels } from './physics.js';
 import {
   createHumanoid, setShirtColor, resetShirtColor, setHumanoidSkin, attachToBone, attachAuto,
   resetHumanoidPose, animateHumanoid, disposeHumanoid, setF, bubble
@@ -66,28 +66,277 @@ export function bx(g, w, h, d, c, x, y, z, mt, cast = false) {
 }
 
 export function wheel(g, x, z, r = 0.4) {
-  const pivot = new THREE.Group();
-  pivot.position.set(x, r, z);
-  pivot.userData.radius = r;
+  const susp = new THREE.Group();
+  susp.position.set(x, r, z);
+  const isFront = z > 0.05;
+  susp.userData.wheelRig = true;
+  susp.userData.radius = r;
+  susp.userData.isFront = isFront;
+
+  const steer = new THREE.Group();
+  steer.name = '__wSteer';
+  susp.add(steer);
+
+  const spin = new THREE.Group();
+  spin.name = '__wSpin';
+  steer.add(spin);
 
   const tire = new THREE.Mesh(UNIT_CYL, M(0x161616));
   tire.scale.set(r, 0.3, r);
   tire.rotation.z = Math.PI / 2;
-  pivot.add(tire);
+  spin.add(tire);
 
   const rim = new THREE.Mesh(UNIT_CYL, M(0x9ea7ad));
   rim.scale.set(r * 0.54, 0.315, r * 0.54);
   rim.rotation.z = Math.PI / 2;
-  pivot.add(rim);
+  spin.add(rim);
 
   const spoke = new THREE.Mesh(UNIT_BOX, M(0xdce2e6));
   spoke.scale.set(0.325, r * 0.96, r * 0.16);
-  pivot.add(spoke);
+  spin.add(spoke);
 
-  g.add(pivot);
+  g.add(susp);
   if (!g.wheels) g.wheels = [];
-  g.wheels.push(pivot);
-  return pivot;
+  g.wheels.push({
+    susp,
+    steer,
+    spin,
+    radius: r,
+    isFront,
+    baseX: x,
+    baseY: r,
+    baseZ: z,
+    suspY: 0,
+    suspVel: 0,
+    spinAng: 0,
+    steerAng: 0
+  });
+  return susp;
+}
+
+/* ---------- Extracción y armado de pivotes de ruedas para modelos GLB ---------- */
+function collectWheelRigs(root) {
+  if (!root) return null;
+  const list = [];
+  root.traverse(o => {
+    if (o.userData && o.userData.wheelRig) {
+      const steer = o.getObjectByName('__wSteer') || o;
+      const spin = o.getObjectByName('__wSpin') || steer;
+      list.push({
+        susp: o,
+        steer,
+        spin,
+        radius: o.userData.radius || 0.4,
+        isFront: !!o.userData.isFront,
+        baseX: o.position.x,
+        baseY: o.position.y,
+        baseZ: o.position.z,
+        suspY: 0,
+        suspVel: 0,
+        spinAng: 0,
+        steerAng: 0
+      });
+    }
+  });
+  return list.length ? list : null;
+}
+
+function rigWheelObjects(w, entries) {
+  if (!w || !entries || !entries.length) return;
+  w.updateMatrixWorld(true);
+  const bb = new THREE.Box3();
+  const tmpBb = new THREE.Box3();
+  const center = new THREE.Vector3();
+  const size = new THREE.Vector3();
+
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    const spinObjs = (entry.spin || []).filter(Boolean);
+    const steerObjs = (entry.steer || []).filter(Boolean);
+    if (!spinObjs.length) continue;
+
+    bb.makeEmpty();
+    for (let j = 0; j < spinObjs.length; j++) {
+      tmpBb.setFromObject(spinObjs[j]);
+      bb.union(tmpBb);
+    }
+    if (bb.isEmpty()) continue;
+
+    bb.getCenter(center);
+    bb.getSize(size);
+    const radius = entry.radius || Math.max(0.16, Math.max(size.y, size.z) * 0.5);
+    const isFront = entry.isFront != null ? !!entry.isFront : (center.z > 0.05);
+
+    const susp = new THREE.Group();
+    susp.name = '__wSusp_' + i;
+    susp.position.copy(center);
+    susp.userData.wheelRig = true;
+    susp.userData.radius = radius;
+    susp.userData.isFront = isFront;
+
+    const steer = new THREE.Group();
+    steer.name = '__wSteer';
+    susp.add(steer);
+
+    const spin = new THREE.Group();
+    spin.name = '__wSpin';
+    steer.add(spin);
+
+    w.add(susp);
+    w.updateMatrixWorld(true);
+
+    for (let j = 0; j < spinObjs.length; j++) {
+      spin.attach(spinObjs[j]);
+    }
+    for (let j = 0; j < steerObjs.length; j++) {
+      steer.attach(steerObjs[j]);
+    }
+  }
+}
+
+function splitMeshByPredicate(mesh, w, classifyFn) {
+  if (!mesh || !mesh.isMesh || !mesh.geometry) return {};
+  w.updateMatrixWorld(true);
+  const geom = mesh.geometry;
+  const posAttr = geom.attributes.position;
+  if (!posAttr) return {};
+  const normAttr = geom.attributes.normal || null;
+  const uvAttr = geom.attributes.uv || null;
+  const colAttr = geom.attributes.color || null;
+  const idxAttr = geom.index;
+
+  const matW = mesh.matrixWorld;
+  const normMat = new THREE.Matrix3().getNormalMatrix(matW);
+  const v0 = new THREE.Vector3(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
+  const nTmp = new THREE.Vector3();
+  const buckets = new Map();
+
+  const triCount = idxAttr ? (idxAttr.count / 3) | 0 : (posAttr.count / 3) | 0;
+  for (let t = 0; t < triCount; t++) {
+    const i0 = idxAttr ? idxAttr.getX(t * 3) : t * 3;
+    const i1 = idxAttr ? idxAttr.getX(t * 3 + 1) : t * 3 + 1;
+    const i2 = idxAttr ? idxAttr.getX(t * 3 + 2) : t * 3 + 2;
+
+    v0.fromBufferAttribute(posAttr, i0).applyMatrix4(matW);
+    v1.fromBufferAttribute(posAttr, i1).applyMatrix4(matW);
+    v2.fromBufferAttribute(posAttr, i2).applyMatrix4(matW);
+
+    const cx = (v0.x + v1.x + v2.x) / 3;
+    const cy = (v0.y + v1.y + v2.y) / 3;
+    const cz = (v0.z + v1.z + v2.z) / 3;
+
+    const key = classifyFn(cx, cy, cz, v0, v1, v2);
+    if (!key) continue;
+
+    let b = buckets.get(key);
+    if (!b) {
+      b = { pos: [], norm: normAttr ? [] : null, uv: uvAttr ? [] : null, col: colAttr ? [] : null };
+      buckets.set(key, b);
+    }
+
+    b.pos.push(v0.x, v0.y, v0.z, v1.x, v1.y, v1.z, v2.x, v2.y, v2.z);
+    if (b.norm) {
+      for (const ii of [i0, i1, i2]) {
+        nTmp.fromBufferAttribute(normAttr, ii).applyMatrix3(normMat).normalize();
+        b.norm.push(nTmp.x, nTmp.y, nTmp.z);
+      }
+    }
+    if (b.uv) {
+      for (const ii of [i0, i1, i2]) b.uv.push(uvAttr.getX(ii), uvAttr.getY(ii));
+    }
+    if (b.col) {
+      for (const ii of [i0, i1, i2]) b.col.push(colAttr.getX(ii), colAttr.getY(ii), colAttr.getZ(ii));
+    }
+  }
+
+  const outMeshes = {};
+  buckets.forEach((b, key) => {
+    if (!b.pos.length) return;
+    const ng = new THREE.BufferGeometry();
+    ng.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
+    if (b.norm) ng.setAttribute('normal', new THREE.Float32BufferAttribute(b.norm, 3));
+    else ng.computeVertexNormals();
+    if (b.uv) ng.setAttribute('uv', new THREE.Float32BufferAttribute(b.uv, 2));
+    if (b.col) ng.setAttribute('color', new THREE.Float32BufferAttribute(b.col, 3));
+    markShared(ng);
+    const nm = new THREE.Mesh(ng, mesh.material);
+    nm.castShadow = mesh.castShadow;
+    nm.receiveShadow = mesh.receiveShadow;
+    nm.name = (mesh.name || 'part') + '_' + key;
+    w.add(nm);
+    outMeshes[key] = nm;
+  });
+
+  if (mesh.parent) mesh.parent.remove(mesh);
+  return outMeshes;
+}
+
+function rigMergedFourWheelGlb(w, radiusHint = 0.355) {
+  w.updateMatrixWorld(true);
+  const meshes = [];
+  w.traverse(o => { if (o.isMesh && o.geometry && o.geometry.attributes.position) meshes.push(o); });
+  if (!meshes.length) return;
+
+  /* Detectar centro Z y rango X de cada rueda a partir de los vértices en contacto con el piso (y < 0.08) */
+  const quads = {
+    FL: { sumZ: 0, cnt: 0, minX: Infinity, maxX: -Infinity },
+    FR: { sumZ: 0, cnt: 0, minX: Infinity, maxX: -Infinity },
+    RL: { sumZ: 0, cnt: 0, minX: Infinity, maxX: -Infinity },
+    RR: { sumZ: 0, cnt: 0, minX: Infinity, maxX: -Infinity }
+  };
+  const v = new THREE.Vector3();
+  for (let m = 0; m < meshes.length; m++) {
+    const mesh = meshes[m];
+    const pos = mesh.geometry.attributes.position;
+    const matW = mesh.matrixWorld;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(matW);
+      if (v.y < 0.08 && Math.abs(v.x) > 0.45 && Math.abs(v.z) > 0.5) {
+        const key = (v.z > 0 ? 'F' : 'R') + (v.x > 0 ? 'L' : 'R');
+        const q = quads[key];
+        q.sumZ += v.z;
+        q.cnt++;
+        if (v.x < q.minX) q.minX = v.x;
+        if (v.x > q.maxX) q.maxX = v.x;
+      }
+    }
+  }
+
+  const zones = [];
+  for (const key of ['FL', 'FR', 'RL', 'RR']) {
+    const q = quads[key];
+    if (q.cnt < 4) continue;
+    const cz = q.sumZ / q.cnt;
+    const cy = radiusHint;
+    const rCut = radiusHint * 1.04;
+    const xMin = q.minX - 0.14;
+    const xMax = q.maxX + 0.14;
+    zones.push({ key, cz, cy, rCut2: rCut * rCut, xMin, xMax, isFront: key[0] === 'F' });
+  }
+  if (zones.length < 4) return;
+
+  const wheelMeshes = { FL: [], FR: [], RL: [], RR: [] };
+  for (let m = 0; m < meshes.length; m++) {
+    const parts = splitMeshByPredicate(meshes[m], w, (cx, cy, cz) => {
+      for (let z = 0; z < zones.length; z++) {
+        const zn = zones[z];
+        if (cx >= zn.xMin && cx <= zn.xMax) {
+          const dy = cy - zn.cy;
+          const dz = cz - zn.cz;
+          if (dy * dy + dz * dz <= zn.rCut2) return zn.key;
+        }
+      }
+      return 'body';
+    });
+    for (const key of ['FL', 'FR', 'RL', 'RR']) {
+      if (parts[key]) wheelMeshes[key].push(parts[key]);
+    }
+  }
+
+  rigWheelObjects(w, zones.map(zn => ({
+    spin: wheelMeshes[zn.key],
+    isFront: zn.isFront
+  })));
 }
 
 export function person(shirtCol, pantsCol, skinCol, parent = WORLD_ROOT, opts = null) {
@@ -134,7 +383,7 @@ export function setVehicleDetail(g, useHigh) {
   const hi = mode === 'high';
   g._glb.visible = hi;
   g._lowPoly.visible = !hi;
-  g.wheels = hi ? null : g._lowWheels;
+  g.wheels = hi ? (g._glbWheels || null) : g._lowWheels;
   for (let i = 0; i < g.children.length; i++) {
     const c = g.children[i];
     if (c.userData && c.userData.keep) c.position.y = hi ? g._keepYHigh : g._keepYLow;
@@ -145,6 +394,7 @@ function attachGlbDetail(g, glb, keepYHigh = 1.52, keepYLow = 1.8) {
   wrapLowPoly(g);
   if (g._glb) g.remove(g._glb);
   g._glb = glb;
+  g._glbWheels = collectWheelRigs(glb);
   g._keepYHigh = keepYHigh;
   g._keepYLow = keepYLow;
   g._glbShadowMeshes = [];
@@ -173,7 +423,7 @@ function setVehicleShadowFlag(w, on) {
 }
 
 function vehicleDetailRange(w) {
-  return w.type === 'moto' ? 38 : w.type === 'electric' ? 55 : 52;
+  return w.type === 'moto' ? 38 : w.type === 'bus' ? 68 : w.type === 'electric' ? 55 : 52;
 }
 
 function updateVehicleDetailHook(w, dist, isPlayer) {
@@ -352,12 +602,13 @@ export function applyElectricCarModel(url, targetLength = 4.65) {
     root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
     const w = new THREE.Group();
     w.add(root);
+    rigMergedFourWheelGlb(w, 0.355);
     attachGlbDetail(ev.m, w);
   }, undefined, e => console.warn('Electric GLB load error:', e));
 }
 
-/* Mercedes-Benz W206 C220 (tipo 'lambo', exhibido en la Concesionaria Mercedes) */
-const LAMBO_MODEL_URL = 'assets/models/mercedes-_benz_w206_c220.glb';
+/* Mercedes-Benz E-Class Coupe (tipo 'lambo', exhibido en la Concesionaria Mercedes) */
+const LAMBO_MODEL_URL = 'assets/Benz E-Class Coupe.glb';
 
 export function lamboCar() {
   const g = new THREE.Group();
@@ -480,6 +731,10 @@ export function applyLamboModel(url, targetLength = 4.75) {
     root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
     const w = new THREE.Group();
     w.add(root);
+    const lamboWheels = [];
+    root.traverse(o => { if (/wheel/i.test(o.name || '') && o.isMesh) lamboWheels.push({ spin: [o] }); });
+    if (lamboWheels.length >= 4) rigWheelObjects(w, lamboWheels);
+    else rigMergedFourWheelGlb(w, 0.35);
     attachGlbDetail(lb.m, w);
   }, undefined, e => console.warn('Mercedes W206 GLB load error:', e));
 }
@@ -547,6 +802,42 @@ export function truck() {
   return pickupAdd(g);
 }
 
+/* Ómnibus Cutcsa 561 (tipo 'bus' con modelo 3D GLB y fallback procedural low-poly) */
+const cutcsa = { tpl: null, list: [] };
+
+function useBus(g) {
+  if (!cutcsa.tpl || g.userData.bus) return;
+  g.userData.bus = 1;
+  attachGlbDetail(g, cutcsa.tpl.clone());
+}
+
+function busAdd(g) {
+  cutcsa.tpl ? useBus(g) : cutcsa.list.push(g);
+  return g;
+}
+
+export function bus() {
+  const g = new THREE.Group();
+  g.userData.vehicleType = 'bus';
+  /* Carrocería blanca con franjas verde/rojo/azul Cutcsa y techo con A/C */
+  bx(g, 2.18, 2.15, 10.1, 0xf2f4f7, 0, 1.45, 0, null, true);
+  bx(g, 2.21, 0.28, 10.14, 0x1b8a3b, 0, 0.65, 0, null, false);
+  bx(g, 2.21, 0.14, 10.14, 0xd32f2f, 0, 0.88, 0, null, false);
+  bx(g, 2.21, 0.12, 10.14, 0x1565c0, 0, 1.04, 0, null, false);
+  bx(g, 2.22, 0.85, 9.2, 0x182634, 0, 1.92, 0.05, GL, false);
+  bx(g, 1.96, 0.92, 0.12, 0x182634, 0, 1.88, 5.02, GL, false);
+  bx(g, 1.35, 0.24, 0.12, 0xffb300, 0, 2.48, 5.04, null, false);
+  bx(g, 1.4, 0.26, 2.4, 0xdce2e8, 0, 2.66, -0.3, null, false);
+  for (const s of [-1, 1]) {
+    bx(g, 0.34, 0.22, 0.1, 0, s * 0.72, 0.68, 5.06, hl, false);
+    bx(g, 0.34, 0.24, 0.1, 0xb71c1c, s * 0.72, 0.75, -5.06, null, false);
+    wheel(g, s * 0.94, 2.85, 0.44);
+    wheel(g, s * 0.94, -2.35, 0.44);
+  }
+  wrapLowPoly(g);
+  return busAdd(g);
+}
+
 const bmx = { tpl: null, list: [] };
 
 export function bike() {
@@ -560,6 +851,7 @@ export function bike() {
   g.rotation.order = 'YXZ';
   WORLD_ROOT.add(g);
   wrapLowPoly(g);
+  if (g._lowPoly) g._lowPoly.scale.setScalar(0.6);
   bmx.tpl ? useBikeModel(bmx, 'bmx', g) : bmx.list.push(g);
   return g;
 }
@@ -598,7 +890,7 @@ export function loadVehicleModels() {
     const loader = new THREE.GLTFLoader();
 
     /* Ducati Lenovo & Dynavolt (motos de carrera) */
-    const loadRaceBike = (url, store, key) => {
+    const loadRaceBike = (url, store, key, targetLen = 2.15) => {
       loader.load(url, gl => {
         const root = gl.scene;
         const paint = new Map();
@@ -625,20 +917,33 @@ export function loadVehicleModels() {
         root.updateMatrixWorld(true);
         let bb = new THREE.Box3().setFromObject(root);
         const sz = bb.getSize(new THREE.Vector3());
-        root.scale.multiplyScalar(2.15 / Math.max(sz.z, 0.01));
+        root.scale.multiplyScalar(targetLen / Math.max(sz.z, 0.01));
         root.updateMatrixWorld(true);
         bb = new THREE.Box3().setFromObject(root);
         root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
         const w = new THREE.Group();
         w.add(root);
+        if (key === 'bmx') {
+          const tires = root.getObjectByName('Object_5');
+          const rims = root.getObjectByName('Object_6');
+          const frontParts = [], rearParts = [];
+          for (const part of [tires, rims]) {
+            if (!part) continue;
+            const split = splitMeshByPredicate(part, w, (cx, cy, cz) => (cz > 0 ? 'F' : 'B'));
+            if (split.F) frontParts.push(split.F);
+            if (split.B) rearParts.push(split.B);
+          }
+          rigWheelObjects(w, [
+            { spin: frontParts, isFront: true },
+            { spin: rearParts, isFront: false }
+          ]);
+        }
         store.tpl = w;
         store.list.forEach(g => useBikeModel(store, key, g));
         store.list.length = 0;
       }, undefined, e => console.warn(url + ' GLB load error:', e));
     };
-    loadRaceBike('assets/models/ducati_lenovo.glb', ducati, 'ducati');
-    loadRaceBike('assets/models/dynavolt.glb', dynavolt, 'dynavolt');
-    loadRaceBike('assets/models/bmx.glb', bmx, 'bmx');
+    loadRaceBike('assets/models/bmx.glb', bmx, 'bmx', 1.29);
 
     /* Mazda RX-7 1993 (autos civiles sin modelo) */
     loader.load('assets/models/1993_mazda_rx-7.glb', gl => {
@@ -673,6 +978,11 @@ export function loadVehicleModels() {
       root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
       const w = new THREE.Group();
       w.add(root);
+      const mazdaWheels = [];
+      root.traverse(o => {
+        if (/^wheelfr\.smd\./i.test(o.name || '')) mazdaWheels.push({ spin: [o] });
+      });
+      rigWheelObjects(w, mazdaWheels);
       mazda.tpl = w;
       mazda.list.forEach(useMazda);
       mazda.list.length = 0;
@@ -711,6 +1021,18 @@ export function loadVehicleModels() {
       root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
       const w = new THREE.Group();
       w.add(root);
+      const fl = root.getObjectByName('FrontWheel_L');
+      const fr = root.getObjectByName('FrontWheel_R');
+      const bw = root.getObjectByName('BackWheels');
+      const entries = [];
+      if (fl) entries.push({ spin: [fl], isFront: true });
+      if (fr) entries.push({ spin: [fr], isFront: true });
+      if (bw) {
+        const backSplit = splitMeshByPredicate(bw, w, (cx) => (cx < 0 ? 'BR' : 'BL'));
+        if (backSplit.BL) entries.push({ spin: [backSplit.BL], isFront: false });
+        if (backSplit.BR) entries.push({ spin: [backSplit.BR], isFront: false });
+      }
+      rigWheelObjects(w, entries);
       pickup.tpl = w;
       pickup.list.forEach(usePickup);
       pickup.list.length = 0;
@@ -753,6 +1075,21 @@ export function loadVehicleModels() {
       root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
       const w = new THREE.Group();
       w.add(root);
+      const peuW = { FL: { spin: [], steer: [] }, FR: { spin: [], steer: [] }, BL: { spin: [], steer: [] }, BR: { spin: [], steer: [] } };
+      root.traverse(o => {
+        if (!o.isMesh) return;
+        const nm = o.name || '';
+        const wm = nm.match(/Wheel(FL|FR|BL|BR)/);
+        if (wm) { peuW[wm[1]].spin.push(o); return; }
+        const cm = nm.match(/caliper_(FL|FR|BL|BR)/);
+        if (cm) peuW[cm[1]].steer.push(o);
+      });
+      rigWheelObjects(w, [
+        { spin: peuW.FL.spin, steer: peuW.FL.steer, isFront: true },
+        { spin: peuW.FR.spin, steer: peuW.FR.steer, isFront: true },
+        { spin: peuW.BL.spin, steer: peuW.BL.steer, isFront: false },
+        { spin: peuW.BR.spin, steer: peuW.BR.steer, isFront: false }
+      ]);
       peu.tpl = w;
       peu.list.forEach(usePeu);
       peu.list.length = 0;
@@ -817,6 +1154,11 @@ export function loadVehicleModels() {
       root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
       const w = new THREE.Group();
       w.add(root);
+      const mercWheels = [];
+      root.traverse(o => {
+        if (/^Circle\.00[1-4]/.test(o.name || '')) mercWheels.push({ spin: [o] });
+      });
+      rigWheelObjects(w, mercWheels);
       attachGlbDetail(yk.m, w);
     }, undefined, e => console.warn('Mercedes GLB load error:', e));
 
@@ -883,10 +1225,92 @@ export function loadVehicleModels() {
       root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
       const w = new THREE.Group();
       w.add(root);
+      const vf = root.getObjectByName('geo_FrontWheel');
+      const vb = root.getObjectByName('geo_BackWheel');
+      const vEntries = [];
+      if (vf) vEntries.push({ spin: [vf], isFront: true });
+      if (vb) vEntries.push({ spin: [vb], isFront: false });
+      rigWheelObjects(w, vEntries);
       vespa.tpl = w;
       vespa.list.forEach(useVespa);
       vespa.list.length = 0;
     }, undefined, e => console.warn('Vespa GLB load error:', e));
+
+    /* Cutcsa 561 (ómnibus Marcopolo Torino) */
+    loader.load('assets/models/cutcsa_561.glb', gl => {
+      const root = gl.scene;
+      const matMap = new Map();
+      const convertMat = sm => {
+        if (!sm) return M(0xf2f4f7);
+        if (matMap.has(sm)) return matMap.get(sm);
+        const nm = sm.name || '';
+        if (sm.map) { sm.map.encoding = THREE.sRGBEncoding; markShared(sm.map); }
+        if (sm.emissiveMap) { sm.emissiveMap.encoding = THREE.sRGBEncoding; markShared(sm.emissiveMap); }
+        const isGlass = nm === 'Mat_Window_Glass' || !!sm.transparent || (sm.opacity != null && sm.opacity < 0.98);
+        if (isGlass) {
+          const gm = new THREE.MeshPhongMaterial({
+            color: 0x0f1a24,
+            specular: 0x8ab4d8,
+            shininess: 95,
+            transparent: true,
+            opacity: 0.34,
+            depthWrite: false,
+            side: THREE.DoubleSide
+          });
+          gm.userData = { nc: true };
+          markShared(gm);
+          matMap.set(sm, gm);
+          return gm;
+        }
+        const colHex = sm.map ? 0xffffff : (sm.color ? sm.color.getHex() : 0xf2f4f7);
+        const emHex = sm.emissive ? sm.emissive.getHex() : 0x000000;
+        const hasEm = !!(sm.emissiveMap || emHex);
+        const m = new THREE.MeshPhongMaterial({
+          map: sm.map || null,
+          emissiveMap: sm.emissiveMap || null,
+          emissive: sm.emissiveMap ? 0xffffff : emHex,
+          emissiveIntensity: hasEm ? 0.95 : 0,
+          color: colHex,
+          specular: nm === 'Mat_Chrome' || nm === 'Mat_Mirror_Glass' ? 0xffffff : 0x555e68,
+          shininess: nm === 'Mat_Chrome' || nm === 'Mat_Mirror_Glass' ? 110 : 62,
+          transparent: false,
+          opacity: 1.0,
+          depthWrite: true,
+          side: sm.side != null ? sm.side : THREE.DoubleSide
+        });
+        markShared(m);
+        matMap.set(sm, m);
+        return m;
+      };
+      root.traverse(o => {
+        if (!o.isMesh) return;
+        markShared(o.geometry);
+        o.material = Array.isArray(o.material) ? o.material.map(convertMat) : convertMat(o.material);
+        const isGlass = !Array.isArray(o.material) && o.material.userData && o.material.userData.nc;
+        o.castShadow = !isGlass;
+        o.receiveShadow = true;
+      });
+      root.updateMatrixWorld(true);
+      let bb = new THREE.Box3().setFromObject(root);
+      let sz = bb.getSize(new THREE.Vector3());
+      const refLen = sz.z > 0.01 ? sz.z : Math.max(sz.x, 0.01);
+      const busScale = 10.2 / refLen;
+      root.scale.multiplyScalar(busScale);
+      root.updateMatrixWorld(true);
+      bb = new THREE.Box3().setFromObject(root);
+      root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+      const w = new THREE.Group();
+      w.add(root);
+      const busWheels = [];
+      for (const nm of ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR']) {
+        const obj = root.getObjectByName(nm);
+        if (obj) busWheels.push({ spin: [obj], radius: 0.503 * busScale, isFront: nm.endsWith('FL') || nm.endsWith('FR') });
+      }
+      rigWheelObjects(w, busWheels);
+      cutcsa.tpl = w;
+      cutcsa.list.forEach(useBus);
+      cutcsa.list.length = 0;
+    }, undefined, e => console.warn('Cutcsa 561 GLB load error:', e));
   };
   startLoad();
 }
@@ -935,7 +1359,7 @@ export function cash(x, z, v) {
     m.scale.set(0.6, 0.1, 0.3);
     WORLD_ROOT.add(m);
   }
-  m.position.set(x, 0.9, z);
+  m.position.set(x, onSlab(x, z) + 0.7, z);
   m.visible = true;
   GameState.world.cashes.push({ m, x, z, v });
 }
@@ -1183,12 +1607,12 @@ function burst(x, y, z, col) {
 
 /* ---------- Spawns y utilidades de entidades ---------- */
 export function spawnVeh(t, x, z, a, opts = null) {
-  const g = t === 'moto' ? moto() : t === 'truck' ? truck() : t === 'electric' ? electricCar() : t === 'lambo' ? lamboCar() : car(opts);
+  const g = t === 'moto' ? moto() : t === 'truck' ? truck() : t === 'bus' ? bus() : t === 'electric' ? electricCar() : t === 'lambo' ? lamboCar() : car(opts);
   g.rotation.order = 'YXZ';
   WORLD_ROOT.add(g);
   const v = {
     m: g, x, z, a, v: 0, vx: 0, vz: 0, roll: 0, pitch: 0,
-    type: t, r: { car: 1.7, moto: 1, truck: 2.1, electric: 1.85, lambo: 1.85 }[t] || 1.7
+    type: t, r: { car: 1.7, moto: 1, truck: 2.1, bus: 2.2, electric: 1.85, lambo: 1.85 }[t] || 1.7
   };
   if (opts && opts.locked) v.locked = 1;
   GameState.world.vehs.push(v);
@@ -2348,7 +2772,7 @@ function stepPoliceVehiclePhysics(c, targetSteer, throttle, brake, maxV, accelRa
   }
 
   /* Límites del mapa */
-  if (Math.abs(c.x) > 186) { c.x = cl(c.x, -186, 186); c.vx *= -0.2; hitWall = true; }
+  const maxCopX = Math.max(186, (GameState.G.lim || 190) - 4); if (c.x < -186 || c.x > maxCopX) { c.x = cl(c.x, -186, maxCopX); c.vx *= -0.2; hitWall = true; }
   if (Math.abs(c.z) > 186) { c.z = cl(c.z, -186, 186); c.vz *= -0.2; hitWall = true; }
 
   /* Separación física contra vehículos estacionados (excluyendo P.veh que tiene su choque dedicado) */
@@ -2711,12 +3135,7 @@ function copTick(c, dt) {
     setVehicleShadowFlag(c, wantSh);
   }
 
-  if (c.m.wheels && Math.abs(c.v) > 0.05) {
-    for (let k = 0; k < c.m.wheels.length; k++) {
-      const wh = c.m.wheels[k];
-      wh.rotation.x += (c.v / (wh.userData.radius || 0.4)) * dt;
-    }
-  }
+  updateVehicleWheels(c, dt, distP < 42, false);
 
   if (c.mode > 0) {
     c.fl += dt;
@@ -3233,12 +3652,7 @@ function stepPatrolCar(c, dt) {
 
   c.m.position.set(c.x, onSlab(c.x, c.z), c.z);
   c.m.rotation.set(c.pitch || 0, c.a, c.roll || 0);
-  if (c.m.wheels && Math.abs(c.v) > 0.05) {
-    for (let k = 0; k < c.m.wheels.length; k++) {
-      const wh = c.m.wheels[k];
-      wh.rotation.x += (c.v / (wh.userData.radius || 0.4)) * dt;
-    }
-  }
+  updateVehicleWheels(c, dt, true, false);
 }
 
 function stepArrestOfficer(o, dt) {
@@ -3766,80 +4180,6 @@ function catTick(dt) {
   }
 }
 
-function dealTick(dt) {
-  const { P, world, time } = GameState;
-  const shops = world.shops;
-  const perf = !!GameState.O.perf;
-  const maxDealD = perf ? 58 : 92;
-  const maxDealD2 = maxDealD * maxDealD;
-  for (let i = 0; i < shops.length; i++) {
-    const s = shops[i];
-    if (s.t !== 'deal' || !s.npc) continue;
-    const g = s.npc;
-    const dxS = P.x - s.x, dzS = P.z - s.z;
-    const dSq = dxS * dxS + dzS * dzS;
-    const vis = dSq < maxDealD2 && (dSq < 400 || FrustumCull.intersects(s.x, 1.1, s.z, 1.4));
-    if (g.visible !== vis) g.visible = vis;
-    if (dSq >= 3600) continue;
-    mkHead(g);
-    if (s.dx === undefined) {
-      s.dx = s.x; s.dz = s.z; s.ry = g.rotation.y; s.dm = 0;
-      s.kn = new THREE.Mesh(UNIT_BOX, M(0xdddddd));
-      s.kn.scale.set(0.04, 0.04, 0.4);
-      attachToBone(g, s.kn, 'handR', 0, -0.04, 0.14);
-      s.gn = new THREE.Mesh(UNIT_BOX, M(0x222222));
-      s.gn.scale.set(0.06, 0.12, 0.3);
-      attachToBone(g, s.gn, 'handR', 0, -0.04, 0.14);
-      s.kn.visible = s.gn.visible = false;
-    }
-    if (s.punchT > 0) s.punchT = Math.max(0, s.punchT - dt);
-    const step = vis ? animStep(i, dSq, perf) : 0;
-    if (!s.dm) {
-      if (step) idle(g, dt * step);
-      if (s.bought && dSq < 1225) {
-        const n = world.npcs.find(n => n.th && !n.dn && !(n.arr > 0) && Math.hypot(n.x - s.x, n.z - s.z) < 26);
-        if (n) { s.dm = 1; s.tg = n; s.kn.visible = s.w === 'knife'; s.gn.visible = s.w === 'gun'; _say('🌿 ¡Tu vendedor sale a defenderte!'); }
-      }
-    } else {
-      const n = s.tg;
-      const tx = s.dm === 1 ? n.x : s.x, tz = s.dm === 1 ? n.z : s.z;
-      if (s.dm === 1 && (n.dn > 0 || !n.th)) s.dm = 2;
-      const dx = tx - s.dx, dz = tz - s.dz, d = Math.hypot(dx, dz) || 1;
-      if (d > (s.dm === 1 ? 2.4 : 0.6)) {
-        s.dx += (dx / d) * 6.5 * dt; s.dz += (dz / d) * 6.5 * dt;
-        g.rotation.y = Math.atan2(dx, dz);
-        if (step) {
-          _runParams.ph = time.last * 0.011; _runParams.speed = 6.5; _runParams.lockArmR = true;
-          animateHumanoid(g, 'run', _runParams, dt * step);
-          g.rig.bones.upperArmR.rotation.x = -1.25;
-          g.rig.bones.lowerArmR.rotation.x = -0.45;
-        }
-      } else if (s.dm === 1) {
-        _snd(s.w === 'gun' ? 'shot' : 'knife');
-        if (s.w === 'gun') spawnTracer((s.dx + n.x) / 2, 1.3 * PERSON_SCALE, (s.dz + n.z) / 2, Math.atan2(dx, dz), d, 0.1);
-        else s.punchT = 0.35;
-        hurt(n, (dx / d) * 14, (dz / d) * 14, false);
-        endTh(n);
-        s.dm = 2;
-        _say('¡El vendedor te cubrió!');
-      } else if (s.punchT > 0) {
-        if (step) {
-          _punchParams.u = 1 - s.punchT / 0.35; _punchParams.side = 1; _punchParams.isMoving = false;
-          animateHumanoid(g, 'punch', _punchParams, dt * step);
-        }
-      } else {
-        s.dm = 0; s.kn.visible = s.gn.visible = false;
-        g.rotation.y = s.ry;
-        if (step) {
-          _idleParams.noArm = false; _idleParams.lockArmR = false; _idleParams.onPuff = null;
-          animateHumanoid(g, 'idle', _idleParams, dt * step);
-        }
-      }
-      g.position.set(s.dx, 0.2, s.dz);
-    }
-  }
-}
-
 function mood(n, dt) {
   const { P, world } = GameState;
   const g = n.m;
@@ -4013,8 +4353,10 @@ export function initEntities(deps) {
   runtime.batM = batM;
   runtime.phM = phM;
 
-  /* Vehículos iniciales: Lamborghini Evo en la Concesionaria + 1 deportivo PEU64 + 1 moto cerca */
-  const lambo = spawnVeh('lambo', LAMBO_X, LAMBO_Z, LAMBO_ANG);
+  /* Vehículos iniciales: Mercedes/Lambo en la Concesionaria + 1 deportivo PEU64 + 1 moto cerca */
+  const dp = world.dealershipPos;
+  const mp = world.mansionPos;
+  const lambo = spawnVeh('lambo', dp ? dp.lamboX : LAMBO_X, dp ? dp.lamboZ : LAMBO_Z, dp ? dp.lamboA : LAMBO_ANG);
   runtime.lambo = lambo;
   spawnVeh('car', O + 4 * P_ + 3, O + 3 * P_ + 17, 0, { sport: true });
   spawnVeh('moto', O + 4 * P_ - 3, O + 3 * P_ + 20, 0);
@@ -4040,14 +4382,49 @@ export function initEntities(deps) {
   g0.rotation.order = 'YXZ';
   wrapLowPoly(g0);
   WORLD_ROOT.add(g0);
-  const yk = { m: g0, x: YKX, z: YKZ, a: YK_ANG, v: 0, vx: 0, vz: 0, roll: 0, pitch: 0, type: 'yukon', r: 2.2, hid: 0 };
+  const yk = { m: g0, x: dp ? dp.ykX : YKX, z: dp ? dp.ykZ : YKZ, a: dp ? dp.ykA : YK_ANG, v: 0, vx: 0, vz: 0, roll: 0, pitch: 0, type: 'yukon', r: 2.2, hid: 0 };
   world.vehs.push(yk);
   runtime.yk = yk;
 
   /* Superauto Eléctrico estacionado afuera de la Mansión Privada (requiere llave interior) */
-  const ev = spawnVeh('electric', EVX, EVZ, 0, { locked: true });
+  const ev = spawnVeh('electric', mp ? mp.evX : EVX, mp ? mp.evZ : EVZ, mp ? mp.evA : 0, { locked: true });
   ev.keyRequired = 'electric';
   runtime.ev = ev;
+
+  /* 5 Ómnibus Cutcsa 561 dispersados por todo el mapa sobre vías principales */
+  const sampleBusPose = (routeName, frac, lane = 1, fallback) => {
+    const rt = (world.mapRoutes || []).find(r => r.name === routeName);
+    if (!rt || !rt.pts || rt.pts.length < 2) return fallback;
+    const f = cl(frac, 0.05, 0.95);
+    const pos = f * (rt.pts.length - 1);
+    const idx = Math.min(rt.pts.length - 2, pos | 0);
+    const t = pos - idx;
+    const p0 = rt.pts[idx], p1 = rt.pts[idx + 1];
+    const cx = p0[0] + (p1[0] - p0[0]) * t;
+    const cz = p0[1] + (p1[1] - p0[1]) * t;
+    const dx = (p1[0] - p0[0]) * lane, dz = (p1[1] - p0[1]) * lane;
+    const len = Math.hypot(dx, dz) || 1;
+    const tx = dx / len, tz = dz / len;
+    const laneOff = Math.min(2.7, (rt.width || 10.6) * 0.24);
+    return {
+      x: cx - tz * laneOff,
+      z: cz + tx * laneOff,
+      a: Math.atan2(tx, tz)
+    };
+  };
+  const busRoutes = [
+    { route: 'comercio_oeste',    frac: 0.34, lane: 1,  fb: { x: -120, z: -53, a: Math.PI / 2 } },
+    { route: 'comercio_este',     frac: 0.38, lane: -1, fb: { x: 76,   z: -36, a: -Math.PI / 2 } },
+    { route: 'circunvalacion_so', frac: 0.50, lane: 1,  fb: { x: -102, z: 166, a: Math.PI / 2 } },
+    { route: 'vc_ns_1',           frac: 0.14, lane: 1,  fb: { x: 261,  z: -94, a: 0 } },
+    { route: 'vc_ew_11',          frac: 0.50, lane: 1,  fb: { x: 336,  z: 363, a: Math.PI / 2 } }
+  ];
+  runtime.buses = busRoutes.map(cfg => {
+    const pose = sampleBusPose(cfg.route, cfg.frac, cfg.lane, cfg.fb);
+    const b = spawnVeh('bus', pose.x, pose.z, pose.a);
+    b._spawnPose = pose;
+    return b;
+  });
 
   /* NPC único en la plaza lejana (Plaza del Estadio, suroeste) que suelta la llave de la Mansión */
   {
@@ -4165,8 +4542,8 @@ export function initEntities(deps) {
 
   /* Bicicletas en plazas y algunas cuadras residenciales (solo casas) */
   const bikeSpots = [
-    /* Plaza (3, 2) -> (-24, -72) */
-    { x: -18, z: -61 }, { x: -30, z: -83 },
+    /* Plaza (3, 2) -> (12, -70) */
+    { x: 18, z: -59 }, { x: 6, z: -81 },
     /* Plaza (1, 5) -> (-120, 72) */
     { x: -114, z: 83 }, { x: -126, z: 61 },
     /* Cuadras residenciales (solo casas) */
@@ -4178,7 +4555,7 @@ export function initEntities(deps) {
   ];
   for (let i = 0; i < bikeSpots.length; i++) {
     const s = bikeSpots[i];
-    world.vehs.push({ m: bike(), x: s.x, z: s.z, a: rnd(0, 6.28), v: 0, vx: 0, vz: 0, roll: 0, pitch: 0, type: 'moto', bike: 1, r: 0.9 });
+    world.vehs.push({ m: bike(), x: s.x, z: s.z, a: rnd(0, 6.28), v: 0, vx: 0, vz: 0, roll: 0, pitch: 0, type: 'moto', bike: 1, r: 0.6 });
   }
 
   /* Peatones */
@@ -4196,21 +4573,6 @@ export function initEntities(deps) {
         { style: Math.random() < 0.35 ? 'jacket' : 'casual', varyBuild: true }
       ),
       x, z, ax, dir: pick([-1, 1]), ph: rnd(0, 6), dn: 0, vx: 0, vz: 0
-    });
-  }
-
-  /* Dealers frente a casas descuidadas */
-  const chosenDeal = world.dealSp.slice().sort(() => Math.random() - 0.5).slice(0, 16);
-  for (const s of chosenDeal) {
-    const g = person(0x1b5e20, 0x424242, pick([0xf1c27d, 0xc68642, 0x8d5524]), WORLD_ROOT);
-    g.position.set(s.x, 0.2, s.z);
-    g.rotation.y = s.ax ? (s.sg > 0 ? Math.PI / 2 : -Math.PI / 2) : (s.sg > 0 ? 0 : Math.PI);
-    label('🌿 psst...', s.x, 0.2 + 2.7 * PERSON_SCALE, s.z, 0.32, WORLD_ROOT, true);
-    world.shops.push({
-      x: s.x, z: s.z, t: 'deal', r: 3.4, npc: g, always: 1, items: ['kush', 'mari', 'coca', 'hero'],
-      cam: s.ax ? [s.x + s.sg * 5, 1.6, s.z + 1.2] : [s.x + 1.2, 1.6, s.z + s.sg * 5],
-      look: [s.x, 1.5 * PERSON_SCALE, s.z],
-      hi: ['Pssst... ¿buscás algo para el consumo propio? Tengo kush y marihuana, de la buena.', 'Eh, vecino. Sin vueltas: kush o marihuana, para uso personal. ¿Qué querés?']
     });
   }
 
@@ -4370,29 +4732,42 @@ export function initEntities(deps) {
     world.GC.length = 0;
     world.PR_FIGHTS.length = 0;
     world.GS.forEach(g => respawnGroup(g));
+    const dpR = world.dealershipPos;
+    const mpR = world.mansionPos;
     if (runtime.ev) {
-      runtime.ev.x = EVX;
-      runtime.ev.z = EVZ;
-      runtime.ev.a = 0;
+      runtime.ev.x = mpR ? mpR.evX : EVX;
+      runtime.ev.z = mpR ? mpR.evZ : EVZ;
+      runtime.ev.a = mpR ? mpR.evA : 0;
       runtime.ev.seen = 0;
       runtime.ev.locked = 1;
     }
     if (runtime.lambo) {
-      runtime.lambo.x = LAMBO_X;
-      runtime.lambo.z = LAMBO_Z;
-      runtime.lambo.a = LAMBO_ANG;
+      runtime.lambo.x = dpR ? dpR.lamboX : LAMBO_X;
+      runtime.lambo.z = dpR ? dpR.lamboZ : LAMBO_Z;
+      runtime.lambo.a = dpR ? dpR.lamboA : LAMBO_ANG;
       runtime.lambo.v = 0;
       runtime.lambo.vx = 0;
       runtime.lambo.vz = 0;
     }
     if (runtime.yk) {
-      runtime.yk.x = YKX;
-      runtime.yk.z = YKZ;
-      runtime.yk.a = YK_ANG;
+      runtime.yk.x = dpR ? dpR.ykX : YKX;
+      runtime.yk.z = dpR ? dpR.ykZ : YKZ;
+      runtime.yk.a = dpR ? dpR.ykA : YK_ANG;
       runtime.yk.v = 0;
       runtime.yk.vx = 0;
       runtime.yk.vz = 0;
       runtime.yk.seen = 0;
+    }
+    if (runtime.buses) {
+      for (const b of runtime.buses) {
+        if (!b._spawnPose) continue;
+        b.x = b._spawnPose.x;
+        b.z = b._spawnPose.z;
+        b.a = b._spawnPose.a;
+        b.v = 0;
+        b.vx = 0;
+        b.vz = 0;
+      }
     }
     syncMansionBossState();
   });
@@ -4819,11 +5194,10 @@ export function updateEntities(dt) {
     }
   }
 
-  /* Exterior: bandas, gatos, dealers, turros, humo */
+  /* Exterior: bandas, gatos, turros, humo */
   if (out2) {
     gangTick(dt);
     catTick(dt);
-    dealTick(dt);
     for (let i = 0; i < world.TUR.length; i++) {
       const tr_ = world.TUR[i];
       const d = Math.hypot(tr_.x - P.x, tr_.z - P.z);
@@ -4918,8 +5292,8 @@ export function updateEntities(dt) {
       if (!w.m.visible) continue;
       const dxB = w.x - P.x, dzB = w.z - P.z;
       if (dxB * dxB + dzB * dzB > maxBlobD2) continue;
-      const sx = w.type === 'truck' ? 2.6 : w.type === 'yukon' ? 2.8 : (w.type === 'electric' || w.type === 'lambo') ? 2.6 : w.type === 'moto' ? 1.0 : 2.4;
-      const sz = w.type === 'truck' ? 5.6 : w.type === 'yukon' ? 5.6 : (w.type === 'electric' || w.type === 'lambo') ? 4.8 : w.type === 'moto' ? 2.1 : 4.6;
+      const sx = w.type === 'bus' ? 3.0 : w.type === 'truck' ? 2.6 : w.type === 'yukon' ? 2.8 : (w.type === 'electric' || w.type === 'lambo') ? 2.6 : w.bike ? 0.6 : w.type === 'moto' ? 1.0 : 2.4;
+      const sz = w.type === 'bus' ? 10.8 : w.type === 'truck' ? 5.6 : w.type === 'yukon' ? 5.6 : (w.type === 'electric' || w.type === 'lambo') ? 4.8 : w.bike ? 1.3 : w.type === 'moto' ? 2.1 : 4.6;
       BlobShadows.add(w.x, w._vy != null ? w._vy : onSlab(w.x, w.z), w.z, sx, sz, w.a);
     }
     for (let i = 0; i < world.cops.length; i++) {

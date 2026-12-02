@@ -149,10 +149,11 @@ function applyTouchMode() {
 
 /* ---------- Estado local UI ---------- */
 let mmCtx = null, fmCtx = null, mapc = null;
-const MS = 1.2, MO = 260;
-const mx = x => (x + MO) * MS;
-const mz = z => (z + MO) * MS;
-let HM = null, mapSize = 0, mmFrame = 0;
+const MS = 1.2;
+let _mb = { minX: -260, maxX: 260, minZ: -260, maxZ: 260 };
+const mx = x => (x - _mb.minX) * MS;
+const mz = z => (z - _mb.minZ) * MS;
+let HM = null, mapW = 0, mapH = 0, mmFrame = 0;
 let _mmW = 216, _mmH = 128, _mmPr = 1;
 let _lastMmX = 1e9, _lastMmZ = 1e9, _lastMmA = 1e9;
 let _uiFrame = 0;
@@ -278,7 +279,7 @@ body #spd-v{font-family:var(--g5-pd)!important;color:#fff!important;text-shadow:
 body #sc{font-family:var(--g5-pd)!important;color:#fff!important;background:var(--g5-glass)!important;border:1px solid var(--g5-line)!important;border-radius:2px!important;text-shadow:0 1px 3px #000!important}
 
 /* Retícula */
-body #reticle{filter:drop-shadow(0 0 1.5px #000) drop-shadow(0 0 1px #000)}
+body #reticle{scale:.6!important;transform-origin:center center;filter:drop-shadow(0 0 1.5px #000) drop-shadow(0 0 1px #000)}
 body #reticle.lock{filter:drop-shadow(0 0 2px #000) hue-rotate(-40deg) saturate(3)}
 
 /* Botones táctiles y joystick: vidrio oscuro con aro blanco fino */
@@ -833,8 +834,6 @@ export function buy(k) {
   P.money -= t.p;
   P.inv[k]++;
   snd('cash');
-  const s = SH.s;
-  if (s && s.t === 'deal') { s.bought = 1; s.w = s.w || pick(['gun', 'knife']); }
   f(pick(['¡Gracias, vecino! 👍', 'Todo bien, cuidate.', 'Dale, que lo disfrutes.']));
 }
 
@@ -1012,7 +1011,15 @@ function vehNear() {
   let b = null, bd = 4.5;
   for (let i = 0; i < world.vehs.length; i++) {
     const v = world.vehs[i];
-    const d = Math.hypot(v.x - P.x, v.z - P.z);
+    let d;
+    if (v.type === 'bus') {
+      const sn = Math.sin(v.a), cs = Math.cos(v.a);
+      const proj = cl((P.x - v.x) * sn + (P.z - v.z) * cs, -4.2, 4.2);
+      d = Math.hypot(v.x + sn * proj - P.x, v.z + cs * proj - P.z);
+      if (d > 3.5) continue;
+    } else {
+      d = Math.hypot(v.x - P.x, v.z - P.z);
+    }
     if (d < bd) { bd = d; b = v; }
   }
   return b;
@@ -1100,7 +1107,7 @@ export function getContextAction() {
   if (s) {
     return {
       type: 'shop',
-      label: s.t === 'lele' ? 'PIZZA $120' : s.t === 'deal' ? 'INTERACTUAR' : 'ACCEDER',
+      label: s.t === 'lele' ? 'PIZZA $120' : 'ACCEDER',
       run: () => {
         if (s.t !== 'lele') { openShop(s); return; }
         if (!P.inv.pizza && isInvFull()) { say('🎒 Inventario lleno (máx. 5)'); return; }
@@ -1135,7 +1142,7 @@ export function getContextAction() {
     }
     return {
       type: 'enterVehicle',
-      label: v.type === 'lambo' ? '🏎️ ENTRAR' : v.type === 'electric' ? '⚡ ENTRAR' : v.type === 'patrol' ? '🚔 ENTRAR' : 'ENTRAR',
+      label: v.type === 'bus' ? '🚌 ENTRAR' : v.type === 'lambo' ? '🏎️ ENTRAR' : v.type === 'electric' ? '⚡ ENTRAR' : v.type === 'patrol' ? '🚔 ENTRAR' : 'ENTRAR',
       run: () => enterVehicle(v)
     };
   }
@@ -1497,21 +1504,248 @@ function syncMinimapDPR() {
   }
 }
 
+function syncMapBounds() {
+  const b = GameState.world && GameState.world.mapBounds;
+  if (b && Number.isFinite(b.minX) && Number.isFinite(b.maxX)) {
+    _mb = b;
+  } else {
+    _mb = { minX: -260, maxX: 260, minZ: -260, maxZ: 260 };
+  }
+  return _mb;
+}
+
+/* Sombreado topográfico suave + costa rocosa orgánica y agua alrededor de todo el mapa */
+function drawTopography(ctx, W, H, toX, toZ, bounds, stepWorld) {
+  const spanX = bounds.maxX - bounds.minX;
+  const spanZ = bounds.maxZ - bounds.minZ;
+  const cols = Math.ceil(spanX / stepWorld);
+  const rows = Math.ceil(spanZ / stepWorld);
+  const cellW = (stepWorld / spanX) * W + 1.2;
+  const cellH = (stepWorld / spanZ) * H + 1.2;
+  for (let iz = 0; iz < rows; iz++) {
+    const wz = bounds.minZ + (iz + 0.5) * stepWorld;
+    const py = toZ(wz) - cellH * 0.5;
+    for (let ix = 0; ix < cols; ix++) {
+      const wx = bounds.minX + (ix + 0.5) * stepWorld;
+      const h = onSlab(wx, wz);
+      const px = toX(wx) - cellW * 0.5;
+      if (h <= 0.28) {
+        if (h > -0.45) {
+          ctx.fillStyle = '#3b7c96';
+          ctx.fillRect(px, py, cellW, cellH);
+        }
+        continue;
+      }
+      if (h < 1.15) ctx.fillStyle = '#686358';
+      else if (h < 2.15) ctx.fillStyle = '#7e786a';
+      else if (h > 24.5) ctx.fillStyle = '#7f9262';
+      else if (h > 17) ctx.fillStyle = '#7c815c';
+      else if (h > 10) ctx.fillStyle = '#6c8252';
+      else ctx.fillStyle = '#587046';
+      ctx.fillRect(px, py, cellW, cellH);
+    }
+  }
+}
+
+/* Traza las rutas reales (curvas + Villa del Cerro) o el cuadrante clásico si se usa world.js */
+function drawRoadsLayer(ctx, toX, toZ, scale, drawLines) {
+  const routes = GameState.world && GameState.world.mapRoutes;
+  if (routes && routes.length) {
+    /* Zona de Parque Débora Céspedes (verde) + Pista de Skate + Explanada del Cerro (hormigón al Sur) */
+    const expPoly = GameState.world && GameState.world.mapExplanada;
+    if (expPoly && expPoly.length >= 3) {
+      ctx.fillStyle = '#4e8a3f';
+      ctx.beginPath();
+      for (let i = 0; i < expPoly.length; i++) {
+        const px = toX(expPoly[i][0]), pz = toZ(expPoly[i][1]);
+        if (i === 0) ctx.moveTo(px, pz); else ctx.lineTo(px, pz);
+      }
+      ctx.closePath();
+      ctx.fill();
+      /* Explanada pavimentada + Hueco/Bowl de skate (norte-oeste) + Pista de Skate (abajo a la izquierda) */
+      ctx.fillStyle = '#c8c2b6';
+      ctx.fillRect(toX(463), toZ(97), 58 * scale, 17 * scale);
+      ctx.fillStyle = '#d0cbc0';
+      ctx.fillRect(toX(465), toZ(85), 20 * scale, 12 * scale);
+      /* Bowl / hueco hundido de skate + rampa curva elevada en su borde Norte */
+      ctx.fillStyle = '#9e998e';
+      ctx.beginPath();
+      ctx.ellipse(toX(475), toZ(90.5), 6.8 * scale, 4.4 * scale, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#dce3e8';
+      ctx.lineWidth = Math.max(0.8, 0.7 * scale);
+      ctx.stroke();
+      /* Arco del relieve / rampa elevada desde el SE/derecha hacia el NO */
+      ctx.strokeStyle = '#e0dbd0';
+      ctx.lineWidth = Math.max(1.4, 2.4 * scale);
+      ctx.beginPath();
+      ctx.ellipse(toX(475), toZ(90.5), 8.2 * scale, 5.4 * scale, 0, -0.84 * Math.PI, 0.32 * Math.PI);
+      ctx.stroke();
+      /* Pista de Skate street abajo a la izquierda dentro de la Explanada */
+      ctx.fillStyle = '#dad5ca';
+      ctx.fillRect(toX(464), toZ(100), 20 * scale, 12 * scale);
+      /* Techito / pérgola al borde Norte del piso de cemento */
+      ctx.fillStyle = '#8b867d';
+      ctx.fillRect(toX(486), toZ(97.1), 28 * scale, 4.6 * scale);
+      /* Cancha de fútbol 5 verde */
+      ctx.fillStyle = '#2b6b3a';
+      ctx.fillRect(toX(465.5), toZ(4), 14 * scale, 20 * scale);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(0.7, 0.5 * scale);
+      ctx.strokeRect(toX(465.5), toZ(4), 14 * scale, 20 * scale);
+      /* Cancha polideportiva de hormigón */
+      ctx.fillStyle = '#c5c0b5';
+      ctx.fillRect(toX(466), toZ(31), 20 * scale, 14 * scale);
+      ctx.strokeRect(toX(466), toZ(31), 20 * scale, 14 * scale);
+      /* Plaza circular */
+      ctx.fillStyle = '#a8b4c0';
+      ctx.beginPath();
+      ctx.arc(toX(471), toZ(78.5), 4.6 * scale, 0, Math.PI * 2);
+      ctx.fill();
+      /* Senderos curvos continuos del parque */
+      const pPaths = GameState.world && GameState.world.mapParkPaths;
+      if (pPaths && pPaths.length) {
+        ctx.strokeStyle = '#d6d1c6';
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        for (let k = 0; k < pPaths.length; k++) {
+          const pp = pPaths[k];
+          if (!pp.pts || pp.pts.length < 2) continue;
+          ctx.lineWidth = Math.max(1.0, pp.width * scale);
+          ctx.beginPath();
+          for (let i = 0; i < pp.pts.length; i++) {
+            const px = toX(pp.pts[i][0]), pz = toZ(pp.pts[i][1]);
+            if (i === 0) ctx.moveTo(px, pz); else ctx.lineTo(px, pz);
+          }
+          ctx.stroke();
+        }
+      }
+    }
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    /* Borde/banquina sutil */
+    ctx.strokeStyle = '#6c7075';
+    for (let i = 0; i < routes.length; i++) {
+      const r = routes[i];
+      if (!r.pts || r.pts.length < 2) continue;
+      ctx.lineWidth = Math.max(2, (r.width + 1.6) * scale);
+      ctx.beginPath();
+      for (let j = 0; j < r.pts.length; j++) {
+        const px = toX(r.pts[j][0]), pz = toZ(r.pts[j][1]);
+        if (j === 0) ctx.moveTo(px, pz); else ctx.lineTo(px, pz);
+      }
+      ctx.stroke();
+    }
+    /* Asfalto */
+    ctx.strokeStyle = '#383c42';
+    for (let i = 0; i < routes.length; i++) {
+      const r = routes[i];
+      if (!r.pts || r.pts.length < 2) continue;
+      ctx.lineWidth = Math.max(1.5, r.width * scale);
+      ctx.beginPath();
+      for (let j = 0; j < r.pts.length; j++) {
+        const px = toX(r.pts[j][0]), pz = toZ(r.pts[j][1]);
+        if (j === 0) ctx.moveTo(px, pz); else ctx.lineTo(px, pz);
+      }
+      ctx.stroke();
+    }
+    /* Líneas amarillas centrales en mapa HD */
+    if (drawLines) {
+      ctx.strokeStyle = 'rgba(232,200,74,0.75)';
+      ctx.lineWidth = Math.max(1, 0.9 * scale);
+      ctx.setLineDash([5, 5]);
+      for (let i = 0; i < routes.length; i++) {
+        const r = routes[i];
+        if (!r.pts || r.pts.length < 2) continue;
+        ctx.beginPath();
+        for (let j = 0; j < r.pts.length; j++) {
+          const px = toX(r.pts[j][0]), pz = toZ(r.pts[j][1]);
+          if (j === 0) ctx.moveTo(px, pz); else ctx.lineTo(px, pz);
+        }
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+    }
+    /* Isla verde de la rotonda */
+    const rot = GameState.world.mapRotonda;
+    if (rot) {
+      ctx.fillStyle = '#4f9a45';
+      ctx.beginPath();
+      ctx.arc(toX(rot.x), toZ(rot.z), rot.r * scale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#b8b2a6';
+      ctx.lineWidth = Math.max(1, 0.8 * scale);
+      ctx.stroke();
+    }
+    /* Playa del Cerro, Rambla de ladrillos, parque verde y cancha azul */
+    const bch = GameState.world.mapBeach;
+    if (bch) {
+      const bx0 = toX(bch.x0), bw = (bch.x1 - bch.x0) * scale;
+      ctx.fillStyle = '#c4bfb4';
+      ctx.fillRect(bx0, toZ(bch.promZ0), bw, (bch.promZ1 - bch.promZ0) * scale);
+      ctx.fillStyle = '#9c422c';
+      ctx.fillRect(bx0, toZ(bch.promZ1) - Math.max(1, 0.9 * scale), bw, Math.max(1.5, 1.2 * scale));
+      ctx.fillStyle = '#4b8c3b';
+      ctx.fillRect(bx0, toZ(bch.parkZ0), bw, (bch.parkZ1 - bch.parkZ0) * scale);
+      ctx.fillStyle = '#e6cf9e';
+      ctx.fillRect(bx0, toZ(bch.sandZ0), bw, (bch.sandZ1 - bch.sandZ0) * scale);
+      ctx.fillStyle = '#3b7c96';
+      ctx.fillRect(bx0, toZ(bch.waterZ0), bw, (bch.waterZ1 - bch.waterZ0) * scale);
+      if (bch.court) {
+        const ct = bch.court;
+        ctx.fillStyle = '#1c5ea8';
+        ctx.fillRect(toX(ct.x - ct.w / 2), toZ(ct.z - ct.d / 2), ct.w * scale, ct.d * scale);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = Math.max(0.8, 0.6 * scale);
+        ctx.strokeRect(toX(ct.x - ct.w / 2), toZ(ct.z - ct.d / 2), ct.w * scale, ct.d * scale);
+      }
+    }
+  } else {
+    ctx.fillStyle = '#3d4147';
+    ctx.fillRect(toX(-196), toZ(-196), 392 * scale, 392 * scale);
+    if (drawLines) {
+      ctx.strokeStyle = '#e8c84a';
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([6, 6]);
+      for (let q = 0; q <= 8; q++) {
+        const v = toX(-192 + q * 48);
+        const vz = toZ(-192 + q * 48);
+        ctx.beginPath();
+        ctx.moveTo(v, toZ(-196)); ctx.lineTo(v, toZ(196));
+        ctx.moveTo(toX(-196), vz); ctx.lineTo(toX(196), vz);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+    }
+  }
+}
+
 function buildMinimapBase() {
-  const { sl, sp, LM } = GameState.world;
+  const b = syncMapBounds();
+  const { sl, sp, hb, LM } = GameState.world;
   const pois = dedupeLandmarks(LM);
   mapc = document.createElement('canvas');
-  mapc.width = mapc.height = Math.round(520 * MS);
+  mapc.width = Math.round((b.maxX - b.minX) * MS);
+  mapc.height = Math.round((b.maxZ - b.minZ) * MS);
   const mg = mapc.getContext('2d');
-  mg.fillStyle = '#566b45';
+  mg.fillStyle = '#2d647c';
   mg.fillRect(0, 0, mapc.width, mapc.height);
-  mg.fillStyle = '#3d4147';
-  mg.fillRect(mx(-196), mz(-196), 392 * MS, 392 * MS);
-  for (const o of sl) { mg.fillStyle = '#9b9b94'; mg.fillRect(mx(o.x - 18), mz(o.z - 18), 36 * MS, 36 * MS); }
+  drawTopography(mg, mapc.width, mapc.height, mx, mz, b, 8);
+  drawRoadsLayer(mg, mx, mz, MS, false);
+  for (const o of sl) {
+    const sw = o.sx || 36, sz = o.sz || 36;
+    if (sw < 16 && sz < 16) continue; /* Omitir cimientos chicos en minimapa */
+    mg.fillStyle = '#9b9b94';
+    mg.fillRect(mx(o.x - sw / 2), mz(o.z - sz / 2), sw * MS, sz * MS);
+  }
   for (const s of sp) {
     mg.fillStyle = '#' + ((s[2] ?? 0x888888) | 0).toString(16).padStart(6, '0');
     const w = s[3] ? 90 : 34;
     mg.fillRect(mx(s[0] - w / 2), mz(s[1] - w / 2), w * MS, w * MS);
+  }
+  for (const h of hb) {
+    mg.fillStyle = '#' + ((h.c ?? 0x9a9a9a) | 0).toString(16).padStart(6, '0');
+    mg.fillRect(mx(h.x - h.sx / 2), mz(h.z - h.sz / 2), h.sx * MS, h.sz * MS);
   }
   mg.font = '14px Pricedown,Impact,sans-serif';
   mg.textAlign = 'center';
@@ -1539,6 +1773,8 @@ export function drawMM() {
   c.clearRect(0, 0, w, h);
   c.save();
   c.beginPath(); c.rect(0, 0, w, h); c.clip();
+  c.fillStyle = '#566b45';
+  c.fillRect(0, 0, w, h);
   c.imageSmoothingEnabled = !GameState.O.perf;
   c.drawImage(mapc, mx(po.x) - sw / 2, mz(po.z) - sh / 2, sw, sh, 0, 0, w, h);
 
@@ -1548,16 +1784,10 @@ export function drawMM() {
     if (!v.hid) {
       const bx_ = cx + (v.x - po.x) * k, by_ = cy + (v.z - po.z) * k;
       if (bx_ < -8 || bx_ > wLim || by_ < -8 || by_ > hLim) continue;
-      c.fillStyle = v.type === 'lambo' ? '#ff6d00' : v.type === 'electric' ? '#00e5ff' : v.type === 'patrol' ? '#2979ff' : '#fdd835';
-      c.fillRect(bx_ - 2, by_ - 2, 4, 4);
+      c.fillStyle = v.type === 'bus' ? '#4caf50' : v.type === 'lambo' ? '#ff6d00' : v.type === 'electric' ? '#00e5ff' : v.type === 'patrol' ? '#2979ff' : '#fdd835';
+      const sz = v.type === 'bus' ? 5 : 4;
+      c.fillRect(bx_ - sz / 2, by_ - sz / 2, sz, sz);
     }
-  }
-  c.fillStyle = '#43a047';
-  for (let i = 0; i < world.dealSp.length; i++) {
-    const o = world.dealSp[i];
-    const bx_ = cx + (o.x - po.x) * k, by_ = cy + (o.z - po.z) * k;
-    if (bx_ < -8 || bx_ > wLim || by_ < -8 || by_ > hLim) continue;
-    c.fillRect(bx_ - 2, by_ - 2, 4, 4);
   }
   c.fillStyle = '#2979ff';
   for (let i = 0; i < world.cops.length; i++) {
@@ -1637,97 +1867,159 @@ export function drawMM() {
 }
 
 function buildHDMapBase() {
+  const b = syncMapBounds();
   const { sl, sp, hb, cr, LM } = GameState.world;
   const pois = dedupeLandmarks(LM);
-  const W_ = 1250, k = W_ / 520, c = document.createElement('canvas');
-  c.width = c.height = W_;
-  const g = c.getContext('2d'), X = x => (x + 260) * k, rn = Math.random;
-  g.fillStyle = '#5a7048'; g.fillRect(0, 0, W_, W_);
-  for (let i = 0; i < 5000; i++) { g.fillStyle = rn() < 0.5 ? 'rgba(0,0,0,.07)' : 'rgba(255,255,255,.05)'; g.fillRect(rn() * W_, rn() * W_, 2, 2); }
-  g.fillStyle = '#3d4147'; g.fillRect(X(-196), X(-196), 392 * k, 392 * k);
-  g.strokeStyle = '#e8c84a'; g.lineWidth = 1.2; g.setLineDash([6, 6]);
-  for (let q = 0; q <= 8; q++) {
-    const v = X(-192 + q * 48);
-    g.beginPath(); g.moveTo(v, X(-196)); g.lineTo(v, X(196)); g.moveTo(X(-196), v); g.lineTo(X(196), v); g.stroke();
+  const spanX = b.maxX - b.minX;
+  const spanZ = b.maxZ - b.minZ;
+  const W_ = 1480;
+  const k = W_ / spanX;
+  const H_ = Math.round(spanZ * k);
+  const c = document.createElement('canvas');
+  c.width = W_;
+  c.height = H_;
+  const g = c.getContext('2d');
+  const X = x => (x - b.minX) * k;
+  const Z = z => (z - b.minZ) * k;
+  const rn = Math.random;
+
+  g.fillStyle = '#2d647c';
+  g.fillRect(0, 0, W_, H_);
+  drawTopography(g, W_, H_, X, Z, b, 6);
+  for (let i = 0; i < 6500; i++) {
+    g.fillStyle = rn() < 0.5 ? 'rgba(0,0,0,.06)' : 'rgba(255,255,255,.04)';
+    g.fillRect(rn() * W_, rn() * H_, 2, 2);
   }
-  g.setLineDash([]);
-  for (const o of sl) { g.fillStyle = '#b1b0a9'; g.fillRect(X(o.x - 18), X(o.z - 18), 36 * k, 36 * k); g.strokeStyle = '#d8d6cf'; g.lineWidth = 1; g.strokeRect(X(o.x - 18), X(o.z - 18), 36 * k, 36 * k); }
-  for (const s of sp) { const w = s[3] ? 90 : 34; g.fillStyle = '#' + s[2].toString(16).padStart(6, '0'); g.fillRect(X(s[0] - w / 2), X(s[1] - w / 2), w * k, w * k); }
-  for (const h of hb) { g.fillStyle = '#' + ((h.c ?? 0x9a9a9a) | 0).toString(16).padStart(6, '0'); g.fillRect(X(h.x - h.sx / 2), X(h.z - h.sz / 2), h.sx * k, h.sz * k); g.strokeStyle = 'rgba(0,0,0,.45)'; g.strokeRect(X(h.x - h.sx / 2), X(h.z - h.sz / 2), h.sx * k, h.sz * k); }
+  drawRoadsLayer(g, X, Z, k, true);
+
+  for (const o of sl) {
+    const sw = o.sx || 36, sz = o.sz || 36;
+    if (sw < 16 && sz < 16) continue;
+    g.fillStyle = '#b1b0a9';
+    g.fillRect(X(o.x - sw / 2), Z(o.z - sz / 2), sw * k, sz * k);
+    g.strokeStyle = '#d8d6cf';
+    g.lineWidth = 1;
+    g.strokeRect(X(o.x - sw / 2), Z(o.z - sz / 2), sw * k, sz * k);
+  }
+  for (const s of sp) {
+    const w = s[3] ? 90 : 34;
+    g.fillStyle = '#' + s[2].toString(16).padStart(6, '0');
+    g.fillRect(X(s[0] - w / 2), Z(s[1] - w / 2), w * k, w * k);
+  }
+  for (const h of hb) {
+    g.fillStyle = '#' + ((h.c ?? 0x9a9a9a) | 0).toString(16).padStart(6, '0');
+    g.fillRect(X(h.x - h.sx / 2), Z(h.z - h.sz / 2), h.sx * k, h.sz * k);
+    g.strokeStyle = 'rgba(0,0,0,.45)';
+    g.strokeRect(X(h.x - h.sx / 2), Z(h.z - h.sz / 2), h.sx * k, h.sz * k);
+  }
   g.fillStyle = 'rgba(30,110,40,.8)';
-  for (const t of cr) { g.beginPath(); g.arc(X(t.x), X(t.z), 1.5 * k, 0, 7); g.fill(); }
-  g.textAlign = 'center'; g.font = '17px Pricedown,Impact,sans-serif'; g.lineWidth = 4; g.strokeStyle = '#000';
+  for (const t of cr) {
+    g.beginPath();
+    g.arc(X(t.x), Z(t.z), 1.5 * k, 0, 7);
+    g.fill();
+  }
+  g.textAlign = 'center';
+  g.font = '16px Pricedown,Impact,sans-serif';
+  g.lineWidth = 4;
+  g.strokeStyle = '#000';
   for (const l of pois) {
     const labelName = l.n === 'ESTADIO' ? 'Estadio' : l.n === 'SUPERMERCADO' ? 'Supermercado' : l.n;
-    g.fillStyle = '#e53935'; g.beginPath(); g.arc(X(l.x), X(l.z), 4, 0, 7); g.fill();
-    g.strokeText(labelName, X(l.x), X(l.z) - 9); g.fillStyle = '#fff'; g.fillText(labelName, X(l.x), X(l.z) - 9);
+    g.fillStyle = '#e53935';
+    g.beginPath();
+    g.arc(X(l.x), Z(l.z), 4, 0, 7);
+    g.fill();
+    g.strokeText(labelName, X(l.x), Z(l.z) - 9);
+    g.fillStyle = '#fff';
+    g.fillText(labelName, X(l.x), Z(l.z) - 9);
   }
   return c;
 }
 
 function sizeHDMapCanvas() {
+  const b = syncMapBounds();
   const curDpr = Math.min(window.devicePixelRatio || 1, 2);
-  mapSize = Math.max(220, Math.floor(Math.min(innerWidth - 20, innerHeight - 76) * 0.92));
-  D.fm.width = D.fm.height = Math.round(mapSize * curDpr);
-  D.fm.style.width = D.fm.style.height = mapSize + 'px';
+  const availW = Math.max(240, (innerWidth - 28) * 0.94);
+  const availH = Math.max(220, (innerHeight - 84) * 0.92);
+  const aspect = (b.maxX - b.minX) / (b.maxZ - b.minZ);
+  if (availW / availH > aspect) {
+    mapH = Math.floor(availH);
+    mapW = Math.floor(mapH * aspect);
+  } else {
+    mapW = Math.floor(availW);
+    mapH = Math.floor(mapW / aspect);
+  }
+  D.fm.width = Math.round(mapW * curDpr);
+  D.fm.height = Math.round(mapH * curDpr);
+  D.fm.style.width = mapW + 'px';
+  D.fm.style.height = mapH + 'px';
   return curDpr;
 }
 
 export function drawMap() {
   if (!fmCtx || !HM) return;
+  const b = syncMapBounds();
   const { G, P, SV, runtime, world } = GameState;
-  const curDpr = D.fm.width / (mapSize || 1);
-  const s = mapSize, k = s / 520, X = x => (x + 260) * k, g = fmCtx;
+  const curDpr = D.fm.width / (mapW || 1);
+  const kx = mapW / (b.maxX - b.minX);
+  const kz = mapH / (b.maxZ - b.minZ);
+  const X = x => (x - b.minX) * kx;
+  const Z = z => (z - b.minZ) * kz;
+  const g = fmCtx;
+
   g.setTransform(curDpr, 0, 0, curDpr, 0, 0);
   g.imageSmoothingEnabled = true;
   g.imageSmoothingQuality = 'high';
-  g.drawImage(HM, 0, 0, s, s);
+  g.drawImage(HM, 0, 0, mapW, mapH);
   for (const v of world.vehs) {
     if (!v.hid) {
-      g.fillStyle = v.type === 'lambo' ? '#ff6d00' : v.type === 'electric' ? '#00e5ff' : v.type === 'patrol' ? '#2979ff' : '#fdd835';
-      g.fillRect(X(v.x) - 2, X(v.z) - 2, 4, 4);
+      g.fillStyle = v.type === 'bus' ? '#4caf50' : v.type === 'lambo' ? '#ff6d00' : v.type === 'electric' ? '#00e5ff' : v.type === 'patrol' ? '#2979ff' : '#fdd835';
+      const sz = v.type === 'bus' ? 6 : 4;
+      g.fillRect(X(v.x) - sz / 2, Z(v.z) - sz / 2, sz, sz);
     }
   }
   g.fillStyle = '#2979ff';
-  for (const v of world.cops) g.fillRect(X(v.x) - 3, X(v.z) - 3, 6, 6);
+  for (const v of world.cops) g.fillRect(X(v.x) - 3, Z(v.z) - 3, 6, 6);
   if (!GameState.mansion.hasDoorKey) {
     const tgtBoss = (runtime.mansionKeyDrop && runtime.mansionKeyDrop.active)
       ? runtime.mansionKeyDrop
       : (runtime.mansionBoss && !runtime.mansionBoss.dead ? runtime.mansionBoss : null);
     if (tgtBoss) {
-      g.beginPath(); g.arc(X(tgtBoss.x), X(tgtBoss.z), 8, 0, 7);
+      g.beginPath(); g.arc(X(tgtBoss.x), Z(tgtBoss.z), 8, 0, 7);
       g.fillStyle = '#ffd54a'; g.fill();
       g.lineWidth = 2.5; g.strokeStyle = '#111'; g.stroke();
     }
   }
-  if (runtime.fOn) { g.font = '22px sans-serif'; g.textAlign = 'center'; g.fillText('🛍', X(-24), X(-72) + 8); }
+  if (runtime.fOn) {
+    const fp = world.feriaPos || { x: 12, z: -70 };
+    g.font = '22px sans-serif'; g.textAlign = 'center'; g.fillText('🛍', X(fp.x), Z(fp.z) + 8);
+  }
   for (const o of world.tk) {
     const d = o.def;
     let ch = '?', col = '#4fc3f7';
     if (o.boss) { if (SV.m >= MAIN.length) continue; ch = d.letter || 'B'; col = '#43a047'; }
     else if (SV.s[d.id]) continue;
-    g.beginPath(); g.arc(X(o.x), X(o.z), 12, 0, 7); g.fillStyle = col; g.fill();
+    g.beginPath(); g.arc(X(o.x), Z(o.z), 12, 0, 7); g.fillStyle = col; g.fill();
     g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke();
     g.fillStyle = '#fff'; g.font = '18px Pricedown,Impact,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(ch, X(o.x), X(o.z) + 1); g.textBaseline = 'alphabetic';
+    g.fillText(ch, X(o.x), Z(o.z) + 1); g.textBaseline = 'alphabetic';
   }
   const WP = runtime.WP, rt = runtime.rt;
   if (WP && rt.length > 1) {
     g.lineJoin = 'round';
     g.beginPath();
-    rt.forEach((p, i) => i ? g.lineTo(X(p.x), X(p.z)) : g.moveTo(X(p.x), X(p.z)));
+    rt.forEach((p, i) => i ? g.lineTo(X(p.x), Z(p.z)) : g.moveTo(X(p.x), Z(p.z)));
     g.strokeStyle = '#fff'; g.lineWidth = 7; g.stroke();
     g.strokeStyle = '#b565f0'; g.lineWidth = 4; g.stroke();
   }
   if (WP) {
-    g.beginPath(); g.arc(X(WP.x), X(WP.z), 9, 0, 7); g.fillStyle = '#b565f0'; g.fill();
+    g.beginPath(); g.arc(X(WP.x), Z(WP.z), 9, 0, 7); g.fillStyle = '#b565f0'; g.fill();
     g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke();
-    g.beginPath(); g.arc(X(WP.x), X(WP.z), 3, 0, 7); g.fillStyle = '#fff'; g.fill();
+    g.beginPath(); g.arc(X(WP.x), Z(WP.z), 3, 0, 7); g.fillStyle = '#fff'; g.fill();
   }
   const obj = getActiveObjectiveSafe();
   if (obj) {
     g.save();
-    g.translate(X(obj.x), X(obj.z));
+    g.translate(X(obj.x), Z(obj.z));
     g.rotate(Math.PI / 4);
     g.fillStyle = obj.color || '#ffd54a';
     g.strokeStyle = '#111';
@@ -1737,7 +2029,7 @@ export function drawMap() {
     g.restore();
   }
   const o = G.inside >= 0 ? G.out : P;
-  g.save(); g.translate(X(o.x), X(o.z)); g.rotate(Math.PI - P.a);
+  g.save(); g.translate(X(o.x), Z(o.z)); g.rotate(Math.PI - P.a);
   g.fillStyle = '#ffffff'; g.strokeStyle = '#111'; g.lineWidth = 2;
   g.beginPath(); g.moveTo(0, -11); g.lineTo(8, 8); g.lineTo(-8, 8); g.closePath();
   g.fill(); g.stroke(); g.restore();
@@ -2173,21 +2465,26 @@ export function initUI() {
     phDraw();
   };
 
-  /* Mapa HD interacción */
+  /* Mapa HD interacción (soporta Casabó + Cerro + Villa del Cerro) */
   D.fm.onpointerdown = e => {
     e.preventDefault();
     if (e.button === 2) return;
+    const b = syncMapBounds();
     const r = D.fm.getBoundingClientRect();
-    const cw = r.width - 8, k = mapSize / 520;
-    const px = (e.clientX - r.left - 4) * (mapSize / cw);
-    const py = (e.clientY - r.top - 4) * (mapSize / cw);
-    const wx = px / k - 260, wz = py / k - 260;
+    const cw = Math.max(1, r.width - 4);
+    const ch = Math.max(1, r.height - 4);
+    const px = (e.clientX - r.left - 2) * (mapW / cw);
+    const py = (e.clientY - r.top - 2) * (mapH / ch);
+    const kx = mapW / (b.maxX - b.minX);
+    const kz = mapH / (b.maxZ - b.minZ);
+    const wx = px / kx + b.minX;
+    const wz = py / kz + b.minZ;
     const WP = runtime.WP;
-    if (WP && Math.hypot((WP.x + 260) * k - px, (WP.z + 260) * k - py) < 18) {
+    if (WP && Math.hypot((WP.x - b.minX) * kx - px, (WP.z - b.minZ) * kz - py) < 18) {
       setWP(null);
       playClick();
       say('📍 Destino borrado');
-    } else if (Math.abs(wx) < 200 && Math.abs(wz) < 200) {
+    } else if (wx > b.minX + 15 && wx < b.maxX - 15 && wz > b.minZ + 15 && wz < b.maxZ - 15) {
       setWP({ x: wx, z: wz });
       playClick();
       say('📍 Destino marcado · seguí la línea rosa');

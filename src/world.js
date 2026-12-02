@@ -1,4 +1,4 @@
-/* ===== src/world.js — Mapa de Casabó, interiores, Estadio, Feria, graffitis, cerros y cielo ===== */
+/* ===== src/world2.js — Mundo 2: Casabó en relieve, rutas sinuosas y Fortaleza en la cima del Cerro ===== */
 import {
   GameState, SCRATCH, P_, N, O, LIM_EXT, DEALERSHIP_BI, DEALERSHIP_BJ, MANSION_BI, MANSION_BJ, MX, MZ, STATION_BI, STATION_BJ, SX0, SZ0, PERSON_SCALE, DX, DZ,
   rnd, pick, currentWeekday, ownsFlashlight, registerResetHandler
@@ -26,6 +26,7 @@ const _skyFlash = new THREE.Color(0xdce8ff);
 
 export const worldRefs = {
   road: null,
+  terrain: null,
   hills: null,
   FER: null,
   cls: [],
@@ -43,12 +44,340 @@ export const worldRefs = {
   cloudMat: null,
   graffitiMesh: null,
   clutterMesh: null,
+  lighthouseBeacon: null,
   labels: []
 };
+
+const VC_DZ = 192; /* Desplazamiento hacia abajo (+Z): 4 manzanas (~50% de Villa del Cerro) */
+export const WORLD_BOUNDS = { minX: -215, maxX: 585, minZ: -215, maxZ: 296 + VC_DZ };
 let _worldFrame = 0;
 let _labelsTrack = false;
 let _batching = false;
 const _boxBatches = { extCast: [], extNo: [], intNo: [] };
+
+/* ===== CONFIGURACIÓN DE TERRENO Y RUTAS DEL MUNDO 2 ===== */
+const FORT_X = 124;
+const FORT_Z = 216;
+const FORT_Y = 53.0; /* Cima del Cerro: +100% más alta (doble de 26.5m) */
+const FORT_R = 34;   /* Radio de la meseta superior de la Fortaleza */
+const FORT_STAIR_Z = FORT_Z - 4; /* Escalinata de piedra Este hacia Av. José Batlle y Ordóñez */
+const ROTONDA_X = -14;
+const ROTONDA_Z = -8;
+const ROTONDA_R = 13.5;
+const FERIA_X = 12;
+const FERIA_Z = -70;
+const SUP_X = -46;
+const SUP_Z = -56;
+const MANSION_X = 288;
+const MANSION_Z = 48 + VC_DZ;
+const DEAL_X = -146;
+const DEAL_Z = -104;
+const LICEO_X_NEW = -6;
+const LICEO_Z_NEW = 134;
+const RAMBLA_Y = 7.2;
+const PARK_Y = 1.6;
+const WATER_Y = 0.28;
+const BEACH_STAIRS_X = [298, 360, 422];
+
+/* Terrazas niveladas para edificios/complejos (se completan en initWorld con MX/MZ/DX/DZ) */
+const _terrainPads = [];
+/* Segmentos muestreados de la red vial sinuosa (para nivelado transversal, spawn y veredas) */
+const _roadSegments = [];
+const _roadSpots = [];
+/* Cota base de la Mansión Privada (para escalinata en onSlab) */
+let _mansionBaseY = 0;
+/* Parámetros del Bowl de Skate (hueco + relieve/rampa curva elevada al Norte) */
+const BOWL_X = 475, BOWL_Z = 90.5, BOWL_RX = 6.8, BOWL_RZ = 4.4;
+let _bowlRimY = 4.8;
+
+/* Elevación progresiva del borde del bowl: empieza a ras de piso desde el SE (más atrás/izquierda visto desde la derecha) y sube por el Norte hasta el NO */
+function bowlRimLift(ang) {
+  let a = ang;
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  const aStart = 0.32 * Math.PI;
+  if (a > aStart || a < -0.86 * Math.PI) return 0;
+  const t = Math.max(0, Math.min(1, (aStart - a) / (aStart + 0.68 * Math.PI)));
+  const rise = t * t * (3 - 2 * t);
+  const endCut = smoothstep(-0.86 * Math.PI, -0.72 * Math.PI, a);
+  return 2.95 * rise * endCut;
+}
+
+function smoothstep(edge0, edge1, x) {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+function sdBox(x, z, cx, cz, hx, hz) {
+  const dx = Math.abs(x - cx) - hx;
+  const dz = Math.abs(z - cz) - hz;
+  return Math.hypot(Math.max(dx, 0), Math.max(dz, 0)) + Math.min(Math.max(dx, dz), 0);
+}
+
+function smin(a, b, k) {
+  const h = Math.max(k - Math.abs(a - b), 0) / k;
+  return Math.min(a, b) - h * h * k * 0.25;
+}
+
+/* Borde Este orgánico de la zona de Las Explanadas / Parque Débora Céspedes (z = -24..120) */
+function explanadaEastX(z) {
+  const t = Math.max(0, Math.min(1, (z + 24) / 144));
+  return 472 + 64 * Math.pow(t, 0.72) + 4.5 * Math.sin(z * 0.055 + 0.4) + 2.2 * Math.cos(z * 0.11);
+}
+
+/* Distancia firmada al borde orgánico de la isla (< 0 tierra firme, 0 borde bajo calles, > 0 costa rocosa y agua) */
+function islandCoastDist(x, z) {
+  const dCasabo = sdBox(x, z, 18, 2, 206, 186);
+  const dCerro = Math.hypot(x - FORT_X, z - FORT_Z) - 112;
+  const dVilla = sdBox(x, z, 338, 145, 130, 325);
+
+  const zClamped = Math.max(-24, Math.min(124, z));
+  const expMaxX = explanadaEastX(zClamped) + 7;
+  const expCx = (452 + expMaxX) * 0.5;
+  const expHx = (expMaxX - 452) * 0.5;
+  const dExplanada = sdBox(x, z, expCx, 50, expHx, 74);
+
+  /* Península Este: calle en U (2 cuadras de largo x 1 de ancho, x = 456..552, z = 120..168) */
+  const dBlueU = sdBox(x, z, 509, 144, 57, 34);
+
+  let d = smin(dCasabo, dCerro, 24);
+  d = smin(d, dVilla, 18);
+  d = smin(d, dExplanada, 12);
+  d = smin(d, dBlueU, 10);
+
+  /* Ondulaciones orgánicas en todo el contorno costero (preservando el frente recto de Playa del Cerro) */
+  const isBeachFront = x > 220 && x < 466 && z > 180 + VC_DZ;
+  const wobbleAmp = isBeachFront ? 0.12 : 1.0;
+  const wobble = wobbleAmp * (
+    6.5 * Math.sin(x * 0.029 + z * 0.021 + 0.7) +
+    4.2 * Math.cos(x * 0.053 - z * 0.041 + 1.4) +
+    2.4 * Math.sin(x * 0.097 + z * 0.083)
+  );
+  return d + wobble;
+}
+
+/* Altura natural del terreno (Cerro de Montevideo + lomas + cañada), antes de nivelar terrazas */
+function rawTerrainHeight(x, z) {
+  /* 1. Gran Cerro de Montevideo centrado en la Fortaleza (124, 216) — +100% más grande en altura y volumen */
+  const fdx = x - FORT_X;
+  const fdz = z - FORT_Z;
+  const fd = Math.hypot(fdx, fdz);
+  const fang = Math.atan2(fdz, fdx);
+
+  /* Meseta superior de la Fortaleza + cono elevado y macizo amplio siguiendo el mapa topográfico al 200% */
+  let cerro = 0;
+  if (fd <= FORT_R) {
+    cerro = FORT_Y;
+  } else {
+    const ridge = 1 + 0.05 * Math.cos(fang * 3 + 0.6) + 0.03 * Math.sin(fang * 5 - 1.1);
+    const dirStretch = 1.0 + 0.14 * (fdx > 0 ? 1.0 : 0.5) + 0.10 * (fdz > 0 ? 1.0 : 0.0);
+    const dOut = fd - FORT_R;
+    const effPeak = dOut / (84 * ridge * dirStretch);
+    const effMassif = dOut / (178 * ridge * dirStretch);
+    cerro = FORT_Y * (0.58 * Math.exp(-effPeak * effPeak * 1.15) + 0.42 * Math.exp(-effMassif * effMassif * 1.05));
+  }
+
+  /* 2. Promontorio del Balcón del Cerro (hombro mirador a media altura hacia el NO) */
+  const bdx = x - 98;
+  const bdz = z - 56;
+  const bd = Math.hypot(bdx, bdz);
+  const balconRidge = 2.6 * Math.exp(-(bd * bd) / (44 * 44));
+
+  /* 3. Relieve barrial: loma oeste, terrazas norte y suave cañada diagonal */
+  const westLoma = 6.8 * Math.exp(-(((x + 138) * (x + 138)) / (95 * 95) + ((z + 42) * (z + 42)) / (110 * 110)));
+  const northLoma = 5.4 * Math.exp(-(((x - 28) * (x - 28)) / (115 * 115) + ((z + 152) * (z + 152)) / (62 * 62)));
+  const swLoma = 4.4 * Math.exp(-(((x + 125) * (x + 125)) / (80 * 80) + ((z - 125) * (z - 125)) / (75 * 75)));
+
+  /* Ondulación orgánica sutil */
+  const waves =
+    1.15 * Math.sin(x * 0.017 + 0.5) * Math.cos(z * 0.015 - 0.3) +
+    0.55 * Math.sin((x + z) * 0.026) +
+    0.35 * Math.cos((x - z) * 0.031 + 1.2);
+
+  /* Cañada / valle suave que cruza el barrio desde el SO hacia el centro-norte */
+  const valleyCenterX = -46 + 0.28 * z + 22 * Math.sin(z * 0.018);
+  const vDist = Math.abs(x - valleyCenterX);
+  const valleyCut = -2.2 * Math.exp(-(vDist * vDist) / (36 * 36)) * smoothstep(75, 130, fd);
+
+  /* Relieve suave en Villa del Cerro (al Este, x > 205): baja gradualmente desde la ladera del Cerro */
+  const villaBlend = smoothstep(200, 275, x);
+  const villaBase = 2.6 + 1.6 * Math.sin(z * 0.011 + 0.4) + 1.2 * Math.exp(-((x - 245) * (x - 245)) / (120 * 120));
+
+  /* Combinar relieve garantizando que la Fortaleza corone claramente la cima del Cerro */
+  const barrioRelief = Math.max(0, 1.6 + westLoma + northLoma + swLoma + waves + valleyCut);
+  const cerroBlend = smoothstep(65, 175, fd);
+  let h = cerro + (barrioRelief * 0.72 * (1 - villaBlend) + villaBase * villaBlend) * cerroBlend + balconRidge * smoothstep(50, 78, fd);
+
+  /* Garantizar pendiente descendente manejable (máx ~14°) fuera de la meseta de la Fortaleza */
+  if (fd > FORT_R) {
+    const maxSlopeH = Math.max(8.5, FORT_Y - (fd - FORT_R) * 0.26);
+    if (h > maxSlopeH) h = maxSlopeH;
+  }
+  h = Math.max(0, h);
+
+  /* Perfil costero al Sur de Villa del Cerro: Rambla elevada (7.2m) -> Parque verde (1.6m) -> Playa de arena -> Agua */
+  /* En la zona baja (z > 181 + VC_DZ), el pie del Cerro desciende suavemente más a la derecha (hasta x ~ 256) */
+  if (x > 198 && x < 492 && z > 128 + VC_DZ) {
+    const zc = z - VC_DZ;
+    const westEdge0 = zc <= 181.2 ? 200 : 208;
+    const westEdge1 = zc <= 181.2 ? 220 : 256;
+    const coastX = smoothstep(westEdge0, westEdge1, x) * (1 - smoothstep(464, 492, x));
+    const coastZ = smoothstep(128, 163, zc);
+    const blend = coastX * coastZ;
+    if (blend > 0.001) {
+      let ch;
+      if (zc <= 181.2) {
+        ch = RAMBLA_Y;
+      } else if (zc <= 183.4) {
+        ch = RAMBLA_Y + (PARK_Y - RAMBLA_Y) * smoothstep(181.2, 183.4, zc);
+      } else if (zc <= 224.0) {
+        ch = PARK_Y;
+      } else if (zc <= 276.0) {
+        const u = (zc - 224.0) / 52.0;
+        ch = PARK_Y * (1 - u) + 0.12 * u;
+      } else {
+        const u = Math.min(1, (zc - 276.0) / 50.0);
+        ch = 0.12 - 1.65 * u;
+      }
+      h = h * (1 - blend) + ch * blend;
+    }
+  }
+
+  /* Nivelado exacto de Parque Débora Céspedes / Las Explanadas al nivel de la calle adyacente (Calle Egipto x = 456) */
+  if (x > 454 && z > -28 && z < 126) {
+    const zRef = Math.max(-24, Math.min(120, z));
+    const expMaxX = explanadaEastX(zRef);
+    if (x < expMaxX + 12) {
+      const mX = smoothstep(455, 463, x) * (1 - smoothstep(expMaxX - 2, expMaxX + 10, x));
+      const mZ = smoothstep(-27, -18, z) * (1 - smoothstep(115, 125, z));
+      const expBlend = mX * mZ;
+      if (expBlend > 0.001) {
+        const sx = 456;
+        const fdxS = sx - FORT_X, fdzS = zRef - FORT_Z;
+        const fdS = Math.hypot(fdxS, fdzS);
+        const fangS = Math.atan2(fdzS, fdxS);
+        const ridgeS = 1 + 0.05 * Math.cos(fangS * 3 + 0.6) + 0.03 * Math.sin(fangS * 5 - 1.1);
+        const dirS = 1.14 + 0.10 * (fdzS > 0 ? 1.0 : 0.0);
+        const dOutS = Math.max(0, fdS - FORT_R);
+        const cerroS = FORT_Y * (
+          0.58 * Math.exp(-Math.pow(dOutS / (84 * ridgeS * dirS), 2) * 1.15) +
+          0.42 * Math.exp(-Math.pow(dOutS / (178 * ridgeS * dirS), 2) * 1.05)
+        );
+        const vBaseS = 2.6 + 1.6 * Math.sin(zRef * 0.011 + 0.4) + 1.2 * Math.exp(-((sx - 245) * (sx - 245)) / (120 * 120));
+        const streetY = cerroS + vBaseS * smoothstep(65, 175, fdS);
+        h = h * (1 - expBlend) + streetY * expBlend;
+      }
+    }
+  }
+
+  /* Hueco / bowl hundido de skate en la esquina SO del parque (x = 475, z = 90.5): bajar bastante la tierra para que nunca atraviese el piso del bowl */
+  if (x > 465 && x < 485 && z > 84 && z < 97) {
+    const bdx = (x - BOWL_X) / (BOWL_RX * 0.96);
+    const bdz = (z - BOWL_Z) / (BOWL_RZ * 0.96);
+    const bd = Math.hypot(bdx, bdz);
+    if (bd < 1.0) {
+      h -= 3.6 * (1 - smoothstep(0.62, 1.0, bd));
+    }
+  }
+
+  /* Borde costero orgánico alrededor de todo el mapa: bajada bajo calles -> terraza rocosa ondulada -> agua */
+  const inPlayaSand = x > 224 && x < 462 && z > 181 + VC_DZ;
+  if (!inPlayaSand) {
+    const cd = islandCoastDist(x, z);
+    if (cd > 0) {
+      const rockUndul = (
+        1.15 * Math.sin(x * 0.13 + z * 0.11) +
+        0.72 * Math.cos(x * 0.22 - z * 0.18 + 0.6) +
+        0.42 * Math.sin((x - z) * 0.31)
+      ) * smoothstep(0, 5, cd) * (1 - smoothstep(15, 28, cd));
+
+      const seaTarget = cd < 20
+        ? 1.95 * (1 - smoothstep(2, 20, cd)) + 0.26 * (1 - smoothstep(16, 22, cd))
+        : 0.26 - 2.46 * smoothstep(20, 38, cd);
+
+      const coastBlend = smoothstep(0, 14, cd);
+      h = h * (1 - coastBlend) + seaTarget * coastBlend + rockUndul;
+    }
+  }
+
+  return h;
+}
+
+/* Consulta suave a la red vial: promedia cotas en cruces para evitar escalones y huecos */
+function queryRoad(x, z) {
+  let bestD2 = Infinity;
+  let bestHalfW = 0;
+  let bestY = 0;
+  let sumW = 0;
+  let sumY = 0;
+  let maxBlend = 0;
+
+  for (let i = 0; i < _roadSegments.length; i++) {
+    const s = _roadSegments[i];
+    if (x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
+    const dx = s.x1 - s.x0;
+    const dz = s.z1 - s.z0;
+    const l2 = s.lenSq;
+    let t = l2 > 1e-6 ? ((x - s.x0) * dx + (z - s.z0) * dz) / l2 : 0;
+    if (t < 0) t = 0;
+    else if (t > 1) t = 1;
+    const px = s.x0 + t * dx;
+    const pz = s.z0 + t * dz;
+    const d2 = (x - px) * (x - px) + (z - pz) * (z - pz);
+    const segY = s.y0 + t * (s.y1 - s.y0);
+
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      bestHalfW = s.hw;
+      bestY = segY;
+    }
+
+    const outer = s.hw + 6.5;
+    if (d2 < outer * outer) {
+      const d = Math.sqrt(d2);
+      const b = 1 - smoothstep(s.hw + 1.2, outer, d);
+      if (b > maxBlend) maxBlend = b;
+      const w = (b * b) / (d2 + 1.0);
+      sumW += w;
+      sumY += segY * w;
+    }
+  }
+
+  return {
+    dist: Math.sqrt(bestD2),
+    halfW: bestHalfW,
+    roadY: sumW > 1e-6 ? sumY / sumW : bestY,
+    blend: maxBlend
+  };
+}
+
+/* Altura final del terreno en (x, z): nivela al 100% la calzada transversalmente para que nada se atraviese */
+export function getTerrainHeight(x, z) {
+  if (x > 1500) return 0;
+  let h = rawTerrainHeight(x, z);
+
+  /* Nivelado suave en las terrazas de complejos/edificios principales */
+  for (let i = 0; i < _terrainPads.length; i++) {
+    const p = _terrainPads[i];
+    const ex = Math.max(0, Math.abs(x - p.x) - p.rx);
+    const ez = Math.max(0, Math.abs(z - p.z) - p.rz);
+    const d = Math.hypot(ex, ez);
+    if (d < p.blend) {
+      const w = 1 - smoothstep(0, p.blend, d);
+      h = h * (1 - w) + p.y * w;
+    }
+  }
+
+  /* Calzada 100% nivelada transversalmente sobre toda la calle y transición suave al entorno */
+  if (_roadSegments.length) {
+    const rq = queryRoad(x, z);
+    if (rq.blend > 0.0001) {
+      h = h * (1 - rq.blend) + rq.roadY * rq.blend;
+    }
+  }
+
+  return h;
+}
 
 function flushBoxBatches() {
   const flush = (list, root, cast, receive) => {
@@ -77,16 +406,89 @@ function flushBoxBatches() {
   flush(_boxBatches.intNo, INTERIORS_ROOT, false, false);
 }
 
+/* Altura de piso para jugador, vehículos y física (compatible con el motor original) */
 export function onSlab(x, z) {
   if (x > 1500) return 0;
-  /* Escalinata y pórtico frontal de la Mansión Privada */
-  const mdx = Math.abs(x - MX);
-  if (mdx <= 4.2 && z >= MZ && z <= MZ + 3.6) return 0.75;
-  if (mdx <= 2.8 && z >= MZ + 3.525 && z <= MZ + 4.275) return 0.56;
-  if (mdx <= 3.1 && z >= MZ + 4.175 && z <= MZ + 4.925) return 0.38;
-  const u = ((x - O) % P_ + P_) % P_;
-  const v = ((z - O) % P_ + P_) % P_;
-  return (u >= 6 && u <= 42 && v >= 6 && v <= 42) || (x > 101 && z > 101) ? 0.2 : 0;
+
+  /* Escalinata y pórtico frontal de la Mansión Privada (orientada hacia -Z / Norte) */
+  const mdx = Math.abs(x - MANSION_X);
+  const mlz = MANSION_Z - z;
+  if (mdx <= 4.2 && mlz >= 0 && mlz <= 3.6) return _mansionBaseY + 0.75;
+  if (mdx <= 2.8 && mlz >= 3.525 && mlz <= 4.275) return _mansionBaseY + 0.56;
+  if (mdx <= 3.1 && mlz >= 4.175 && mlz <= 4.925) return _mansionBaseY + 0.38;
+
+  const ty = getTerrainHeight(x, z);
+
+  /* Escaleras suaves de bajada desde la Rambla de ladrillos al parque verde de la Playa del Cerro */
+  if (z >= 181.0 + VC_DZ && z <= 192.8 + VC_DZ) {
+    for (let si = 0; si < BEACH_STAIRS_X.length; si++) {
+      if (Math.abs(x - BEACH_STAIRS_X[si]) <= 2.6) {
+        const t = Math.max(0, Math.min(1, (z - (181.2 + VC_DZ)) / 11.4));
+        return (RAMBLA_Y + 0.14) * (1 - t) + PARK_Y * t;
+      }
+    }
+  }
+  /* Vereda de piedritas y cemento de la Rambla del Cerro */
+  if (x >= 210 && x <= 464 && z >= 173.4 + VC_DZ && z <= 181.6 + VC_DZ) {
+    return RAMBLA_Y + 0.14;
+  }
+  /* Cancha azul de fútbol/básquet en la zona verde oeste (al pie del Cerro) */
+  if (x >= 261 && x <= 291 && z >= 194.5 + VC_DZ && z <= 211.5 + VC_DZ) {
+    return PARK_Y + 0.12;
+  }
+
+  /* Escalinata de piedra Este de la Fortaleza (desde Av. José Batlle y Ordóñez hasta el bastión) */
+  if (x >= FORT_X + 31.5 && x <= FORT_X + 52.5 && Math.abs(z - FORT_STAIR_Z) <= 2.9) {
+    const t = Math.max(0, Math.min(1, (x - (FORT_X + 32.0)) / 20.0));
+    const botY = getTerrainHeight(FORT_X + 52.5, FORT_STAIR_Z) + 0.14;
+    return (FORT_Y + 0.2) * (1 - t) + botY * t;
+  }
+
+  /* Hitbox completa del Bowl de Skate: interior curvo + rampa elevada Norte + plataforma perimetral sellada */
+  if (x >= BOWL_X - 10.6 && x <= BOWL_X + 10.6 && z >= BOWL_Z - 6.6 && z <= BOWL_Z + 6.6) {
+    const dx = (x - BOWL_X) / BOWL_RX;
+    const dz = (z - BOWL_Z) / BOWL_RZ;
+    const bd = Math.hypot(dx, dz);
+    const ang = Math.atan2(dz, dx);
+    const lift = bowlRimLift(ang);
+    if (bd <= 1.02) {
+      let f = 0;
+      if (bd > 0.96) f = 0.92 + 0.08 * ((bd - 0.96) / 0.06);
+      else if (bd > 0.87) f = 0.62 + 0.30 * ((bd - 0.87) / 0.09);
+      else if (bd > 0.72) f = 0.24 + 0.38 * ((bd - 0.72) / 0.15);
+      else if (bd > 0.52) f = 0.24 * ((bd - 0.52) / 0.20);
+      const botY = _bowlRimY - 1.8;
+      const topY = _bowlRimY + 0.14 + lift;
+      return botY + (topY - botY) * f;
+    }
+    if (bd <= 1.44 && lift > 0.02) {
+      return _bowlRimY + lift + 0.14;
+    }
+    return _bowlRimY + 0.14;
+  }
+
+  /* Meseta de la Fortaleza en la cima del Cerro */
+  if (Math.abs(x - FORT_X) <= FORT_R && Math.abs(z - FORT_Z) <= FORT_R) {
+    return FORT_Y + 0.2;
+  }
+
+  /* Si está sobre una calzada asfaltada, devuelve exactamente la misma cota que la malla del asfalto */
+  const rq = queryRoad(x, z);
+  if (rq.dist <= rq.halfW + 0.2) {
+    return ty + 0.14;
+  }
+
+  /* Banquinas y veredas junto a calles */
+  if (rq.dist <= rq.halfW + 3.2) {
+    return ty + 0.2;
+  }
+  for (let i = 0; i < _terrainPads.length; i++) {
+    const p = _terrainPads[i];
+    if (Math.abs(x - p.x) <= p.rx && Math.abs(z - p.z) <= p.rz) {
+      return p.y + 0.2;
+    }
+  }
+  return ty;
 }
 
 export function B(w, h, d, c, x, y, z, col, cast = true) {
@@ -141,18 +543,19 @@ export function label(t, x, y, z, s = 1, par, track = null) {
   const targetParent = par || _curRoot;
   targetParent.add(p);
   const shouldTrack = track !== null ? !!track : (targetParent === WORLD_ROOT && _labelsTrack);
-  if (shouldTrack) worldRefs.labels.push({ sprite: p, x, z, maxDist: s >= 1 ? 125 : 85 });
+  if (shouldTrack) worldRefs.labels.push({ sprite: p, x, z, maxDist: s >= 1 ? 135 : 90 });
   return p;
 }
 
 function inst(geo, list, mat, cast = true) {
+  if (!list.length) return null;
   const m = new THREE.InstancedMesh(geo, mat || new THREE.MeshLambertMaterial(), list.length);
   const d = SCRATCH.dummy;
   const c = SCRATCH.col;
   for (let i = 0; i < list.length; i++) {
     const o = list[i];
     d.position.set(o.x, o.y, o.z);
-    d.rotation.set(0, 0, 0);
+    d.rotation.set(o.rx || 0, o.ry || 0, o.rz || 0);
     d.scale.set(o.sx || 1, o.sy || 1, o.sz || 1);
     d.updateMatrix();
     m.setMatrixAt(i, d.matrix);
@@ -165,23 +568,23 @@ function inst(geo, list, mat, cast = true) {
   return m;
 }
 
+/* Punto aleatorio sobre las nuevas rutas sinuosas (para tráfico y peatones) */
 export function spot() {
-  for (let n = 0; n < 20; n++) {
-    const ax = Math.random() < 0.5;
-    const k = 1 + ((Math.random() * 6) | 0);
-    const l = O + k * P_ + pick([-7.2, 7.2]);
-    const u = rnd(-150, 150);
-    const x = ax ? l : u;
-    const z = ax ? u : l;
-    if (!(x > 90 && z > 90)) return { x, z, ax };
+  if (_roadSpots.length) {
+    for (let n = 0; n < 20; n++) {
+      const s = _roadSpots[(Math.random() * _roadSpots.length) | 0];
+      if (Math.hypot(s.x - FORT_X, s.z - FORT_Z) > FORT_R + 6) {
+        return { x: s.x, z: s.z, y: s.y, ax: s.ax, dir: s.dir };
+      }
+    }
   }
-  return { x: 0, z: -40, ax: false };
+  return { x: ROTONDA_X + 16, z: ROTONDA_Z, y: getTerrainHeight(ROTONDA_X + 16, ROTONDA_Z), ax: false, dir: 0 };
 }
 
 export function nearP(r) {
   const P = GameState.P;
   let s;
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 14; i++) {
     s = spot();
     if (Math.hypot(s.x - P.x, s.z - P.z) < r) break;
   }
@@ -214,7 +617,7 @@ function setMansionInteriorLights(on) {
 
 export function exitNow() {
   GameState.G.inside = -1;
-  GameState.G.lim = LIM_EXT;
+  GameState.G.lim = Math.max(LIM_EXT || 195, WORLD_BOUNDS.maxX, WORLD_BOUNDS.maxZ);
   setWorldVisible(true);
   setStadiumLights(false);
   setMansionInteriorLights(false);
@@ -265,6 +668,8 @@ export function out() {
     exitNow();
     P.x = G.out.x;
     P.z = G.out.outZ != null ? G.out.outZ : (G.out.z - 0.5);
+    P.y = onSlab(P.x, P.z);
+    P.vy = 0;
     P.a = G.out.outA != null ? G.out.outA : Math.PI;
     input.camYaw = P.a;
     _say('Volviste a Casabó');
@@ -390,8 +795,9 @@ export function skyU() {
     sun.intensity = ind ? 0 : Math.min(1.25, d * 2.2);
     const sx = Math.round(P.x * 0.5) * 2;
     const sz = Math.round(P.z * 0.5) * 2;
-    sun.position.set(sx + Math.cos(a) * 90, s * 100 + 8, sz + 35);
-    sun.target.position.set(sx, 0, sz);
+    const sy = Math.max(0, Math.round(P.y * 0.5) * 2);
+    sun.position.set(sx + Math.cos(a) * 90, sy + s * 100 + 8, sz + 35);
+    sun.target.position.set(sx, sy, sz);
     plight.intensity = ind ? 0 : n * 1.4;
     plight.position.set(P.x, P.y + 4, P.z);
     plight.visible = !ind && plight.intensity > 0.02;
@@ -403,7 +809,7 @@ export function skyU() {
   peuGlow.emissive.setRGB(n * 0.9, n * 0.9, n * 0.9);
 }
 
-/* Texturas procedurales (todas marcadas con markShared, sRGBEncoding, sin tocar .userData en Texture) */
+/* Texturas procedurales */
 function makeProcTextures() {
   const rn = Math.random;
   const tx = (w, f, repX, repY) => {
@@ -425,12 +831,19 @@ function makeProcTextures() {
       g.fillRect(rn() * w, rn() * w, 1 + rn() * 2, 1 + rn() * 2);
     }
   };
-  const gr = tx(128, (g, w) => nz(g, w, '#4a8238', 3000, 0.12), 187);
+  /* Textura neutra clara de terreno para multiplicar por vertexColors (pasto, tierra, roca del Cerro) */
+  const gr = tx(128, (g, w) => {
+    nz(g, w, '#d8dfd2', 3200, 0.14);
+    for (let i = 0; i < 40; i++) {
+      g.fillStyle = rn() < 0.5 ? 'rgba(40,55,30,0.08)' : 'rgba(255,255,245,0.08)';
+      g.fillRect(rn() * w, rn() * w, 4 + rn() * 10, 2 + rn() * 6);
+    }
+  }, 64);
   const as = tx(128, (g, w) => {
-    nz(g, w, '#3a3d42', 3500, 0.1);
+    nz(g, w, '#383b40', 3500, 0.11);
     g.fillStyle = 'rgba(0,0,0,.3)';
     for (let i = 0; i < 6; i++) g.fillRect(rn() * w, rn() * w, rn() * 34, 1);
-  }, 50);
+  }, 1, 1);
   const wl = tx(128, (g, w) => {
     nz(g, w, '#f2f2f2', 1500, 0.09);
     g.fillStyle = 'rgba(0,0,0,.055)';
@@ -443,7 +856,6 @@ function makeProcTextures() {
     g.fillRect(0, w - 6, w, 6);
   }, 1);
 
-  /* Textura orgánica de follaje para cr (base clara neutra para multiplicar por instanceColor verde) */
   const foliage = tx(128, (g, w) => {
     g.fillStyle = '#dde5dc';
     g.fillRect(0, 0, w, w);
@@ -462,7 +874,6 @@ function makeProcTextures() {
     }
   }, 2, 2);
 
-  /* Textura orgánica de corteza para tr (vetas verticales neutras para multiplicar por instanceColor marrón) */
   const bark = tx(128, (g, w) => {
     g.fillStyle = '#dfd8d0';
     g.fillRect(0, 0, w, w);
@@ -508,6 +919,881 @@ function addRadioProp(x, y, z, st0 = 0) {
   world.RADS.push(r);
   world.RDL.push(r);
   return r;
+}
+
+/* ===== CONSTRUCCIÓN DE LA RED VIAL SINUOSA Y TERRENO 3D ===== */
+function sampleCatmullRom(ctrlPts, segsPerSpan = 8, closed = false) {
+  const out = [];
+  const n = ctrlPts.length;
+  if (n < 2) return out;
+  const getP = idx => {
+    if (closed) return ctrlPts[((idx % n) + n) % n];
+    return ctrlPts[Math.max(0, Math.min(n - 1, idx))];
+  };
+  const spans = closed ? n : n - 1;
+  for (let i = 0; i < spans; i++) {
+    const p0 = getP(i - 1);
+    const p1 = getP(i);
+    const p2 = getP(i + 1);
+    const p3 = getP(i + 2);
+    const steps = i === spans - 1 && !closed ? segsPerSpan + 1 : segsPerSpan;
+    for (let s = 0; s < steps; s++) {
+      const t = s / segsPerSpan;
+      const t2 = t * t;
+      const t3 = t2 * t;
+      const x = 0.5 * (
+        (2 * p1[0]) +
+        (-p0[0] + p2[0]) * t +
+        (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 +
+        (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3
+      );
+      const z = 0.5 * (
+        (2 * p1[1]) +
+        (-p0[1] + p2[1]) * t +
+        (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 +
+        (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3
+      );
+      out.push({ x, z });
+    }
+  }
+  if (closed && out.length) out.push({ x: out[0].x, z: out[0].z });
+  return out;
+}
+
+/* Desvía suavemente un punto de control si cae demasiado cerca de la Mansión o Concesionaria */
+function deflectFromPad(pt, pad, margin) {
+  const rx = pad.rx + margin;
+  const rz = pad.rz + margin;
+  const dx = pt[0] - pad.x;
+  const dz = pt[1] - pad.z;
+  if (Math.abs(dx) < rx && Math.abs(dz) < rz) {
+    const pushX = rx - Math.abs(dx);
+    const pushZ = rz - Math.abs(dz);
+    if (pushX < pushZ) return [pad.x + (dx >= 0 ? rx : -rx), pt[1]];
+    return [pt[0], pad.z + (dz >= 0 ? rz : -rz)];
+  }
+  return pt;
+}
+
+/* Helper para extruir una viga 3D continua (inclinada según la pendiente real entre p0 y p1) */
+function push3DBeam(posArr, idxArr, vBase, x0, y0, z0, x1, y1, z1, halfW, halfH) {
+  const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
+  const hLen = Math.hypot(dx, dz);
+  if (hLen < 1e-4) return vBase;
+  /* Vector lateral horizontal perpendicular al tramo */
+  const rx = (-dz / hLen) * halfW;
+  const rz = (dx / hLen) * halfW;
+
+  /* 4 vértices en el inicio (y0 ± halfH) y 4 en el final (y1 ± halfH) */
+  const pts = [
+    [x0 - rx, y0 - halfH, z0 - rz], // 0: start L-bot
+    [x0 + rx, y0 - halfH, z0 + rz], // 1: start R-bot
+    [x0 + rx, y0 + halfH, z0 + rz], // 2: start R-top
+    [x0 - rx, y0 + halfH, z0 - rz], // 3: start L-top
+    [x1 - rx, y1 - halfH, z1 - rz], // 4: end L-bot
+    [x1 + rx, y1 - halfH, z1 + rz], // 5: end R-bot
+    [x1 + rx, y1 + halfH, z1 + rz], // 6: end R-top
+    [x1 - rx, y1 + halfH, z1 - rz]  // 7: end L-top
+  ];
+  for (let k = 0; k < 8; k++) posArr.push(pts[k][0], pts[k][1], pts[k][2]);
+
+  const b = vBase;
+  /* Caras: arriba, abajo, derecha, izquierda, tapas inicio/fin */
+  idxArr.push(
+    b + 3, b + 2, b + 6,  b + 3, b + 6, b + 7, // top
+    b + 0, b + 4, b + 5,  b + 0, b + 5, b + 1, // bottom
+    b + 1, b + 5, b + 6,  b + 1, b + 6, b + 2, // right
+    b + 0, b + 3, b + 7,  b + 0, b + 7, b + 4, // left
+    b + 0, b + 1, b + 2,  b + 0, b + 2, b + 3, // start cap
+    b + 4, b + 7, b + 6,  b + 4, b + 6, b + 5  // end cap
+  );
+  return vBase + 8;
+}
+
+function buildCurvedRoadsAndTerrain(asTex, grTex) {
+  _roadSegments.length = 0;
+  _roadSpots.length = 0;
+
+  /* 1. Red vial orgánica sin cortes sobre la rotonda y con subidas continuas al Cerro */
+  const rotondaPts = [];
+  for (let k = 0; k < 16; k++) {
+    const ang = (k / 16) * Math.PI * 2;
+    rotondaPts.push([ROTONDA_X + Math.cos(ang) * ROTONDA_R, ROTONDA_Z + Math.sin(ang) * ROTONDA_R]);
+  }
+
+  const rawRoutes = [
+    /* Rotonda Central de Casabó (anillo cerrado limpio) */
+    { name: 'rotonda', width: 10.6, closed: true, segs: 3, pts: rotondaPts, guardrails: false },
+
+    /* Ruta 1: Av. José Batlle y Ordóñez (anillo panorámico perimetral alrededor del Cerro de Montevideo) */
+    {
+      name: 'anillo_cerro',
+      width: 10.2,
+      closed: true,
+      segs: 6,
+      guardrails: false,
+      pts: [
+        [FORT_X,      FORT_Z - 62], /* Norte */
+        [FORT_X + 34, FORT_Z - 54], /* NNE */
+        [FORT_X + 54, FORT_Z - 32], /* NE (Letras de Montevideo) */
+        [FORT_X + 58, FORT_Z - 4],  /* Este (Base Escalinata de Piedra) */
+        [FORT_X + 50, FORT_Z + 30], /* SE */
+        [FORT_X + 26, FORT_Z + 56], /* SSE */
+        [FORT_X - 4,  FORT_Z + 62], /* Sur */
+        [FORT_X - 36, FORT_Z + 50], /* SO */
+        [FORT_X - 56, FORT_Z + 24], /* OSO */
+        [FORT_X - 60, FORT_Z - 8],  /* Oeste (Continuación Ecuador) */
+        [FORT_X - 50, FORT_Z - 38], /* NO (ladera rocosa) */
+        [FORT_X - 26, FORT_Z - 56]  /* NNO */
+      ]
+    },
+
+    /* Ruta 1B: Acceso vehicular a la cima de la Fortaleza (desde el Norte del anillo hasta el portón) */
+    {
+      name: 'subida_cima_fortaleza',
+      width: 9.0,
+      closed: false,
+      segs: 8,
+      guardrails: false,
+      pts: [
+        [FORT_X, FORT_Z - 62], [FORT_X, FORT_Z - 48], [FORT_X, FORT_Z - 34]
+      ]
+    },
+
+    /* Ruta azul principal: sale de Casabó (E), bordea el Cerro por Norte -> Este -> Sur y entra al SO de anillo_cerro */
+    {
+      name: 'acceso_fortaleza_azul',
+      width: 10.4,
+      closed: false,
+      segs: 10,
+      guardrails: false,
+      pts: [
+        [52, 108],                  /* Empalme exacto en Circunvalación Casabó */
+        [88, 112],                  /* Tramo Norte exterior */
+        [128, 116],                 /* Norte del Cerro */
+        [168, 130],                 /* Curva Noreste */
+        [194, 166],                 /* Bifurcación NE hacia Villa del Cerro */
+        [199, 208],                 /* Tramo Este entre el anillo y Villa del Cerro */
+        [192, 250],                 /* Bajada Sureste */
+        [174, 284],                 /* Curva Sur-Este */
+        [142, 302],                 /* Tramo Sur exterior */
+        [104, 302],                 /* Tramo Sur-Oeste */
+        [88, 288],                  /* Giro hacia el Norte */
+        [FORT_X - 36, FORT_Z + 50]  /* Conexión exacta al SO de anillo_cerro (88, 266) */
+      ]
+    },
+
+    /* Ramal azul Este: conecta la bifurcación NE del camino azul con el borde Oeste de Villa del Cerro */
+    {
+      name: 'empalme_fortaleza_villa',
+      width: 10.6,
+      closed: false,
+      segs: 8,
+      guardrails: false,
+      pts: [
+        [194, 166],
+        [206, 192],
+        [216, 216]
+      ]
+    },
+
+    /* Ruta 3: Avenida de Circunvalación Sur-Oeste (gran curva perimetral) */
+    {
+      name: 'circunvalacion_so',
+      width: 12.0,
+      closed: false,
+      segs: 12,
+      guardrails: false,
+      pts: [
+        [-174, -142], [-178, -62], [-168, 22], [-162, 108],
+        [-118, 162], [-44, 174], [24, 156], [52, 108], [36, 48]
+      ]
+    },
+
+    /* Ruta 4A: Bulevar Sinuoso Norte (desde NO hasta borde Norte de la Rotonda) */
+    {
+      name: 'bulevar_norte',
+      width: 11.8,
+      closed: false,
+      segs: 10,
+      guardrails: false,
+      pts: [
+        [-142, -172], [-96, -138], [-58, -104], [-24, -48],
+        [ROTONDA_X, ROTONDA_Z - ROTONDA_R]
+      ]
+    },
+
+    /* Ruta 4B: Bulevar Sinuoso Sureste (desde borde Este-Sur de la Rotonda hacia el Hub y base del Cerro) */
+    {
+      name: 'bulevar_sureste',
+      width: 11.4,
+      closed: false,
+      segs: 10,
+      guardrails: false,
+      pts: [
+        [ROTONDA_X + ROTONDA_R * 0.78, ROTONDA_Z + ROTONDA_R * 0.62],
+        [14, 10], [38, 26], [36, 48]
+      ]
+    },
+
+    /* Ruta 5A: Avenida del Comercio Oeste (desde el Oeste pasando por el Liceo hasta borde Oeste de la Rotonda) */
+    {
+      name: 'comercio_oeste',
+      width: 11.0,
+      closed: false,
+      segs: 10,
+      guardrails: false,
+      pts: [
+        [-176, -34], [-128, -56], [-94, -52], [-48, -22],
+        [ROTONDA_X - ROTONDA_R, ROTONDA_Z]
+      ]
+    },
+
+    /* Ruta 5B: Avenida del Comercio Este (desde borde Este de la Rotonda hacia el Este y base Norte del Cerro) */
+    {
+      name: 'comercio_este',
+      width: 11.0,
+      closed: false,
+      segs: 10,
+      guardrails: false,
+      pts: [
+        [ROTONDA_X + ROTONDA_R, ROTONDA_Z],
+        [48, -28], [104, -44], [156, -24], [174, 22], [164, 52]
+      ]
+    },
+
+    /* Ruta 6: Camino de las Lomas (ruta panorámica por la cresta norte) */
+    {
+      name: 'camino_lomas',
+      width: 10.4,
+      closed: false,
+      segs: 10,
+      guardrails: false,
+      pts: [
+        [-174, -142], [-116, -162], [-44, -148], [24, -158],
+        [96, -144], [156, -112], [174, -58], [156, -24]
+      ]
+    },
+
+    /* Ruta 7: Avenida del Estadio y la Cañada (conecta Estadio, Plaza Oeste y borde Sur de la Rotonda) */
+    {
+      name: 'avenida_estadio',
+      width: 10.6,
+      closed: false,
+      segs: 10,
+      guardrails: false,
+      pts: [
+        [-162, 108], [-104, 102], [-78, 62], [-54, 26],
+        [ROTONDA_X, ROTONDA_Z + ROTONDA_R]
+      ]
+    },
+
+    /* Ruta 8: Diagonal Residencial Sur */
+    {
+      name: 'diagonal_sur',
+      width: 9.8,
+      closed: false,
+      segs: 10,
+      guardrails: false,
+      pts: [
+        [-44, 174], [-34, 118], [-14, 74], [8, 52], [36, 48]
+      ]
+    },
+
+    /* Ruta 9: Conector Norte-Este (une zona Feria con Concesionaria y Mansión) */
+    {
+      name: 'conector_ne',
+      width: 10.0,
+      closed: false,
+      segs: 10,
+      guardrails: false,
+      pts: [
+        [-44, -148], [-10, -104], [46, -106], [104, -102], [156, -112]
+      ]
+    },
+
+    /* === CONECTORES HACIA VILLA DEL CERRO (EXTENSIÓN ESTE) === */
+    /* Conector Comercio Este -> Villa del Cerro (z = 72) */
+    {
+      name: 'bajada_este_cerro',
+      width: 10.0,
+      closed: false,
+      segs: 8,
+      guardrails: false,
+      pts: [
+        [164, 52], [190, 62], [216, 72]
+      ]
+    },
+    /* Empalme Comercio Este -> Av. Grecia (Villa del Cerro) */
+    {
+      name: 'empalme_villa_centro',
+      width: 11.4,
+      closed: false,
+      segs: 8,
+      guardrails: false,
+      pts: [
+        [174, 22], [196, 24], [216, 24]
+      ]
+    },
+    /* Empalme Camino de las Lomas -> Villa del Cerro Norte */
+    {
+      name: 'empalme_villa_norte',
+      width: 10.4,
+      closed: false,
+      segs: 8,
+      guardrails: false,
+      pts: [
+        [156, -112], [186, -118], [216, -120]
+      ]
+    },
+    /* Empalme Comercio Norte-Este -> Av. Principal E-O de Villa del Cerro */
+    {
+      name: 'empalme_villa_grecia',
+      width: 11.6,
+      closed: false,
+      segs: 8,
+      guardrails: false,
+      pts: [
+        [156, -24], [186, -24], [216, -24]
+      ]
+    },
+
+    /* === CUADRÍCULA CLÁSICA DE VILLA DEL CERRO (x = 216..456, z = -168..360, 5x11 manzanas) === */
+    /* Avenidas y calles Norte-Sur (6 corredores ortogonales) */
+    { name: 'vc_ns_0', width: 10.6, closed: false, segs: 8, guardrails: false, pts: [[216, -168], [216, -72], [216, 24], [216, 120], [216, 216], [216, 312], [216, 360]] },
+    { name: 'vc_ns_1', width: 12.6, closed: false, segs: 8, guardrails: false, pts: [[264, -168], [264, -72], [264, 24], [264, 120], [264, 216], [264, 312], [264, 360]] },
+    { name: 'vc_ns_2', width: 10.4, closed: false, segs: 8, guardrails: false, pts: [[312, -168], [312, -72], [312, 24], [312, 120], [312, 216], [312, 312], [312, 360]] },
+    { name: 'vc_ns_3', width: 10.4, closed: false, segs: 8, guardrails: false, pts: [[360, -168], [360, -72], [360, 24], [360, 120], [360, 216], [360, 312], [360, 360]] },
+    { name: 'vc_ns_4', width: 10.4, closed: false, segs: 8, guardrails: false, pts: [[408, -168], [408, -72], [408, 24], [408, 120], [408, 216], [408, 312], [408, 360]] },
+    { name: 'vc_ns_5', width: 10.8, closed: false, segs: 8, guardrails: false, pts: [[456, -168], [456, -72], [456, 24], [456, 120], [456, 216], [456, 312], [456, 360]] },
+
+    /* Calles Este-Oeste (12 corredores ortogonales hasta x = 456; vc_ew_11 es la Rambla de la Playa del Cerro) */
+    { name: 'vc_ew_0',  width: 10.4, closed: false, segs: 6, guardrails: false, pts: [[216, -168], [264, -168], [312, -168], [360, -168], [408, -168], [456, -168]] },
+    { name: 'vc_ew_1',  width: 10.2, closed: false, segs: 6, guardrails: false, pts: [[216, -120], [264, -120], [312, -120], [360, -120], [408, -120], [456, -120]] },
+    { name: 'vc_ew_2',  width: 10.2, closed: false, segs: 6, guardrails: false, pts: [[216, -72],  [264, -72],  [312, -72],  [360, -72],  [408, -72],  [456, -72]]  },
+    { name: 'vc_ew_3',  width: 12.2, closed: false, segs: 6, guardrails: false, pts: [[216, -24],  [264, -24],  [312, -24],  [360, -24],  [408, -24],  [456, -24]]  },
+    { name: 'vc_ew_4',  width: 10.6, closed: false, segs: 6, guardrails: false, pts: [[216, 24],   [264, 24],   [312, 24],   [360, 24],   [408, 24],   [456, 24]]   },
+    { name: 'vc_ew_5',  width: 10.2, closed: false, segs: 6, guardrails: false, pts: [[216, 72],   [264, 72],   [312, 72],   [360, 72],   [408, 72],   [456, 72]]   },
+    { name: 'vc_ew_6',  width: 10.2, closed: false, segs: 6, guardrails: false, pts: [[216, 120],  [264, 120],  [312, 120],  [360, 120],  [408, 120],  [456, 120]]  },
+    { name: 'vc_ew_7',  width: 12.2, closed: false, segs: 6, guardrails: false, pts: [[216, 168],  [264, 168],  [312, 168],  [360, 168],  [408, 168],  [456, 168]]  },
+    { name: 'vc_ew_8',  width: 10.6, closed: false, segs: 6, guardrails: false, pts: [[216, 216],  [264, 216],  [312, 216],  [360, 216],  [408, 216],  [456, 216]]  },
+    { name: 'vc_ew_9',  width: 10.2, closed: false, segs: 6, guardrails: false, pts: [[216, 264],  [264, 264],  [312, 264],  [360, 264],  [408, 264],  [456, 264]]  },
+    { name: 'vc_ew_10', width: 10.2, closed: false, segs: 6, guardrails: false, pts: [[216, 312],  [264, 312],  [312, 312],  [360, 312],  [408, 312],  [456, 312]]  },
+    { name: 'vc_ew_11', width: 10.8, closed: false, segs: 6, guardrails: false, pts: [[216, 360],  [264, 360],  [312, 360],  [360, 360],  [408, 360],  [456, 360]]  },
+
+    /* === NUEVA ZONA ESTE: CALLE EN U (2 cuadras de largo x 1 de ancho, x = 456..552, z = 120..168) === */
+    { name: 'vc_u_norte', width: 10.4, closed: false, segs: 6, guardrails: false, pts: [[456, 120], [504, 120], [552, 120]] },
+    { name: 'vc_u_este',  width: 10.4, closed: false, segs: 6, guardrails: false, pts: [[552, 120], [552, 144], [552, 168]] },
+    { name: 'vc_u_sur',   width: 10.4, closed: false, segs: 6, guardrails: false, pts: [[456, 168], [504, 168], [552, 168]] }
+  ];
+
+  /* Proteger pads dinámicos de Mansión y Concesionaria al trazar las rutas */
+  const dynamicPads = _terrainPads.filter(p => p.protectRoad);
+  const sampledRoutes = rawRoutes.map(rt => {
+    const safePts = rt.closed
+      ? rt.pts
+      : rt.pts.map((pt, idx) => {
+          /* Mantener fijos el primer y último punto para que los empalmes coincidan exacto */
+          if (idx === 0 || idx === rt.pts.length - 1) return pt;
+          let p = pt;
+          for (const pad of dynamicPads) p = deflectFromPad(p, pad, rt.width * 0.55 + 3.5);
+          return p;
+        });
+    return { ...rt, samples: sampleCatmullRom(safePts, rt.segs, rt.closed) };
+  });
+
+  /* 2. Calcular cotas suavizadas de cada segmento vial sobre el terreno */
+  const evalBasePadHeight = (x, z) => {
+    let h = rawTerrainHeight(x, z);
+    for (let i = 0; i < _terrainPads.length; i++) {
+      const p = _terrainPads[i];
+      const ex = Math.max(0, Math.abs(x - p.x) - p.rx);
+      const ez = Math.max(0, Math.abs(z - p.z) - p.rz);
+      const d = Math.hypot(ex, ez);
+      if (d < p.blend) {
+        const w = 1 - smoothstep(0, p.blend, d);
+        h = h * (1 - w) + p.y * w;
+      }
+    }
+    return h;
+  };
+
+  for (const rt of sampledRoutes) {
+    const pts = rt.samples;
+    const ys = pts.map(p => evalBasePadHeight(p.x, p.z));
+    /* Suavizado longitudinal (5 pasadas) manteniendo fijos los extremos para empalmes exactos */
+    for (let pass = 0; pass < 5; pass++) {
+      const copy = ys.slice();
+      for (let i = 1; i < ys.length - 1; i++) {
+        ys[i] = copy[i - 1] * 0.25 + copy[i] * 0.5 + copy[i + 1] * 0.25;
+      }
+    }
+    const hw = rt.width * 0.5;
+    for (let i = 0; i < pts.length; i++) pts[i].y = ys[i];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      const dx = b.x - a.x, dz = b.z - a.z;
+      const lenSq = dx * dx + dz * dz;
+      if (lenSq < 0.01) continue;
+      const padMargin = hw + 7.0;
+      _roadSegments.push({
+        x0: a.x, z0: a.z, y0: a.y,
+        x1: b.x, z1: b.z, y1: b.y,
+        hw, lenSq,
+        rtName: rt.name,
+        segIdx: i,
+        minX: Math.min(a.x, b.x) - padMargin,
+        maxX: Math.max(a.x, b.x) + padMargin,
+        minZ: Math.min(a.z, b.z) - padMargin,
+        maxZ: Math.max(a.z, b.z) + padMargin
+      });
+    }
+  }
+
+  /* 3. Malla 3D de Terreno ampliada (Casabó + Cerro + Villa del Cerro + Explanadas + Península Este + Costa Rocosa) */
+  const TERRAIN_W = 1280;
+  const TERRAIN_D = 1220;
+  const TERRAIN_CX = 185;
+  const TERRAIN_CZ = 165;
+  const tGeo = new THREE.PlaneGeometry(TERRAIN_W, TERRAIN_D, 260, 250);
+  tGeo.rotateX(-Math.PI / 2);
+  tGeo.translate(TERRAIN_CX, 0, TERRAIN_CZ);
+
+  const posAttr = tGeo.attributes.position;
+  const vCount = posAttr.count;
+  const colors = new Float32Array(vCount * 3);
+
+  const colLowGrass = new THREE.Color(0x4a8238);
+  const colMidGrass = new THREE.Color(0x5b8f3e);
+  const colDryGrass = new THREE.Color(0x7c8f46);
+  const colRock = new THREE.Color(0x7d7668);
+  const colCliff = new THREE.Color(0x635d52);
+  const colWetRock = new THREE.Color(0x4a4740);
+  const colSummit = new THREE.Color(0x5d8d45);
+  const colSand = new THREE.Color(0xe6cf9e);
+  const colWetSand = new THREE.Color(0xc2a675);
+  const colSeabed = new THREE.Color(0x4e5f58);
+  const colParkGrass = new THREE.Color(0x4b8c3b);
+  const colExplanada = new THREE.Color(0xb8b2a4);
+  const tmpCol = new THREE.Color();
+
+  for (let i = 0; i < vCount; i++) {
+    const vx = posAttr.getX(i);
+    const vz = posAttr.getZ(i);
+    posAttr.setY(i, getTerrainHeight(vx, vz));
+  }
+  tGeo.computeVertexNormals();
+  const normAttr = tGeo.attributes.normal;
+
+  for (let i = 0; i < vCount; i++) {
+    const vx = posAttr.getX(i);
+    const vy = posAttr.getY(i);
+    const vz = posAttr.getZ(i);
+    const ny = normAttr.getY(i);
+    const slope = 1 - Math.max(0, Math.min(1, ny));
+
+    const hFrac = Math.min(1, vy / FORT_Y);
+    tmpCol.copy(colLowGrass).lerp(colMidGrass, smoothstep(0.05, 0.45, hFrac));
+    tmpCol.lerp(colDryGrass, smoothstep(0.35, 0.78, hFrac) * 0.55);
+    if (vy > FORT_Y - 1.2) tmpCol.lerp(colSummit, 0.7);
+
+    const rockMix = smoothstep(0.06, 0.24, slope);
+    if (rockMix > 0.01) tmpCol.lerp(slope > 0.22 ? colCliff : colRock, rockMix * 0.9);
+
+    /* Pintar parque verde costero y arena de la Playa del Cerro */
+    if (vx > 224 && vx < 484 && vz > 181 + VC_DZ) {
+      const vzc = vz - VC_DZ;
+      const cxM = smoothstep(224, 254, vx) * (1 - smoothstep(462, 484, vx));
+      if (vzc <= 223) {
+        tmpCol.lerp(colParkGrass, cxM * 0.85);
+      } else {
+        const sandMix = smoothstep(222, 229, vzc) * cxM;
+        tmpCol.lerp(colSand, sandMix);
+        const wetMix = smoothstep(264, 275, vzc) * cxM;
+        if (wetMix > 0.01) tmpCol.lerp(colWetSand, wetMix);
+        const seaMix = smoothstep(277, 292, vzc) * cxM;
+        if (seaMix > 0.01) tmpCol.lerp(colSeabed, seaMix);
+      }
+    } else {
+      /* Pintar Parque Débora Céspedes (césped verde) y Explanada del Cerro / Skatepark (hormigón al sur) */
+      if (vx > 458 && vz > -24 && vz < 118) {
+        const expMaxX = explanadaEastX(vz);
+        if (vx < expMaxX) {
+          const eX = smoothstep(459, 464, vx) * (1 - smoothstep(expMaxX - 6, expMaxX, vx));
+          const eZ = smoothstep(-22, -14, vz) * (1 - smoothstep(112, 118, vz));
+          const eMix = eX * eZ;
+          if (eMix > 0.01) {
+            const concreteMix = smoothstep(84, 92, vz);
+            tmpCol.lerp(colParkGrass, eMix * (1 - concreteMix) * 0.85);
+            if (concreteMix > 0.01) tmpCol.lerp(colExplanada, eMix * concreteMix * 0.92);
+          }
+        }
+      }
+      /* Pintar borde costero rocoso alrededor de toda la isla (rocas secas -> roca húmeda -> lecho marino) */
+      const cd = islandCoastDist(vx, vz);
+      if (cd > -1.5) {
+        const coastRockMix = smoothstep(-1.5, 5.5, cd);
+        tmpCol.lerp(cd > 8 ? colCliff : colRock, coastRockMix * 0.92);
+        const wetMix = smoothstep(13, 19.5, cd);
+        if (wetMix > 0.01) tmpCol.lerp(colWetRock, wetMix * 0.78);
+        const bedMix = smoothstep(20, 30, cd);
+        if (bedMix > 0.01) tmpCol.lerp(colSeabed, bedMix * 0.85);
+      }
+    }
+
+    const grain = 0.96 + 0.08 * (0.5 + 0.5 * Math.sin(vx * 0.09 + vz * 0.07));
+    colors[i * 3] = tmpCol.r * grain;
+    colors[i * 3 + 1] = tmpCol.g * grain;
+    colors[i * 3 + 2] = tmpCol.b * grain;
+  }
+  tGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+  const terrainMat = new THREE.MeshLambertMaterial({ map: grTex, vertexColors: true });
+  const terrainMesh = new THREE.Mesh(tGeo, terrainMat);
+  terrainMesh.receiveShadow = true;
+  WORLD_ROOT.add(terrainMesh);
+  worldRefs.terrain = terrainMesh;
+
+  /* Fondo marino exterior + gran lámina de agua rodeando todo el mapa (Río de la Plata y Bahía) */
+  const outerPlane = new THREE.Mesh(
+    new THREE.PlaneGeometry(3200, 3200),
+    new THREE.MeshLambertMaterial({ color: 0x1e4a62 })
+  );
+  outerPlane.rotation.x = -Math.PI / 2;
+  outerPlane.position.set(185, -2.35, 165);
+  outerPlane.receiveShadow = true;
+  WORLD_ROOT.add(outerPlane);
+
+  const seaWaterMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(3000, 3000),
+    markShared(new THREE.MeshLambertMaterial({
+      color: 0x3b7c96,
+      transparent: true,
+      opacity: 0.86
+    }))
+  );
+  seaWaterMesh.rotation.x = -Math.PI / 2;
+  seaWaterMesh.position.set(185, WATER_Y, 165);
+  seaWaterMesh.receiveShadow = true;
+  WORLD_ROOT.add(seaWaterMesh);
+
+  /* 4. Mallas 3D de calles curvas (3 vértices de ancho = borde-centro-borde, 100% pegadas a onSlab) */
+  const roadPos = [], roadUv = [], roadIdx = [];
+  const curbPos = [], curbIdx = [];
+  const linePos = [], lineUv = [], lineIdx = [];
+  let rVert = 0, cVert = 0, lVert = 0;
+
+  /* Buffers para guardarraíles continuos e inclinados según la pendiente real */
+  const guardrailPosts = [];
+  const guardrailCaps = [];
+  const railPos = [], railIdx = [];
+  let railVert = 0;
+
+  for (const rt of sampledRoutes) {
+    const pts = rt.samples;
+    const hw = rt.width * 0.5;
+    const curbW = 1.05;
+    let accumLen = 0;
+    let nextSpotDist = 8;
+    let nextLampDist = 14;
+
+    /* Trazas continuas izquierda/derecha para construir guardarraíles inclinados sin cortes */
+    const railRunsL = [];
+    const railRunsR = [];
+    let curRunL = null;
+    let curRunR = null;
+
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      const prev = pts[Math.max(0, i - 1)];
+      const next = pts[Math.min(pts.length - 1, i + 1)];
+      let tx = next.x - prev.x;
+      let tz = next.z - prev.z;
+      const tLen = Math.hypot(tx, tz) || 1;
+      tx /= tLen;
+      tz /= tLen;
+      const nx = -tz;
+      const nz = tx;
+
+      if (i > 0) accumLen += Math.hypot(p.x - prev.x, p.z - prev.z);
+
+      /* Cota exacta sincronizada con getTerrainHeight + 0.14 en borde, centro y borde */
+      const lx = p.x + nx * hw, lz = p.z + nz * hw;
+      const rx = p.x - nx * hw, rz = p.z - nz * hw;
+      const cy = getTerrainHeight(p.x, p.z) + 0.14;
+      const ly = getTerrainHeight(lx, lz) + 0.14;
+      const ry = getTerrainHeight(rx, rz) + 0.14;
+
+      roadPos.push(lx, ly, lz, p.x, cy, p.z, rx, ry, rz);
+      roadUv.push(0, accumLen * 0.14, 0.5, accumLen * 0.14, 1, accumLen * 0.14);
+
+      /* Cordones / banquinas con falda profunda hacia el terreno (winding hacia arriba) */
+      const clx = p.x + nx * (hw + curbW), clz = p.z + nz * (hw + curbW);
+      const crx = p.x - nx * (hw + curbW), crz = p.z - nz * (hw + curbW);
+      const cly = Math.min(ly - 0.18, getTerrainHeight(clx, clz) - 1.6);
+      const cry = Math.min(ry - 0.18, getTerrainHeight(crx, crz) - 1.6);
+      curbPos.push(
+        lx, ly + 0.04, lz, clx, cly, clz,
+        rx, ry + 0.04, rz, crx, cry, crz
+      );
+
+      /* Línea amarilla central */
+      const lhw = 0.22;
+      linePos.push(
+        p.x + nx * lhw, cy + 0.04, p.z + nz * lhw,
+        p.x - nx * lhw, cy + 0.04, p.z - nz * lhw
+      );
+      lineUv.push(0, accumLen * 0.16, 1, accumLen * 0.16);
+
+      if (i > 0) {
+        /* 2 franjas (izquierda-centro y centro-derecha) mirando hacia +Y */
+        const a0 = rVert - 3, a1 = rVert - 2, a2 = rVert - 1;
+        const b0 = rVert,     b1 = rVert + 1, b2 = rVert + 2;
+        roadIdx.push(a0, b0, a1, a1, b0, b1);
+        roadIdx.push(a1, b1, a2, a2, b1, b2);
+
+        const la = lVert - 2, lb = lVert - 1, lc = lVert, ld = lVert + 1;
+        lineIdx.push(la, lc, lb, lb, lc, ld);
+
+        /* Winding corregido hacia arriba/afuera para que los cordones sean visibles y sólidos */
+        const ca = cVert - 4, cb = cVert - 3, cc = cVert, cd = cVert + 1;
+        curbIdx.push(ca, cb, cc, cb, cd, cc);
+        const ce = cVert - 2, cf = cVert - 1, cg = cVert + 2, ch = cVert + 3;
+        curbIdx.push(ce, cg, cf, cf, cg, ch);
+      }
+      rVert += 3;
+      lVert += 2;
+      cVert += 4;
+
+      /* Puntos de spawn sobre la calzada */
+      if (accumLen >= nextSpotDist) {
+        nextSpotDist = accumLen + 14;
+        const dir = Math.atan2(tx, tz);
+        const laneOff = ((i & 1) ? 1 : -1) * (hw * 0.42);
+        const sx = p.x + nx * laneOff;
+        const sz = p.z + nz * laneOff;
+        _roadSpots.push({
+          x: sx, z: sz, y: getTerrainHeight(sx, sz) + 0.14,
+          dir, ax: Math.abs(tx) < Math.abs(tz)
+        });
+      }
+
+      /* Faroles siguiendo el trazado curvo */
+      if (accumLen >= nextLampDist && p.x > -186 && p.x < 562 && p.z > -186 && p.z < 186 + VC_DZ) {
+        nextLampDist = accumLen + 28;
+        const side = (i & 1) ? 1 : -1;
+        const fx = p.x + nx * side * (hw + 1.35);
+        const fz = p.z + nz * side * (hw + 1.35);
+        const fy = getTerrainHeight(fx, fz);
+        if (fy > -0.2 && Math.hypot(fx - FORT_X, fz - FORT_Z) > FORT_R + 2) {
+          GameState.world.pl.push({ x: fx, y: fy - 0.3, z: fz, sx: 0.25, sy: 6.3, sz: 0.25, c: 0x555a60 });
+          GameState.world.lp.push({ x: fx, y: fy + 6.2, z: fz, sx: 0.45, sy: 0.45, sz: 0.45, c: 0xfff3c0 });
+        }
+      }
+
+      /* Recolectar tramos continuos de guardarraíles sin invadir jamás otra calle ni cruces */
+      if (rt.guardrails) {
+        const hitsRoad = (qx, qz, ownSeg, extraOther = 1.8) => {
+          for (let si = 0; si < _roadSegments.length; si++) {
+            const s = _roadSegments[si];
+            if (qx < s.minX || qx > s.maxX || qz < s.minZ || qz > s.maxZ) continue;
+            const sameRt = s.rtName === rt.name;
+            if (sameRt && Math.abs(s.segIdx - ownSeg) <= 5) continue;
+            const dx = s.x1 - s.x0, dz = s.z1 - s.z0;
+            let t = s.lenSq > 1e-6 ? ((qx - s.x0) * dx + (qz - s.z0) * dz) / s.lenSq : 0;
+            if (t < 0) t = 0; else if (t > 1) t = 1;
+            const px_ = s.x0 + t * dx, pz_ = s.z0 + t * dz;
+            const d2 = (qx - px_) * (qx - px_) + (qz - pz_) * (qz - pz_);
+            const limit = s.hw + (sameRt ? 0.35 : extraOther);
+            if (d2 < limit * limit) return true;
+          }
+          return false;
+        };
+        const checkSide = (side, runs, cur) => {
+          /* Dejar libres los empalmes de inicio/fin de ruta y portones de la Fortaleza */
+          if (i < 2 || i > pts.length - 3) return null;
+          const gx = p.x + nx * side * (hw + 0.42);
+          const gz = p.z + nz * side * (hw + 0.42);
+          const ox = p.x + nx * side * (hw + 2.0);
+          const oz = p.z + nz * side * (hw + 2.0);
+          if (Math.hypot(gx - FORT_X, gz - (FORT_Z - FORT_R)) < 9.5 || Math.hypot(gx - (FORT_X + FORT_R), gz - FORT_STAIR_Z) < 9.5) return null;
+          if (hitsRoad(gx, gz, i, 2.0) || hitsRoad(ox, oz, i, 1.0)) return null;
+          const gy = getTerrainHeight(gx, gz) + 0.14;
+          const outY = getTerrainHeight(gx + nx * side * 3.5, gz + nz * side * 3.5);
+          const needRail = (gy - outY > 0.25) || gy > 8.5;
+          if (needRail) {
+            if (!cur) {
+              cur = [];
+              runs.push(cur);
+            }
+            cur.push({ x: gx, y: gy, z: gz, seg: i });
+            return cur;
+          }
+          return null;
+        };
+        curRunL = checkSide(1, railRunsL, curRunL);
+        curRunR = checkSide(-1, railRunsR, curRunR);
+      }
+    }
+
+    /* Construir guardarraíles 3D continuos e inclinados para cada tramo recolectado */
+    const emitGuardrailRuns = (runs) => {
+      const midHitsAnyRoad = (mx, mz, segA, segB) => {
+        for (let si = 0; si < _roadSegments.length; si++) {
+          const s = _roadSegments[si];
+          if (mx < s.minX || mx > s.maxX || mz < s.minZ || mz > s.maxZ) continue;
+          const sameRt = s.rtName === rt.name;
+          if (sameRt && (Math.abs(s.segIdx - segA) <= 5 || Math.abs(s.segIdx - segB) <= 5)) continue;
+          const dx = s.x1 - s.x0, dz = s.z1 - s.z0;
+          let t = s.lenSq > 1e-6 ? ((mx - s.x0) * dx + (mz - s.z0) * dz) / s.lenSq : 0;
+          if (t < 0) t = 0; else if (t > 1) t = 1;
+          const px_ = s.x0 + t * dx, pz_ = s.z0 + t * dz;
+          const d2 = (mx - px_) * (mx - px_) + (mz - pz_) * (mz - pz_);
+          const limit = s.hw + (sameRt ? 0.25 : 1.4);
+          if (d2 < limit * limit) return true;
+        }
+        return false;
+      };
+      for (const run of runs) {
+        if (run.length < 2) continue;
+        let postDist = 0;
+        for (let k = 0; k < run.length; k++) {
+          const a = run[k];
+          if (k === 0 || k === run.length - 1 || postDist >= 4.2) {
+            /* Poste vertical firmemente enterrado en el talud */
+            guardrailPosts.push({ x: a.x, y: a.y - 0.85, z: a.z, sx: 0.18, sy: 1.82, sz: 0.18, c: 0x606870 });
+            guardrailCaps.push({ x: a.x, y: a.y + 0.97, z: a.z, sx: 0.22, sy: 0.08, sz: 0.22, c: 0xffb300 });
+            postDist = 0;
+          }
+          if (k > 0) {
+            const prevA = run[k - 1];
+            const mx = (prevA.x + a.x) * 0.5, mz = (prevA.z + a.z) * 0.5;
+            if (midHitsAnyRoad(mx, mz, prevA.seg, a.seg)) continue;
+            postDist += Math.hypot(a.x - prevA.x, a.z - prevA.z);
+            /* Dos barras horizontales inclinadas 3D conectadas de punto a punto (superior e inferior) */
+            railVert = push3DBeam(railPos, railIdx, railVert, prevA.x, prevA.y + 0.78, prevA.z, a.x, a.y + 0.78, a.z, 0.075, 0.11);
+            railVert = push3DBeam(railPos, railIdx, railVert, prevA.x, prevA.y + 0.42, prevA.z, a.x, a.y + 0.42, a.z, 0.065, 0.07);
+          }
+        }
+      }
+    };
+    emitGuardrailRuns(railRunsL);
+    emitGuardrailRuns(railRunsR);
+  }
+
+  /* Malla de asfalto */
+  const roadGeo = new THREE.BufferGeometry();
+  roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(roadPos, 3));
+  roadGeo.setAttribute('uv', new THREE.Float32BufferAttribute(roadUv, 2));
+  roadGeo.setIndex(roadIdx);
+  roadGeo.computeVertexNormals();
+  const roadMat = new THREE.MeshLambertMaterial({
+    map: asTex,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1
+  });
+  const roadMesh = new THREE.Mesh(roadGeo, roadMat);
+  roadMesh.receiveShadow = true;
+  WORLD_ROOT.add(roadMesh);
+  worldRefs.road = roadMesh;
+
+  /* Malla de banquinas / cordones */
+  const curbGeo = new THREE.BufferGeometry();
+  curbGeo.setAttribute('position', new THREE.Float32BufferAttribute(curbPos, 3));
+  curbGeo.setIndex(curbIdx);
+  curbGeo.computeVertexNormals();
+  const curbMesh = new THREE.Mesh(curbGeo, new THREE.MeshLambertMaterial({ color: 0x8f8c84 }));
+  curbMesh.receiveShadow = true;
+  WORLD_ROOT.add(curbMesh);
+
+  /* Malla de líneas amarillas discontinuas */
+  const lc = document.createElement('canvas');
+  lc.width = 8; lc.height = 64;
+  const lg = lc.getContext('2d');
+  lg.fillStyle = '#e8c84a';
+  lg.fillRect(1, 0, 6, 32);
+  const lt = markShared(new THREE.CanvasTexture(lc));
+  lt.encoding = THREE.sRGBEncoding;
+  lt.wrapS = lt.wrapT = THREE.RepeatWrapping;
+  const lineGeo = new THREE.BufferGeometry();
+  lineGeo.setAttribute('position', new THREE.Float32BufferAttribute(linePos, 3));
+  lineGeo.setAttribute('uv', new THREE.Float32BufferAttribute(lineUv, 2));
+  lineGeo.setIndex(lineIdx);
+  const lineMesh = new THREE.Mesh(lineGeo, new THREE.MeshBasicMaterial({
+    map: lt, transparent: true, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
+  }));
+  lineMesh.renderOrder = 1;
+  WORLD_ROOT.add(lineMesh);
+
+  /* Guardarraíles metálicos continuos e inclinados + postes con reflector */
+  if (railPos.length) {
+    const railGeo = new THREE.BufferGeometry();
+    railGeo.setAttribute('position', new THREE.Float32BufferAttribute(railPos, 3));
+    railGeo.setIndex(railIdx);
+    railGeo.computeVertexNormals();
+    const railMesh = new THREE.Mesh(railGeo, new THREE.MeshLambertMaterial({ color: 0xd0d6dc }));
+    railMesh.castShadow = true;
+    railMesh.receiveShadow = true;
+    WORLD_ROOT.add(railMesh);
+  }
+  inst(UNIT_BOX_GROUND, guardrailPosts, null, true);
+  inst(UNIT_BOX_GROUND, guardrailCaps, null, false);
+
+  /* Isla central ajardinada de la Rotonda de Casabó (hitbox circular exacta, sin esquinas cuadradas) */
+  const ry = getTerrainHeight(ROTONDA_X, ROTONDA_Z);
+  const rotRadius = ROTONDA_R - 5.2;
+  cyl(rotRadius, 0.65, 0xb8b2a6, ROTONDA_X, ry, ROTONDA_Z, false, 24);
+  cyl(ROTONDA_R - 5.9, 0.76, 0x4f9a45, ROTONDA_X, ry, ROTONDA_Z, false, 24);
+  cyl(3.8, 0.92, 0xd8d1c2, ROTONDA_X, ry, ROTONDA_Z, false, 18);
+  cyl(2.2, 1.35, 0x9e978b, ROTONDA_X, ry + 0.6, ROTONDA_Z, false, 14);
+  GameState.world.circleColliders = GameState.world.circleColliders || [];
+  GameState.world.circleColliders.push({ x: ROTONDA_X, z: ROTONDA_Z, r: rotRadius });
+  B(1.6, 3.6, 1.6, 0xd8d2c6, ROTONDA_X, ry + 1.8, ROTONDA_Z, false);
+  B(1.1, 2.4, 1.1, 0xeae4d8, ROTONDA_X, ry + 5.4, ROTONDA_Z, false);
+  cyl(0.14, 5.2, 0xdddddd, ROTONDA_X, ry + 7.6, ROTONDA_Z, false, 8);
+  B(2.5, 1.4, 0.1, 0x6ab7ff, ROTONDA_X + 1.3, ry + 11.2, ROTONDA_Z, false);
+  for (let fk = 0; fk < 8; fk++) {
+    const fa = (fk / 8) * Math.PI * 2;
+    const fx = ROTONDA_X + Math.cos(fa) * 5.2;
+    const fz = ROTONDA_Z + Math.sin(fa) * 5.2;
+    B(1.2, 0.45, 1.2, (fk & 1) ? 0xe53935 : 0xffca28, fx, ry + 0.75, fz, false, false);
+    if ((fk & 1) === 0) {
+      GameState.world.pl.push({ x: fx, y: ry + 0.75, z: fz, sx: 0.18, sy: 3.6, sz: 0.18, c: 0x37474f });
+      GameState.world.lp.push({ x: fx, y: ry + 4.5, z: fz, sx: 0.36, sy: 0.36, sz: 0.36, c: 0xfff3c0 });
+    }
+  }
+  label('ROTONDA DE CASABÓ', ROTONDA_X, ry + 14.0, ROTONDA_Z, 0.95);
+  GameState.world.LM.push({ n: 'Rotonda de Casabó', x: ROTONDA_X, z: ROTONDA_Z });
+
+  /* Guardar trazas viales y límites en GameState.world para el minimapa y mapa HD */
+  GameState.world.worldBounds = WORLD_BOUNDS;
+  GameState.world.mapBounds = { minX: -255, maxX: 625, minZ: -255, maxZ: 335 + VC_DZ };
+  GameState.world.mapBeach = {
+    x0: 210, x1: 464,
+    promZ0: 173.4 + VC_DZ, promZ1: 181.6 + VC_DZ,
+    parkZ0: 181.6 + VC_DZ, parkZ1: 224 + VC_DZ,
+    sandZ0: 224 + VC_DZ, sandZ1: 274 + VC_DZ,
+    waterZ0: 274 + VC_DZ, waterZ1: 335 + VC_DZ,
+    court: { x: 276, z: 203 + VC_DZ, w: 28, d: 16 }
+  };
+  /* Polígono de la zona de Las Explanadas (para minimapa y mapa HD) */
+  const expPoly = [[461, -24]];
+  for (let ez = -24; ez <= 116; ez += 10) {
+    expPoly.push([explanadaEastX(ez) - 4, ez]);
+  }
+  expPoly.push([461, 116]);
+  GameState.world.mapExplanada = expPoly;
+  GameState.world.mapRoutes = sampledRoutes.map(rt => ({
+    name: rt.name,
+    width: rt.width,
+    closed: !!rt.closed,
+    pts: rt.samples.map(p => [p.x, p.z])
+  }));
+  GameState.world.mapRotonda = { x: ROTONDA_X, z: ROTONDA_Z, r: ROTONDA_R - 5.2 };
+
+  return sampledRoutes;
 }
 
 function buildGraffitis() {
@@ -664,26 +1950,24 @@ function buildGraffitis() {
   };
   for (const h of hb) {
     if (rn() > 0.4) continue;
-    const ux = ((h.x - O) % P_ + P_) % P_;
-    const uz = ((h.z - O) % P_ + P_) % P_;
-    const dx = Math.min(ux, P_ - ux), dz = Math.min(uz, P_ - uz);
-    const ax = dx < dz, sg = (ax ? ux : uz) < 24 ? -1 : 1;
+    const ax = h.ax != null ? !!h.ax : (rn() < 0.5);
+    const sg = h.sg != null ? h.sg : pick([-1, 1]);
     const ww = ax ? h.sz : h.sx;
     const w = Math.min(3.8, ww - 1), hh = Math.min(w, h.sy - 1.3);
     if (w < 1.8 || hh < 1.6) continue;
     const nx = ax ? sg : 0, nz = ax ? 0 : sg;
-    quad(h.x + nx * h.sx / 2, 0.2 + hh / 2 + 0.7, h.z + nz * h.sz / 2, nx, nz, w, hh, pick(pool));
+    quad(h.x + nx * h.sx / 2, h.y + hh / 2 + 0.7, h.z + nz * h.sz / 2, nx, nz, w, hh, pick(pool));
   }
+  /* Graffitis discretos en la muralla oeste/sur de la Fortaleza */
+  const fx0 = FORT_X - 30, fx1 = FORT_X + 30, fz0 = FORT_Z - 30, fz1 = FORT_Z + 30;
   const fortWalls = [
-    [110, 106, 136, 106, 0, -1], [154, 106, 184, 106, 0, -1],
-    [106, 110, 106, 136, -1, 0], [106, 154, 106, 184, -1, 0],
-    [110, 186, 136, 186, 0, 1],  [154, 186, 184, 186, 0, 1],
-    [186, 110, 186, 136, 1, 0],  [186, 154, 186, 184, 1, 0]
+    [fx0 + 4, fz1 + 1.5, fx1 - 4, fz1 + 1.5, 0, 1],
+    [fx0 - 1.5, fz0 + 4, fx0 - 1.5, fz1 - 4, -1, 0]
   ];
   for (const [a, b, c, d, nx, nz] of fortWalls) {
     for (let i = 0; i < 2; i++) {
       const f = (i + 0.5) / 2;
-      quad(a + (c - a) * f, 3.6, b + (d - b) * f, nx, nz, 5.4, 5.4, pick(pool));
+      quad(a + (c - a) * f, FORT_Y + 2.1, b + (d - b) * f, nx, nz, 4.2, 3.6, pick(pool));
     }
   }
   const geo = new THREE.BufferGeometry();
@@ -698,7 +1982,7 @@ function buildGraffitis() {
   worldRefs.graffitiMesh = m;
 }
 
-function buildFeria() {
+function buildFeria(feriaY) {
   const { world } = GameState;
   const rn = Math.random, PI = Math.PI;
   const FER = new THREE.Group();
@@ -706,10 +1990,11 @@ function buildFeria() {
   WORLD_ROOT.add(FER);
   worldRefs.FER = FER;
 
-  const cx = -24, cz = -72;
+  const cx = FERIA_X, cz = FERIA_Z;
+  const fy = feriaY;
   const feriaBoxes = [];
   const bx_ = (w, h, d, c, x, y, z, rx = 0) => {
-    feriaBoxes.push({ w, h, d, c, x, y, z, rx });
+    feriaBoxes.push({ w, h, d, c, x, y: fy + y, z, rx });
   };
   const TYPES = [
     { n: 'ROPA', it: ['gorra', 'campera', 'remN', 'remP', 'zapas'], c: [0xe53935, 0x1e88e5], g: [0xe53935, 0xfdd835, 0x1e88e5, 0xffffff, 0x43a047], hi: ['¡Llevá ropa barata, vecino!', 'Camisetas del clásico, a precio de feria.'] },
@@ -735,7 +2020,7 @@ function buildFeria() {
       }
       bx_(4.2, 0.14, 2.8, T_.c[0], x, 2.85, z, f * 0.12);
       bx_(4.2, 0.15, 0.5, T_.c[1], x, 2.9, z + f * 1.15, f * 0.12);
-      label(T_.n, x, 4.3, z, 0.45, FER);
+      label(T_.n, x, fy + 4.3, z, 0.45, FER);
       const col = [x - 1.75, z - 0.6, x + 1.75, z + 0.6];
       world.colliders.push(col);
       world.fc.push({ c: col, v: col.slice() });
@@ -745,11 +2030,11 @@ function buildFeria() {
       bx_(0.35 + rn() * 0.3, 0.18 + rn() * 0.2, 0.3, c, x - 1.3 + q * 0.52, s.man ? 0.35 : 1.2, z + (rn() - 0.5) * 0.5);
     }
     const v = _personFn(pick([0xe53935, 0x43a047, 0xfdd835, 0x1e88e5, 0xff7043]), 0x333333, pick([0xf1c27d, 0xc68642, 0x8d5524]), FER);
-    v.position.set(x, 0.2, z - f * (s.man ? 1.4 : 1.5));
+    v.position.set(x, fy + 0.2, z - f * (s.man ? 1.4 : 1.5));
     v.rotation.y = f > 0 ? 0 : PI;
     const sh = {
       x, z: z + f * (s.man ? 2.2 : 2.5), t: 'feria', r: 2.7, npc: v, always: 1,
-      items: T_.it, cam: [x + 3.2, 1.7, z + f * 6], look: [x, 1.5 * PERSON_SCALE, z - f * 1.4],
+      items: T_.it, cam: [x + 3.2, fy + 1.7, z + f * 6], look: [x, fy + 1.5 * PERSON_SCALE, z - f * 1.4],
       hi: T_.hi, fx: 0, fz: 0, by: v.rotation.y
     };
     sh.fx = sh.x;
@@ -757,7 +2042,7 @@ function buildFeria() {
     world.shops.push(sh);
     world.fs.push(sh);
   });
-  label('🛍 FERIA DE CASABÓ · Sáb y Dom 8 a 14 hs', cx, 10.5, cz, 1.7, FER);
+  label('🛍 FERIA DE CASABÓ · Sáb y Dom 8 a 14 hs', cx, fy + 10.5, cz, 1.7, FER);
   if (feriaBoxes.length) {
     const fm = new THREE.InstancedMesh(UNIT_BOX, markShared(new THREE.MeshLambertMaterial()), feriaBoxes.length);
     const fd = SCRATCH.dummy, fc = SCRATCH.col;
@@ -775,7 +2060,7 @@ function buildFeria() {
     fm.frustumCulled = false;
     FER.add(fm);
   }
-  worldRefs.feriaRads = [addRadioProp(cx - 7, 1.1, cz - 9, 0), addRadioProp(cx + 7, 1.1, cz - 9, 0)];
+  worldRefs.feriaRads = [addRadioProp(cx - 7, fy + 1.1, cz - 9, 0), addRadioProp(cx + 7, fy + 1.1, cz - 9, 0)];
   fSet(0);
 }
 
@@ -808,7 +2093,6 @@ function makeMoonTexture() {
 function buildSkyAndHills() {
   const rn = Math.random, PI = Math.PI;
 
-  /* Domo celeste con gradiente cenit/horizonte (sin alocaciones por frame) */
   const skyUniforms = {
     uTopColor:     { value: new THREE.Color(0x1a56b8) },
     uHorizonColor: { value: new THREE.Color(0x8ec5ff) },
@@ -873,7 +2157,7 @@ function buildSkyAndHills() {
   for (let i = 0; i < 16; i++) {
     const m = new THREE.Sprite(cloudMat);
     m.scale.set(70 + rn() * 60, 30 + rn() * 15, 1);
-    m.position.set(rn() * 600 - 300, 85 + rn() * 25, rn() * 600 - 300);
+    m.position.set(rn() * 880 - 300, 100 + rn() * 25, rn() * 600 - 300);
     WORLD_ROOT.add(m);
     worldRefs.cls.push(m);
   }
@@ -899,7 +2183,7 @@ function buildSkyAndHills() {
   WORLD_ROOT.add(st);
   worldRefs.st = st;
 
-  /* Cerros */
+  /* Lomas lejanas en el horizonte (siempre más bajas que la Fortaleza del Cerro) */
   const hills = new THREE.Group();
   const hmCache = {};
   const hm = c => hmCache[c] || (hmCache[c] = new THREE.MeshLambertMaterial({ color: c, flatShading: true }));
@@ -910,17 +2194,19 @@ function buildSkyAndHills() {
       m.position.set(x, h / 6 + k * h / 3 * 0.92, z);
       hills.add(m);
     }
-    for (let k = 0; k < 5; k++) {
+    for (let k = 0; k < 4; k++) {
       const a = Math.random() * 6.28, d = r * (0.45 + Math.random() * 0.3);
       const hh = h * (1 - d / r) * 0.8;
       hillBoxes.push({ x: x + Math.cos(a) * d, y: hh + 1.2, z: z + Math.sin(a) * d, c: [0xe57373, 0x64b5f6, 0xffd54f, 0xa1887f][k % 4] });
     }
   };
   [
-    [238, 238, 52, 34, 0x4f8a3c], [-240, -215, 46, 28, 0x558b2f], [245, -150, 42, 24, 0x5f9a45],
-    [-245, 130, 48, 30, 0x4f8a3c], [0, 262, 50, 26, 0x5c8f48], [-130, 258, 42, 22, 0x558b2f],
-    [150, 266, 44, 26, 0x4f8a3c], [266, 40, 40, 22, 0x5f9a45], [-268, -40, 40, 24, 0x558b2f],
-    [60, -262, 46, 28, 0x4f8a3c], [-170, -262, 44, 24, 0x5c8f48]
+    [-490, -390, 62, 18, 0x558b2f], [860, -290, 58, 17, 0x5f9a45],
+    [-510, 170, 60, 19, 0x4f8a3c], [-120, 540, 64, 17, 0x5c8f48],
+    [-380, 490, 54, 15, 0x558b2f], [880, 70, 58, 16, 0x5f9a45],
+    [870, 310, 60, 17, 0x4f8a3c], [420, -490, 62, 17, 0x558b2f],
+    [-520, -70, 56, 17, 0x558b2f], [80, -510, 58, 18, 0x4f8a3c],
+    [-250, -480, 56, 16, 0x5c8f48]
   ].forEach(a => hill(...a));
   {
     const hbm = new THREE.InstancedMesh(UNIT_BOX, new THREE.MeshLambertMaterial({ flatShading: true }), hillBoxes.length);
@@ -952,113 +2238,177 @@ export function initWorld(deps) {
   _batching = true;
 
   const { world } = GameState;
-  const { colliders, LM, shops, sp, DOORS, R_, GT, sl, hb, hr, tr, cr, pl, lp, wn, dw, ex, dealSp, beds } = world;
+  const { colliders, LM, shops, sp, DOORS, R_, GT, sl, hb, hr, tr, cr, pl, lp, wn, dw, ex, beds } = world;
   const { gr, as, wl, foliage, bark } = makeProcTextures();
 
-  /* Terreno y calles */
-  const grassPlane = new THREE.Mesh(new THREE.PlaneGeometry(1500, 1500), new THREE.MeshLambertMaterial({ map: gr }));
-  grassPlane.rotation.x = -Math.PI / 2;
-  grassPlane.position.y = -0.05;
-  grassPlane.receiveShadow = true;
-  WORLD_ROOT.add(grassPlane);
+  /* ===== 1. REGISTRAR TERRAZAS DE COMPLEJOS Y EDIFICIOS PRINCIPALES ===== */
+  _terrainPads.length = 0;
+  const addPad = (x, z, rx, rz, y, blend = 16, protectRoad = false) => {
+    const pad = { x, z, rx, rz, y, blend, protectRoad };
+    _terrainPads.push(pad);
+    return pad;
+  };
 
-  const roadPlane = new THREE.Mesh(new THREE.PlaneGeometry(392, 392), new THREE.MeshLambertMaterial({ map: as }));
-  roadPlane.rotation.x = -Math.PI / 2;
-  roadPlane.position.y = 0;
-  roadPlane.receiveShadow = true;
-  WORLD_ROOT.add(roadPlane);
-  worldRefs.road = roadPlane;
+  /* Cima del Cerro: Fortaleza (punto más alto del mundo) */
+  addPad(FORT_X, FORT_Z, FORT_R, FORT_R, FORT_Y, 18, false);
 
-  {
-    const c = document.createElement('canvas');
-    c.width = 64; c.height = 8;
-    const g = c.getContext('2d');
-    g.fillStyle = '#e8c84a';
-    g.fillRect(0, 2, 32, 4);
-    const t = new THREE.CanvasTexture(c);
-    t.encoding = THREE.sRGBEncoding;
-    t.wrapS = THREE.RepeatWrapping;
-    t.repeat.set(64, 1);
-    const mt = new THREE.MeshBasicMaterial({ map: t, transparent: true });
-    const geH = new THREE.PlaneGeometry(384, 0.5).rotateX(-Math.PI / 2);
-    const stripes = new THREE.InstancedMesh(geH, mt, (N + 1) * 2);
-    const sd = SCRATCH.dummy;
-    sd.scale.set(1, 1, 1);
-    for (let k = 0; k <= N; k++) {
-      sd.rotation.set(0, 0, 0);
-      sd.position.set(0, 0.03, O + k * P_);
-      sd.updateMatrix();
-      stripes.setMatrixAt(k * 2, sd.matrix);
-      sd.rotation.set(0, Math.PI / 2, 0);
-      sd.position.set(O + k * P_, 0.03, 0);
-      sd.updateMatrix();
-      stripes.setMatrixAt(k * 2 + 1, sd.matrix);
-    }
-    stripes.frustumCulled = false;
-    WORLD_ROOT.add(stripes);
-  }
+  /* Balcón del Cerro: mirador elevado en la ladera alta del Cerro */
+  const BALCON_X = 98, BALCON_Z = 56;
+  const BALCON_Y = Math.max(16.5, rawTerrainHeight(BALCON_X, BALCON_Z) + 1.5);
+  addPad(BALCON_X, BALCON_Z, 18, 18, BALCON_Y, 16, true);
 
-  /* Casas y edificios */
+  /* Mansión Privada (Villa del Cerro, frente al Norte -Z) y Concesionaria Mercedes (NO, frente al Oeste -X) */
+  _mansionBaseY = rawTerrainHeight(MANSION_X, MANSION_Z);
+  const DEALERSHIP_Y = Math.min(11.0, rawTerrainHeight(DEAL_X, DEAL_Z));
+  addPad(MANSION_X, MANSION_Z, 18.5, 18.5, _mansionBaseY, 12, false);
+  addPad(DEAL_X, DEAL_Z, 19.0, 19.0, DEALERSHIP_Y, 14, false);
+
+  /* Publicar nuevas posiciones para entities.js y physics.js */
+  world.mansionPos = {
+    x: MANSION_X, z: MANSION_Z, frontDir: -1,
+    evX: MANSION_X - 8.7, evZ: MANSION_Z - 9.5, evA: Math.PI
+  };
+  world.dealershipPos = {
+    x: DEAL_X, z: DEAL_Z,
+    lamboX: DEAL_X - 3.2, lamboZ: DEAL_Z - 7.8, lamboA: -Math.PI / 2 - 0.25,
+    ykX: DEAL_X - 3.2, ykZ: DEAL_Z + 7.8, ykA: -Math.PI / 2 + 0.25
+  };
+
+  /* Complejos emblemáticos de Casabó */
+  const FERIA_Y = rawTerrainHeight(FERIA_X, FERIA_Z);
+  addPad(FERIA_X, FERIA_Z, 20, 20, FERIA_Y, 14, true);
+  world.feriaPos = { x: FERIA_X, z: FERIA_Z };
+  const SUP_Y = rawTerrainHeight(SUP_X, SUP_Z);
+  addPad(SUP_X, SUP_Z, 8, 7, SUP_Y, 10, true); /* Supermercado al oeste del Bulevar Norte */
+
+  const PLAZA2_X = -118, PLAZA2_Z = 42;
+  const PLAZA2_Y = rawTerrainHeight(PLAZA2_X, PLAZA2_Z);
+  addPad(PLAZA2_X, PLAZA2_Z, 18, 18, PLAZA2_Y, 14, true);
+
+  const LICEO_X = LICEO_X_NEW, LICEO_Z = LICEO_Z_NEW;
+  const LICEO_Y = rawTerrainHeight(LICEO_X, LICEO_Z);
+  addPad(LICEO_X, LICEO_Z, 18.5, 18.5, LICEO_Y, 14, false);
+
+
+  const EST_X = -131, EST_Z = 82;
+  const EST_Y = rawTerrainHeight(EST_X, EST_Z);
+  addPad(EST_X, EST_Z, 11, 10, EST_Y, 12, true);
+
+  const PIZZA_X = 24, PIZZA_Z = -34;
+  const PIZZA_Y = rawTerrainHeight(PIZZA_X, PIZZA_Z);
+  addPad(PIZZA_X, PIZZA_Z, 9, 9, PIZZA_Y, 10, true);
+
+  const ELECTRO_X = -26, ELECTRO_Z = 34;
+  const ELECTRO_Y = rawTerrainHeight(ELECTRO_X, ELECTRO_Z);
+  addPad(ELECTRO_X, ELECTRO_Z, 10, 10, ELECTRO_Y, 10, true);
+
+  /* Rotonda Central */
+  addPad(ROTONDA_X, ROTONDA_Z, ROTONDA_R + 5, ROTONDA_R + 5, rawTerrainHeight(ROTONDA_X, ROTONDA_Z), 14, false);
+
+  /* Terrazas de complejos emblemáticos en Villa del Cerro (cuadrícula Este) */
+  const VC_PLAZA_X = 288, VC_PLAZA_Z = -48 + VC_DZ;
+  const VC_PLAZA_Y = rawTerrainHeight(VC_PLAZA_X, VC_PLAZA_Z);
+  addPad(VC_PLAZA_X, VC_PLAZA_Z, 18, 18, VC_PLAZA_Y, 12, false);
+
+  const VC_CANCHA_X = 336, VC_CANCHA_Z = 96 + VC_DZ;
+  const VC_CANCHA_Y = rawTerrainHeight(VC_CANCHA_X, VC_CANCHA_Z);
+  addPad(VC_CANCHA_X, VC_CANCHA_Z, 18, 18, VC_CANCHA_Y, 12, false);
+
+  /* Terraza nivelada para la casa grande dentro de la nueva calle en U (Este) */
+  const U_HOUSE_X = 508, U_HOUSE_Z = 144;
+  const U_HOUSE_Y = rawTerrainHeight(U_HOUSE_X, U_HOUSE_Z);
+  addPad(U_HOUSE_X, U_HOUSE_Z, 14, 10.5, U_HOUSE_Y, 9, false);
+
+  /* Ampliar límite exterior para poder recorrer Villa del Cerro sin paredes invisibles */
+  GameState.G.lim = Math.max(GameState.G.lim || 195, WORLD_BOUNDS.maxX, WORLD_BOUNDS.maxZ);
+
+  /* ===== 2. CONSTRUIR TERRENO 3D Y RED VIAL SINUOSA ===== */
+  const sampledRoutes = buildCurvedRoadsAndTerrain(as, gr);
+
+  /* ===== 3. CONSTRUCTORES DE CASAS Y EDIFICIOS (MISMOS MODELOS, ANCLADOS AL RELIEVE) ===== */
   const hc = [0xe8d9b5, 0xd9a88f, 0x9fc3d1, 0xb7d4a0, 0xe4c1d6, 0xf0e68c, 0xc9b6e4, 0xf4a261, 0xe9edc9];
   const rc = [0xa5482f, 0x6b6b70, 0x8a3b2b];
   let DEC = 0;
+
+  /* Cimiento / muro de contención bajo edificios en pendiente para que nunca floten */
+  const foundation = (x, z, w, d, topY, depth = 4.5, col = 0x7a766d) => {
+    sl.push({ x, y: topY - depth, z, sx: w, sy: depth + 0.2, sz: d, c: col });
+  };
+
   const win = (x, y, z, ax) => (DEC && Math.random() < 0.55 ? dw : wn).push({
     x, y, z, sx: ax ? 0.15 : 1.6, sy: 1.4, sz: ax ? 1.6 : 0.15, c: DEC ? 0x15130f : 0x33445a
   });
-  const tree = (x, z) => {
-    tr.push({ x, y: 0.2, z, sx: 0.5, sy: 2.4, sz: 0.5, c: 0x6b4a2b });
-    cr.push({ x, y: 3.6, z, sx: 1.7, sy: 1.6, sz: 1.7, c: pick([0x2f7d32, 0x3b8f3a, 0x4a9c3c, 0x2a6f2e]) });
+
+  const tree = (x, z, forcedY = null) => {
+    const ty = forcedY != null ? forcedY : getTerrainHeight(x, z);
+    tr.push({ x, y: ty, z, sx: 0.5, sy: 2.4, sz: 0.5, c: 0x6b4a2b });
+    cr.push({ x, y: ty + 3.4, z, sx: 1.7, sy: 1.6, sz: 1.7, c: pick([0x2f7d32, 0x3b8f3a, 0x4a9c3c, 0x2a6f2e]) });
     colliders.push([x - 0.4, z - 0.4, x + 0.4, z + 0.4]);
   };
+
   const house = (x, z, w, d, ax, sg) => {
+    const by = getTerrainHeight(x, z);
     const h = rnd(4, 6.5);
     DEC = Math.random() < 0.3;
-    hb.push({ x, y: 0.2, z, sx: w, sy: h, sz: d, c: DEC ? pick([0x8a8576, 0x7d7466, 0x6f7a6a, 0x877c70]) : pick(hc) });
-    hr.push({ x, y: 0.2 + h, z, sx: w + 0.8, sy: 1.8, sz: d + 0.8, c: DEC ? 0x4a3a33 : pick(rc) });
+    foundation(x, z, w + 0.6, d + 0.6, by, 8.5, 0x8a867e);
+    hb.push({ x, y: by + 0.2, z, sx: w, sy: h, sz: d, ax, sg, c: DEC ? pick([0x8a8576, 0x7d7466, 0x6f7a6a, 0x877c70]) : pick(hc) });
+    hr.push({ x, y: by + 0.2 + h, z, sx: w + 0.8, sy: 1.8, sz: d + 0.8, c: DEC ? 0x4a3a33 : pick(rc) });
     if (DEC) {
-      ex.push({ x: ax ? x + sg * (w / 2 + 0.1) : x, y: 1.2, z: ax ? z : z + sg * (d / 2 + 0.1), sx: ax ? 0.06 : 2.4, sy: 1.1, sz: ax ? 2.4 : 0.06, c: pick([0xe53935, 0x7e57c2, 0xfdd835, 0x29b6f6]) });
+      ex.push({ x: ax ? x + sg * (w / 2 + 0.1) : x, y: by + 1.2, z: ax ? z : z + sg * (d / 2 + 0.1), sx: ax ? 0.06 : 2.4, sy: 1.1, sz: ax ? 2.4 : 0.06, c: pick([0xe53935, 0x7e57c2, 0xfdd835, 0x29b6f6]) });
       for (let q = 0; q < 3; q++) {
-        ex.push({ x: ax ? x + sg * (w / 2 + 1.2) : x + rnd(-4, 4), y: 0.2, z: ax ? z + rnd(-5, 5) : z + sg * (d / 2 + 1.2), sx: 0.7, sy: 0.5, sz: 0.7, c: pick([0x222222, 0x3e2723, 0x455a64]) });
+        const bx_ = ax ? x + sg * (w / 2 + 1.2) : x + rnd(-4, 4);
+        const bz_ = ax ? z + rnd(-5, 5) : z + sg * (d / 2 + 1.2);
+        ex.push({ x: bx_, y: getTerrainHeight(bx_, bz_) + 0.1, z: bz_, sx: 0.7, sy: 0.5, sz: 0.7, c: pick([0x222222, 0x3e2723, 0x455a64]) });
       }
-      dealSp.push({ x: ax ? x + sg * (w / 2 + 1.4) : x + pick([-3.5, 3.5]), z: ax ? z + rnd(-4, 4) : z + sg * (d / 2 + 1.4), ax, sg });
     }
     colliders.push([x - w / 2, z - d / 2, x + w / 2, z + d / 2]);
     for (const o of [-2.8, 0, 2.8]) {
       for (const y of h > 5 ? [1.7, 3.8] : [1.7]) {
-        ax ? win(x + sg * (w / 2 + 0.05), y, z + o, 1) : win(x + o, y, z + sg * (d / 2 + 0.05), 0);
+        ax ? win(x + sg * (w / 2 + 0.05), by + y, z + o, 1) : win(x + o, by + y, z + sg * (d / 2 + 0.05), 0);
       }
     }
     DEC = 0;
   };
-  const pizza = (x, z) => {
-    B(10, 5, 9, 0xc0392b, x, 0.2, z, true);
-    B(10.6, 0.4, 9.6, 0x7a1f16, x, 5.2, z, false);
-    B(10, 0.25, 2.6, 0xf1c40f, x, 3.3, z - 5.7, false);
-    for (const o of [-2.8, 2.8]) win(x + o, 1.7, z - 4.55, 0);
-    cyl(1.4, 0.3, 0xffb74d, x, 5.6, z, false);
-    label('PIZZERÍA LELE', x, 8.6, z - 5, 1);
+
+  const pizza = (x, z, by) => {
+    foundation(x, z - 1.5, 15.5, 16.0, by, 3.8, 0x9b9890);
+    B(14.5, 0.12, 6.2, 0xd8cfc0, x, by + 0.2, z - 7.4, false, false);
+    B(10, 5, 9, 0xc0392b, x, by + 0.2, z, true);
+    B(10.6, 0.4, 9.6, 0x7a1f16, x, by + 5.2, z, false);
+    B(10, 0.25, 2.6, 0xf1c40f, x, by + 3.3, z - 5.7, false);
+    /* Chimenea de horno a leña */
+    B(1.4, 2.6, 1.4, 0x8d4b32, x + 3.2, by + 5.4, z + 2.2, false);
+    B(1.7, 0.25, 1.7, 0x4e342e, x + 3.2, by + 8.0, z + 2.2, false);
+    /* Mesas exteriores con sombrillas */
+    for (const ox of [-4.6, 4.6]) {
+      cyl(0.85, 0.85, 0xffffff, x + ox, by + 0.25, z - 7.8, true, 10);
+      cyl(0.08, 2.5, 0x5d4037, x + ox, by + 0.9, z - 7.8, false, 6);
+      cyl(1.6, 0.25, 0xe53935, x + ox, by + 3.1, z - 7.8, false, 10);
+    }
+    for (const o of [-2.8, 2.8]) win(x + o, by + 1.7, z - 4.55, 0);
+    cyl(1.4, 0.3, 0xffb74d, x, by + 5.6, z, false);
+    label('PIZZERÍA LELE', x, by + 8.8, z - 5, 1);
     LM.push({ n: 'Pizzería Lele', x, z });
     shops.push({ x, z: z - 7, t: 'lele' });
   };
+
   const kiosk = (x, z) => {
+    const by = getTerrainHeight(x, z);
+    foundation(x + 0.4, z, 8.2, 8.2, by, 3.5, 0x989a9c);
     const wallCol = pick([0xff7043, 0x26a69a, 0x42a5f5, 0xffca28]);
-    /* Base, estructura principal más grande y cornisa de techo */
-    B(6.8, 0.18, 7.2, 0xb0bec5, x + 0.3, 0.2, z, false);
-    B(6, 3.6, 6.4, wallCol, x, 0.2, z, true);
-    B(6.4, 0.38, 6.8, 0x263238, x, 3.75, z, false);
-    /* Ventana iluminada frontal + marco */
-    B(0.18, 1.5, 4.6, 0x263238, x + 3.02, 1.35, z, false);
-    B(0.12, 1.25, 4.2, 0xffe082, x + 3.06, 1.45, z, false);
-    /* Toldo rayado rojo y blanco */
+    B(6.8, 0.18, 7.2, 0xb0bec5, x + 0.3, by + 0.2, z, false);
+    B(6, 3.6, 6.4, wallCol, x, by + 0.2, z, true);
+    B(6.4, 0.38, 6.8, 0x263238, x, by + 3.75, z, false);
+    B(0.18, 1.5, 4.6, 0x263238, x + 3.02, by + 1.35, z, false);
+    B(0.12, 1.25, 4.2, 0xffe082, x + 3.06, by + 1.45, z, false);
     for (let s = -2; s <= 2; s++) {
-      B(2.1, 0.22, 1.15, (s & 1) ? 0xffffff : 0xe53935, x + 4.0, 2.85, z + s * 1.15, false);
+      B(2.1, 0.22, 1.15, (s & 1) ? 0xffffff : 0xe53935, x + 4.0, by + 2.85, z + s * 1.15, false);
     }
-    label('KIOSCO', x + 2.4, 6.0, z, 0.62);
-    /* Mostrador amplio y heladera de bebidas */
-    B(1.0, 1.15, 5.0, 0x5d4037, x + 3.85, 0.2, z, true);
-    B(1.08, 0.14, 5.1, 0xd7ccc8, x + 3.85, 1.32, z, false);
-    B(0.95, 2.0, 1.0, 0x1e88e5, x + 3.45, 0.2, z - 2.95, true);
-    B(0.1, 1.45, 0.78, 0xb3e5fc, x + 3.94, 0.55, z - 2.95, false);
+    label('KIOSCO', x + 2.4, by + 6.0, z, 0.62);
+    B(1.0, 1.15, 5.0, 0x5d4037, x + 3.85, by + 0.2, z, true);
+    B(1.08, 0.14, 5.1, 0xd7ccc8, x + 3.85, by + 1.32, z, false);
+    B(0.95, 2.0, 1.0, 0x1e88e5, x + 3.45, by + 0.2, z - 2.95, true);
+    B(0.1, 1.45, 0.78, 0xb3e5fc, x + 3.94, by + 0.55, z - 2.95, false);
     const k = _personFn(0xffffff, 0x37474f, 0xf1c27d, WORLD_ROOT);
     const a = new THREE.Group();
     const ar = new THREE.Mesh(UNIT_BOX, M(0xffffff));
@@ -1068,125 +2418,409 @@ export function initWorld(deps) {
     a.add(ar);
     k.add(a);
     k.arm = a;
-    k.position.set(x + 3.1, 0.2, z);
+    k.position.set(x + 3.1, by + 0.2, z);
     k.rotation.y = Math.PI / 2;
     k.visible = false;
     k.scale.setScalar(0.01);
     shops.push({
       x: x + 5.1, z, t: 'kiosk', npc: k, items: ['alf', 'mate', 'gas', 'bot', 'bate', 'chal'],
-      cam: [x + 9.2, 1.9, z + 3.4], look: [x + 3.0, 1.5 * PERSON_SCALE, z],
+      cam: [x + 9.2, by + 1.9, z + 3.4], look: [x + 3.0, by + 1.5 * PERSON_SCALE, z],
       hi: ['¡Buenas, vecino! Bienvenido al kiosco. ¿Qué te sirvo hoy?', '¡Epa, pasá! Tengo de todo, mirá lo que hay.']
     });
   };
-  const plaza = (cx, cz, n) => {
-    B(32, 0.12, 32, 0x4f9a45, cx, 0.2, cz, false);
-    B(32, 0.14, 3, 0xcfc7b0, cx, 0.2, cz, false);
-    B(3, 0.14, 32, 0xcfc7b0, cx, 0.2, cz, false);
-    cyl(3, 0.8, 0xbbbbbb, cx, 0.2, cz, true);
-    cyl(2.5, 0.9, 0x4aa3df, cx, 0.2, cz, false);
-    cyl(0.5, 3, 0xaaaaaa, cx, 0.2, cz, false);
-    for (const [a, b] of [[8, 5], [-8, 5], [8, -5], [-8, -5]]) B(3, 0.5, 0.8, 0x8d6e63, cx + a, 0.4, cz + b, true);
-    for (let i = 0; i < 9; i++) tree(cx + rnd(-14, 14), cz + rnd(-14, 14));
-    label(n, cx, 9, cz, 1);
+
+  const plaza = (cx, cz, n, by) => {
+    foundation(cx, cz, 36, 36, by, 3.6, 0xa9a8a2);
+    B(32, 0.12, 32, 0x4f9a45, cx, by + 0.2, cz, false);
+    B(32, 0.14, 3.4, 0xcfc7b0, cx, by + 0.2, cz, false);
+    B(3.4, 0.14, 32, 0xcfc7b0, cx, by + 0.2, cz, false);
+    /* Plazoleta central circular + fuente de dos niveles + canteros */
+    cyl(5.8, 0.16, 0xd8d1c2, cx, by + 0.2, cz, false, 20);
+    cyl(3.0, 0.8, 0xbbbbbb, cx, by + 0.25, cz, true, 16);
+    cyl(2.55, 0.9, 0x4aa3df, cx, by + 0.25, cz, false, 16);
+    cyl(0.5, 3.1, 0xaaaaaa, cx, by + 0.25, cz, false, 10);
+    cyl(1.3, 0.2, 0xcccccc, cx, by + 2.2, cz, false, 12);
+    for (const [a, b] of [[8, 5], [-8, 5], [8, -5], [-8, -5]]) {
+      B(3, 0.5, 0.8, 0x8d6e63, cx + a, by + 0.4, cz + b, true);
+      B(3, 0.45, 0.18, 0x6d4c41, cx + a, by + 0.85, cz + b + (b > 0 ? 0.35 : -0.35), false);
+    }
+    /* Canteros florales y 4 faroles cálidos de plaza */
+    for (const [fx, fz] of [[11.5, 11.5], [-11.5, 11.5], [11.5, -11.5], [-11.5, -11.5]]) {
+      B(2.4, 0.32, 2.4, 0x8d6e63, cx + fx, by + 0.22, cz + fz, false, false);
+      B(1.9, 0.38, 1.9, pick([0xe53935, 0xffca28, 0xab47bc]), cx + fx, by + 0.32, cz + fz, false, false);
+      pl.push({ x: cx + fx * 0.68, y: by + 0.2, z: cz + fz * 0.68, sx: 0.2, sy: 4.4, sz: 0.2, c: 0x37474f });
+      lp.push({ x: cx + fx * 0.68, y: by + 4.75, z: cz + fz * 0.68, sx: 0.4, sy: 0.4, sz: 0.4, c: 0xfff3c0 });
+    }
+    for (let i = 0; i < 8; i++) {
+      const tx = cx + rnd(-14, 14), tz = cz + rnd(-14, 14);
+      if (Math.hypot(tx - cx, tz - cz) > 6.5) tree(tx, tz, by + 0.2);
+    }
+    label(n, cx, by + 9.2, cz, 1);
     LM.push({ n, x: cx, z: cz });
     sp.push([cx, cz, 0x4f9a45]);
   };
-  const electro = (x, z) => {
-    B(12, 5.5, 8, 0x2b3a55, x, 0.2, z, true);
-    B(12.6, 0.5, 8.6, 0x10151f, x, 5.7, z, false);
-    B(10, 1.3, 0.3, 0x00e5ff, x, 3.9, z + 4.1, false);
-    B(8.4, 2.4, 0.15, 0x6fa8ff, x, 0.9, z + 4.08, false);
-    label('TECNO CASABÓ ⚡', x, 8.4, z + 4.4, 1);
+
+  const electro = (x, z, by) => {
+    foundation(x, z + 1.5, 16, 16, by, 3.8, 0x9b9890);
+    B(12, 5.5, 8, 0x2b3a55, x, by + 0.2, z, true);
+    B(12.6, 0.5, 8.6, 0x10151f, x, by + 5.7, z, false);
+    B(12.7, 0.16, 0.16, 0x00e5ff, x, by + 5.75, z + 4.32, false);
+    B(10, 1.3, 0.3, 0x00e5ff, x, by + 3.9, z + 4.1, false);
+    B(8.4, 2.4, 0.15, 0x6fa8ff, x, by + 0.9, z + 4.08, false);
+    /* Tótem LED exterior */
+    B(0.9, 4.4, 0.45, 0x161d2b, x + 7.0, by + 0.2, z + 5.2, true);
+    B(0.62, 3.2, 0.5, 0x00e5ff, x + 7.0, by + 0.9, z + 5.2, false);
+    label('TECNO CASABÓ ⚡', x, by + 8.4, z + 4.4, 1);
     LM.push({ n: 'Electrónica Tecno Casabó', x, z: z + 6 });
-    B(7, 1.1, 0.8, 0x37474f, x, 0.2, z + 5.8, true);
+    B(7, 1.1, 0.8, 0x37474f, x, by + 0.2, z + 5.8, true);
     const k = _personFn(0xffffff, 0x263238, 0xc68642, WORLD_ROOT);
-    k.position.set(x, 0.2, z + 4.9);
+    k.position.set(x, by + 0.2, z + 4.9);
     k.visible = false;
     k.scale.setScalar(0.01);
     shops.push({
       x, z: z + 7.8, t: 'kiosk', npc: k, items: ['radio', 'lint', 'consola', 'pbank'],
-      cam: [x + 5, 1.7, z + 11], look: [x, 1.5 * PERSON_SCALE, z + 4.9],
+      cam: [x + 5, by + 1.7, z + 11], look: [x, by + 1.5 * PERSON_SCALE, z + 4.9],
       hi: ['¡Bienvenido a Tecno Casabó! Radios, linternas y más.', 'Tecnología al mejor precio del barrio, pasá.']
     });
-    world.radQueue.push({ x: x - 4.6, y: 1.3, z: z + 5.8 }, { x: x + 4.6, y: 1.3, z: z + 5.8 });
+    world.radQueue.push({ x: x - 4.6, y: by + 1.3, z: z + 5.8 }, { x: x + 4.6, y: by + 1.3, z: z + 5.8 });
   };
-  const liceo = (cx, cz) => {
+
+  const liceo = (cx, cz, by) => {
+    /* Frente orientado hacia -X (Oeste): rotY = +PI/2 => (lx, lz) -> (cx + lz, cz - lx), swap (w, d) */
+    const BL = (w, h, d, col, lx, y, lz, cFlag, cast = true) => B(d, h, w, col, cx + lz, y, cz - lx, cFlag, cast);
+    const winL = (lx, y, lz, ax) => win(cx + lz, y, cz - lx, ax ? 0 : 1);
+    foundation(cx, cz, 36, 36, by, 3.8, 0xa9a8a2);
     const c = 0xe6dcc3;
-    B(32, 8, 8, c, cx, 0.2, cz - 12, true);
-    B(8, 8, 22, c, cx - 12, 0.2, cz + 2, true);
-    B(8, 8, 22, c, cx + 12, 0.2, cz + 2, true);
-    B(33, 0.6, 9, 0x777777, cx, 8.2, cz - 12, false);
-    B(9, 0.6, 23, 0x777777, cx - 12, 8.2, cz + 2, false);
-    B(9, 0.6, 23, 0x777777, cx + 12, 8.2, cz + 2, false);
-    for (let x = -14; x <= 14; x += 4) for (const y of [1.8, 5]) win(cx + x, y, cz - 16.05, 0);
-    for (let z = -6; z <= 12; z += 4) for (const y of [1.8, 5]) { win(cx - 16.05, y, cz + z, 1); win(cx + 16.05, y, cz + z, 1); }
-    B(10, 0.1, 12, 0x3b7a57, cx, 0.2, cz + 4, false);
-    cyl(0.15, 9, 0xdddddd, cx - 5, 0.2, cz - 5, false);
-    B(2.4, 1.4, 0.1, 0x6ab7ff, cx - 3.9, 8, cz - 5, false);
-    B(8, 3, 0.6, 0x2a5db0, cx, 2.2, cz - 16.3, false);
-    label('LICEO', cx, 12, cz - 16, 1.3);
+    BL(32, 8, 8, c, 0, by + 0.2, -12, true);
+    BL(8, 8, 22, c, -12, by + 0.2, 2, true);
+    BL(8, 8, 22, c, 12, by + 0.2, 2, true);
+    BL(33, 0.6, 9, 0x777777, 0, by + 8.2, -12, false);
+    BL(9, 0.6, 23, 0x777777, -12, by + 8.2, 2, false);
+    BL(9, 0.6, 23, 0x777777, 12, by + 8.2, 2, false);
+    for (let x = -14; x <= 14; x += 4) for (const y of [1.8, 5]) winL(x, by + y, -16.05, 0);
+    for (let z = -6; z <= 12; z += 4) for (const y of [1.8, 5]) { winL(-16.05, by + y, z, 1); winL(16.05, by + y, z, 1); }
+    BL(14, 0.12, 16, 0x3b7a57, 0, by + 0.2, 4, false);
+    BL(12.4, 0.14, 0.2, 0xffffff, 0, by + 0.22, 4, false);
+    for (const s of [-1, 1]) {
+      BL(0.2, 3.4, 0.2, 0x37474f, 0, by + 0.2, 4 + s * 7.2, false);
+      BL(1.4, 0.9, 0.1, 0xffffff, 0, by + 3.1, 4 + s * 6.9, false);
+    }
+    cyl(0.15, 9, 0xdddddd, cx - 5, by + 0.2, cz + 5, false);
+    BL(2.4, 1.4, 0.1, 0x6ab7ff, -3.9, by + 8, -5, false);
+    BL(8, 3, 0.6, 0x2a5db0, 0, by + 2.2, -16.3, false);
+    label('LICEO', cx - 16, by + 12, cz, 1.3);
     LM.push({ n: 'Liceo', x: cx, z: cz });
     sp.push([cx, cz, 0xe6dcc3]);
   };
-  const balcon = (cx, cz) => {
-    B(34, 0.1, 34, 0xc8b896, cx, 0.2, cz, false);
-    B(34, 1.1, 0.4, 0x2f2f33, cx, 0.3, cz + 16.5, true);
-    for (let x = -16; x <= 16; x += 4) B(0.3, 1.4, 0.3, 0x222222, cx + x, 0.2, cz + 16.5, false);
-    for (const o of [-9, 0, 9]) B(3, 0.5, 0.8, 0x8d6e63, cx + o, 0.4, cz + 11, true);
-    cyl(0.3, 1.6, 0x555555, cx + 13, 0.2, cz + 13, true);
-    for (let i = 0; i < 5; i++) tree(cx + rnd(-15, 15), cz + rnd(-15, 0));
-    label('BALCÓN DEL CERRO', cx, 7, cz + 13, 1.2);
-    LM.push({ n: 'Balcón del Cerro', x: cx, z: cz + 10 });
+
+  const balcon = (cx, cz, by) => {
+    /* Muro de contención de piedra bajo el mirador del Balcón del Cerro */
+    foundation(cx, cz, 35, 35, by, 7.0, 0x7e786c);
+    B(34, 0.12, 34, 0xc8b896, cx, by + 0.2, cz, false);
+    /* Balaustrada panorámica hacia el Norte y Oeste */
+    B(34, 1.05, 0.48, 0x8d8578, cx, by + 0.25, cz - 16.5, true);
+    B(34.4, 0.18, 0.65, 0xd8d0c0, cx, by + 1.3, cz - 16.5, false);
+    B(0.48, 1.05, 34, 0x8d8578, cx - 16.5, by + 0.25, cz, true);
+    B(0.65, 0.18, 34.4, 0xd8d0c0, cx - 16.5, by + 1.3, cz, false);
+    for (let x = -16; x <= 16; x += 4) {
+      B(0.42, 1.55, 0.42, 0x7a7366, cx + x, by + 0.2, cz - 16.5, false);
+      if (x % 8 === 0) {
+        pl.push({ x: cx + x, y: by + 1.75, z: cz - 16.5, sx: 0.14, sy: 1.6, sz: 0.14, c: 0x263238 });
+        lp.push({ x: cx + x, y: by + 3.45, z: cz - 16.5, sx: 0.34, sy: 0.34, sz: 0.34, c: 0xfff3c0 });
+      }
+    }
+    /* Pérgola de madera + bancos panorámicos */
+    for (const o of [-9, 0, 9]) {
+      B(3.2, 0.5, 0.85, 0x8d6e63, cx + o, by + 0.4, cz - 10.5, true);
+      B(0.24, 3.2, 0.24, 0x5d4037, cx + o - 1.8, by + 0.2, cz - 8.5, false);
+      B(0.24, 3.2, 0.24, 0x5d4037, cx + o + 1.8, by + 0.2, cz - 8.5, false);
+    }
+    B(23, 0.2, 3.2, 0x6d4c41, cx, by + 3.4, cz - 9.4, false);
+    /* Dos telescopios miradores */
+    for (const tx of [-13, 13]) {
+      cyl(0.24, 1.45, 0x546e7a, cx + tx, by + 0.2, cz - 14.2, true, 10);
+      B(0.26, 0.26, 0.9, 0xb0bec5, cx + tx, by + 1.62, cz - 14.3, false);
+    }
+    for (let i = 0; i < 5; i++) tree(cx + rnd(-13, 13), cz + rnd(2, 14), by + 0.2);
+    label('BALCÓN DEL CERRO', cx, by + 7.5, cz - 13, 1.2);
+    LM.push({ n: 'Balcón del Cerro', x: cx, z: cz - 8 });
     sp.push([cx, cz, 0xc8b896]);
   };
-  const fortress = () => {
-    B(90, 0.2, 90, 0x5c8f48, 146, 0, 146, false, false);
-    const Ww = (a, b, c, d) => B(c - a, 7, d - b, 0x8a8374, (a + c) / 2, 0.2, (b + d) / 2, true);
-    Ww(106, 106, 138, 109); Ww(152, 106, 186, 109);
-    Ww(106, 106, 109, 138); Ww(106, 152, 109, 186);
-    Ww(106, 183, 186, 186); Ww(183, 106, 186, 186);
-    const towerRoofGeo = new THREE.ConeGeometry(5.2, 4, 12);
-    for (const [x, z] of [[108, 108], [184, 108], [108, 184], [184, 184]]) {
-      cyl(4.5, 10, 0x978f7c, x, 0.2, z, true);
-      const k = new THREE.Mesh(towerRoofGeo, M(0x7a3b2b));
-      k.position.set(x, 12.2, z);
-      k.castShadow = true;
-      WORLD_ROOT.add(k);
+
+  /* Fortaleza General Artigas (Cerro de Montevideo): muralla de piedra + parapeto blanco + garitas + Faro + Escalinata + Letras de Montevideo */
+  const fortress = (fy) => {
+    const rn = Math.random;
+    const fx = FORT_X, fz = FORT_Z;
+
+    /* Textura procedural de mampostería de piedra oscura (talud y bastión de la Fortaleza) */
+    const stCv = document.createElement('canvas');
+    stCv.width = stCv.height = 128;
+    const sg = stCv.getContext('2d');
+    sg.fillStyle = '#5a5347';
+    sg.fillRect(0, 0, 128, 128);
+    for (let r = 0; r < 8; r++) {
+      const y = r * 16;
+      const off = (r & 1) ? 10 : 0;
+      for (let x = -16; x < 144; x += 22) {
+        const bw = 18 + (rn() * 6 | 0);
+        sg.fillStyle = pick(['#6f6657', '#635b4e', '#787061', '#585145', '#807666', '#4f493e']);
+        sg.fillRect(x + off + 1, y + 1, bw, 14);
+      }
     }
-    B(18, 9, 18, 0x978f7c, 146, 0.2, 146, true);
-    B(19, 1, 19, 0x6f6858, 146, 9.2, 146, false);
-    B(3.2, 4.4, 0.3, 0x4e342e, 146, 0.2, 136.9, false);
-    label('COLISEO', 146, 5.4, 136.4, 0.5);
-    DOORS.push({ x: 146, z: 135.2, i: 7, n: 'COLISEO DE LA FORTALEZA', p: 0, outZ: 134.8, outA: Math.PI });
-    cyl(0.15, 10, 0xdddddd, 146, 10.2, 146, false);
-    B(2.6, 1.5, 0.1, 0x6ab7ff, 147.4, 18, 146, false);
-    for (let i = 0; i < 14; i++) {
-      const tx = rnd(112, 180), tz = rnd(165, 180);
-      tree(tx, tz);
+    const stoneTex = markShared(new THREE.CanvasTexture(stCv));
+    stoneTex.encoding = THREE.sRGBEncoding;
+    stoneTex.wrapS = stoneTex.wrapT = THREE.RepeatWrapping;
+    stoneTex.repeat.set(6, 2);
+    const stoneMat = markShared(new THREE.MeshLambertMaterial({ map: stoneTex }));
+    const whiteWallMat = markShared(new THREE.MeshLambertMaterial({ color: 0xf4f3ee }));
+    const whiteTrimMat = markShared(new THREE.MeshLambertMaterial({ color: 0xe6e4dc }));
+
+    const addStoneBox = (w, h, d, x, y, z, col = false) => {
+      const m = new THREE.Mesh(UNIT_BOX, stoneMat);
+      m.scale.set(w, h, d);
+      m.position.set(x, y + h / 2, z);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      WORLD_ROOT.add(m);
+      if (col) colliders.push([x - w / 2, z - d / 2, x + w / 2, z + d / 2]);
+      return m;
+    };
+    const addWhiteBox = (w, h, d, x, y, z, col = false) => {
+      const m = new THREE.Mesh(UNIT_BOX, whiteWallMat);
+      m.scale.set(w, h, d);
+      m.position.set(x, y + h / 2, z);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      WORLD_ROOT.add(m);
+      if (col) colliders.push([x - w / 2, z - d / 2, x + w / 2, z + d / 2]);
+      return m;
+    };
+
+    /* 1. Basamento rocoso / talud inclinado de piedra que ancla la Fortaleza en la cima */
+    addStoneBox(68, 6.2, 68, fx, fy - 6.0, fz, false);
+    addStoneBox(65, 2.2, 65, fx, fy - 1.8, fz, false);
+    /* Patio interior verde y empedrado */
+    B(60, 0.2, 60, 0x5c8f48, fx, fy, fz, false, false);
+    B(8.5, 0.08, 30, 0xb8ae9c, fx, fy + 0.2, fz - 16, false, false);
+    B(30, 0.08, 7.5, 0xb8ae9c, fx + 15, fy + 0.2, FORT_STAIR_Z, false, false);
+
+    /* 2. Murallas perimetrales: base de piedra oscura (3.2m) + parapeto blanco colonial (2.6m) */
+    const half = 30;
+    const xL = fx - half, xR = fx + half, zN = fz - half, zS = fz + half;
+    const fortSeg = (a, b, c, d) => {
+      const w = c - a, dep = d - b, mx_ = (a + c) * 0.5, mz_ = (b + d) * 0.5;
+      addStoneBox(w + 0.6, 3.2, dep + 0.6, mx_, fy + 0.2, mz_, true);
+      addWhiteBox(w, 2.5, dep, mx_, fy + 3.4, mz_, false);
+      B(w + 0.35, 0.26, dep + 0.35, 0xe8e6de, mx_, fy + 5.9, mz_, false);
+    };
+    /* Muro Norte (con portón vehicular central) */
+    fortSeg(xL, zN, fx - 6.5, zN + 3.0);
+    fortSeg(fx + 6.5, zN, xR, zN + 3.0);
+    /* Muro Sur (continuo) */
+    fortSeg(xL, zS - 3.0, xR, zS);
+    /* Muro Oeste (continuo, visible desde Av. Batlle y Ordóñez NO/O) */
+    fortSeg(xL, zN, xL + 3.0, zS);
+    /* Muro Este (con acceso directo desde la Escalinata de Piedra) */
+    fortSeg(xR - 3.0, zN, xR, FORT_STAIR_Z - 3.4);
+    fortSeg(xR - 3.0, FORT_STAIR_Z + 3.4, xR, zS);
+
+    /* Portones blancos con arco superior en Norte y Este + faroles coloniales */
+    addWhiteBox(14.5, 1.9, 3.2, fx, fy + 4.1, zN + 1.5, false);
+    addWhiteBox(3.2, 1.9, 8.2, xR - 1.5, fy + 4.1, FORT_STAIR_Z, false);
+    for (const [lx, lz] of [[fx - 6.8, zN - 0.6], [fx + 6.8, zN - 0.6], [xR + 0.6, FORT_STAIR_Z - 3.6], [xR + 0.6, FORT_STAIR_Z + 3.6]]) {
+      pl.push({ x: lx, y: fy + 0.2, z: lz, sx: 0.2, sy: 4.2, sz: 0.2, c: 0x263238 });
+      lp.push({ x: lx, y: fy + 4.6, z: lz, sx: 0.42, sy: 0.42, sz: 0.42, c: 0xfff3c0 });
     }
-    label('FORTALEZA DEL CERRO', 112, 13, 145, 1.3);
-    LM.push({ n: 'Fortaleza del Cerro', x: 146, z: 146 });
-    sp.push([146, 146, 0x5c8f48, 1]);
+
+    /* 3. Cuatro Garitas Blancas de esquina (icónicas de la Fortaleza del Cerro) */
+    const garitaCapGeo = new THREE.ConeGeometry(1.65, 1.4, 12);
+    for (const [gx, gz] of [[xL + 1.2, zN + 1.2], [xR - 1.2, zN + 1.2], [xL + 1.2, zS - 1.2], [xR - 1.2, zS - 1.2]]) {
+      /* Baluarte angular de piedra + remate blanco */
+      addStoneBox(6.8, 3.6, 6.8, gx, fy + 0.2, gz, true);
+      addWhiteBox(6.2, 2.4, 6.2, gx, fy + 3.6, gz, false);
+      /* Garita cilíndrica blanca sobresaliendo sobre la esquina */
+      cyl(1.45, 3.2, 0xf6f6f2, gx, fy + 5.8, gz, false, 12);
+      const cap = new THREE.Mesh(garitaCapGeo, whiteTrimMat);
+      cap.position.set(gx, fy + 9.7, gz);
+      cap.castShadow = true;
+      WORLD_ROOT.add(cap);
+    }
+
+    /* 4. Bastión exterior de piedra y edificio rústico junto a la Escalinata Este (foto de referencia) */
+    addStoneBox(8.5, 4.4, 15.0, xR + 4.2, fy - 2.6, FORT_STAIR_Z - 11.0, true);
+    B(7.2, 0.2, 13.5, 0x9b9282, xR + 4.2, fy + 1.8, FORT_STAIR_Z - 11.0, false, false);
+    /* Caseta de piedra oscura con ventanas de madera sobre el bastión */
+    addStoneBox(5.4, 3.2, 9.2, xR + 3.8, fy + 1.8, FORT_STAIR_Z - 11.0, true);
+    B(5.8, 0.3, 9.6, 0x4f483d, xR + 3.8, fy + 5.0, FORT_STAIR_Z - 11.0, false);
+    for (const oz of [-2.8, 0, 2.8]) {
+      B(0.18, 1.4, 1.2, 0x5d3a1f, xR + 6.55, fy + 2.6, FORT_STAIR_Z - 11.0 + oz, false);
+    }
+
+    /* 5. Escalinata de Piedra Este subiendo desde Av. José Batlle y Ordóñez hasta la Fortaleza */
+    {
+      const sxTop = fx + 32.0;
+      const sxBot = fx + 52.0;
+      const botY = getTerrainHeight(sxBot + 0.5, FORT_STAIR_Z) + 0.14;
+      const topY = fy + 0.2;
+      const steps = 22;
+      const stepW = (sxBot - sxTop) / steps;
+      for (let st = 0; st < steps; st++) {
+        const frac = (st + 0.5) / steps;
+        const sx = sxTop + frac * (sxBot - sxTop);
+        const sy = topY * (1 - frac) + botY * frac;
+        const hBlock = Math.max(0.5, sy - (botY - 1.2));
+        B(stepW + 0.12, hBlock, 5.4, (st & 1) ? 0xa69d8d : 0x9b9283, sx, botY - 1.2, FORT_STAIR_Z, false, false);
+      }
+      /* Muretes laterales de piedra acompañando la escalinata */
+      for (const sd of [-2.95, 2.95]) {
+        for (let k = 0; k < 5; k++) {
+          const frac = (k + 0.5) / 5;
+          const sx = sxTop + frac * (sxBot - sxTop);
+          const sy = topY * (1 - frac) + botY * frac;
+          addStoneBox((sxBot - sxTop) / 5 + 0.12, 1.35, 0.52, sx, sy - 0.35, FORT_STAIR_Z + sd, true);
+        }
+      }
+    }
+
+    /* 6. Cañones históricos sobre las murallas mirando hacia la Bahía y Villa del Cerro */
+    for (const [cx_, cz_, rot] of [
+      [fx - 15, zN + 4.5, 0], [fx + 15, zN + 4.5, 0],
+      [xR - 4.5, fz - 14, 1], [xR - 4.5, fz + 12, 1],
+      [xR + 4.0, FORT_STAIR_Z - 5.5, 1]
+    ]) {
+      const cy_ = cx_ > xR ? fy + 1.9 : fy + 0.2;
+      B(rot ? 1.5 : 1.1, 0.7, rot ? 1.1 : 1.5, 0x5d4037, cx_, cy_, cz_, true);
+      B(rot ? 2.5 : 0.45, 0.45, rot ? 0.45 : 2.5, 0x22262a, cx_, cy_ + 0.9, cz_, false);
+    }
+
+    /* 7. Pabellón Blanco Central + Faro del Cerro de Montevideo */
+    addWhiteBox(18, 7.6, 18, fx, fy + 0.2, fz, true);
+    B(19.2, 0.6, 19.2, 0xe2dfd5, fx, fy + 7.8, fz, false);
+    /* Faro blanco tradicional */
+    cyl(2.4, 5.8, 0xf7f7f3, fx, fy + 8.4, fz, false, 16);
+    cyl(2.85, 0.35, 0x263238, fx, fy + 14.2, fz, false, 16);
+    const beacon = new THREE.Mesh(UNIT_SPH, markShared(new THREE.MeshBasicMaterial({ color: 0xfff5c0 })));
+    beacon.scale.set(1.35, 1.35, 1.35);
+    beacon.position.set(fx, fy + 15.3, fz);
+    WORLD_ROOT.add(beacon);
+    worldRefs.lighthouseBeacon = beacon;
+    const faroRoof = new THREE.Mesh(new THREE.ConeGeometry(2.5, 2.2, 14), whiteTrimMat);
+    faroRoof.position.set(fx, fy + 17.2, fz);
+    WORLD_ROOT.add(faroRoof);
+
+    /* Puerta del Coliseo en el pabellón central */
+    B(3.2, 4.4, 0.3, 0x4e342e, fx, fy + 0.2, fz - 9.1, false);
+    label('COLISEO', fx, fy + 5.4, fz - 9.6, 0.5);
+    DOORS.push({ x: fx, z: fz - 10.8, i: 7, n: 'COLISEO DE LA FORTALEZA', p: 0, outZ: fz - 11.2, outA: Math.PI });
+
+    /* Bandera de Uruguay */
+    cyl(0.15, 9, 0xdddddd, fx - 7.5, fy + 8.4, fz - 7.5, false);
+    B(2.8, 1.6, 0.1, 0x6ab7ff, fx - 6.0, fy + 15.7, fz - 7.5, false);
+
+    label('FORTALEZA DEL CERRO', fx, fy + 21.5, fz, 1.5);
+    LM.push({ n: 'Fortaleza del Cerro', x: fx, z: fz });
+    sp.push([fx, fz, 0x5c8f48, 1]);
+
+    /* 8. Cartel icónico "Letras de Montevideo - Cerro" al Este de Av. José Batlle y Ordóñez */
+    {
+      const lx = fx + 62; /* x = 186 */
+      const lz = fz - 42; /* z = 174 */
+      const ly = getTerrainHeight(lx, lz);
+      const lCv = document.createElement('canvas');
+      lCv.width = 1024; lCv.height = 256;
+      const lg = lCv.getContext('2d');
+      lg.clearRect(0, 0, 1024, 256);
+      lg.font = '900 148px "Arial Black", Impact, sans-serif';
+      lg.textAlign = 'center';
+      lg.textBaseline = 'middle';
+      lg.lineWidth = 14;
+      lg.strokeStyle = '#0f3d28';
+      lg.strokeText('Montevideo', 512, 146);
+      lg.fillStyle = '#1b6b46';
+      lg.fillText('Montevideo', 512, 146);
+      const letTex = markShared(new THREE.CanvasTexture(lCv));
+      letTex.encoding = THREE.sRGBEncoding;
+      letTex.anisotropy = 4;
+
+      const letGrp = new THREE.Group();
+      letGrp.position.set(lx, ly, lz);
+      letGrp.rotation.y = -Math.PI * 0.42; /* Mirando hacia la Fortaleza / Av. Batlle y Ordóñez, con la bahía y Villa del Cerro detrás */
+
+      /* Base de hormigón del cartel */
+      const plinth = new THREE.Mesh(UNIT_BOX, M(0x9ea3a6));
+      plinth.scale.set(13.8, 0.65, 1.1);
+      plinth.position.set(0, 0.2, 0);
+      plinth.castShadow = true;
+      plinth.receiveShadow = true;
+      letGrp.add(plinth);
+
+      /* Panel 3D doble faz con las letras verdes "Montevideo" */
+      const signMat = markShared(new THREE.MeshLambertMaterial({ map: letTex, transparent: true, alphaTest: 0.25, side: THREE.DoubleSide }));
+      for (const oz of [-0.18, 0, 0.18]) {
+        const plane = new THREE.Mesh(new THREE.PlaneGeometry(13.2, 3.3), signMat);
+        plane.position.set(0, 1.85, oz);
+        letGrp.add(plane);
+      }
+
+      /* Banco de piedra rústica frente a las letras (foto de referencia) */
+      const bench = new THREE.Mesh(UNIT_BOX, stoneMat);
+      bench.scale.set(2.4, 0.58, 0.72);
+      bench.position.set(0.8, 0.29, 3.2);
+      letGrp.add(bench);
+
+      WORLD_ROOT.add(letGrp);
+      colliders.push([lx - 2.0, lz - 6.5, lx + 2.0, lz + 6.5]);
+
+      /* Palmera y árboles enmarcando las Letras de Montevideo */
+      const palmX = lx + 4.2, palmZ = lz + 5.8, palmY = getTerrainHeight(palmX, palmZ);
+      tr.push({ x: palmX, y: palmY, z: palmZ, sx: 0.55, sy: 5.2, sz: 0.55, c: 0x6d543c });
+      for (let pk = 0; pk < 6; pk++) {
+        const pa = (pk / 6) * Math.PI * 2;
+        cr.push({ x: palmX + Math.cos(pa) * 1.6, y: palmY + 5.2, z: palmZ + Math.sin(pa) * 1.6, sx: 1.9, sy: 0.55, sz: 1.1, ry: -pa, c: 0x3b7a38 });
+      }
+      tree(lx + 4.5, lz - 6.8);
+      label('LETRAS DE MONTEVIDEO - CERRO', lx, ly + 5.6, lz, 0.9);
+      LM.push({ n: 'Letras de Montevideo - Cerro', x: lx, z: lz });
+    }
+
+    /* 9. Eucaliptos altos bordeando Blvr. José Batlle y Ordóñez (foto de referencia) */
+    const eucTree = (ex_, ez_, sc = 1.0) => {
+      const ey_ = getTerrainHeight(ex_, ez_);
+      tr.push({ x: ex_, y: ey_ - 0.1, z: ez_, sx: 0.65 * sc, sy: 6.8 * sc, sz: 0.65 * sc, c: 0x7c7265 });
+      cr.push({ x: ex_, y: ey_ + 7.4 * sc, z: ez_, sx: 3.1 * sc, sy: 3.6 * sc, sz: 3.1 * sc, c: pick([0x2d6930, 0x377838, 0x285c2b]) });
+      cr.push({ x: ex_ + 1.3 * sc, y: ey_ + 6.4 * sc, z: ez_ - 0.9 * sc, sx: 2.3 * sc, sy: 2.5 * sc, sz: 2.3 * sc, c: 0x2f6e33 });
+      colliders.push([ex_ - 0.45, ez_ - 0.45, ex_ + 0.45, ez_ + 0.45]);
+    };
+    for (const [ex_, ez_, sc] of [
+      [206, 154, 1.15], [184, 134, 1.05], [176, 152, 1.0],
+      [208, 236, 1.1], [206, 268, 1.15], [188, 294, 1.05],
+      [76, 144, 1.1], [58, 228, 1.0]
+    ]) eucTree(ex_, ez_, sc);
+
+    /* 10. Cartel de Av. José Batlle y Ordóñez */
+    label('AV. JOSÉ BATLLE Y ORDÓÑEZ', fx, getTerrainHeight(fx, fz - 62) + 7.2, fz - 62, 0.9);
   };
-  const hub = (cx, cz) => {
+
+  const hub = (cx, cz, by) => {
+    foundation(cx, cz, 38, 28, by, 3.6, 0xa9a8a2);
     for (const [n, c, o, i, p] of [
       ['ARMERÍA', 0x37474f, -13.5, 0, 0],
       ['CASA CHICA', 0xf4a261, -4.5, 1, 3000],
       ['DEPTO', 0x4a90d9, 4.5, 2, 8000],
       ['MANSIÓN', 0xf1c40f, 13.5, 3, 20000]
     ]) {
-      const x = cx + o, z = cz - 8;
-      B(8, 5, 8, c, x, 0.2, z, true);
-      B(8.6, 0.5, 8.6, 0x333333, x, 5.2, z, false);
-      B(1.8, 2.6, 0.2, 0x4e342e, x, 0.2, z - 4.1, false);
-      label(n, x, 7.4, z - 4.4, 0.5);
+      const x = cx + o, z = cz - 4;
+      B(8, 5, 8, c, x, by + 0.2, z, true);
+      B(8.6, 0.5, 8.6, 0x333333, x, by + 5.2, z, false);
+      B(1.8, 2.6, 0.2, 0x4e342e, x, by + 0.2, z - 4.1, false);
+      label(n, x, by + 7.4, z - 4.4, 0.5);
       DOORS.push({ x, z: z - 6, i, n, p });
     }
-    LM.push({ n: 'Armería y Casas', x: cx, z: cz - 8 });
+    LM.push({ n: 'Armería y Casas', x: cx, z: cz - 4 });
     sp.push([cx, cz, 0x8bc34a]);
   };
 
-  /* Mansión Privada con rejas perimetrales, patio y tablero de luz exterior */
+  /* Mansión Privada con rejas perimetrales, patio y portones sobre su terraza */
   const mansionStateRefs = {
     breaker: null,
     door: null,
@@ -1203,7 +2837,15 @@ export function initWorld(deps) {
   };
   worldRefs.mansion = mansionStateRefs;
 
-  const mansionEstate = (cx, cz) => {
+  const mansionEstate = (cx, cz, by) => {
+    /* Orientada hacia -Z (Norte): rotación 180° => (cx + dx, cz + dz) -> (cx - dx, cz - dz) */
+    const rx = x => 2 * cx - x;
+    const rz = z => 2 * cz - z;
+    const BM = (w, h, d, col, x, y, z, colF, cast = true) => B(w, h, d, col, rx(x), y, rz(z), colF, cast);
+    const cylM = (r_, h, col, x, y, z, colF, seg = 12) => cyl(r_, h, col, rx(x), y, rz(z), colF, seg);
+    const treeM = (x, z, fy) => tree(rx(x), rz(z), fy);
+
+    foundation(cx, cz, 37, 37, by, 4.8, 0xb8ae9c);
     const extWinMat = markShared(new THREE.MeshLambertMaterial({ color: 0xffe8b0, emissive: 0x664c1f }));
     const extLampMat = markShared(new THREE.MeshLambertMaterial({ color: 0xfff4cc, emissive: 0xd9a74a }));
     const evChargerGlow = markShared(new THREE.MeshLambertMaterial({ color: 0x00e5ff, emissive: 0x00b8d4 }));
@@ -1211,41 +2853,35 @@ export function initWorld(deps) {
     mansionStateRefs.extLampMat = extLampMat;
 
     const Bm = (w, h, d, mat, x, y, z, col = false, cast = true) => {
+      const wx = rx(x), wz = rz(z);
       const m = new THREE.Mesh(UNIT_BOX, mat);
       m.scale.set(w, h, d);
-      m.position.set(x, y + h / 2, z);
+      m.position.set(wx, y + h / 2, wz);
       m.castShadow = cast;
       m.receiveShadow = true;
       WORLD_ROOT.add(m);
-      if (col) colliders.push([x - w / 2, z - d / 2, x + w / 2, z + d / 2]);
+      if (col) colliders.push([wx - w / 2, wz - d / 2, wx + w / 2, wz + d / 2]);
       return m;
     };
 
-    /* Césped de lujo, sendero de mármol, acceso lateral y entrada vehicular */
-    B(35.0, 0.08, 35.0, 0x3b7a38, cx, 0.2, cz, false, false);
-    /* Camino central peatonal (desde portón peatonal hasta escalinata) */
-    B(4.6, 0.1, 13.6, 0xd8d1c2, cx, 0.21, cz + 10.6, false, false);
-    B(5.2, 0.09, 13.6, 0xb8ae9c, cx, 0.205, cz + 10.6, false, false);
-    /* Entrada vehicular / cochera exterior para el superauto eléctrico */
-    B(7.6, 0.1, 14.6, 0x62676f, cx + 8.7, 0.21, cz + 10.1, false, false);
-    B(8.2, 0.09, 14.6, 0xcac2b4, cx + 8.7, 0.205, cz + 10.1, false, false);
-    /* Sendero de lajas hacia el patio oeste (lleva a la llave de luz) */
-    B(10.8, 0.1, 2.2, 0xcfc8b8, cx - 7.6, 0.21, cz + 4.4, false, false);
-    B(2.4, 0.1, 10.2, 0xcfc8b8, cx - 12.2, 0.21, cz - 0.6, false, false);
+    BM(35.0, 0.08, 35.0, 0x3b7a38, cx, by + 0.2, cz, false, false);
+    BM(4.6, 0.1, 13.6, 0xd8d1c2, cx, by + 0.21, cz + 10.6, false, false);
+    BM(5.2, 0.09, 13.6, 0xb8ae9c, cx, by + 0.205, cz + 10.6, false, false);
+    BM(7.6, 0.1, 14.6, 0x62676f, cx + 8.7, by + 0.21, cz + 10.1, false, false);
+    BM(8.2, 0.09, 14.6, 0xcac2b4, cx + 8.7, by + 0.205, cz + 10.1, false, false);
+    BM(10.8, 0.1, 2.2, 0xcfc8b8, cx - 7.6, by + 0.21, cz + 4.4, false, false);
+    BM(2.4, 0.1, 10.2, 0xcfc8b8, cx - 12.2, by + 0.21, cz - 0.6, false, false);
 
-    /* Cargador EV moderno junto al estacionamiento del superauto */
-    B(0.55, 1.55, 0.42, 0x263238, cx + 13.0, 0.28, cz + 9.2, true);
-    Bm(0.14, 0.85, 0.45, evChargerGlow, cx + 12.75, 0.72, cz + 9.2, false, false);
-    B(0.75, 0.15, 0.6, 0x37474f, cx + 13.0, 0.2, cz + 9.2, false);
+    BM(0.55, 1.55, 0.42, 0x263238, cx + 13.0, by + 0.28, cz + 9.2, true);
+    Bm(0.14, 0.85, 0.45, evChargerGlow, cx + 12.75, by + 0.72, cz + 9.2, false, false);
+    BM(0.75, 0.15, 0.6, 0x37474f, cx + 13.0, by + 0.2, cz + 9.2, false);
 
-    /* Fuente decorativa en el patio oeste */
-    cyl(2.4, 0.55, 0xd9d2c5, cx - 9.4, 0.25, cz + 10.6, true, 14);
-    cyl(2.05, 0.58, 0x29b6f6, cx - 9.4, 0.28, cz + 10.6, false, 14);
-    cyl(0.38, 1.85, 0xeae4d8, cx - 9.4, 0.28, cz + 10.6, false, 10);
-    cyl(0.95, 0.2, 0xeae4d8, cx - 9.4, 1.4, cz + 10.6, false, 12);
-    cyl(0.75, 0.22, 0x4fc3f7, cx - 9.4, 1.43, cz + 10.6, false, 12);
+    cylM(2.4, 0.55, 0xd9d2c5, cx - 9.4, by + 0.25, cz + 10.6, true, 14);
+    cylM(2.05, 0.58, 0x29b6f6, cx - 9.4, by + 0.28, cz + 10.6, false, 14);
+    cylM(0.38, 1.85, 0xeae4d8, cx - 9.4, by + 0.28, cz + 10.6, false, 10);
+    cylM(0.95, 0.2, 0xeae4d8, cx - 9.4, by + 1.4, cz + 10.6, false, 12);
+    cylM(0.75, 0.22, 0x4fc3f7, cx - 9.4, by + 1.43, cz + 10.6, false, 12);
 
-    /* Setos bajos y árboles ornamentales (despejando el patio oeste y la cochera) */
     for (const [hx, hz, hw, hd] of [
       [cx - 3.3, cz + 10.6, 0.7, 9.0],
       [cx + 3.3, cz + 10.6, 0.7, 9.0],
@@ -1253,26 +2889,24 @@ export function initWorld(deps) {
       [cx - 15.2, cz - 14.5, 2.2, 1.2],
       [cx + 15.2, cz - 14.5, 2.2, 1.2]
     ]) {
-      B(hw, 0.85, hd, 0x2a6128, hx, 0.25, hz, true);
+      BM(hw, 0.85, hd, 0x2a6128, hx, by + 0.25, hz, true);
     }
     for (const [tx, tz] of [
       [cx - 14.8, cz + 11.2], [cx - 14.8, cz - 10.2],
       [cx + 14.8, cz - 10.2], [cx + 14.8, cz + 14.6]
     ]) {
-      tree(tx, tz);
+      treeM(tx, tz, by + 0.2);
     }
 
-    /* Faroles bajos de jardín (se apagan al bajar la llave de luz) */
     for (const [lx, lz] of [
       [cx - 3.1, cz + 5.8], [cx + 3.1, cz + 5.8],
       [cx - 3.1, cz + 15.0], [cx + 3.1, cz + 15.0],
       [cx - 14.0, cz + 4.4], [cx - 14.0, cz - 4.5]
     ]) {
-      B(0.18, 2.1, 0.18, 0x1d2228, lx, 0.25, lz, false);
-      Bm(0.36, 0.4, 0.36, extLampMat, lx, 2.35, lz, false, false);
+      BM(0.18, 2.1, 0.18, 0x1d2228, lx, by + 0.25, lz, false);
+      Bm(0.36, 0.4, 0.36, extLampMat, lx, by + 2.35, lz, false, false);
     }
 
-    /* ===== REJAS PERIMETRALES ALREDEDOR DE TODA LA CUADRA ===== */
     const fenceBars = [];
     const addFenceSeg = (x0, z0, x1, z1) => {
       const len = Math.hypot(x1 - x0, z1 - z0);
@@ -1280,39 +2914,33 @@ export function initWorld(deps) {
       const mx_ = (x0 + x1) / 2, mz_ = (z0 + z1) / 2;
       const bw = horiz ? len : 0.44;
       const bd = horiz ? 0.44 : len;
-      /* Murete base de piedra + colisionador sólido */
-      B(bw, 0.68, bd, 0xd4ccbe, mx_, 0.2, mz_, true);
-      B(horiz ? len : 0.52, 0.1, horiz ? 0.52 : len, 0xebe4d6, mx_, 0.88, mz_, false);
-      /* Rieles horizontales de hierro forjado */
-      B(horiz ? len : 0.1, 0.08, horiz ? 0.1 : len, 0x181c20, mx_, 1.12, mz_, false);
-      B(horiz ? len : 0.1, 0.08, horiz ? 0.1 : len, 0x181c20, mx_, 2.55, mz_, false);
-      /* Barrotes verticales instanciados */
+      BM(bw, 0.68, bd, 0xd4ccbe, mx_, by + 0.2, mz_, true);
+      BM(horiz ? len : 0.52, 0.1, horiz ? 0.52 : len, 0xebe4d6, mx_, by + 0.88, mz_, false);
+      BM(horiz ? len : 0.1, 0.08, horiz ? 0.1 : len, 0x181c20, mx_, by + 1.12, mz_, false);
+      BM(horiz ? len : 0.1, 0.08, horiz ? 0.1 : len, 0x181c20, mx_, by + 2.55, mz_, false);
       const step = 0.72;
       const cnt = Math.max(1, Math.floor(len / step));
       for (let k = 0; k <= cnt; k++) {
         const f = cnt === 0 ? 0.5 : k / cnt;
-        const bx_ = x0 + (x1 - x0) * f;
-        const bz_ = z0 + (z1 - z0) * f;
-        fenceBars.push({ x: bx_, y: 0.96, z: bz_, sx: 0.06, sy: 1.85, sz: 0.06, c: 0x1b2026 });
-        fenceBars.push({ x: bx_, y: 2.81, z: bz_, sx: 0.11, sy: 0.16, sz: 0.11, c: 0xc9a84c });
+        const bx_ = rx(x0 + (x1 - x0) * f);
+        const bz_ = rz(z0 + (z1 - z0) * f);
+        fenceBars.push({ x: bx_, y: by + 0.96, z: bz_, sx: 0.06, sy: 1.85, sz: 0.06, c: 0x1b2026 });
+        fenceBars.push({ x: bx_, y: by + 2.81, z: bz_, sx: 0.11, sy: 0.16, sz: 0.11, c: 0xc9a84c });
       }
     };
     const addPillar = (px, pz, tall = false) => {
       const h = tall ? 3.25 : 2.75;
-      B(0.76, h, 0.76, 0xded6c8, px, 0.2, pz, true);
-      B(0.92, 0.18, 0.92, 0xf2ece0, px, 0.2 + h, pz, false);
-      Bm(0.38, 0.42, 0.38, extLampMat, px, 0.38 + h, pz, false, false);
+      BM(0.76, h, 0.76, 0xded6c8, px, by + 0.2, pz, true);
+      BM(0.92, 0.18, 0.92, 0xf2ece0, px, by + 0.2 + h, pz, false);
+      Bm(0.38, 0.42, 0.38, extLampMat, px, by + 0.38 + h, pz, false, false);
     };
     const r = 17.4;
-    /* Lados Norte, Oeste y Este completamente enrejados */
     addFenceSeg(cx - r, cz - r, cx + r, cz - r);
     addFenceSeg(cx - r, cz - r, cx - r, cz + r);
     addFenceSeg(cx + r, cz - r, cx + r, cz + r);
-    /* Lado Sur con portón peatonal y amplio portón vehicular (cerrados por defecto) */
     addFenceSeg(cx - r, cz + r, cx - 2.6, cz + r);
     addFenceSeg(cx + 2.6, cz + r, cx + 4.8, cz + r);
     addFenceSeg(cx + 12.6, cz + r, cx + r, cz + r);
-    /* Pilares perimetrales y de portones */
     for (const [px, pz, t] of [
       [cx - r, cz - r, 0], [cx, cz - r, 0], [cx + r, cz - r, 0],
       [cx - r, cz, 0], [cx + r, cz, 0],
@@ -1322,20 +2950,17 @@ export function initWorld(deps) {
       [cx + r, cz + r, 0]
     ]) addPillar(px, pz, !!t);
 
-    /* Portones articulados de hierro forjado (peatonal empujable + vehicular automático EV) */
     const evGateLedMat = markShared(new THREE.MeshBasicMaterial({ color: 0xff3d00 }));
     mansionStateRefs.evGateLedMat = evGateLedMat;
     for (const px of [cx + 4.8, cx + 12.6]) {
-      Bm(0.18, 0.18, 0.08, evGateLedMat, px, 2.65, cz + r + 0.41, false, false);
+      Bm(0.18, 0.18, 0.08, evGateLedMat, px, by + 2.65, cz + r + 0.41, false, false);
     }
 
     const buildIronGateLeaf = (hx, hz, len, dir, opts = {}) => {
       const pivot = new THREE.Group();
-      pivot.position.set(hx, 0.2, hz);
+      pivot.position.set(hx, by + 0.2, hz);
       const parts = [];
-      const addPart = (w, h, d, col, lx, ly, lz) => {
-        parts.push({ w, h, d, col, lx, ly, lz });
-      };
+      const addPart = (w, h, d, col, lx, ly, lz) => parts.push({ w, h, d, col, lx, ly, lz });
       const midX = dir * len / 2;
       addPart(len, 0.58, 0.09, 0x161a20, midX, 0.36, 0);
       addPart(len, 0.09, 0.10, 0x1a1e24, midX, 0.68, 0);
@@ -1348,9 +2973,7 @@ export function initWorld(deps) {
         addPart(0.05, 1.80, 0.05, 0x1b2026, dir * s, 1.54, 0);
         addPart(0.09, 0.14, 0.09, 0xc9a84c, dir * s, 2.55, 0);
       }
-      if (opts.handle) {
-        addPart(0.07, 0.24, 0.18, 0xd4af37, dir * (len - 0.16), 1.18, 0);
-      }
+      if (opts.handle) addPart(0.07, 0.24, 0.18, 0xd4af37, dir * (len - 0.16), 1.18, 0);
       if (parts.length) {
         const gm = new THREE.InstancedMesh(UNIT_BOX, markShared(new THREE.MeshLambertMaterial()), parts.length);
         const gd = SCRATCH.dummy, gc = SCRATCH.col;
@@ -1378,157 +3001,88 @@ export function initWorld(deps) {
     };
 
     const pedL = {
-      id: 'mansion_ped_L',
-      kind: 'swing',
-      hx: cx - 2.22,
-      hz: cz + r,
-      dir: 1,
-      len: 2.20,
-      halfT: 0.09,
-      ang: 0,
-      omega: 0,
-      minAng: -1.85,
-      maxAng: 1.85,
-      inertia: 0.52,
-      springK: 0.85,
-      dampK: 2.15,
-      sndCd: 0,
-      pivot: buildIronGateLeaf(cx - 2.22, cz + r, 2.20, 1, { handle: true })
+      id: 'mansion_ped_L', kind: 'swing', hx: rx(cx - 2.22), hz: rz(cz + r), dir: -1, len: 2.20, halfT: 0.09,
+      ang: 0, omega: 0, minAng: -1.85, maxAng: 1.85, inertia: 0.52, springK: 0.85, dampK: 2.15, sndCd: 0,
+      pivot: buildIronGateLeaf(rx(cx - 2.22), rz(cz + r), 2.20, -1, { handle: true })
     };
     const pedR = {
-      id: 'mansion_ped_R',
-      kind: 'swing',
-      hx: cx + 2.22,
-      hz: cz + r,
-      dir: -1,
-      len: 2.20,
-      halfT: 0.09,
-      ang: 0,
-      omega: 0,
-      minAng: -1.85,
-      maxAng: 1.85,
-      inertia: 0.52,
-      springK: 0.85,
-      dampK: 2.15,
-      sndCd: 0,
-      pivot: buildIronGateLeaf(cx + 2.22, cz + r, 2.20, -1, { handle: true })
+      id: 'mansion_ped_R', kind: 'swing', hx: rx(cx + 2.22), hz: rz(cz + r), dir: 1, len: 2.20, halfT: 0.09,
+      ang: 0, omega: 0, minAng: -1.85, maxAng: 1.85, inertia: 0.52, springK: 0.85, dampK: 2.15, sndCd: 0,
+      pivot: buildIronGateLeaf(rx(cx + 2.22), rz(cz + r), 2.20, 1, { handle: true })
     };
     const evL = {
-      id: 'mansion_ev_L',
-      kind: 'ev_auto',
-      isPrimary: true,
-      hx: cx + 5.18,
-      hz: cz + r,
-      dir: 1,
-      len: 3.50,
-      halfT: 0.09,
-      ang: 0,
-      omega: 0,
-      openAng: Math.PI / 2,
-      gateCx: cx + 8.7,
-      gateCz: cz + r,
-      wasOpen: false,
-      ledMat: evGateLedMat,
-      pivot: buildIronGateLeaf(cx + 5.18, cz + r, 3.50, 1, { evBadge: true })
+      id: 'mansion_ev_L', kind: 'ev_auto', isPrimary: true, hx: rx(cx + 5.18), hz: rz(cz + r), dir: -1, len: 3.50, halfT: 0.09,
+      ang: 0, omega: 0, openAng: Math.PI / 2, gateCx: rx(cx + 8.7), gateCz: rz(cz + r), wasOpen: false, ledMat: evGateLedMat,
+      pivot: buildIronGateLeaf(rx(cx + 5.18), rz(cz + r), 3.50, -1, { evBadge: true })
     };
     const evR = {
-      id: 'mansion_ev_R',
-      kind: 'ev_auto',
-      isPrimary: false,
-      hx: cx + 12.22,
-      hz: cz + r,
-      dir: -1,
-      len: 3.50,
-      halfT: 0.09,
-      ang: 0,
-      omega: 0,
-      openAng: -Math.PI / 2,
-      gateCx: cx + 8.7,
-      gateCz: cz + r,
-      wasOpen: false,
-      ledMat: evGateLedMat,
-      pivot: buildIronGateLeaf(cx + 12.22, cz + r, 3.50, -1, { evBadge: true })
+      id: 'mansion_ev_R', kind: 'ev_auto', isPrimary: false, hx: rx(cx + 12.22), hz: rz(cz + r), dir: 1, len: 3.50, halfT: 0.09,
+      ang: 0, omega: 0, openAng: -Math.PI / 2, gateCx: rx(cx + 8.7), gateCz: rz(cz + r), wasOpen: false, ledMat: evGateLedMat,
+      pivot: buildIronGateLeaf(rx(cx + 12.22), rz(cz + r), 3.50, 1, { evBadge: true })
     };
     GameState.world.gates.push(pedL, pedR, evL, evR);
     mansionStateRefs.pedGates = [pedL, pedR];
     mansionStateRefs.evGates = [evL, evR];
     inst(UNIT_BOX_GROUND, fenceBars, null, false);
 
-    /* ===== MANSIÓN DETALLADA DE DOS PLANTAS ===== */
-    const mcz = cz - 6.0; // cuerpo principal z ∈ [cz-12, cz], x ∈ [cx-10, cx+10]
-    /* Basamento / zócalo */
-    B(20.6, 0.65, 12.6, 0xc8bfb0, cx, 0.2, mcz, false);
-    /* Cuerpo principal de dos pisos (colisionador principal) */
-    B(20.0, 8.6, 12.0, 0xf2eadb, cx, 0.85, mcz, true);
-    /* Alas laterales frontales salientes (relieve arquitectónico) */
-    B(5.8, 8.6, 1.3, 0xebe1cf, cx - 7.1, 0.85, cz + 0.6, true);
-    B(5.8, 8.6, 1.3, 0xebe1cf, cx + 7.1, 0.85, cz + 0.6, true);
-    /* Molduras y cornisas horizontales de mármol */
-    B(20.8, 0.34, 12.8, 0xffffff, cx, 4.95, mcz, false);
-    B(21.2, 0.48, 13.2, 0xfaf5eb, cx, 9.35, mcz, false);
-    B(6.3, 0.34, 1.6, 0xffffff, cx - 7.1, 4.95, cz + 0.6, false);
-    B(6.3, 0.34, 1.6, 0xffffff, cx + 7.1, 4.95, cz + 0.6, false);
+    const mcz = cz - 6.0;
+    BM(20.6, 0.65, 12.6, 0xc8bfb0, cx, by + 0.2, mcz, false);
+    BM(20.0, 8.6, 12.0, 0xf2eadb, cx, by + 0.85, mcz, true);
+    BM(5.8, 8.6, 1.3, 0xebe1cf, cx - 7.1, by + 0.85, cz + 0.6, true);
+    BM(5.8, 8.6, 1.3, 0xebe1cf, cx + 7.1, by + 0.85, cz + 0.6, true);
+    BM(20.8, 0.34, 12.8, 0xffffff, cx, by + 4.95, mcz, false);
+    BM(21.2, 0.48, 13.2, 0xfaf5eb, cx, by + 9.35, mcz, false);
+    BM(6.3, 0.34, 1.6, 0xffffff, cx - 7.1, by + 4.95, cz + 0.6, false);
+    BM(6.3, 0.34, 1.6, 0xffffff, cx + 7.1, by + 4.95, cz + 0.6, false);
 
-    /* Pilastras decorativas en esquinas */
     for (const sx of [-10.0, -4.3, 4.3, 10.0]) {
-      B(0.55, 8.7, 0.55, 0xffffff, cx + sx, 0.8, cz + 0.05, false);
-      B(0.55, 8.7, 0.55, 0xffffff, cx + sx, 0.8, cz - 12.05, false);
+      BM(0.55, 8.7, 0.55, 0xffffff, cx + sx, by + 0.8, cz + 0.05, false);
+      BM(0.55, 8.7, 0.55, 0xffffff, cx + sx, by + 0.8, cz - 12.05, false);
     }
 
-    /* Gran pórtico frontal con 4 columnas clásicas, balcón superior y escalinata */
-    B(8.4, 0.55, 3.6, 0xe8e0d2, cx, 0.2, cz + 1.8, false);
-    B(5.6, 0.36, 0.75, 0xdfd6c7, cx, 0.2, cz + 3.9, false);
-    B(6.2, 0.18, 0.75, 0xd6ccbc, cx, 0.2, cz + 4.55, false);
+    BM(8.4, 0.55, 3.6, 0xe8e0d2, cx, by + 0.2, cz + 1.8, false);
+    BM(5.6, 0.36, 0.75, 0xdfd6c7, cx, by + 0.2, cz + 3.9, false);
+    BM(6.2, 0.18, 0.75, 0xd6ccbc, cx, by + 0.2, cz + 4.55, false);
     for (const colX of [-3.6, -1.65, 1.65, 3.6]) {
-      cyl(0.32, 4.4, 0xfaf7f0, cx + colX, 0.75, cz + 3.15, true, 12);
-      B(0.86, 0.24, 0.86, 0xffffff, cx + colX, 0.75, cz + 3.15, false);
-      B(0.86, 0.26, 0.86, 0xffffff, cx + colX, 4.95, cz + 3.15, false);
+      cylM(0.32, 4.4, 0xfaf7f0, cx + colX, by + 0.75, cz + 3.15, true, 12);
+      BM(0.86, 0.24, 0.86, 0xffffff, cx + colX, by + 0.75, cz + 3.15, false);
+      BM(0.86, 0.26, 0.86, 0xffffff, cx + colX, by + 4.95, cz + 3.15, false);
     }
-    /* Techo del pórtico / terraza balcón de 2da planta */
-    B(8.8, 0.45, 3.8, 0xf5efe4, cx, 5.15, cz + 1.85, false);
-    /* Baranda del balcón superior */
-    B(8.4, 0.12, 0.14, 0x1c2026, cx, 6.55, cz + 3.6, false);
-    B(0.14, 0.12, 3.5, 0x1c2026, cx - 4.15, 6.55, cz + 1.85, false);
-    B(0.14, 0.12, 3.5, 0x1c2026, cx + 4.15, 6.55, cz + 1.85, false);
+    BM(8.8, 0.45, 3.8, 0xf5efe4, cx, by + 5.15, cz + 1.85, false);
+    BM(8.4, 0.12, 0.14, 0x1c2026, cx, by + 6.55, cz + 3.6, false);
+    BM(0.14, 0.12, 3.5, 0x1c2026, cx - 4.15, by + 6.55, cz + 1.85, false);
+    BM(0.14, 0.12, 3.5, 0x1c2026, cx + 4.15, by + 6.55, cz + 1.85, false);
     for (let bx_ = -3.9; bx_ <= 3.95; bx_ += 0.65) {
-      B(0.06, 0.95, 0.06, 0x1c2026, cx + bx_, 5.6, cz + 3.6, false, false);
+      BM(0.06, 0.95, 0.06, 0x1c2026, cx + bx_, by + 5.6, cz + 3.6, false, false);
     }
-    /* Frontón clásico y columnas altas en 2da planta */
-    B(8.2, 0.35, 0.55, 0xffffff, cx, 9.6, cz + 0.3, false);
-    B(5.2, 1.1, 0.45, 0xebe1cf, cx, 9.95, cz + 0.25, false);
-    B(3.0, 0.7, 0.45, 0xebe1cf, cx, 11.0, cz + 0.25, false);
+    BM(8.2, 0.35, 0.55, 0xffffff, cx, by + 9.6, cz + 0.3, false);
+    BM(5.2, 1.1, 0.45, 0xebe1cf, cx, by + 9.95, cz + 0.25, false);
+    BM(3.0, 0.7, 0.45, 0xebe1cf, cx, by + 11.0, cz + 0.25, false);
 
-    /* Techo a cuatro aguas escalonado de pizarra oscura + claraboya + chimenea */
-    B(19.6, 1.1, 11.6, 0x2c323b, cx, 9.8, mcz, false);
-    B(16.2, 1.15, 8.8, 0x232830, cx, 10.9, mcz, false);
-    B(12.0, 0.85, 5.8, 0x1c2028, cx, 12.05, mcz, false);
-    /* Claraboya de vidrio iluminada */
-    Bm(5.2, 0.45, 2.8, extWinMat, cx, 12.88, mcz, false, false);
-    /* Chimenea de piedra en el techo oeste */
-    B(1.5, 3.4, 1.5, 0x8d8478, cx - 6.8, 9.8, mcz - 2.2, false);
-    B(1.85, 0.28, 1.85, 0x5c564e, cx - 6.8, 13.2, mcz - 2.2, false);
+    BM(19.6, 1.1, 11.6, 0x2c323b, cx, by + 9.8, mcz, false);
+    BM(16.2, 1.15, 8.8, 0x232830, cx, by + 10.9, mcz, false);
+    BM(12.0, 0.85, 5.8, 0x1c2028, cx, by + 12.05, mcz, false);
+    Bm(5.2, 0.45, 2.8, extWinMat, cx, by + 12.88, mcz, false, false);
+    BM(1.5, 3.4, 1.5, 0x8d8478, cx - 6.8, by + 9.8, mcz - 2.2, false);
+    BM(1.85, 0.28, 1.85, 0x5c564e, cx - 6.8, by + 13.2, mcz - 2.2, false);
 
-    /* Ventanas de lujo (2 plantas, las 4 fachadas, conectadas al corte de luz) */
     const addMansionWin = (wx, wy, wz, w, h, side) => {
       const fw = side ? 0.18 : w + 0.32;
       const fd = side ? w + 0.32 : 0.18;
-      B(fw, h + 0.32, fd, 0x23272e, wx, wy, wz, false, false);
-      Bm(side ? 0.22 : w, h, side ? w : 0.22, extWinMat, wx, wy + 0.16, wz, false, false);
-      B(side ? 0.26 : w + 0.45, 0.18, side ? w + 0.45 : 0.26, 0xffffff, wx, wy - 0.12, wz, false, false);
+      BM(fw, h + 0.32, fd, 0x23272e, wx, by + wy, wz, false, false);
+      Bm(side ? 0.22 : w, h, side ? w : 0.22, extWinMat, wx, by + wy + 0.16, wz, false, false);
+      BM(side ? 0.26 : w + 0.45, 0.18, side ? w + 0.45 : 0.26, 0xffffff, wx, by + wy - 0.12, wz, false, false);
     };
-    /* Fachada Sur (frente): alas izquierda y derecha + ventanal balcón */
     for (const sx of [-7.1, 7.1]) {
       addMansionWin(cx + sx, 1.6, cz + 1.28, 2.6, 2.2, false);
       addMansionWin(cx + sx, 5.8, cz + 1.28, 2.6, 2.2, false);
     }
     addMansionWin(cx, 5.75, cz + 0.08, 3.2, 2.4, false);
     for (const sx of [-2.8, 2.8]) addMansionWin(cx + sx, 5.85, cz + 0.08, 1.4, 2.2, false);
-    /* Fachada Norte (trasera) */
     for (const sx of [-6.8, -2.3, 2.3, 6.8]) {
       addMansionWin(cx + sx, 1.6, cz - 12.06, 2.3, 2.1, false);
       addMansionWin(cx + sx, 5.8, cz - 12.06, 2.3, 2.1, false);
     }
-    /* Fachadas Oeste y Este */
     for (const sz of [-9.0, -3.0]) {
       addMansionWin(cx - 10.06, 5.8, cz + sz, 2.2, 2.1, true);
       addMansionWin(cx + 10.06, 1.6, cz + sz, 2.2, 2.1, true);
@@ -1536,24 +3090,21 @@ export function initWorld(deps) {
     }
     addMansionWin(cx - 10.06, 1.6, cz - 9.0, 2.2, 2.1, true);
 
-    /* Apliques cálidos junto a la puerta principal */
     for (const sx of [-1.85, 1.85]) {
-      B(0.2, 0.52, 0.22, 0x1a1e24, cx + sx, 2.8, cz + 0.12, false, false);
-      Bm(0.16, 0.34, 0.16, extLampMat, cx + sx, 2.88, cz + 0.18, false, false);
+      BM(0.2, 0.52, 0.22, 0x1a1e24, cx + sx, by + 2.8, cz + 0.12, false, false);
+      Bm(0.16, 0.34, 0.16, extLampMat, cx + sx, by + 2.88, cz + 0.18, false, false);
     }
 
-    /* ===== PUERTA PRINCIPAL DE LA MANSIÓN (REQUIERE LLAVE DEL DUEÑO) ===== */
-    /* Marco dorado y fondo oscuro de vestíbulo */
-    B(2.65, 3.35, 0.28, 0x2a1c15, cx, 0.75, cz + 0.05, false);
-    B(2.9, 0.26, 0.35, 0xc9a84c, cx, 4.05, cz + 0.08, false);
-    B(2.15, 3.1, 0.1, 0x0c0e14, cx, 0.75, cz - 0.02, false, false);
-    /* Hoja izquierda fija */
-    B(1.04, 3.05, 0.16, 0x4a2c1c, cx - 0.54, 0.75, cz + 0.14, false);
-    B(0.7, 2.4, 0.18, 0x5d3924, cx - 0.54, 1.05, cz + 0.15, false, false);
-    B(0.1, 0.42, 0.22, 0xd4af37, cx - 0.12, 2.0, cz + 0.18, false, false);
-    /* Hoja derecha con pivote (se abre al conseguir la llave de la mansión) */
+    BM(2.65, 3.35, 0.28, 0x2a1c15, cx, by + 0.75, cz + 0.05, false);
+    BM(2.9, 0.26, 0.35, 0xc9a84c, cx, by + 4.05, cz + 0.08, false);
+    BM(2.15, 3.1, 0.1, 0x0c0e14, cx, by + 0.75, cz - 0.02, false, false);
+    BM(1.04, 3.05, 0.16, 0x4a2c1c, cx - 0.54, by + 0.75, cz + 0.14, false);
+    BM(0.7, 2.4, 0.18, 0x5d3924, cx - 0.54, by + 1.05, cz + 0.15, false, false);
+    BM(0.1, 0.42, 0.22, 0xd4af37, cx - 0.12, by + 2.0, cz + 0.18, false, false);
+    const leafHolder = new THREE.Group();
+    leafHolder.position.set(rx(cx + 1.06), by + 0.75, rz(cz + 0.14));
+    leafHolder.rotation.y = Math.PI;
     const leafPivot = new THREE.Group();
-    leafPivot.position.set(cx + 1.06, 0.75, cz + 0.14);
     const leafMesh = new THREE.Mesh(UNIT_BOX, M(0x4a2c1c));
     leafMesh.scale.set(1.04, 3.05, 0.16);
     leafMesh.position.set(-0.52, 1.525, 0);
@@ -1566,21 +3117,28 @@ export function initWorld(deps) {
     leafHandle.scale.set(0.1, 0.42, 0.22);
     leafHandle.position.set(-0.92, 1.46, 0.04);
     leafPivot.add(leafHandle);
-    WORLD_ROOT.add(leafPivot);
+    leafHolder.add(leafPivot);
+    WORLD_ROOT.add(leafHolder);
 
-    mansionStateRefs.door = { x: cx, z: cz + 2.2, leafPivot };
+    mansionStateRefs.door = { x: rx(cx), z: rz(cz + 2.2), leafPivot };
     DOORS.push({
-      x: cx, z: cz + 2.2, i: 6, n: 'Mansión Privada',
-      mansionLock: true, outA: 0, outZ: cz + 4.35
+      x: rx(cx), z: rz(cz + 2.2), i: 6, n: 'Mansión Privada',
+      mansionLock: true, outA: Math.PI, outZ: rz(cz + 4.35)
     });
 
-    label('MANSIÓN PRIVADA', cx, 13.8, cz + 2.5, 1.15);
+    label('MANSIÓN PRIVADA', rx(cx), by + 13.8, rz(cz + 2.5), 1.15);
     LM.push({ n: 'Mansión Privada', x: cx, z: cz });
     sp.push([cx, cz, 0x3b7a38]);
   };
 
-  /* ===== CONCESIONARIA TIPO MERCEDES-BENZ (CUADRA ENTERA, NEGRA Y VIDRIADA) ===== */
-  const mercedesDealership = (cx, cz) => {
+  /* Concesionaria Mercedes-Benz sobre su terraza */
+  const mercedesDealership = (cx, cz, by) => {
+    /* Orientada hacia -X (Oeste): rotY = -PI/2 => (cx + lx, cz + lz) -> (cx - lz, cz + lx), swap (w, d) */
+    const dxR = (x, z) => cx - (z - cz);
+    const dzR = (x, z) => cz + (x - cx);
+    const BD = (w, h, d, col, x, y, z, colF, cast = true) => B(d, h, w, col, dxR(x, z), y, dzR(x, z), colF, cast);
+
+    foundation(cx, cz, 37, 37, by, 4.8, 0x262b34);
     const blackMat = markShared(new THREE.MeshPhongMaterial({ color: 0x0d0f14, specular: 0x2a303c, shininess: 48 }));
     const darkTrimMat = markShared(new THREE.MeshPhongMaterial({ color: 0x161a22, specular: 0x3a4252, shininess: 65 }));
     const chromeMat = markShared(new THREE.MeshPhongMaterial({ color: 0xd8e0e8, emissive: 0x26303c, specular: 0xffffff, shininess: 120 }));
@@ -1596,10 +3154,12 @@ export function initWorld(deps) {
 
     const bmBatches = new Map();
     const Bm = (w, h, d, mat, x, y, z, col = false, cast = false) => {
-      if (col) colliders.push([x - w / 2, z - d / 2, x + w / 2, z + d / 2]);
+      const wx = dxR(x, z), wz = dzR(x, z);
+      const rw = d, rd = w;
+      if (col) colliders.push([wx - rw / 2, wz - rd / 2, wx + rw / 2, wz + rd / 2]);
       let arr = bmBatches.get(mat);
       if (!arr) { arr = []; bmBatches.set(mat, arr); }
-      arr.push({ w, h, d, x, y: y + h / 2, z, cast });
+      arr.push({ w: rw, h, d: rd, x: wx, y: y + h / 2, z: wz, cast });
       return null;
     };
     const flushBm = () => {
@@ -1667,221 +3227,1346 @@ export function initWorld(deps) {
       return new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
     };
 
-    /* 1. Explanada negra de basalto ocupando toda la cuadra (35.8m x 35.8m) */
-    B(35.8, 0.02, 35.8, 0x171a20, cx, 0.2, cz, false, false);
-    /* Calzada de acceso vehicular al frente Sur */
-    B(10.8, 0.024, 5.4, 0x262b34, cx, 0.202, cz + 15.3, false, false);
+    BD(35.8, 0.02, 35.8, 0x171a20, cx, by + 0.2, cz, false, false);
+    BD(10.8, 0.024, 5.4, 0x262b34, cx, by + 0.202, cz + 15.3, false, false);
     for (const sx of [-5.5, 5.5]) {
-      B(0.18, 0.028, 5.2, 0xb8c4d0, cx + sx, 0.202, cz + 15.3, false, false);
+      BD(0.18, 0.028, 5.2, 0xb8c4d0, cx + sx, by + 0.202, cz + 15.3, false, false);
       for (const bz of [14.4, 16.9]) {
-        Bm(0.28, 0.95, 0.28, darkTrimMat, cx + sx, 0.22, cz + bz, true, false);
-        Bm(0.22, 0.16, 0.22, ledMat, cx + sx, 1.15, cz + bz, false, false);
+        Bm(0.28, 0.95, 0.28, darkTrimMat, cx + sx, by + 0.22, cz + bz, true, false);
+        Bm(0.22, 0.16, 0.22, ledMat, cx + sx, by + 1.15, cz + bz, false, false);
       }
     }
-    /* Canteros minimalistas negros en esquinas exteriores */
     for (const [px, pz] of [[-15.8, 15.8], [15.8, 15.8], [-15.8, -16.4], [15.8, -16.4]]) {
-      Bm(2.6, 0.55, 1.8, darkTrimMat, cx + px, 0.22, cz + pz, true, false);
-      B(2.1, 0.55, 1.3, 0x25592b, cx + px, 0.72, cz + pz, false, false);
+      Bm(2.6, 0.55, 1.8, darkTrimMat, cx + px, by + 0.22, cz + pz, true, false);
+      BD(2.1, 0.55, 1.3, 0x25592b, cx + px, by + 0.72, cz + pz, false, false);
     }
 
-    /* 2. Piso interior de salón (grafito claro pulido para que destaquen los autos) */
     const bx0 = cx - 16.0, bx1 = cx + 16.0;
     const bz0 = cz - 15.0, bz1 = cz + 13.0;
-    const bcz = (bz0 + bz1) / 2; // cz - 1.0, profundidad = 28m, ancho = 32m
-    B(31.6, 0.02, 27.6, 0x3c414b, cx, 0.205, bcz, false, false);
+    const bcz = (bz0 + bz1) / 2;
+    BD(31.6, 0.02, 27.6, 0x3c414b, cx, by + 0.205, bcz, false, false);
 
-    /* 4 plataformas circulares iluminadas de exhibición (2 ocupadas + 2 libres para futuros vehículos) */
     const padRingGeo = markShared(new THREE.CylinderGeometry(3.75, 3.75, 0.018, 28));
     const padTopGeo = markShared(new THREE.CylinderGeometry(3.55, 3.55, 0.024, 28));
     const padTopMat = M(0xdce2e8);
     for (const [px, pz] of [
-      [cx - 7.8, cz + 3.2],
-      [cx + 7.8, cz + 3.2],
-      [cx - 8.2, cz - 6.2],
-      [cx + 8.2, cz - 6.2]
+      [cx - 7.8, cz + 3.2], [cx + 7.8, cz + 3.2],
+      [cx - 8.2, cz - 6.2], [cx + 8.2, cz - 6.2]
     ]) {
+      const wx = dxR(px, pz), wz = dzR(px, pz);
       const ring = new THREE.Mesh(padRingGeo, ledMat);
-      ring.position.set(px, 0.22, pz);
+      ring.position.set(wx, by + 0.22, wz);
       WORLD_ROOT.add(ring);
       const top = new THREE.Mesh(padTopGeo, padTopMat);
-      top.position.set(px, 0.224, pz);
+      top.position.set(wx, by + 0.224, wz);
       top.receiveShadow = true;
       WORLD_ROOT.add(top);
     }
 
-    /* 3. Muro trasero Norte (sólido negro de diseño + recepción + estrella interior) */
-    Bm(32.0, 10.2, 0.65, blackMat, cx, 0.2, bz0 + 0.32, true, false);
-    for (let rx = -13.5; rx <= 13.5; rx += 1.5) {
-      Bm(0.18, 5.8, 0.14, darkTrimMat, cx + rx, 0.25, bz0 + 0.72, false, false);
+    Bm(32.0, 10.2, 0.65, blackMat, cx, by + 0.2, bz0 + 0.32, true, false);
+    for (let rx_ = -13.5; rx_ <= 13.5; rx_ += 1.5) {
+      Bm(0.18, 5.8, 0.14, darkTrimMat, cx + rx_, by + 0.25, bz0 + 0.72, false, false);
     }
     const wallStar = makeStarEmblem(1.85, 0.18);
-    wallStar.position.set(cx, 4.3, bz0 + 0.85);
+    wallStar.position.set(dxR(cx, bz0 + 0.85), by + 4.3, dzR(cx, bz0 + 0.85));
+    wallStar.rotation.y = -Math.PI / 2;
     WORLD_ROOT.add(wallStar);
-    /* Mostrador de recepción minimalista */
-    Bm(6.8, 1.12, 1.1, blackMat, cx, 0.22, bz0 + 3.2, true, false);
-    Bm(6.9, 0.08, 1.2, chromeMat, cx, 1.34, bz0 + 3.2, false, false);
-    Bm(6.4, 0.08, 0.08, ledMat, cx, 0.28, bz0 + 3.76, false, false);
+    Bm(6.8, 1.12, 1.1, blackMat, cx, by + 0.22, bz0 + 3.2, true, false);
+    Bm(6.9, 0.08, 1.2, chromeMat, cx, by + 1.34, bz0 + 3.2, false, false);
+    Bm(6.4, 0.08, 0.08, ledMat, cx, by + 0.28, bz0 + 3.76, false, false);
 
-    /* 4. Pilares estructurales negros en las 4 esquinas (monolito negro imponente) */
     for (const sx of [-15.3, 15.3]) {
       for (const sz of [bz0 + 0.8, bz1 - 0.8]) {
-        Bm(1.8, 10.4, 1.8, blackMat, cx + sx, 0.2, sz, true, false);
+        Bm(1.8, 10.4, 1.8, blackMat, cx + sx, by + 0.2, sz, true, false);
       }
     }
 
-    /* 5. Fachada Sur (Frente): gran entrada abierta de 9m + ventanales de piso a techo */
     const openHalf = 4.5;
-    /* Ventanal Sur-Oeste (cx - 16 a cx - 4.5) y Sur-Este (cx + 4.5 a cx + 16) */
     for (const side of [-1, 1]) {
       const segW = 11.5;
       const segCx = cx + side * (openHalf + segW / 2);
-      Bm(segW, 0.32, 0.36, darkTrimMat, segCx, 0.2, bz1, true, false);
-      Bm(segW, 5.65, 0.12, glassMat, segCx, 0.52, bz1, false, false);
+      Bm(segW, 0.32, 0.36, darkTrimMat, segCx, by + 0.2, bz1, true, false);
+      Bm(segW, 5.65, 0.12, glassMat, segCx, by + 0.52, bz1, false, false);
       for (const mx_ of [cx + side * 8.2, cx + side * 12.0]) {
-        Bm(0.2, 6.0, 0.26, blackMat, mx_, 0.2, bz1, false, false);
+        Bm(0.2, 6.0, 0.26, blackMat, mx_, by + 0.2, bz1, false, false);
       }
-      /* Puertas corredizas de vidrio estacionadas abiertas a los costados */
-      Bm(2.2, 4.8, 0.1, glassMat, cx + side * (openHalf + 1.15), 0.25, bz1 - 0.35, false, false);
-      Bm(0.14, 5.2, 0.22, chromeMat, cx + side * openHalf, 0.2, bz1, true, false);
+      Bm(2.2, 4.8, 0.1, glassMat, cx + side * (openHalf + 1.15), by + 0.25, bz1 - 0.35, false, false);
+      Bm(0.14, 5.2, 0.22, chromeMat, cx + side * openHalf, by + 0.2, bz1, true, false);
     }
-    /* Dintel cromado y luz de portal sobre la entrada vehicular */
-    Bm(9.2, 0.28, 0.42, chromeMat, cx, 5.35, bz1, false, false);
-    Bm(9.0, 0.1, 0.14, ledMat, cx, 5.24, bz1 + 0.12, false, false);
+    Bm(9.2, 0.28, 0.42, chromeMat, cx, by + 5.35, bz1, false, false);
+    Bm(9.0, 0.1, 0.14, ledMat, cx, by + 5.24, bz1 + 0.12, false, false);
 
-    /* 6. Fachadas Oeste (hacia la Plaza) y Este (hacia la Mansión): ventanales gigantes transparentes */
-    const sideLen = bz1 - bz0; // 28m
+    const sideLen = bz1 - bz0;
     for (const side of [-1, 1]) {
       const wx = cx + side * 16.0;
-      Bm(0.36, 0.32, sideLen, darkTrimMat, wx, 0.2, bcz, true, false);
-      Bm(0.12, 5.65, sideLen - 1.6, glassMat, wx, 0.52, bcz, false, false);
+      Bm(0.36, 0.32, sideLen, darkTrimMat, wx, by + 0.2, bcz, true, false);
+      Bm(0.12, 5.65, sideLen - 1.6, glassMat, wx, by + 0.52, bcz, false, false);
       for (let zOff = -9.5; zOff <= 9.5; zOff += 4.75) {
-        Bm(0.28, 6.0, 0.24, blackMat, wx, 0.2, bcz + zOff, false, false);
+        Bm(0.28, 6.0, 0.24, blackMat, wx, by + 0.2, bcz + zOff, false, false);
       }
     }
 
-    /* 7. Segunda planta vidriada oscura + fascia intermedia negra + gran techo en voladizo */
-    /* Fascia horizontal intermedia (y = 6.2 a 7.15) */
-    Bm(32.8, 0.95, 0.65, blackMat, cx, 6.2, bz1 + 0.1, false, false);
-    Bm(32.8, 0.95, 0.65, blackMat, cx, 6.2, bz0 - 0.1, false, false);
-    Bm(0.65, 0.95, sideLen + 0.8, blackMat, bx0 - 0.1, 6.2, bcz, false, false);
-    Bm(0.65, 0.95, sideLen + 0.8, blackMat, bx1 + 0.1, 6.2, bcz, false, false);
+    Bm(32.8, 0.95, 0.65, blackMat, cx, by + 6.2, bz1 + 0.1, false, false);
+    Bm(32.8, 0.95, 0.65, blackMat, cx, by + 6.2, bz0 - 0.1, false, false);
+    Bm(0.65, 0.95, sideLen + 0.8, blackMat, bx0 - 0.1, by + 6.2, bcz, false, false);
+    Bm(0.65, 0.95, sideLen + 0.8, blackMat, bx1 + 0.1, by + 6.2, bcz, false, false);
 
-    /* Muro cortina vidriado del 2do nivel (y = 7.15 a 10.0) */
-    Bm(31.2, 2.85, 0.14, upperGlassMat, cx, 7.15, bz1, false, false);
-    Bm(0.14, 2.85, sideLen - 1.6, upperGlassMat, bx0, 7.15, bcz, false, false);
-    Bm(0.14, 2.85, sideLen - 1.6, upperGlassMat, bx1, 7.15, bcz, false, false);
+    Bm(31.2, 2.85, 0.14, upperGlassMat, cx, by + 7.15, bz1, false, false);
+    Bm(0.14, 2.85, sideLen - 1.6, upperGlassMat, bx0, by + 7.15, bcz, false, false);
+    Bm(0.14, 2.85, sideLen - 1.6, upperGlassMat, bx1, by + 7.15, bcz, false, false);
     for (let xOff = -12; xOff <= 12; xOff += 4) {
-      Bm(0.18, 2.85, 0.26, blackMat, cx + xOff, 7.15, bz1 + 0.04, false, false);
+      Bm(0.18, 2.85, 0.26, blackMat, cx + xOff, by + 7.15, bz1 + 0.04, false, false);
     }
     for (let zOff = -10; zOff <= 10; zOff += 5) {
-      Bm(0.26, 2.85, 0.18, blackMat, bx0 - 0.04, 7.15, bcz + zOff, false, false);
-      Bm(0.26, 2.85, 0.18, blackMat, bx1 + 0.04, 7.15, bcz + zOff, false, false);
+      Bm(0.26, 2.85, 0.18, blackMat, bx0 - 0.04, by + 7.15, bcz + zOff, false, false);
+      Bm(0.26, 2.85, 0.18, blackMat, bx1 + 0.04, by + 7.15, bcz + zOff, false, false);
     }
 
-    /* Techo monumental negro en voladizo (y = 10.0 a 11.3, castShadow = false para luz natural) */
     const roofW = 34.4, roofD = 31.0, roofZ = bcz + 0.8;
-    /* Marco perimetral del techo dejando un gran tragaluz central */
-    Bm(roofW, 1.3, 6.5, blackMat, cx, 10.0, roofZ + roofD / 2 - 3.25, false, false);
-    Bm(roofW, 1.3, 6.5, blackMat, cx, 10.0, roofZ - roofD / 2 + 3.25, false, false);
-    Bm(7.2, 1.3, roofD - 13.0, blackMat, cx - roofW / 2 + 3.6, 10.0, roofZ, false, false);
-    Bm(7.2, 1.3, roofD - 13.0, blackMat, cx + roofW / 2 - 3.6, 10.0, roofZ, false, false);
-    /* Tragaluz acristalado en el centro del techo */
-    Bm(roofW - 14.4, 0.16, roofD - 13.0, glassMat, cx, 10.9, roofZ, false, false);
+    Bm(roofW, 1.3, 6.5, blackMat, cx, by + 10.0, roofZ + roofD / 2 - 3.25, false, false);
+    Bm(roofW, 1.3, 6.5, blackMat, cx, by + 10.0, roofZ - roofD / 2 + 3.25, false, false);
+    Bm(7.2, 1.3, roofD - 13.0, blackMat, cx - roofW / 2 + 3.6, by + 10.0, roofZ, false, false);
+    Bm(7.2, 1.3, roofD - 13.0, blackMat, cx + roofW / 2 - 3.6, by + 10.0, roofZ, false, false);
+    Bm(roofW - 14.4, 0.16, roofD - 13.0, glassMat, cx, by + 10.9, roofZ, false, false);
 
-    /* Tiras LED blancas arquitectónicas rodeando todo el borde del techo */
-    Bm(roofW + 0.12, 0.14, 0.12, ledMat, cx, 10.08, roofZ + roofD / 2 + 0.02, false, false);
-    Bm(roofW + 0.12, 0.14, 0.12, ledMat, cx, 10.08, roofZ - roofD / 2 - 0.02, false, false);
-    Bm(0.12, 0.14, roofD + 0.12, ledMat, cx - roofW / 2 - 0.02, 10.08, roofZ, false, false);
-    Bm(0.12, 0.14, roofD + 0.12, ledMat, cx + roofW / 2 + 0.02, 10.08, roofZ, false, false);
+    Bm(roofW + 0.12, 0.14, 0.12, ledMat, cx, by + 10.08, roofZ + roofD / 2 + 0.02, false, false);
+    Bm(roofW + 0.12, 0.14, 0.12, ledMat, cx, by + 10.08, roofZ - roofD / 2 - 0.02, false, false);
+    Bm(0.12, 0.14, roofD + 0.12, ledMat, cx - roofW / 2 - 0.02, by + 10.08, roofZ, false, false);
+    Bm(0.12, 0.14, roofD + 0.12, ledMat, cx + roofW / 2 + 0.02, by + 10.08, roofZ, false, false);
 
-    /* Carteles luminosos MERCEDES-BENZ en frente Sur y fachada Oeste (hacia la Plaza) */
     const frontSign = makeSignMesh(13.5, 2.2);
-    frontSign.position.set(cx, 10.68, roofZ + roofD / 2 + 0.08);
+    frontSign.rotation.y = -Math.PI / 2;
+    frontSign.position.set(dxR(cx, roofZ + roofD / 2 + 0.08), by + 10.68, dzR(cx, roofZ + roofD / 2 + 0.08));
     WORLD_ROOT.add(frontSign);
-    const westSign = makeSignMesh(12.0, 2.0);
-    westSign.rotation.y = -Math.PI / 2;
-    westSign.position.set(cx - roofW / 2 - 0.08, 10.68, bcz);
-    WORLD_ROOT.add(westSign);
+    const northSign = makeSignMesh(12.0, 2.0);
+    northSign.rotation.y = Math.PI;
+    northSign.position.set(dxR(cx - roofW / 2 - 0.08, bcz), by + 10.68, dzR(cx - roofW / 2 - 0.08, bcz));
+    WORLD_ROOT.add(northSign);
 
-    /* 8. Pilón negro en azotea + Gran Estrella de 3 puntas cromada giratoria */
     const pylonZ = bz1 - 1.2;
-    Bm(1.3, 4.4, 1.3, blackMat, cx, 11.3, pylonZ, false, false);
-    Bm(1.45, 0.16, 1.45, chromeMat, cx, 15.65, pylonZ, false, false);
+    Bm(1.3, 4.4, 1.3, blackMat, cx, by + 11.3, pylonZ, false, false);
+    Bm(1.45, 0.16, 1.45, chromeMat, cx, by + 15.65, pylonZ, false, false);
     const roofStar = makeStarEmblem(2.65, 0.3);
-    roofStar.position.set(cx, 18.4, pylonZ);
+    roofStar.position.set(dxR(cx, pylonZ), by + 18.4, dzR(cx, pylonZ));
     WORLD_ROOT.add(roofStar);
     worldRefs.dealershipStar = roofStar;
 
-    /* 9. Iluminación interior del showroom (barras LED en techo + 2 PointLights) */
     for (const lx of [-8.0, 0, 8.0]) {
-      Bm(0.32, 0.12, 18.0, ledMat, cx + lx, 9.75, bcz + 0.5, false, false);
+      Bm(0.32, 0.12, 18.0, ledMat, cx + lx, by + 9.75, bcz + 0.5, false, false);
     }
     for (const [lx, lz] of [[cx - 7.8, cz + 2.8], [cx + 7.8, cz + 2.8]]) {
       const pl_ = new THREE.PointLight(0xf2f7ff, 1.25, 34);
-      pl_.position.set(lx, 5.6, lz);
+      pl_.position.set(dxR(lx, lz), by + 5.6, dzR(lx, lz));
       pl_.castShadow = false;
       WORLD_ROOT.add(pl_);
       worldRefs.dealershipLights.push(pl_);
     }
 
-    LM.push({ n: 'Concesionaria Mercedes', x: cx, z: cz + 15 });
+    LM.push({ n: 'Concesionaria Mercedes', x: cx - 15, z: cz });
     sp.push([cx, cz, 0x161a22]);
     flushBm();
   };
 
-  /* Manzanas 8x8 */
-  const kb = new Set();
-  while (kb.size < 9) {
-    const ki = (Math.random() * 8) | 0, kj = (Math.random() * 8) | 0;
-    if (ki === MANSION_BI && kj === MANSION_BJ) continue;
-    if (ki === DEALERSHIP_BI && kj === DEALERSHIP_BJ) continue;
-    if (ki === STATION_BI && kj === STATION_BJ) continue;
-    kb.add(ki + ',' + kj);
+  /* ===== 4. COLOCAR TODOS LOS EDIFICIOS EMBLEMÁTICOS ===== */
+  fortress(FORT_Y);
+  balcon(BALCON_X, BALCON_Z, BALCON_Y);
+  mansionEstate(MANSION_X, MANSION_Z, _mansionBaseY);
+  mercedesDealership(DEAL_X, DEAL_Z, DEALERSHIP_Y);
+  plaza(FERIA_X, FERIA_Z, 'PLAZA', FERIA_Y);
+  plaza(PLAZA2_X, PLAZA2_Z, 'PLAZA', PLAZA2_Y);
+  liceo(LICEO_X, LICEO_Z, LICEO_Y);
+  pizza(PIZZA_X, PIZZA_Z, PIZZA_Y);
+  electro(ELECTRO_X, ELECTRO_Z, ELECTRO_Y);
+
+  /* Puertas de Estadio y Supermercado en exterior */
+  const gate = (gx, gz, w, d, c, name, k, hh, by) => {
+    foundation(gx, gz, w + 2.5, d + 2.5, by, 3.2, 0x8d8a82);
+    B(w, hh, d, c, gx, by + 0.2, gz, true);
+    B(w + 0.6, 0.5, d + 0.6, 0x333333, gx, by + hh + 0.2, gz, false);
+    B(0.2, 3, 2.4, 0x4e342e, gx + w / 2 + 0.1, by + 0.2, gz, false);
+    label(name, gx, by + hh + 2.6, gz, 0.7);
+    LM.push({ n: name, x: gx, z: gz });
+    return { x: gx + w / 2 + 1.8, z: gz, k };
+  };
+  GT.push(
+    gate(EST_X, EST_Z, 10, 7, 0x1565c0, 'ESTADIO', 'est', 7, EST_Y),
+    gate(SUP_X, SUP_Z, 8, 6, 0x2e7d32, 'SUPERMERCADO', 'sup', 5, SUP_Y)
+  );
+  B(10.2, 0.7, 7.2, 0xd32f2f, EST_X, EST_Y + 4.6, EST_Z, false);
+  B(10.2, 0.7, 7.2, 0xffd600, EST_X, EST_Y + 1.2, EST_Z, false);
+  /* Detalles exteriores de Estadio (boleterías y reflectores) y Supermercado (toldo y changuitos) */
+  B(2.4, 2.6, 2.2, 0x1565c0, EST_X + 6.8, EST_Y + 0.2, EST_Z - 4.4, true);
+  B(2.4, 2.6, 2.2, 0xffd600, EST_X + 6.8, EST_Y + 0.2, EST_Z + 4.4, true);
+  B(2.0, 0.22, 6.2, 0x43a047, SUP_X + 4.8, SUP_Y + 3.2, SUP_Z, false);
+  B(1.6, 1.1, 3.2, 0xb0bec5, SUP_X + 4.5, SUP_Y + 0.2, SUP_Z - 4.8, true);
+
+  /* Paradas de ómnibus panorámicas (Casabó y Villa del Cerro) */
+  const busStop = (bx, bz, rotZ = 0) => {
+    const by = getTerrainHeight(bx, bz);
+    B(rotZ ? 1.8 : 4.2, 0.14, rotZ ? 4.2 : 1.8, 0xb0bec5, bx, by + 0.1, bz, false);
+    B(rotZ ? 0.18 : 3.8, 2.4, rotZ ? 3.8 : 0.18, 0x1565c0, bx + (rotZ ? -0.75 : 0), by + 0.2, bz + (rotZ ? 0 : -0.75), true);
+    B(rotZ ? 2.0 : 4.4, 0.18, rotZ ? 4.4 : 2.0, 0x1976d2, bx, by + 2.6, bz, false);
+    B(rotZ ? 0.65 : 2.6, 0.48, rotZ ? 2.6 : 0.65, 0x8d6e63, bx, by + 0.25, bz, true);
+  };
+  busStop(-46, -12, 0);
+  busStop(255, -14, 1);
+  busStop(255, -14 + VC_DZ, 1);
+  busStop(273, 56 + VC_DZ, 1);
+
+  /* ===== VILLA DEL CERRO (ZONA ESTE CUADRICULADA, ESTILO CLÁSICO DE MANZANAS) ===== */
+  plaza(VC_PLAZA_X, VC_PLAZA_Z, 'PLAZA VILLA DEL CERRO', VC_PLAZA_Y);
+  /* Cancha barrial del Cerro (336, 96) */
+  {
+    const cx = VC_CANCHA_X, cz = VC_CANCHA_Z, by = VC_CANCHA_Y;
+    foundation(cx, cz, 36, 36, by, 3.4, 0xa9a8a2);
+    B(32, 0.14, 24, 0x2e7d32, cx, by + 0.2, cz, false);
+    B(0.18, 0.16, 24, 0xffffff, cx, by + 0.22, cz, false);
+    for (const s of [-1, 1]) {
+      B(0.2, 2.4, 0.2, 0xffffff, cx + s * 15.5, by + 0.2, cz - 2.2, false);
+      B(0.2, 2.4, 0.2, 0xffffff, cx + s * 15.5, by + 0.2, cz + 2.2, false);
+      B(0.2, 0.2, 4.6, 0xffffff, cx + s * 15.5, by + 2.6, cz, false);
+    }
+    B(22, 1.3, 2.4, 0x9e9e9e, cx, by + 0.2, cz + 14.5, true);
+    label('CANCHA VILLA DEL CERRO', cx, by + 8.5, cz, 1.0);
+    LM.push({ n: 'Cancha Villa del Cerro', x: cx, z: cz });
+    sp.push([cx, cz, 0x2e7d32]);
   }
-  for (let i = 0; i < N; i++) {
-    for (let j = 0; j < N; j++) {
-      if (i > 5 && j > 5) continue;
-      const cx = O + i * P_ + 24, cz = O + j * P_ + 24;
-      sl.push({ x: cx, y: 0, z: cz, sx: 36, sy: 0.2, sz: 36, c: 0xa9a8a2 });
-      if (i === MANSION_BI && j === MANSION_BJ) { mansionEstate(cx, cz); continue; }
-      if (i === DEALERSHIP_BI && j === DEALERSHIP_BJ) { mercedesDealership(cx, cz); continue; }
-      if (i === 2 && j === 3) { liceo(cx, cz); continue; }
-      if ((i === 3 && j === 2) || (i === 1 && j === 5)) { plaza(cx, cz, 'PLAZA'); continue; }
-      if (i === 6 && j === 5) { balcon(cx, cz); continue; }
-      if (i === 4 && j === 4) { hub(cx, cz); continue; }
+
+  /* Manzanas cuadriculadas 5x11 de Villa del Cerro (centros x = 240,288,336,384,432; z = -144..336) */
+  const vcKiosks = new Set(['0,2', '1,3', '2,1', '1,5', '3,4', '4,2', '4,5', '1,7', '3,8', '4,9']);
+  for (let vi = 0; vi < 5; vi++) {
+    for (let vj = 0; vj < 11; vj++) {
+      const cx = 216 + vi * 48 + 24;
+      const cz = -168 + vj * 48 + 24;
+      if (cx === VC_PLAZA_X && cz === VC_PLAZA_Z) continue;
+      if (cx === VC_CANCHA_X && cz === VC_CANCHA_Z) continue;
+      if (cx === MANSION_X && cz === MANSION_Z) continue;
+      const by = getTerrainHeight(cx, cz);
+      /* Vereda / base de manzana anclada al terreno inclinado */
+      foundation(cx, cz, 34.5, 34.5, by, 9.5, 0xa9a8a2);
       for (const s of [-1, 1]) {
-        for (const k of [-11, 0, 11]) {
-          const x = cx + k, z = cz + s * 11.5;
-          if (i === 4 && j === 3 && s === -1 && k === 0) { pizza(x, z); continue; }
-          if (i === 3 && j === 4 && s === 1 && k === 0) { electro(x, z); continue; }
-          if (Math.random() < 0.12) { tree(x, z); continue; }
-          house(x, z, 10, 9, 0, s);
+        for (const k of [-10.5, 0, 10.5]) {
+          const hx = cx + k, hz = cz + s * 11.0;
+          if (Math.random() < 0.1) tree(hx, hz);
+          else house(hx, hz, 9.6, 8.8, 0, s);
         }
-        const x = cx + s * 11.5;
-        if (i === 2 && j === 6 && s === 1) continue;
-        if (s === 1 && kb.has(i + ',' + j)) kiosk(x, cz);
-        else if (Math.random() < 0.1) tree(x, cz);
-        else house(x, cz, 9, 12, 1, s);
+        const hx = cx + s * 11.0;
+        if (s === 1 && vcKiosks.has(vi + ',' + vj)) kiosk(hx, cz);
+        else if (Math.random() < 0.1) tree(hx, cz);
+        else house(hx, cz, 8.8, 11.4, 1, s);
       }
-      for (let q = 0; q < 2; q++) tree(cx + rnd(-4, 4), cz + rnd(-4, 4));
-      for (const s of [-1, 1]) for (const o of [-8, 8]) tree(cx + o, cz + s * 17);
+      for (let q = 0; q < 2; q++) tree(cx + rnd(-3.5, 3.5), cz + rnd(-3.5, 3.5));
     }
   }
-  fortress();
+  label('AV. CARLOS MARÍA RAMÍREZ', 264, getTerrainHeight(264, -24 + VC_DZ) + 8.5, -24 + VC_DZ, 1.0);
 
-  /* Faroles */
-  for (let k = 0; k <= N; k++) {
-    for (let l = 0; l <= N; l++) {
-      for (const [a, b] of [[1, 1], [-1, -1], [1, -1], [-1, 1]]) {
-        const x = O + k * P_ + a * 7, z = O + l * P_ + b * 7;
-        if (Math.abs(x) > 195 || Math.abs(z) > 195 || (x > 100 && z > 100)) continue;
-        pl.push({ x, y: 0.2, z, sx: 0.25, sy: 6, sz: 0.25, c: 0x555a60 });
-        lp.push({ x, y: 6.4, z, sx: 0.45, sy: 0.45, sz: 0.45, c: 0xfff3c0 });
+  /* ===== PLAYA DEL CERRO, RAMBLA DE LADRILLOS, PARQUE CON ÁRBOLES AÑOSOS Y CANCHA AZUL ===== */
+  {
+    const px0 = 210, px1 = 464, pW = px1 - px0, pCx = (px0 + px1) * 0.5;
+    const rn = Math.random;
+
+    /* Textura de vereda de piedritas y cemento */
+    const pebCv = document.createElement('canvas');
+    pebCv.width = pebCv.height = 128;
+    const pg = pebCv.getContext('2d');
+    pg.fillStyle = '#c4bfb4';
+    pg.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 950; i++) {
+      pg.fillStyle = pick(['#8f897d', '#a8a296', '#d8d3c8', '#757067', '#b8ad9b', '#e2ddd2']);
+      pg.beginPath();
+      pg.arc(rn() * 128, rn() * 128, 0.8 + rn() * 1.9, 0, Math.PI * 2);
+      pg.fill();
+    }
+    pg.strokeStyle = 'rgba(70,66,58,0.35)';
+    pg.lineWidth = 2;
+    pg.strokeRect(1, 1, 126, 62);
+    pg.strokeRect(1, 65, 126, 62);
+    const pebbleTex = markShared(new THREE.CanvasTexture(pebCv));
+    pebbleTex.encoding = THREE.sRGBEncoding;
+    pebbleTex.wrapS = pebbleTex.wrapT = THREE.RepeatWrapping;
+    pebbleTex.repeat.set(pW / 3.2, 2.5);
+    const pebbleMat = markShared(new THREE.MeshLambertMaterial({ map: pebbleTex }));
+
+    /* Textura de ladrillos rojos para muro de contención y micro pared/asiento */
+    const brkCv = document.createElement('canvas');
+    brkCv.width = brkCv.height = 128;
+    const bg = brkCv.getContext('2d');
+    bg.fillStyle = '#b9afa0';
+    bg.fillRect(0, 0, 128, 128);
+    const rows = 8, cols = 4, bh = 128 / rows, bw = 128 / cols;
+    for (let r = 0; r < rows; r++) {
+      const off = (r & 1) ? bw * 0.5 : 0;
+      for (let c = -1; c <= cols; c++) {
+        bg.fillStyle = pick(['#9c422c', '#a84b34', '#8f3926', '#b1533a', '#853524']);
+        bg.fillRect(c * bw + off + 1.5, r * bh + 1.5, bw - 3, bh - 3);
+      }
+    }
+    const brickTex = markShared(new THREE.CanvasTexture(brkCv));
+    brickTex.encoding = THREE.sRGBEncoding;
+    brickTex.wrapS = brickTex.wrapT = THREE.RepeatWrapping;
+    brickTex.repeat.set(32, 5);
+    const brickMat = markShared(new THREE.MeshLambertMaterial({ map: brickTex }));
+    const brickCapMat = markShared(new THREE.MeshLambertMaterial({ color: 0x8c3a27 }));
+
+    /* 1. Vereda elevada de piedritas y cemento pegada a la calle costera (z = 173.4 .. 181.6) */
+    const sidewalk = new THREE.Mesh(UNIT_BOX, pebbleMat);
+    sidewalk.scale.set(pW, 0.28, 8.2);
+    sidewalk.position.set(pCx, RAMBLA_Y, 177.5 + VC_DZ);
+    sidewalk.receiveShadow = true;
+    WORLD_ROOT.add(sidewalk);
+
+    /* Cordón de cemento entre la calle y la vereda */
+    B(pW, 0.22, 0.35, 0x9e9a90, pCx, RAMBLA_Y + 0.02, 173.45 + VC_DZ, false, false);
+
+    /* 2. Muro de contención alto y micro pared/asiento de ladrillos (con 3 escaleras suaves de bajada) */
+    const wallSpans = [];
+    let curX = px0;
+    for (let si = 0; si < BEACH_STAIRS_X.length; si++) {
+      const sx = BEACH_STAIRS_X[si];
+      if (sx - 2.5 > curX) wallSpans.push([curX, sx - 2.5]);
+      curX = sx + 2.5;
+    }
+    if (curX < px1) wallSpans.push([curX, px1]);
+
+    const retainH = (RAMBLA_Y + 0.14) - (PARK_Y - 0.45);
+    const retainCy = (PARK_Y - 0.45) + retainH * 0.5;
+    for (let wi = 0; wi < wallSpans.length; wi++) {
+      const [xA, xB] = wallSpans[wi];
+      const len = xB - xA;
+      const mxW = (xA + xB) * 0.5;
+      /* Pared de contención de ladrillos (baja desde la vereda 7.34m hasta el parque 1.6m) */
+      const retain = new THREE.Mesh(UNIT_BOX, brickMat);
+      retain.scale.set(len, retainH, 0.86);
+      retain.position.set(mxW, retainCy, 181.55 + VC_DZ);
+      retain.castShadow = true;
+      retain.receiveShadow = true;
+      WORLD_ROOT.add(retain);
+
+      /* Contrafuertes de ladrillo cada 16m a lo largo del muro */
+      for (let bx_ = xA + 8; bx_ < xB - 4; bx_ += 16) {
+        const pil = new THREE.Mesh(UNIT_BOX, brickMat);
+        pil.scale.set(0.65, retainH, 0.45);
+        pil.position.set(bx_, retainCy, 182.12 + VC_DZ);
+        pil.castShadow = true;
+        pil.receiveShadow = true;
+        WORLD_ROOT.add(pil);
+      }
+
+      /* Micro pared / asiento de ladrillos sobre el borde de la vereda (altura asiento 0.56m) */
+      const seat = new THREE.Mesh(UNIT_BOX, brickMat);
+      seat.scale.set(len, 0.56, 0.72);
+      seat.position.set(mxW, RAMBLA_Y + 0.42, 181.55 + VC_DZ);
+      seat.castShadow = true;
+      seat.receiveShadow = true;
+      WORLD_ROOT.add(seat);
+
+      /* Remate superior plano para sentarse */
+      const cap = new THREE.Mesh(UNIT_BOX, brickCapMat);
+      cap.scale.set(len + 0.04, 0.09, 0.82);
+      cap.position.set(mxW, RAMBLA_Y + 0.74, 181.55 + VC_DZ);
+      cap.receiveShadow = true;
+      WORLD_ROOT.add(cap);
+
+      colliders.push([xA, 181.1 + VC_DZ, xB, 182.05 + VC_DZ]);
+    }
+
+    /* 3 escaleras largas y suaves de bajada desde la Rambla (7.34m) al parque verde (1.6m) */
+    for (let si = 0; si < BEACH_STAIRS_X.length; si++) {
+      const sx = BEACH_STAIRS_X[si];
+      const steps = 15;
+      const totalRun = 11.4;
+      const stepD = totalRun / steps;
+      const totalRise = (RAMBLA_Y + 0.14) - PARK_Y;
+      for (let st = 0; st < steps; st++) {
+        const topY = (RAMBLA_Y + 0.14) - (st + 1) * (totalRise / steps);
+        const sz = 181.2 + VC_DZ + (st + 0.5) * stepD;
+        const blockH = Math.max(0.35, topY - (PARK_Y - 0.3));
+        B(4.8, blockH, stepD + 0.08, 0xbab4a8, sx, PARK_Y - 0.3, sz, false, false);
+      }
+      /* Barandas / muretes escalonados de ladrillo en ambos lados de cada escalera */
+      for (const sd of [-2.55, 2.55]) {
+        for (let k = 0; k < 4; k++) {
+          const frac = (k + 0.5) / 4;
+          const hCheek = (RAMBLA_Y + 0.65) * (1 - frac) + (PARK_Y + 0.85) * frac - (PARK_Y - 0.3);
+          const cheek = new THREE.Mesh(UNIT_BOX, brickMat);
+          cheek.scale.set(0.36, hCheek, totalRun / 4 + 0.06);
+          cheek.position.set(sx + sd, (PARK_Y - 0.3) + hCheek * 0.5, 181.2 + VC_DZ + frac * totalRun);
+          WORLD_ROOT.add(cheek);
+        }
+        colliders.push([sx + sd - 0.22, 181.1 + VC_DZ, sx + sd + 0.22, 192.6 + VC_DZ]);
+      }
+    }
+
+    /* Faroles costeros sobre la vereda de la Rambla */
+    for (let lx = px0 + 14; lx <= px1 - 14; lx += 28) {
+      pl.push({ x: lx, y: RAMBLA_Y + 0.14, z: 179.8 + VC_DZ, sx: 0.22, sy: 5.4, sz: 0.22, c: 0x37474f });
+      lp.push({ x: lx, y: RAMBLA_Y + 5.7, z: 179.8 + VC_DZ, sx: 0.44, sy: 0.44, sz: 0.44, c: 0xfff3c0 });
+    }
+
+    /* 3. Cancha azul de fútbol/básquet en la zona verde izquierda (arco y aro unidos) */
+    {
+      const cx = 276, cz = 203 + VC_DZ, cw = 28, cd = 16, cy = PARK_Y;
+      /* Textura azul con líneas blancas reglamentarias de básquet */
+      const ctCv = document.createElement('canvas');
+      ctCv.width = 1024; ctCv.height = 512;
+      const cg = ctCv.getContext('2d');
+      cg.fillStyle = '#1c5ea8';
+      cg.fillRect(0, 0, 1024, 512);
+      for (let i = 0; i < 2400; i++) {
+        cg.fillStyle = rn() < 0.5 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.04)';
+        cg.fillRect(rn() * 1024, rn() * 512, 3, 3);
+      }
+      cg.strokeStyle = '#ffffff';
+      cg.lineWidth = 7;
+      /* Perímetro */
+      cg.strokeRect(24, 24, 976, 464);
+      /* Línea central y círculo central */
+      cg.beginPath(); cg.moveTo(512, 24); cg.lineTo(512, 488); cg.stroke();
+      cg.beginPath(); cg.arc(512, 256, 62, 0, Math.PI * 2); cg.stroke();
+      /* Zonas pintadas (llaves) y arcos de 3 puntos en ambos extremos */
+      for (const side of [0, 1]) {
+        const xBase = side === 0 ? 24 : 1000;
+        const dir = side === 0 ? 1 : -1;
+        /* Área / llave de tiro libre */
+        cg.fillStyle = 'rgba(255,255,255,0.07)';
+        const keyW = 175, keyH = 154;
+        const kx = side === 0 ? xBase : xBase - keyW;
+        cg.fillRect(kx, 256 - keyH / 2, keyW, keyH);
+        cg.strokeRect(kx, 256 - keyH / 2, keyW, keyH);
+        /* Círculo de tiro libre */
+        cg.beginPath();
+        cg.arc(xBase + dir * keyW, 256, 54, 0, Math.PI * 2);
+        cg.stroke();
+        /* Línea de 3 puntos */
+        cg.beginPath();
+        const a0 = side === 0 ? -Math.PI * 0.42 : Math.PI * 0.58;
+        const a1 = side === 0 ? Math.PI * 0.42 : Math.PI * 1.42;
+        cg.arc(xBase + dir * 48, 256, 198, a0, a1);
+        cg.stroke();
+        cg.beginPath();
+        cg.moveTo(xBase, 256 - 192); cg.lineTo(xBase + dir * 96, 256 - 192);
+        cg.moveTo(xBase, 256 + 192); cg.lineTo(xBase + dir * 96, 256 + 192);
+        cg.stroke();
+      }
+      const courtTex = markShared(new THREE.CanvasTexture(ctCv));
+      courtTex.encoding = THREE.sRGBEncoding;
+      courtTex.anisotropy = 4;
+
+      /* Plataforma y piso azul */
+      B(cw + 2.4, 0.22, cd + 2.4, 0xb8b4aa, cx, cy - 0.12, cz, false, false);
+      const courtMesh = new THREE.Mesh(UNIT_BOX, markShared(new THREE.MeshLambertMaterial({ map: courtTex })));
+      courtMesh.scale.set(cw, 0.08, cd);
+      courtMesh.position.set(cx, cy + 0.08, cz);
+      courtMesh.receiveShadow = true;
+      WORLD_ROOT.add(courtMesh);
+
+      /* Arcos de fútbol con aro de básquet integrado saliendo del arco (ambos extremos) */
+      const rimMat = markShared(new THREE.MeshLambertMaterial({ color: 0xff5722 }));
+      const netMat = markShared(new THREE.MeshLambertMaterial({ color: 0xf0f4f8, transparent: true, opacity: 0.78 }));
+      const boardBackMat = markShared(new THREE.MeshLambertMaterial({ color: 0xffffff }));
+      const rimGeo = markShared(new THREE.TorusGeometry(0.26, 0.032, 8, 20));
+      const hoopNetGeo = markShared(new THREE.CylinderGeometry(0.24, 0.14, 0.42, 10, 1, true));
+
+      for (const s of [-1, 1]) {
+        const gx = cx + s * (cw * 0.5 - 0.55);
+        const inward = -s; /* dirección hacia el centro de la cancha */
+        /* Postes y travesaño del arco de fútbol */
+        B(0.14, 2.2, 0.14, 0xf4f6f8, gx, cy + 0.12, cz - 1.8, true);
+        B(0.14, 2.2, 0.14, 0xf4f6f8, gx, cy + 0.12, cz + 1.8, true);
+        B(0.14, 0.14, 3.74, 0xf4f6f8, gx, cy + 2.25, cz, false);
+        /* Estructura trasera del arco */
+        const backX = gx - inward * 1.1;
+        B(0.1, 1.9, 0.1, 0xd8dee4, backX, cy + 0.12, cz - 1.75, true);
+        B(0.1, 1.9, 0.1, 0xd8dee4, backX, cy + 0.12, cz + 1.75, true);
+        B(1.15, 0.1, 0.1, 0xd8dee4, (gx + backX) * 0.5, cy + 2.02, cz - 1.78, false);
+        B(1.15, 0.1, 0.1, 0xd8dee4, (gx + backX) * 0.5, cy + 2.02, cz + 1.78, false);
+        B(0.1, 0.1, 3.6, 0xd8dee4, backX, cy + 2.0, cz, false);
+        /* Red sutil del arco */
+        const backNet = new THREE.Mesh(UNIT_BOX, netMat);
+        backNet.scale.set(0.05, 1.85, 3.5);
+        backNet.position.set(backX, cy + 1.08, cz);
+        WORLD_ROOT.add(backNet);
+
+        /* Mástil del aro de básquet saliendo directamente del centro del travesaño del arco */
+        B(0.14, 1.35, 0.14, 0xe8edf2, gx, cy + 2.32, cz, false);
+        /* Brazo corto hacia la cancha */
+        B(0.45, 0.12, 0.12, 0xe8edf2, gx + inward * 0.22, cy + 3.42, cz, false);
+        /* Tablero de básquet blanco con recuadro rojo */
+        const bxBoard = gx + inward * 0.48;
+        const board = new THREE.Mesh(UNIT_BOX, boardBackMat);
+        board.scale.set(0.08, 1.15, 1.75);
+        board.position.set(bxBoard, cy + 3.65, cz);
+        board.castShadow = true;
+        WORLD_ROOT.add(board);
+        /* Marco y cuadrado interior rojo */
+        B(0.09, 0.07, 1.78, 0x263238, bxBoard, cy + 4.2, cz, false);
+        B(0.09, 0.07, 1.78, 0x263238, bxBoard, cy + 3.08, cz, false);
+        B(0.1, 0.42, 0.58, 0xe53935, bxBoard + inward * 0.015, cy + 3.34, cz, false);
+        B(0.11, 0.3, 0.44, 0xffffff, bxBoard + inward * 0.02, cy + 3.4, cz, false);
+
+        /* Aro naranja + red colgante */
+        const rimX = bxBoard + inward * 0.32;
+        const rim = new THREE.Mesh(rimGeo, rimMat);
+        rim.rotation.x = Math.PI / 2;
+        rim.position.set(rimX, cy + 3.22, cz);
+        WORLD_ROOT.add(rim);
+        const hNet = new THREE.Mesh(hoopNetGeo, netMat);
+        hNet.position.set(rimX, cy + 2.98, cz);
+        WORLD_ROOT.add(hNet);
+      }
+      label('CANCHA PLAYA DEL CERRO', cx, cy + 7.2, cz, 0.85);
+      LM.push({ n: 'Cancha Playa del Cerro', x: cx, z: cz });
+    }
+
+    /* 4. Árboles añosos muy grandes (+20 años) en la zona intermedia de pasto */
+    const bigTree = (tx, tz, scale = 1.0) => {
+      const ty = getTerrainHeight(tx, tz);
+      const th = 5.8 * scale;
+      const trkR = 0.72 * scale;
+      /* Tronco grueso y alto */
+      tr.push({ x: tx, y: ty - 0.15, z: tz, sx: trkR * 2, sy: th, sz: trkR * 2, c: 0x563b22 });
+      /* Base con raíces ensanchadas */
+      tr.push({ x: tx, y: ty - 0.15, z: tz, sx: trkR * 2.8, sy: 1.15 * scale, sz: trkR * 2.8, c: 0x4d341e });
+      /* Copa frondosa de múltiples esferas enormes */
+      const cCols = [0x245926, 0x2d6b2e, 0x357a34, 0x1f4f22];
+      cr.push({ x: tx, y: ty + th + 2.2 * scale, z: tz, sx: 4.5 * scale, sy: 3.4 * scale, sz: 4.5 * scale, c: pick(cCols) });
+      for (let k = 0; k < 4; k++) {
+        const ang = (k / 4) * Math.PI * 2 + (tx * 0.13);
+        const ox = Math.cos(ang) * 2.4 * scale;
+        const oz = Math.sin(ang) * 2.4 * scale;
+        cr.push({
+          x: tx + ox, y: ty + th + (0.8 + (k & 1) * 0.8) * scale, z: tz + oz,
+          sx: 3.3 * scale, sy: 2.6 * scale, sz: 3.3 * scale, c: pick(cCols)
+        });
+      }
+      colliders.push([tx - trkR * 0.9, tz - trkR * 0.9, tx + trkR * 0.9, tz + trkR * 0.9]);
+    };
+
+    const bigTreeCoords = [
+      [246, 194, 1.05], [250, 214, 0.98],
+      [310, 195, 1.18], [324, 214, 1.08], [342, 196, 1.22],
+      [374, 213, 1.12], [388, 196, 1.25], [402, 215, 1.05],
+      [434, 195, 1.16], [448, 212, 1.10]
+    ];
+    for (let i = 0; i < bigTreeCoords.length; i++) {
+      bigTree(bigTreeCoords[i][0], bigTreeCoords[i][1] + VC_DZ, bigTreeCoords[i][2]);
+    }
+
+    /* Bancos de parque bajo la sombra de los árboles */
+    for (const bx_ of [314, 344, 382, 408, 442]) {
+      B(2.8, 0.48, 0.78, 0x795548, bx_, PARK_Y + 0.05, 190.5 + VC_DZ, true);
+      B(2.8, 0.42, 0.16, 0x5d4037, bx_, PARK_Y + 0.5, 190.15 + VC_DZ, false);
+    }
+
+    /* 5. Playa del Cerro: arena, sombrillas, casilla de guardavidas y Río de la Plata */
+    /* Casilla de Guardavidas elevada sobre pilotes */
+    {
+      const gx = 340, gz = 248 + VC_DZ, gy = getTerrainHeight(gx, gz);
+      for (const [ox, oz] of [[-1.6, -1.4], [1.6, -1.4], [-1.6, 1.4], [1.6, 1.4]]) {
+        B(0.24, 2.2, 0.24, 0x6d4c41, gx + ox, gy - 0.2, gz + oz, true);
+      }
+      B(4.0, 0.22, 3.6, 0x8d6e63, gx, gy + 1.95, gz, false);
+      B(3.4, 2.2, 2.8, 0xf5f5f5, gx, gy + 2.17, gz - 0.1, true);
+      B(3.5, 0.45, 2.9, 0xd32f2f, gx, gy + 3.4, gz - 0.1, false);
+      B(4.2, 0.24, 3.8, 0xb71c1c, gx, gy + 4.35, gz, false);
+      label('GUARDAVIDAS', gx, gy + 6.4, gz, 0.65);
+    }
+
+    /* Sombrillas coloridas y toallas sobre la arena */
+    const umbCols = [0xe53935, 0x1e88e5, 0xffca28, 0x43a047, 0xff7043, 0x8e24aa];
+    for (const [ux, uz] of [
+      [266, 246], [292, 244], [316, 256], [368, 246], [396, 254], [428, 244], [446, 252]
+    ]) {
+      const uzS = uz + VC_DZ;
+      const uy = getTerrainHeight(ux, uzS);
+      const col = pick(umbCols);
+      cyl(0.06, 2.3, 0xeeeeee, ux, uy, uzS, false, 6);
+      cyl(1.75, 0.28, col, ux, uy + 2.15, uzS, false, 10);
+      B(1.1, 0.05, 2.1, col, ux + 1.1, uy + 0.02, uzS + 0.5, false, false);
+    }
+
+    /* Escollera / rocas costeras en el borde oeste de la playa */
+    for (let r = 0; r < 10; r++) {
+      const rx_ = 238 + rn() * 8, rz_ = 232 + VC_DZ + r * 6.0;
+      const ry_ = getTerrainHeight(rx_, rz_);
+      B(2.8 + rn() * 2.2, 1.4 + rn() * 1.2, 3.0 + rn() * 2.0, 0x6f6a60, rx_, ry_ - 0.3, rz_, true);
+    }
+
+    /* Espuma de orilla sobre la Playa del Cerro (el agua continua ya rodea todo el mapa) */
+    const foamMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(pW + 10, 3.2),
+      markShared(new THREE.MeshBasicMaterial({ color: 0xeaf6fa, transparent: true, opacity: 0.62, depthWrite: false }))
+    );
+    foamMesh.rotation.x = -Math.PI / 2;
+    foamMesh.position.set(pCx, WATER_Y + 0.03, 272.5 + VC_DZ);
+    WORLD_ROOT.add(foamMesh);
+
+    label('PLAYA DEL CERRO', pCx, 5.5, 254 + VC_DZ, 1.45);
+    LM.push({ n: 'Playa del Cerro', x: pCx, z: 248 + VC_DZ });
+  }
+
+  /* ===== 4B. NUEVA ZONA ESTE: PARQUE DÉBORA CÉSPEDES + PISTA DE SKATE + EXPLANADA DEL CERRO + CALLE EN U ===== */
+  {
+    /* Helper para senderos curvos continuos (malla ribbon con Catmull-Rom pegada al terreno, sin cortes) */
+    const parkMapPaths = [];
+    const addSmoothWalkway = (ctrlPts, width = 3.0, col = 0xc9c4b8, segs = 10) => {
+      const samples = sampleCatmullRom(ctrlPts, segs, false);
+      if (samples.length < 2) return samples;
+      parkMapPaths.push({ width, pts: samples.map(p => [p.x, p.z]) });
+
+      const hw = width * 0.5;
+      const pos = [];
+      const idx = [];
+      for (let i = 0; i < samples.length; i++) {
+        const p = samples[i];
+        const prev = samples[Math.max(0, i - 1)];
+        const next = samples[Math.min(samples.length - 1, i + 1)];
+        const tx = next.x - prev.x;
+        const tz = next.z - prev.z;
+        const len = Math.hypot(tx, tz) || 1;
+        const nx = -tz / len;
+        const nz = tx / len;
+
+        const lx = p.x + nx * hw, lz = p.z + nz * hw;
+        const rx = p.x - nx * hw, rz = p.z - nz * hw;
+        const ly = getTerrainHeight(lx, lz) + 0.08;
+        const ry = getTerrainHeight(rx, rz) + 0.08;
+        pos.push(lx, ly, lz, rx, ry, rz);
+        if (i < samples.length - 1) {
+          const b = i * 2;
+          idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      const mesh = new THREE.Mesh(
+        geo,
+        markShared(new THREE.MeshLambertMaterial({ color: col, side: THREE.DoubleSide }))
+      );
+      mesh.receiveShadow = true;
+      WORLD_ROOT.add(mesh);
+      return samples;
+    };
+
+    /* 1. Rambla / caminito costero con curvas suaves terminando en la mitad del techito de la Explanada */
+    const coastalPathPts = [
+      [462, -16], [476, -3], [488, 12], [490, 26],
+      [497, 36], [500, 46], [495, 56], [496, 65],
+      [502, 75], [506, 83], [503, 91], [500, 97.5]
+    ];
+    addSmoothWalkway(coastalPathPts, 3.2, 0xcac5b9, 10);
+    addSmoothWalkway([[463, 49], [482, 49], [499, 48]], 2.3, 0xc6c1b5, 6);
+    addSmoothWalkway([[464, 73], [480, 66], [495, 58]], 2.1, 0xc6c1b5, 6);
+    addSmoothWalkway([[476, 51], [486, 66], [495, 78], [504, 83]], 2.1, 0xc6c1b5, 8);
+    world.mapParkPaths = parkMapPaths;
+
+    /* Luminarias costeras altas a lo largo del sendero curvo */
+    for (let i = 1; i < coastalPathPts.length; i += 2) {
+      const [lx, lz] = coastalPathPts[i];
+      const ly = getTerrainHeight(lx, lz);
+      pl.push({ x: lx + 2.2, y: ly, z: lz, sx: 0.2, sy: 6.2, sz: 0.2, c: 0x37474f });
+      lp.push({ x: lx + 2.2, y: ly + 6.4, z: lz, sx: 0.44, sy: 0.44, sz: 0.44, c: 0xfff3c0 });
+    }
+
+    /* 2. Cancha de Fútbol 5 (césped verde sintético, Norte junto a Calle Egipto) */
+    {
+      const fx = 472.5, fz = 14, fw = 14, fd = 20;
+      const fy = getTerrainHeight(fx, fz);
+      const fcCv = document.createElement('canvas');
+      fcCv.width = 512; fcCv.height = 768;
+      const fg = fcCv.getContext('2d');
+      fg.fillStyle = '#2b6b3a';
+      fg.fillRect(0, 0, 512, 768);
+      for (let s = 0; s < 10; s++) {
+        fg.fillStyle = (s & 1) ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.035)';
+        fg.fillRect(0, s * 76.8, 512, 76.8);
+      }
+      fg.strokeStyle = '#eef5ef';
+      fg.lineWidth = 6;
+      fg.strokeRect(24, 24, 464, 720);
+      fg.beginPath(); fg.moveTo(24, 384); fg.lineTo(488, 384); fg.stroke();
+      fg.beginPath(); fg.arc(256, 384, 64, 0, Math.PI * 2); fg.stroke();
+      fg.strokeRect(136, 24, 240, 110);
+      fg.strokeRect(136, 634, 240, 110);
+      const fTex = markShared(new THREE.CanvasTexture(fcCv));
+      fTex.encoding = THREE.sRGBEncoding;
+
+      B(fw + 1.4, 0.16, fd + 1.4, 0x9ea39a, fx, fy - 0.04, fz, false, false);
+      const pitch = new THREE.Mesh(UNIT_BOX, markShared(new THREE.MeshLambertMaterial({ map: fTex })));
+      pitch.scale.set(fw, 0.08, fd);
+      pitch.position.set(fx, fy + 0.12, fz);
+      pitch.receiveShadow = true;
+      WORLD_ROOT.add(pitch);
+
+      /* Arcos de fútbol en ambos extremos */
+      for (const sd of [-1, 1]) {
+        const gz = fz + sd * (fd * 0.5 - 0.8);
+        B(0.12, 2.0, 0.12, 0xf5f5f5, fx - 1.8, fy + 0.14, gz, true);
+        B(0.12, 2.0, 0.12, 0xf5f5f5, fx + 1.8, fy + 0.14, gz, true);
+        B(3.72, 0.12, 0.12, 0xf5f5f5, fx, fy + 2.1, gz, false);
+      }
+      /* Postes perimetrales bajos del cercado */
+      for (const sx_ of [fx - fw * 0.5 - 0.3, fx + fw * 0.5 + 0.3]) {
+        for (let pz_ = fz - fd * 0.5; pz_ <= fz + fd * 0.5 + 0.1; pz_ += 5) {
+          B(0.12, 2.4, 0.12, 0x455a64, sx_, fy + 0.1, pz_, false, false);
+        }
+      }
+      /* Plazoleta contigua al Este de la cancha de fútbol */
+      const plY = getTerrainHeight(484.5, 19);
+      B(7.2, 0.14, 8.0, 0xbab3bf, 484.5, plY + 0.02, 19, false, false);
+    }
+
+    /* 3. Cancha Polideportiva / Básquet de hormigón (al Sur de la de fútbol) */
+    {
+      const bx = 476, bz = 38, bw = 20, bd = 14;
+      const by = getTerrainHeight(bx, bz);
+      const bcCv = document.createElement('canvas');
+      bcCv.width = 768; bcCv.height = 512;
+      const bg = bcCv.getContext('2d');
+      bg.fillStyle = '#c5c0b5';
+      bg.fillRect(0, 0, 768, 512);
+      bg.strokeStyle = '#ffffff';
+      bg.lineWidth = 6;
+      bg.strokeRect(24, 24, 720, 464);
+      bg.beginPath(); bg.moveTo(384, 24); bg.lineTo(384, 488); bg.stroke();
+      bg.beginPath(); bg.arc(384, 256, 56, 0, Math.PI * 2); bg.stroke();
+      bg.strokeRect(24, 176, 130, 160);
+      bg.strokeRect(614, 176, 130, 160);
+      const bTex = markShared(new THREE.CanvasTexture(bcCv));
+      bTex.encoding = THREE.sRGBEncoding;
+
+      B(bw + 1.2, 0.16, bd + 1.2, 0xa8a398, bx, by - 0.04, bz, false, false);
+      const bCourt = new THREE.Mesh(UNIT_BOX, markShared(new THREE.MeshLambertMaterial({ map: bTex })));
+      bCourt.scale.set(bw, 0.08, bd);
+      bCourt.position.set(bx, by + 0.12, bz);
+      bCourt.receiveShadow = true;
+      WORLD_ROOT.add(bCourt);
+
+      /* Aros de básquet en ambos extremos */
+      for (const sd of [-1, 1]) {
+        const px = bx + sd * (bw * 0.5 - 0.6);
+        B(0.16, 3.5, 0.16, 0x37474f, px, by + 0.14, bz, true);
+        B(0.1, 1.05, 1.6, 0xffffff, px - sd * 0.35, by + 3.25, bz, false);
+        B(0.45, 0.08, 0.45, 0xff5722, px - sd * 0.62, by + 2.95, bz, false);
+      }
+      /* Bancos de hormigón mirando la cancha */
+      for (const ox of [-5.5, 0, 5.5]) {
+        B(2.4, 0.46, 0.65, 0x9b968c, bx + ox, by + 0.06, bz - bd * 0.5 - 1.5, true);
+      }
+    }
+
+    /* 4. Edificio / Salón Comunal y Vestuarios alargado sobre Calle Egipto */
+    {
+      const ex_ = 467.5, ez_ = 61;
+      const ey_ = getTerrainHeight(ex_, ez_);
+      foundation(ex_, ez_, 7.0, 17.0, ey_, 2.5, 0x8a857b);
+      B(6.0, 3.6, 16.0, 0xc4bfb4, ex_, ey_ + 0.1, ez_, true);
+      B(7.0, 0.35, 17.2, 0x989389, ex_, ey_ + 3.7, ez_, false);
+      /* Puertas y ventanales hacia el parque */
+      for (const wz of [-5.2, -1.7, 1.7, 5.2]) {
+        B(0.15, 2.2, 2.0, 0x37474f, ex_ + 3.02, ey_ + 1.0, ez_ + wz, false);
+      }
+      hb.push({ x: ex_, y: ey_ + 0.1, z: ez_, sx: 6.0, sy: 0.2, sz: 16.0, c: 0xc4bfb4 });
+    }
+
+    /* 5. Plaza circular de juegos/ejercicio al Sur del edificio */
+    {
+      const cx = 471, cz = 78.5;
+      const cy = getTerrainHeight(cx, cz);
+      cyl(4.6, 0.16, 0x9eaab8, cx, cy, cz, false, 20);
+      cyl(4.1, 0.2, 0xb2bec9, cx, cy, cz, false, 20);
+      /* Aparatos simples de calistenia / juegos */
+      B(0.12, 2.2, 0.12, 0x1e88e5, cx - 1.5, cy + 0.18, cz - 1.0, true);
+      B(0.12, 2.2, 0.12, 0x1e88e5, cx + 1.5, cy + 0.18, cz - 1.0, true);
+      B(3.1, 0.1, 0.1, 0xeeeeee, cx, cy + 2.25, cz - 1.0, false);
+      B(2.4, 0.45, 0.65, 0x8d6e63, cx, cy + 0.18, cz + 1.8, true);
+    }
+
+    /* 6. Hueco / Bowl hundido de skate con relieve y rampa curva elevada al Norte (desde la derecha hacia el NO) */
+    {
+      const bX = BOWL_X, bZ = BOWL_Z, rx = BOWL_RX, rz = BOWL_RZ, depth = 1.8;
+      const rimY = getTerrainHeight(bX + rx + 1.5, bZ + 1.2);
+      _bowlRimY = rimY;
+
+      /* Plataforma continua de cemento rodeando todo el óvalo del bowl hasta el rectángulo exterior (sin ningún agujero) */
+      const radSegs = 44;
+      {
+        const deckW = 10.6, deckN = 6.4, deckS = 6.6;
+        const dPos = [], dIdx = [];
+        for (let si = 0; si < radSegs; si++) {
+          const ang = (si / radSegs) * Math.PI * 2;
+          const ca = Math.cos(ang), sa = Math.sin(ang);
+          const ix = bX + ca * rx * 1.005;
+          const iz = bZ + sa * rz * 1.005;
+          const tx = Math.abs(ca) > 1e-5 ? (ca > 0 ? deckW : -deckW) / ca : 1e9;
+          const tz = Math.abs(sa) > 1e-5 ? (sa > 0 ? deckS : -deckN) / sa : 1e9;
+          const tOut = Math.min(Math.abs(tx), Math.abs(tz));
+          const ox = bX + ca * tOut;
+          const oz = bZ + sa * tOut;
+          dPos.push(ix, rimY + 0.13, iz, ox, rimY + 0.13, oz);
+        }
+        for (let si = 0; si < radSegs; si++) {
+          const sn = (si + 1) % radSegs;
+          const b0 = si * 2, b1 = sn * 2;
+          dIdx.push(b0, b1, b0 + 1, b0 + 1, b1, b1 + 1);
+        }
+        const deckGeo = new THREE.BufferGeometry();
+        deckGeo.setAttribute('position', new THREE.Float32BufferAttribute(dPos, 3));
+        deckGeo.setIndex(dIdx);
+        deckGeo.computeVertexNormals();
+        const deckMesh = new THREE.Mesh(
+          deckGeo,
+          markShared(new THREE.MeshLambertMaterial({ color: 0xd0cbc0, side: THREE.DoubleSide }))
+        );
+        deckMesh.receiveShadow = true;
+        WORLD_ROOT.add(deckMesh);
+      }
+
+      /* Malla 3D curva del bowl hundido: en el borde Norte la pared se expande hacia arriba siguiendo bowlRimLift(ang) */
+      const ringSpecs = [
+        { s: 0.0,  f: 0.00, c: 0xa4a096 },
+        { s: 0.52, f: 0.00, c: 0xb2ada2 },
+        { s: 0.72, f: 0.24, c: 0xc0bbb0 },
+        { s: 0.87, f: 0.62, c: 0xccc7bc },
+        { s: 0.96, f: 0.92, c: 0xd5d0c5 },
+        { s: 1.02, f: 1.00, c: 0xd8d3c8 }
+      ];
+      const bPos = [], bCol = [], bIdx = [];
+      const tmpC = new THREE.Color();
+      const botY = rimY - depth;
+      for (let ri = 0; ri < ringSpecs.length; ri++) {
+        const rs = ringSpecs[ri];
+        tmpC.setHex(rs.c);
+        for (let si = 0; si < radSegs; si++) {
+          const ang = (si / radSegs) * Math.PI * 2;
+          const topY = rimY + 0.14 + bowlRimLift(ang);
+          const y = botY + (topY - botY) * rs.f;
+          bPos.push(bX + Math.cos(ang) * rx * rs.s, y, bZ + Math.sin(ang) * rz * rs.s);
+          bCol.push(tmpC.r, tmpC.g, tmpC.b);
+        }
+      }
+      for (let ri = 0; ri < ringSpecs.length - 1; ri++) {
+        const row0 = ri * radSegs;
+        const row1 = (ri + 1) * radSegs;
+        for (let si = 0; si < radSegs; si++) {
+          const sn = (si + 1) % radSegs;
+          bIdx.push(row0 + si, row0 + sn, row1 + si, row0 + sn, row1 + sn, row1 + si);
+        }
+      }
+      const bowlGeo = new THREE.BufferGeometry();
+      bowlGeo.setAttribute('position', new THREE.Float32BufferAttribute(bPos, 3));
+      bowlGeo.setAttribute('color', new THREE.Float32BufferAttribute(bCol, 3));
+      bowlGeo.setIndex(bIdx);
+      bowlGeo.computeVertexNormals();
+      const bowlMesh = new THREE.Mesh(
+        bowlGeo,
+        markShared(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }))
+      );
+      bowlMesh.receiveShadow = true;
+      WORLD_ROOT.add(bowlMesh);
+
+      /* Rampa / camino curvo de cemento en el borde del bowl (empieza más atrás en el SE y sube hasta el relieve NO) */
+      {
+        const rSegs = 34;
+        const aStart = 0.32 * Math.PI;
+        const aEnd = -0.84 * Math.PI;
+        const sIn = 1.01, sOut = 1.40;
+        const rPos = [], rIdx = [];
+        const wPos = [], wIdx = [];
+        for (let i = 0; i <= rSegs; i++) {
+          const u = i / rSegs;
+          const ang = aStart + (aEnd - aStart) * u;
+          const ca = Math.cos(ang), sa = Math.sin(ang);
+          const topY = rimY + 0.14 + bowlRimLift(ang);
+          const ix = bX + ca * rx * sIn, iz = bZ + sa * rz * sIn;
+          const ox = bX + ca * rx * sOut, oz = bZ + sa * rz * sOut;
+          /* Superficie superior transitable de la rampa */
+          rPos.push(ix, topY, iz, ox, topY, oz);
+          /* Muro exterior de hormigón cerrando el relieve hasta el piso */
+          wPos.push(ox, topY, oz, ox, rimY - 0.12, oz);
+          /* Hitbox sólida en la parte alta del muro exterior para no atravesarlo desde afuera */
+          if (i < rSegs && (topY - rimY) > 0.95 && (i % 2 === 0)) {
+            colliders.push([ox - 0.35, oz - 0.35, ox + 0.35, oz + 0.35]);
+          }
+          if (i < rSegs) {
+            const b = i * 2;
+            rIdx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+            wIdx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
+          }
+        }
+        /* Tapa vertical en el extremo izquierdo donde termina el relieve */
+        const lastBase = wPos.length / 3;
+        const caE = Math.cos(aEnd), saE = Math.sin(aEnd);
+        const topE = rimY + 0.14 + bowlRimLift(aEnd);
+        wPos.push(
+          bX + caE * rx * sIn, topE, bZ + saE * rz * sIn,
+          bX + caE * rx * sOut, topE, bZ + saE * rz * sOut,
+          bX + caE * rx * sIn, rimY - 0.12, bZ + saE * rz * sIn,
+          bX + caE * rx * sOut, rimY - 0.12, bZ + saE * rz * sOut
+        );
+        wIdx.push(lastBase, lastBase + 2, lastBase + 1, lastBase + 1, lastBase + 2, lastBase + 3);
+
+        const rampTopGeo = new THREE.BufferGeometry();
+        rampTopGeo.setAttribute('position', new THREE.Float32BufferAttribute(rPos, 3));
+        rampTopGeo.setIndex(rIdx);
+        rampTopGeo.computeVertexNormals();
+        const rampTopMesh = new THREE.Mesh(
+          rampTopGeo,
+          markShared(new THREE.MeshLambertMaterial({ color: 0xd6d1c6, side: THREE.DoubleSide }))
+        );
+        rampTopMesh.receiveShadow = true;
+        WORLD_ROOT.add(rampTopMesh);
+
+        const rampWallGeo = new THREE.BufferGeometry();
+        rampWallGeo.setAttribute('position', new THREE.Float32BufferAttribute(wPos, 3));
+        rampWallGeo.setIndex(wIdx);
+        rampWallGeo.computeVertexNormals();
+        const rampWallMesh = new THREE.Mesh(
+          rampWallGeo,
+          markShared(new THREE.MeshLambertMaterial({ color: 0xb0aba0, side: THREE.DoubleSide }))
+        );
+        rampWallMesh.castShadow = true;
+        rampWallMesh.receiveShadow = true;
+        WORLD_ROOT.add(rampWallMesh);
+      }
+
+      /* Coping metálico continuo siguiendo toda la altura del borde (incluida la subida del relieve Norte) */
+      const copMat = markShared(new THREE.MeshLambertMaterial({ color: 0xdce3e8 }));
+      for (let si = 0; si < radSegs; si++) {
+        const a0 = (si / radSegs) * Math.PI * 2;
+        const a1 = ((si + 1) / radSegs) * Math.PI * 2;
+        const x0 = bX + Math.cos(a0) * rx, z0 = bZ + Math.sin(a0) * rz;
+        const x1 = bX + Math.cos(a1) * rx, z1 = bZ + Math.sin(a1) * rz;
+        const y0 = rimY + 0.16 + bowlRimLift(a0);
+        const y1 = rimY + 0.16 + bowlRimLift(a1);
+        const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
+        const len = Math.hypot(dx, dy, dz);
+        const bar = new THREE.Mesh(UNIT_BOX, copMat);
+        bar.scale.set(len + 0.08, 0.14, 0.14);
+        bar.position.set((x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5);
+        bar.rotation.order = 'YXZ';
+        bar.rotation.y = -Math.atan2(dz, dx);
+        bar.rotation.z = Math.atan2(dy, Math.hypot(dx, dz));
+        WORLD_ROOT.add(bar);
+      }
+
+      label('BOWL DE SKATE', bX, rimY + 5.6, bZ, 0.78);
+    }
+
+    /* 7. Explanada del Cerro + Pista de Skate (abajo a la izquierda en las explanadas) + Techito al borde Norte */
+    {
+      const exX = 492, exZ = 105.5, exW = 58, exD = 17;
+      const exY = getTerrainHeight(exX, exZ);
+      B(exW, 0.2, exD, 0xccc6ba, exX, exY - 0.02, exZ, false, false);
+      /* Borde / cordón perimetral de hormigón */
+      B(exW + 0.8, 0.14, 0.5, 0xa8a296, exX, exY + 0.08, exZ + exD * 0.5, false, false);
+
+      /* Pista de Skate street (abajo a la izquierda dentro de la Explanada: x = 464..484, z = 100..112) */
+      const skX = 474, skZ = 106, skW = 20, skD = 12;
+      const skY = getTerrainHeight(skX, skZ);
+      B(skW, 0.22, skD, 0xd6d1c6, skX, skY - 0.01, skZ, false, false);
+
+      /* Quarter-pipes escalonados en extremos Oeste y Este (con coping metálico) */
+      for (const sd of [-1, 1]) {
+        const qx = skX + sd * (skW * 0.5 - 2.2);
+        B(1.4, 1.45, 7.0, 0xb8b3a8, qx + sd * 1.2, skY + 0.18, skZ, true);
+        const ramp = new THREE.Mesh(UNIT_BOX, markShared(new THREE.MeshLambertMaterial({ color: 0xc8c3b8 })));
+        ramp.scale.set(2.5, 0.34, 7.0);
+        ramp.position.set(qx - sd * 0.3, skY + 0.84, skZ);
+        ramp.rotation.z = sd * 0.44;
+        ramp.receiveShadow = true;
+        WORLD_ROOT.add(ramp);
+        cyl(0.06, 7.1, 0xdce3e8, qx + sd * 0.62, skY + 1.58, skZ, false, 6);
+      }
+      /* Funbox / pirámide central + rail y cajón de grind */
+      B(4.4, 0.8, 3.6, 0xc2bdb2, skX, skY + 0.18, skZ, true);
+      for (const sd of [-1, 1]) {
+        const slope = new THREE.Mesh(UNIT_BOX, markShared(new THREE.MeshLambertMaterial({ color: 0xccc7bc })));
+        slope.scale.set(2.0, 0.24, 3.6);
+        slope.position.set(skX + sd * 3.0, skY + 0.5, skZ);
+        slope.rotation.z = -sd * 0.34;
+        WORLD_ROOT.add(slope);
+      }
+      B(0.1, 0.65, 0.1, 0x37474f, skX - 2.3, skY + 0.18, skZ + 3.6, false);
+      B(0.1, 0.65, 0.1, 0x37474f, skX + 2.3, skY + 0.18, skZ + 3.6, false);
+      B(5.0, 0.1, 0.1, 0xe0e6eb, skX, skY + 0.82, skZ + 3.6, false);
+      B(5.2, 0.52, 1.2, 0xb6b1a6, skX, skY + 0.18, skZ - 3.9, true);
+      B(5.26, 0.08, 0.12, 0x455a64, skX, skY + 0.71, skZ - 3.34, false);
+
+      label('PISTA DE SKATE', skX, skY + 5.6, skZ, 0.85);
+      LM.push({ n: 'Pista de Skate', x: skX, z: skZ });
+
+      /* Techito / pérgola larga justo sobre el borde Norte del piso de cemento (z = 97..101.8) */
+      const pgX = 500, pgZ = 99.4, pgL = 28, pgW = 4.6;
+      const pgY = getTerrainHeight(pgX, pgZ);
+      for (let px = pgX - pgL * 0.5; px <= pgX + pgL * 0.5 + 0.1; px += 4.0) {
+        B(0.32, 3.6, 0.32, 0x9b968c, px, pgY + 0.14, pgZ - pgW * 0.5, true);
+        B(0.32, 3.6, 0.32, 0x9b968c, px, pgY + 0.14, pgZ + pgW * 0.5, true);
+      }
+      /* Vigas longitudinales y listones superiores de sombra */
+      B(pgL + 0.8, 0.26, 0.36, 0x7d7870, pgX, pgY + 3.74, pgZ - pgW * 0.5, false);
+      B(pgL + 0.8, 0.26, 0.36, 0x7d7870, pgX, pgY + 3.74, pgZ + pgW * 0.5, false);
+      for (let px = pgX - pgL * 0.5; px <= pgX + pgL * 0.5 + 0.1; px += 1.4) {
+        B(0.18, 0.22, pgW + 0.8, 0x8c877e, px, pgY + 3.96, pgZ, false);
+      }
+      /* Bancos bajo el techito */
+      for (const ox of [-9, -3, 3, 9]) {
+        B(3.0, 0.48, 0.72, 0x8d887e, pgX + ox, pgY + 0.14, pgZ, true);
+      }
+      /* Luminarias en el frente Sur de la Explanada */
+      for (const lx of [468, 484, 500, 516]) {
+        const ly = getTerrainHeight(lx, 112.5);
+        pl.push({ x: lx, y: ly, z: 112.5, sx: 0.2, sy: 6.4, sz: 0.2, c: 0x37474f });
+        lp.push({ x: lx, y: ly + 6.6, z: 112.5, sx: 0.44, sy: 0.44, sz: 0.44, c: 0xfff3c0 });
+      }
+
+      label('EXPLANADA DEL CERRO', 501, exY + 7.2, exZ + 2, 1.15);
+      LM.push({ n: 'Explanada del Cerro', x: 501, z: exZ });
+      LM.push({ n: 'Parque Débora Céspedes', x: 488, z: 46 });
+    }
+
+    /* Casa grande (Quinta de dos plantas) centrada dentro de la calle en U (x = 456..552, z = 120..168) */
+    const hx = U_HOUSE_X, hz = U_HOUSE_Z;
+    const hy = getTerrainHeight(hx, hz);
+    foundation(hx, hz, 22.5, 16.5, hy, 5.0, 0x7b776e);
+
+    /* Sendero / entrada pavimentada desde la calle norte de la U (z = 120) hasta el pórtico */
+    B(4.6, 0.14, 12.5, 0xc7c1b4, hx, hy + 0.05, hz - 12.2, false, false);
+    /* Plataforma / galería exterior */
+    B(21.4, 0.36, 15.2, 0xb8b1a4, hx, hy, hz, false, false);
+
+    /* Cuerpo principal planta baja */
+    B(18.6, 4.4, 11.4, 0xefe3ce, hx, hy + 0.36, hz + 0.4, true);
+    /* Ala lateral izquierda y derecha (volumen arquitectónico amplio) */
+    B(5.2, 3.8, 7.6, 0xe5d6bc, hx - 9.2, hy + 0.36, hz + 1.2, true);
+    B(5.0, 3.8, 7.2, 0xe5d6bc, hx + 9.1, hy + 0.36, hz + 1.0, true);
+    /* Segunda planta con terraza frontal */
+    B(13.8, 3.7, 9.2, 0xf4ead8, hx, hy + 4.76, hz + 0.9, true);
+
+    /* Techo a cuatro aguas / tejas terracota (cuerpo principal + alas laterales) */
+    hr.push({ x: hx, y: hy + 8.46, z: hz + 0.9, sx: 15.4, sy: 2.8, sz: 10.8, c: 0x9b3e28 });
+    hr.push({ x: hx - 9.2, y: hy + 4.16, z: hz + 1.2, sx: 6.2, sy: 1.7, sz: 8.6, c: 0x8f3824 });
+    hr.push({ x: hx + 9.1, y: hy + 4.16, z: hz + 1.0, sx: 6.0, sy: 1.7, sz: 8.2, c: 0x8f3824 });
+    /* Chimenea de ladrillo */
+    B(1.1, 3.2, 1.1, 0x7a3a29, hx + 5.2, hy + 8.2, hz + 2.8, false);
+    B(1.35, 0.25, 1.35, 0x4e342e, hx + 5.2, hy + 11.4, hz + 2.8, false);
+
+    /* Pórtico frontal con columnas y balcón en planta alta */
+    B(8.4, 0.28, 3.4, 0xd8cfc0, hx, hy + 4.48, hz - 5.4, false);
+    for (const cx_ of [-3.6, -1.2, 1.2, 3.6]) {
+      cyl(0.22, 4.15, 0xf3eee4, hx + cx_, hy + 0.36, hz - 6.6, true, 10);
+    }
+    /* Baranda del balcón superior */
+    B(8.4, 0.14, 0.14, 0x4e342e, hx, hy + 5.65, hz - 6.95, false);
+    B(0.14, 0.14, 3.2, 0x4e342e, hx - 4.15, hy + 5.65, hz - 5.4, false);
+    B(0.14, 0.14, 3.2, 0x4e342e, hx + 4.15, hy + 5.65, hz - 5.4, false);
+    for (let bx_ = -3.8; bx_ <= 3.85; bx_ += 0.95) {
+      B(0.08, 0.95, 0.08, 0x5d4037, hx + bx_, hy + 4.75, hz - 6.95, false, false);
+    }
+
+    /* Puerta principal de madera y ventanales en ambas fachadas */
+    B(2.2, 3.0, 0.22, 0x5d3a24, hx, hy + 0.38, hz - 5.32, false);
+    for (const wx_ of [-6.4, -3.6, 3.6, 6.4]) {
+      win(hx + wx_, hy + 2.3, hz - 5.35, 0);
+      win(hx + wx_, hy + 2.3, hz + 6.15, 0);
+    }
+    for (const wx_ of [-4.4, 0, 4.4]) {
+      win(hx + wx_, hy + 6.5, hz - 3.75, 0);
+      win(hx + wx_, hy + 6.5, hz + 5.55, 0);
+    }
+    /* Faroles cálidos en la entrada */
+    for (const fx_ of [-2.4, 2.4]) {
+      pl.push({ x: hx + fx_, y: hy + 0.36, z: hz - 7.8, sx: 0.18, sy: 2.8, sz: 0.18, c: 0x37474f });
+      lp.push({ x: hx + fx_, y: hy + 3.3, z: hz - 7.8, sx: 0.38, sy: 0.38, sz: 0.38, c: 0xffe9a8 });
+    }
+    /* Registro en mapa HD/minimapa (huella de la casa grande) */
+    hb.push({ x: hx, y: hy + 0.36, z: hz + 0.4, sx: 18.6, sy: 0.2, sz: 11.4, c: 0xefe3ce });
+
+    /* Múltiples especies de árboles distintos dentro y alrededor de la calle en U */
+    const uPine = (tx, tz, sc = 1.0) => {
+      const ty = getTerrainHeight(tx, tz);
+      tr.push({ x: tx, y: ty, z: tz, sx: 0.55 * sc, sy: 3.4 * sc, sz: 0.55 * sc, c: 0x4e3422 });
+      hr.push({ x: tx, y: ty + 3.2 * sc, z: tz, sx: 3.2 * sc, sy: 4.2 * sc, sz: 3.2 * sc, c: 0x1b4d2b });
+      hr.push({ x: tx, y: ty + 5.8 * sc, z: tz, sx: 2.3 * sc, sy: 3.5 * sc, sz: 2.3 * sc, c: 0x225c34 });
+      hr.push({ x: tx, y: ty + 8.0 * sc, z: tz, sx: 1.4 * sc, sy: 2.4 * sc, sz: 1.4 * sc, c: 0x296b3d });
+      colliders.push([tx - 0.45, tz - 0.45, tx + 0.45, tz + 0.45]);
+    };
+    const uJacaranda = (tx, tz, sc = 1.0, pink = false) => {
+      const ty = getTerrainHeight(tx, tz);
+      const cols = pink ? [0xd85a9a, 0xe573b3, 0xc74b8b] : [0x7e57c2, 0x9575cd, 0x6a47b5];
+      tr.push({ x: tx, y: ty, z: tz, sx: 0.62 * sc, sy: 3.8 * sc, sz: 0.62 * sc, c: 0x5d4430 });
+      cr.push({ x: tx, y: ty + 5.2 * sc, z: tz, sx: 3.1 * sc, sy: 2.2 * sc, sz: 3.1 * sc, c: pick(cols) });
+      for (let k = 0; k < 3; k++) {
+        const a = k * 2.1 + tx * 0.1;
+        cr.push({ x: tx + Math.cos(a) * 1.5 * sc, y: ty + 4.4 * sc, z: tz + Math.sin(a) * 1.5 * sc, sx: 2.2 * sc, sy: 1.7 * sc, sz: 2.2 * sc, c: pick(cols) });
+      }
+      colliders.push([tx - 0.5, tz - 0.5, tx + 0.5, tz + 0.5]);
+    };
+    const uEucalyptus = (tx, tz, sc = 1.0) => {
+      const ty = getTerrainHeight(tx, tz);
+      tr.push({ x: tx, y: ty, z: tz, sx: 0.58 * sc, sy: 6.4 * sc, sz: 0.58 * sc, c: 0x9c9282 });
+      cr.push({ x: tx, y: ty + 7.6 * sc, z: tz, sx: 2.8 * sc, sy: 3.0 * sc, sz: 2.8 * sc, c: 0x4b7f6e });
+      cr.push({ x: tx + 1.1 * sc, y: ty + 6.4 * sc, z: tz - 0.8 * sc, sx: 2.1 * sc, sy: 2.2 * sc, sz: 2.1 * sc, c: 0x588d7a });
+      cr.push({ x: tx - 1.0 * sc, y: ty + 6.7 * sc, z: tz + 0.9 * sc, sx: 2.0 * sc, sy: 2.0 * sc, sz: 2.0 * sc, c: 0x3e6f60 });
+      colliders.push([tx - 0.45, tz - 0.45, tx + 0.45, tz + 0.45]);
+    };
+    const uAutumn = (tx, tz, sc = 1.0) => {
+      const ty = getTerrainHeight(tx, tz);
+      const cols = [0xd48b28, 0xe0a536, 0xc46d24, 0xb8862b];
+      tr.push({ x: tx, y: ty, z: tz, sx: 0.56 * sc, sy: 3.3 * sc, sz: 0.56 * sc, c: 0x5c3e26 });
+      cr.push({ x: tx, y: ty + 4.8 * sc, z: tz, sx: 2.8 * sc, sy: 2.3 * sc, sz: 2.8 * sc, c: pick(cols) });
+      cr.push({ x: tx + 1.2 * sc, y: ty + 4.1 * sc, z: tz + 0.8 * sc, sx: 1.9 * sc, sy: 1.6 * sc, sz: 1.9 * sc, c: pick(cols) });
+      colliders.push([tx - 0.45, tz - 0.45, tx + 0.45, tz + 0.45]);
+    };
+    const uOmbu = (tx, tz, sc = 1.0) => {
+      const ty = getTerrainHeight(tx, tz);
+      tr.push({ x: tx, y: ty - 0.15, z: tz, sx: 1.45 * sc, sy: 3.4 * sc, sz: 1.45 * sc, c: 0x59422b });
+      tr.push({ x: tx, y: ty - 0.15, z: tz, sx: 2.2 * sc, sy: 1.0 * sc, sz: 2.2 * sc, c: 0x4c3723 });
+      cr.push({ x: tx, y: ty + 4.6 * sc, z: tz, sx: 4.1 * sc, sy: 2.7 * sc, sz: 4.1 * sc, c: 0x265c28 });
+      for (let k = 0; k < 4; k++) {
+        const a = (k / 4) * Math.PI * 2 + 0.4;
+        cr.push({ x: tx + Math.cos(a) * 2.2 * sc, y: ty + 3.8 * sc, z: tz + Math.sin(a) * 2.2 * sc, sx: 2.7 * sc, sy: 2.0 * sc, sz: 2.7 * sc, c: k & 1 ? 0x2f6d31 : 0x1f4f22 });
+      }
+      colliders.push([tx - 0.9, tz - 0.9, tx + 0.9, tz + 0.9]);
+    };
+    const uPalm = (tx, tz, sc = 1.0) => {
+      const ty = getTerrainHeight(tx, tz);
+      const h = 6.2 * sc;
+      tr.push({ x: tx, y: ty, z: tz, sx: 0.42 * sc, sy: h, sz: 0.42 * sc, c: 0x7c6348 });
+      for (let k = 0; k < 5; k++) {
+        const a = (k / 5) * Math.PI * 2 + tx * 0.2;
+        cr.push({
+          x: tx + Math.cos(a) * 1.45 * sc, y: ty + h + 0.2 * sc, z: tz + Math.sin(a) * 1.45 * sc,
+          sx: 1.55 * sc, sy: 0.42 * sc, sz: 1.55 * sc, c: k & 1 ? 0x3b8a3a : 0x2f7530
+        });
+      }
+      cr.push({ x: tx, y: ty + h + 0.55 * sc, z: tz, sx: 1.15 * sc, sy: 0.7 * sc, sz: 1.15 * sc, c: 0x499c45 });
+      colliders.push([tx - 0.35, tz - 0.35, tx + 0.35, tz + 0.35]);
+    };
+
+    /* Bosque variado dentro de la U (x = 464..544, z = 128..160) rodeando la casa grande */
+    const uTreePlan = [
+      /* Sector Oeste del parque dentro de la U (x = 466..494) */
+      [468, 131, 'pine', 1.05], [476, 130, 'jacaranda', 1.0], [486, 131, 'eucalyptus', 1.05],
+      [469, 141, 'ombu', 1.05], [479, 139, 'autumn', 0.95], [488, 142, 'palm', 1.0],
+      [468, 151, 'eucalyptus', 1.0], [477, 150, 'pink', 1.0], [486, 152, 'pine', 0.95],
+      [472, 159, 'autumn', 1.0], [483, 159, 'jacaranda', 0.95], [493, 158, 'palm', 1.05],
+      /* Jardín frontal y trasero cerca de la casa (dejando libre la entrada en x = 508, z = 128..136) */
+      [496, 130, 'palm', 0.95], [520, 130, 'palm', 0.95],
+      [498, 158, 'jacaranda', 0.9], [509, 159, 'autumn', 0.9], [519, 158, 'pink', 0.95],
+      /* Sector Este del parque dentro de la U (x = 524..543) */
+      [527, 131, 'eucalyptus', 1.1], [536, 130, 'pine', 1.05], [543, 132, 'autumn', 0.95],
+      [526, 142, 'jacaranda', 1.05], [535, 141, 'ombu', 1.0], [543, 144, 'palm', 1.05],
+      [527, 152, 'pine', 1.0], [536, 153, 'pink', 1.05], [542, 158, 'eucalyptus', 1.0],
+      [530, 159, 'autumn', 0.95],
+      /* Algunos árboles bordeando el lado exterior de la U (costa de la península) */
+      [560, 126, 'palm', 1.05], [561, 144, 'eucalyptus', 1.0], [560, 162, 'pine', 1.0],
+      [480, 176, 'jacaranda', 0.95], [508, 176, 'palm', 1.0], [536, 176, 'autumn', 0.95],
+      /* Palmeras en el acceso de la Explanada del Cerro y árboles puntuales en Parque Débora Céspedes */
+      [463.5, 97.5, 'palm', 1.05], [486, 113, 'palm', 1.08],
+      [498, 113, 'palm', 1.05], [512, 113, 'palm', 1.05],
+      [469, -4, 'eucalyptus', 0.95], [492, 34, 'jacaranda', 0.92],
+      [489, 62, 'ombu', 0.85], [500, 82, 'palm', 1.0]
+    ];
+    for (let i = 0; i < uTreePlan.length; i++) {
+      const [tx, tz, kind, sc] = uTreePlan[i];
+      if (kind === 'pine') uPine(tx, tz, sc);
+      else if (kind === 'jacaranda') uJacaranda(tx, tz, sc, false);
+      else if (kind === 'pink') uJacaranda(tx, tz, sc, true);
+      else if (kind === 'eucalyptus') uEucalyptus(tx, tz, sc);
+      else if (kind === 'autumn') uAutumn(tx, tz, sc);
+      else if (kind === 'ombu') uOmbu(tx, tz, sc);
+      else if (kind === 'palm') uPalm(tx, tz, sc);
+    }
+  }
+
+  /* ===== 5. DISTRIBUCIÓN ORGÁNICA DE CASAS Y KIOSCOS SIGUIENDO LAS RUTAS CURVAS ===== */
+  const placedLots = [];
+  const canPlaceLot = (x, z, hw, hd) => {
+    if (x < -180 || x > 192 || Math.abs(z) > 180) return false;
+    /* No invadir la cima ni el parque perimetral de la Fortaleza */
+    if (Math.hypot(x - FORT_X, z - FORT_Z) < 76) return false;
+    /* No superponerse con ningún complejo / plaza / rotonda */
+    for (let i = 0; i < _terrainPads.length; i++) {
+      const p = _terrainPads[i];
+      if (Math.abs(x - p.x) < p.rx + hw + 2.5 && Math.abs(z - p.z) < p.rz + hd + 2.5) return false;
+    }
+    /* No invadir la calzada de ninguna calle curva */
+    const rq = queryRoad(x, z);
+    if (rq.dist < rq.halfW + Math.max(hw, hd) + 1.8) return false;
+    /* Evitar pendientes excesivas en barrancos del Cerro */
+    const h0 = getTerrainHeight(x, z);
+    const sx = Math.abs(getTerrainHeight(x + 4, z) - h0) / 4;
+    const sz = Math.abs(getTerrainHeight(x, z + 4) - h0) / 4;
+    if (Math.hypot(sx, sz) > 0.36) return false;
+    /* No superponerse con otra casa o kiosco */
+    for (let i = 0; i < placedLots.length; i++) {
+      const o = placedLots[i];
+      if (Math.abs(x - o.x) < hw + o.hw + 2.4 && Math.abs(z - o.z) < hd + o.hd + 2.4) return false;
+    }
+    return true;
+  };
+
+  let kioskCount = 0;
+  /* Primera pasada: hileras de casas y kioscos bordeando las calles curvas */
+  for (const rt of sampledRoutes) {
+    if (rt.name === 'rotonda' || rt.name.startsWith('vc_') || rt.name.startsWith('empalme_villa')) continue;
+    const pts = rt.samples;
+    const hw = rt.width * 0.5;
+    let acc = 0;
+    let nextTry = 10;
+    for (let i = 1; i < pts.length; i++) {
+      const prev = pts[i - 1], cur = pts[i];
+      const dx = cur.x - prev.x, dz = cur.z - prev.z;
+      const segL = Math.hypot(dx, dz) || 1;
+      acc += segL;
+      if (acc < nextTry) continue;
+      nextTry = acc + 13.5;
+
+      const nx = -dz / segL;
+      const nz = dx / segL;
+      for (const side of [-1, 1]) {
+        const off = hw + 8.2 + rnd(0, 2.2);
+        const hx = cur.x + nx * side * off;
+        const hz = cur.z + nz * side * off;
+        const facingX = Math.abs(nx) > Math.abs(nz);
+        const w = facingX ? 9 : 10;
+        const d = facingX ? 12 : 9;
+        const sg = facingX ? (nx * side > 0 ? -1 : 1) : (nz * side > 0 ? -1 : 1);
+
+        if (!canPlaceLot(hx, hz, w / 2, d / 2)) continue;
+        placedLots.push({ x: hx, z: hz, hw: w / 2, hd: d / 2 });
+
+        if (kioskCount < 9 && Math.random() < 0.09 && canPlaceLot(hx + 2.5, hz, 4.5, 4.5)) {
+          kiosk(hx, hz);
+          kioskCount++;
+        } else if (Math.random() < 0.14) {
+          tree(hx, hz);
+        } else {
+          house(hx, hz, w, d, facingX ? 1 : 0, sg);
+        }
       }
     }
   }
 
-  /* InstancedMeshes de ciudad: textura de muro wl SOLO en veredas (sl) y casas (hb); orgánicas en tr/cr; limpios winMat/lampMat */
+  /* Segunda pasada: terrazas barriales interiores en lomas y entre avenidas */
+  for (let gx = -162; gx <= 156; gx += 18) {
+    for (let gz = -162; gz <= 156; gz += 18) {
+      const hx = gx + rnd(-4.5, 4.5);
+      const hz = gz + rnd(-4.5, 4.5);
+      const ax = Math.random() < 0.5 ? 1 : 0;
+      const w = ax ? 9 : 10;
+      const d = ax ? 12 : 9;
+      if (!canPlaceLot(hx, hz, w / 2, d / 2)) continue;
+      const rq = queryRoad(hx, hz);
+      if (rq.dist > 44) continue; /* Mantener zonas naturales abiertas en laderas alejadas */
+      placedLots.push({ x: hx, z: hz, hw: w / 2, hd: d / 2 });
+      if (Math.random() < 0.25) {
+        tree(hx, hz);
+      } else {
+        house(hx, hz, w, d, ax, pick([-1, 1]));
+      }
+    }
+  }
+
+  /* Arboleda natural y peñascos rocosos en las laderas del Cerro (como en las fotos de referencia) */
+  const rocks = [];
+  for (let i = 0; i < 95; i++) {
+    const ang = rnd(0, Math.PI * 2);
+    const dist = rnd(FORT_R + 2.5, 54.5);
+    const rx = FORT_X + Math.cos(ang) * dist;
+    const rz = FORT_Z + Math.sin(ang) * dist;
+    /* Dejar libre la escalinata Este y la rampa vehicular Norte */
+    if (rx > FORT_X + 28 && Math.abs(rz - FORT_STAIR_Z) < 5.5) continue;
+    if (Math.abs(rx - FORT_X) < 7.5 && rz < FORT_Z - FORT_R + 2) continue;
+    const rq = queryRoad(rx, rz);
+    if (rq.dist < rq.halfW + 1.8) continue;
+    const ry = getTerrainHeight(rx, rz);
+    rocks.push({
+      x: rx, y: ry + 0.15, z: rz,
+      sx: rnd(1.1, 2.9), sy: rnd(0.65, 1.55), sz: rnd(1.1, 2.7),
+      ry: rnd(0, Math.PI), c: pick([0x6e685c, 0x5c574d, 0x7a7467, 0x4f4b42, 0x666356])
+    });
+  }
+  for (let i = 0; i < 110; i++) {
+    const tx = rnd(-182, 182);
+    const tz = rnd(-182, 182);
+    if (Math.hypot(tx - FORT_X, tz - FORT_Z) < 70) continue;
+    const rq = queryRoad(tx, tz);
+    if (rq.dist < rq.halfW + 3.2) continue;
+    let blocked = false;
+    for (let j = 0; j < _terrainPads.length; j++) {
+      const p = _terrainPads[j];
+      if (Math.abs(tx - p.x) < p.rx + 2 && Math.abs(tz - p.z) < p.rz + 2) { blocked = true; break; }
+    }
+    if (blocked) continue;
+    for (let j = 0; j < placedLots.length; j++) {
+      const o = placedLots[j];
+      if (Math.abs(tx - o.x) < o.hw + 2.2 && Math.abs(tz - o.z) < o.hd + 2.2) { blocked = true; break; }
+    }
+    if (blocked) continue;
+    const ty = getTerrainHeight(tx, tz);
+    if (ty > 11.5 && Math.random() < 0.45) {
+      /* Peñasco rocoso en las faldas altas del Cerro */
+      rocks.push({
+        x: tx, y: ty + 0.4, z: tz,
+        sx: rnd(1.8, 3.8), sy: rnd(1.1, 2.3), sz: rnd(1.8, 3.6),
+        ry: rnd(0, Math.PI), c: pick([0x7a7468, 0x696359, 0x878175])
+      });
+    } else {
+      tree(tx, tz, ty);
+    }
+  }
+
+  /* Rocas y piedras costeras en todo el borde del mapa (más abajo de las calles, junto al agua) */
+  {
+    const coastRockCols = [0x6e685c, 0x5c574d, 0x7a7467, 0x4f4b42, 0x666356, 0x847d70, 0x565249];
+    for (let gx = -238; gx <= 606; gx += 11) {
+      for (let gz = -238; gz <= 508; gz += 11) {
+        const rx = gx + rnd(-4.2, 4.2);
+        const rz = gz + rnd(-4.2, 4.2);
+        /* Preservar el frente de arena limpia de la Playa del Cerro */
+        if (rx > 224 && rx < 462 && rz > 181 + VC_DZ) continue;
+        const cd = islandCoastDist(rx, rz);
+        if (cd < 2.2 || cd > 22.0) continue;
+        const rq = queryRoad(rx, rz);
+        if (rq.dist < rq.halfW + 3.2) continue;
+        const ry = getTerrainHeight(rx, rz);
+        if (ry < WATER_Y - 0.65) continue;
+
+        /* Peñasco principal en el borde costero */
+        const isShore = cd > 13.5;
+        const big = Math.random() < (isShore ? 0.52 : 0.38);
+        const sx = big ? rnd(2.2, 4.8) : rnd(1.1, 2.6);
+        const sy = big ? rnd(1.1, 2.5) : rnd(0.55, 1.45);
+        const sz = big ? rnd(2.0, 4.5) : rnd(1.0, 2.5);
+        rocks.push({
+          x: rx, y: ry + sy * 0.22 - 0.25, z: rz,
+          sx, sy, sz,
+          ry: rnd(0, Math.PI),
+          c: isShore ? pick([0x4f4b42, 0x5c574d, 0x47453f]) : pick(coastRockCols)
+        });
+        /* Piedras satélite alrededor para formar afloramientos rocosos naturales */
+        if (Math.random() < 0.65) {
+          const ox = rx + rnd(-2.6, 2.6);
+          const oz = rz + rnd(-2.6, 2.6);
+          const oy = getTerrainHeight(ox, oz);
+          if (oy > WATER_Y - 0.55) {
+            rocks.push({
+              x: ox, y: oy + 0.08, z: oz,
+              sx: rnd(0.7, 1.7), sy: rnd(0.38, 0.95), sz: rnd(0.7, 1.6),
+              ry: rnd(0, Math.PI),
+              c: pick(coastRockCols)
+            });
+          }
+        }
+      }
+    }
+  }
+
+  /* InstancedMeshes de ciudad */
   const wallTexMat = markShared(new THREE.MeshLambertMaterial({ map: wl }));
   const barkMat = markShared(new THREE.MeshLambertMaterial({ map: bark }));
   const foliageMat = markShared(new THREE.MeshLambertMaterial({ map: foliage }));
@@ -1895,24 +4580,9 @@ export function initWorld(deps) {
   inst(UNIT_SPH, cr, foliageMat, false);
   inst(UNIT_CYL_6, pl, null, false);
   inst(UNIT_SPH, lp, lampMat, false);
+  inst(UNIT_SPH, rocks, markShared(new THREE.MeshLambertMaterial({ flatShading: true })), true);
 
-  /* Puertas de Estadio y Supermercado en exterior */
-  const gate = (gx, gz, w, d, c, name, k, hh) => {
-    B(w, hh, d, c, gx, 0.2, gz, true);
-    B(w + 0.6, 0.5, d + 0.6, 0x333333, gx, hh + 0.2, gz, false);
-    B(0.2, 3, 2.4, 0x4e342e, gx + w / 2 + 0.1, 0.2, gz, false);
-    label(name, gx, hh + 2.6, gz, 0.7);
-    LM.push({ n: name, x: gx, z: gz });
-    return { x: gx + w / 2 + 1.8, z: gz, k };
-  };
-  GT.push(
-    gate(-131, 82, 10, 7, 0x1565c0, 'ESTADIO', 'est', 7),
-    gate(-35, -62, 8, 6, 0x2e7d32, 'SUPERMERCADO', 'sup', 5)
-  );
-  B(10.2, 0.7, 7.2, 0xd32f2f, -131, 4.6, 82, false);
-  B(10.2, 0.7, 7.2, 0xffd600, -131, 1.2, 82, false);
-
-  /* Interiores bajo INTERIORS_ROOT */
+  /* ===== 6. INTERIORES BAJO INTERIORS_ROOT (IDÉNTICOS AL MUNDO ORIGINAL) ===== */
   const room = (i, w, d, fc, wc) => {
     const x = 2000 + i * 80, z = 2000;
     R_[i] = { x, d, w };
@@ -1973,7 +4643,6 @@ export function initWorld(deps) {
     lamp(x - 10, z - 6); lamp(x + 9.5, z - 6); lamp(x, z + 7); plant(x + 9.5, z + 7); plant(x - 10, z + 7);
     for (const o of [-4, 4]) B(2, 1.4, 0.1, pick([0xe74c3c, 0x3498db, 0xf1c40f]), x + o * 2, 1.6, z + 7.8, false);
 
-    /* Supermercado (room 5) */
     [x, z] = room(5, 20, 16, 0xe0e0e0, 0xf5f5f5);
     tab(x, z + 1.5, 8, 1.2, 0x5d4037);
     for (const s of [-1, 1]) {
@@ -2029,16 +4698,12 @@ export function initWorld(deps) {
     }
     inst(UNIT_BOX_GROUND, cr2, null, false);
 
-    /* 4 torres de luz emisivas/puntuales en esquinas del Estadio (dentro de INTERIORS_ROOT) */
     const stadLampMat = markShared(new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0xfff5d4 }));
     const stadGlowTex = markShared(rg('rgba(255,248,215,0.85)', 'rgba(255,240,180,0)'));
     const stadGlowMat = markShared(new THREE.SpriteMaterial({
       map: stadGlowTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false
     }));
-    const corners = [
-      [sx - 27, sz - 19], [sx + 27, sz - 19],
-      [sx - 27, sz + 19], [sx + 27, sz + 19]
-    ];
+    const corners = [[sx - 27, sz - 19], [sx + 27, sz - 19], [sx - 27, sz + 19], [sx + 27, sz + 19]];
     for (let i = 0; i < corners.length; i++) {
       const [tx, tz] = corners[i];
       cyl(0.42, 15, 0x546e7a, tx, 0, tz, true, 6);
@@ -2067,7 +4732,7 @@ export function initWorld(deps) {
       worldRefs.stadiumLights.push(tl);
     }
 
-    /* ===== COLISEO DE LA FORTALEZA — INTERIOR TIPO TARDIS (72m x 72m, room 7) ===== */
+    /* Coliseo de la Fortaleza (room 7) */
     {
       const fx = 2800, fz = 2000, fw = 72, fd = 72;
       R_[7] = { x: fx, d: fd, w: fw };
@@ -2079,7 +4744,6 @@ export function initWorld(deps) {
         if (solid) colliders.push([x - w / 2, z - d / 2, x + w / 2, z + d / 2]);
         return m;
       };
-      /* Suelo de arena y círculo central de combate */
       addCol(fw, 0.25, fd, 0x7d7463, fx, -0.25, fz, false);
       addCol(54, 0.26, 54, 0xd7b889, fx, -0.22, fz, false);
       const colCylGeo = markShared(new THREE.CylinderGeometry(1, 1, 1, 16));
@@ -2088,7 +4752,6 @@ export function initWorld(deps) {
       ring.position.set(fx, 0.01, fz);
       INTERIORS_ROOT.add(ring);
 
-      /* Muros exteriores y gradas escalonadas del Coliseo */
       addCol(fw, 14, 0.8, 0x8a8374, fx, 0, fz + fd / 2, true);
       addCol(fw, 14, 0.8, 0x8a8374, fx, 0, fz - fd / 2, true);
       addCol(0.8, 14, fd, 0x8a8374, fx - fw / 2, 0, fz, true);
@@ -2102,7 +4765,6 @@ export function initWorld(deps) {
         addCol(2.2, th, 58 + t * 4, 0x978f7c, fx + off, 0, fz, true);
       }
 
-      /* Columnas de piedra alrededor de la arena */
       for (let i = 0; i < 12; i++) {
         const a = (i / 12) * Math.PI * 2;
         const px = fx + Math.cos(a) * 26;
@@ -2114,12 +4776,11 @@ export function initWorld(deps) {
         colliders.push([px - 0.85, pz - 0.85, px + 0.85, pz + 0.85]);
       }
 
-      /* Puerta de salida */
       addCol(2.8, 3.8, 0.25, 0x4e342e, fx, 0, fz - fd / 2 + 0.5, false);
       label('SALIDA', fx, 4.3, fz - fd / 2 + 0.9, 0.4);
     }
 
-    /* ===== MANSIÓN PRIVADA — INTERIOR PALACIEGO TIPO TARDIS (64m x 52m x 9m, room 6) ===== */
+    /* Mansión Privada interior TARDIS (room 6) */
     {
       const mx = 2600, mz = 2000;
       const mw = 64, md = 52, mh = 9.0;
@@ -2152,7 +4813,6 @@ export function initWorld(deps) {
         B(horiz ? len + 0.3 : 0.78, 0.28, horiz ? 0.78 : len + 0.3, 0xc9a84c, cx_, 4.28, cz_, false, false);
       };
 
-      /* Piso base de mármol + tablero ajedrezado instanciado en el Gran Atrio */
       B(mw, 0.25, md, 0xeee7da, mx, -0.25, mz, false, false);
       const tileInst = [];
       for (let tx = -12; tx <= 12; tx += 3) {
@@ -2164,21 +4824,17 @@ export function initWorld(deps) {
       }
       inst(UNIT_BOX_GROUND, tileInst, null, false);
 
-      /* Techo artesonado monumental a 9m + gran claraboya abovedada central */
       B(mw, 0.35, md, 0xf5efe2, mx, mh, mz, false, false);
       for (let gz = -20; gz <= 20; gz += 8) B(mw - 1, 0.5, 0.7, 0xd8cdb8, mx, mh - 0.5, mz + gz, false, false);
       for (let gx = -24; gx <= 24; gx += 12) B(0.7, 0.5, md - 1, 0xd8cdb8, mx + gx, mh - 0.5, mz, false, false);
       const skylightMat = markShared(new THREE.MeshLambertMaterial({ color: 0xb7dcff, emissive: 0x284361 }));
       BmIn(14, 0.25, 22, skylightMat, mx, mh - 0.12, mz - 10, false);
 
-      /* Muros perimetrales exteriores del palacio interior */
       addWallSeg(mx - 32, mz - 26, mx + 32, mz - 26);
       addWallSeg(mx - 32, mz + 26, mx + 32, mz + 26);
       addWallSeg(mx - 32, mz - 26, mx - 32, mz + 26);
       addWallSeg(mx + 32, mz - 26, mx + 32, mz + 26);
 
-      /* Tabiques interiores monumentales con grandes arcos de 6m–8m entre alas */
-      /* Pared Oeste del Atrio (x = mx - 13.5) */
       addWallSeg(mx - 13.5, mz - 26, mx - 13.5, mz - 19);
       addArchHeader(mx - 13.5, mz - 19, mx - 13.5, mz - 13);
       addWallSeg(mx - 13.5, mz - 13, mx - 13.5, mz - 3);
@@ -2187,7 +4843,6 @@ export function initWorld(deps) {
       addArchHeader(mx - 13.5, mz + 10, mx - 13.5, mz + 18);
       addWallSeg(mx - 13.5, mz + 18, mx - 13.5, mz + 26);
 
-      /* Pared Este del Atrio (x = mx + 13.5) */
       addWallSeg(mx + 13.5, mz - 26, mx + 13.5, mz - 19);
       addArchHeader(mx + 13.5, mz - 19, mx + 13.5, mz - 13);
       addWallSeg(mx + 13.5, mz - 13, mx + 13.5, mz - 3);
@@ -2196,21 +4851,17 @@ export function initWorld(deps) {
       addArchHeader(mx + 13.5, mz + 10, mx + 13.5, mz + 18);
       addWallSeg(mx + 13.5, mz + 18, mx + 13.5, mz + 26);
 
-      /* Separadores Sur/Norte en Ala Oeste (Salón / Piscina) y Ala Este (Comedor / Biblioteca) */
       addWallSeg(mx - 32, mz - 5.5, mx - 20.5, mz - 5.5);
       addArchHeader(mx - 20.5, mz - 5.5, mx - 13.5, mz - 5.5);
       addArchHeader(mx + 13.5, mz - 5.5, mx + 20.5, mz - 5.5);
       addWallSeg(mx + 20.5, mz - 5.5, mx + 32, mz - 5.5);
 
-      /* Puerta monumental de SALIDA (Sur del Atrio) */
       B(3.8, 4.4, 0.3, 0x422416, mx, 0, mz - 25.62, false, false);
       B(4.3, 0.32, 0.42, 0xc9a84c, mx, 4.4, mz - 25.58, false, false);
       label('SALIDA', mx, 5.2, mz - 25.1, 0.55);
 
-      /* === 1. GRAN ATRIO CENTRAL: ALFOMBRA REAL, COLUMNATA, FUENTE, ARAÑA Y ESCALINATA === */
       B(4.4, 0.05, 28.0, 0x8e1922, mx, 0.01, mz - 11.5, false, false);
       B(5.0, 0.04, 28.6, 0xc9a84c, mx, 0.005, mz - 11.5, false, false);
-      /* 12 Columnas corintias gigantes (8.6m) */
       for (const cx_ of [-10.2, 10.2]) {
         for (const cz_ of [-21, -15, -9, -3, 3, 9]) {
           cyl(0.48, mh - 0.5, 0xfaf7f0, mx + cx_, 0.25, mz + cz_, true, 12);
@@ -2218,7 +4869,6 @@ export function initWorld(deps) {
           B(1.28, 0.34, 1.28, 0xc9a84c, mx + cx_, mh - 0.65, mz + cz_, false, false);
         }
       }
-      /* Fuente interior iluminada en el corazón del Atrio */
       const waterGlowMat = markShared(new THREE.MeshLambertMaterial({ color: 0x26c6da, emissive: 0x006064 }));
       cyl(3.2, 0.65, 0xeae3d5, mx, 0, mz - 11.5, true, 16);
       const fWater = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 2.8, 0.68, 16), waterGlowMat);
@@ -2231,7 +4881,6 @@ export function initWorld(deps) {
       statOrb.position.set(mx, 3.25, mz - 11.5);
       INTERIORS_ROOT.add(statOrb);
 
-      /* Araña de cristal gigante de 3 niveles */
       const chanMat = markShared(new THREE.MeshLambertMaterial({ color: 0xfff5d6, emissive: 0x997c36 }));
       cyl(0.12, 2.1, 0xc9a84c, mx, mh - 2.1, mz - 11.5, false, 8);
       for (const [rad, yy, cnt] of [[2.6, mh - 2.3, 12], [1.8, mh - 2.9, 8], [1.0, mh - 3.45, 6]]) {
@@ -2245,7 +4894,6 @@ export function initWorld(deps) {
         }
       }
 
-      /* Escalinata Imperial Monumental (centro-norte del Atrio, deja pasillos de 7.5m a izquierda y derecha) */
       for (let st = 0; st < 8; st++) {
         B(8.4 - st * 0.25, 0.45, 0.85, 0xe8e0d2, mx, st * 0.45, mz + 2.2 + st * 0.68, st === 0);
         B(4.0, 0.04, 0.88, 0x8e1922, mx, (st + 1) * 0.45, mz + 2.2 + st * 0.68, false, false);
@@ -2255,14 +4903,11 @@ export function initWorld(deps) {
       for (let bx_ = -5.6; bx_ <= 5.65; bx_ += 0.9) {
         B(0.08, 1.0, 0.08, 0xc9a84c, mx + bx_, 3.75, mz + 7.1, false, false);
       }
-      /* Pasarela elevada decorativa con retratos y cortinas hacia el Norte */
       B(4.8, 2.8, 0.18, 0xc9a84c, mx, 5.2, mz + 10.1, false, false);
       B(4.2, 2.2, 0.2, 0x1d3557, mx, 5.5, mz + 10.05, false, false);
 
-      /* === 2. ALA SUROESTE: GRAN SALÓN, CHIMENEA, PIANO DE COLA Y CINE PRIVADO === */
       B(11.5, 0.05, 11.5, 0x264653, mx - 23.0, 0.01, mz - 16.5, false, false);
       B(10.5, 0.06, 10.5, 0x2a9d8f, mx - 23.0, 0.015, mz - 16.5, false, false);
-      /* Gran chimenea de mármol con brasas encendidas */
       B(1.5, 3.6, 5.2, 0xdfd8cc, mx - 31.0, 0, mz - 16.5, true);
       B(1.75, 0.3, 5.6, 0xffffff, mx - 30.9, 3.6, mz - 16.5, false, false);
       B(0.9, 1.8, 3.0, 0x161212, mx - 30.6, 0.18, mz - 16.5, false, false);
@@ -2270,14 +4915,12 @@ export function initWorld(deps) {
       BmIn(0.45, 0.36, 2.0, emberMat, mx - 30.5, 0.25, mz - 16.5, false);
       B(0.18, 2.4, 3.4, 0xc9a84c, mx - 31.6, 4.3, mz - 16.5, false, false);
       B(0.2, 1.95, 2.9, 0x607d8b, mx - 31.56, 4.52, mz - 16.5, false, false);
-      /* Gran sofá en U de terciopelo esmeralda + mesa de mármol y oro */
       B(7.2, 0.65, 1.6, 0x1b4d44, mx - 23.0, 0, mz - 21.5, true);
       B(7.2, 0.95, 0.36, 0x1b4d44, mx - 23.0, 0.65, mz - 22.15, false);
       B(1.6, 0.65, 6.2, 0x1b4d44, mx - 18.6, 0, mz - 17.5, true);
       B(0.36, 0.95, 6.2, 0x1b4d44, mx - 17.95, 0.65, mz - 17.5, false);
       B(3.4, 0.52, 2.0, 0x222831, mx - 23.4, 0, mz - 16.8, true);
       B(3.55, 0.1, 2.15, 0xc9a84c, mx - 23.4, 0.52, mz - 16.8, false);
-      /* Piano de cola negro brillante + banqueta */
       B(2.4, 0.42, 3.2, 0x111318, mx - 28.0, 0.85, mz - 23.0, true);
       for (const [px, pz] of [[-1.0, -1.3], [1.0, -1.3], [0, 1.3]]) B(0.18, 0.85, 0.18, 0x111318, mx - 28.0 + px, 0, mz - 23.0 + pz, false);
       B(2.1, 0.12, 0.45, 0xfafafa, mx - 28.0, 1.02, mz - 21.25, false, false);
@@ -2287,7 +4930,6 @@ export function initWorld(deps) {
       pianoLid.rotation.z = 0.42;
       INTERIORS_ROOT.add(pianoLid);
       B(1.4, 0.55, 0.6, 0x2c1b14, mx - 28.0, 0, mz - 20.3, true);
-      /* Cine Privado en muro Norte del Salón (z = mz - 5.9) */
       const screenMat = markShared(new THREE.MeshLambertMaterial({ color: 0xdbeeff, emissive: 0x182b40 }));
       B(9.2, 4.4, 0.2, 0x12151c, mx - 26.2, 1.35, mz - 5.95, false, false);
       BmIn(8.4, 3.7, 0.14, screenMat, mx - 26.2, 1.7, mz - 6.08, false);
@@ -2297,31 +4939,23 @@ export function initWorld(deps) {
         B(1.25, 1.0, 0.28, 0x7b1420, mx + cx_, 0.62, mz - 11.1, false);
       }
 
-      /* === 3. ALA NOROESTE: PISCINA CLIMATIZADA INTERIOR, JACUZZI Y SPA === */
-      /* Deck de mármol travertino + piscina gigante 10m x 17m */
       B(17.8, 0.04, 30.8, 0xd8d0c2, mx - 22.8, 0.005, mz + 10.2, false, false);
-      /* Borde de mármol de la piscina */
       B(11.4, 0.32, 18.4, 0xf4f0e8, mx - 24.0, 0, mz + 7.2, false, false);
       BmIn(10.0, 0.28, 17.0, waterGlowMat, mx - 24.0, 0.06, mz + 7.2, true);
-      /* Escalerita metálica y 4 reposeras de lujo + palmeras */
       for (const lz of [-0.5, 4.0, 8.5, 13.0]) {
         B(2.2, 0.42, 0.95, 0xfaf7f0, mx - 16.3, 0, mz + lz, true);
         B(0.55, 0.35, 0.9, 0x00acc1, mx - 15.5, 0.42, mz + lz, false);
       }
-      /* Jacuzzi circular al fondo Norte del Spa */
       cyl(2.8, 0.85, 0xeae3d5, mx - 24.0, 0, mz + 21.5, true, 16);
       const jacWater = new THREE.Mesh(new THREE.CylinderGeometry(2.35, 2.35, 0.82, 16), waterGlowMat);
       jacWater.position.set(mx - 24.0, 0.45, mz + 21.5);
       INTERIORS_ROOT.add(jacWater);
-      /* Fachada de sauna de cedro en muro Oeste */
       B(1.8, 3.6, 6.2, 0x8d5b34, mx - 30.8, 0, mz + 21.0, true);
       B(0.18, 2.6, 1.5, 0x90caf9, mx - 29.85, 0.3, mz + 21.0, false, false);
       plant(mx - 30.2, mz - 2.5);
       plant(mx - 30.2, mz + 15.5);
       plant(mx - 15.4, mz + 23.5);
 
-      /* === 4. ALA SURESTE: SALÓN DE BANQUETES, BAR DE CÓCTELES Y BILLAR === */
-      /* Mesa real de banquetes (10m) + 10 sillas + candelabros dorados */
       B(3.0, 0.92, 10.6, 0x4a2818, mx + 21.0, 0, mz - 16.5, true);
       B(1.1, 0.05, 10.2, 0x8e1922, mx + 21.0, 0.92, mz - 16.5, false, false);
       for (const cz_ of [-20.0, -18.2, -16.5, -14.8, -13.0]) {
@@ -2334,7 +4968,6 @@ export function initWorld(deps) {
         cyl(0.12, 0.65, 0xd4af37, mx + 21.0, 0.94, mz + cz_, false, 8);
         B(0.75, 0.08, 0.1, 0xd4af37, mx + 21.0, 1.48, mz + cz_, false, false);
       }
-      /* Gran Bar de Mármol Negro y Oro + 5 banquetas + botellero */
       B(1.4, 1.2, 9.6, 0x1c222a, mx + 28.0, 0, mz - 16.5, true);
       B(1.7, 0.16, 9.9, 0xfaf5eb, mx + 28.0, 1.2, mz - 16.5, false);
       for (let bz_ = -20.0; bz_ <= -12.8; bz_ += 1.8) {
@@ -2342,12 +4975,9 @@ export function initWorld(deps) {
         cyl(0.38, 0.12, 0xc9a84c, mx + 26.4, 0.82, mz + bz_, false, 10);
       }
       B(0.8, 3.8, 9.4, 0x3b2316, mx + 31.2, 0, mz - 16.5, true);
-      /* Mesa de Billar de lujo al sur del Salón de Banquetes */
       B(4.4, 0.85, 2.5, 0x4a2818, mx + 21.5, 0, mz - 23.4, true);
       B(3.9, 0.1, 2.0, 0x1b6b3a, mx + 21.5, 0.85, mz - 23.4, false, false);
 
-      /* === 5. ALA NORESTE: BIBLIOTECA DE DOS PISOS Y GALERÍA DE ARTE === */
-      /* Estanterías monumentales con cientos de libros instanciados */
       const books = [];
       const bookCols = [0x8e1922, 0x1b4965, 0x2d6a4f, 0x7f4f24, 0xc9a84c, 0x4a1942, 0x37474f];
       for (const bz_ of [-1.5, 4.5]) {
@@ -2360,7 +4990,6 @@ export function initWorld(deps) {
         }
       }
       inst(UNIT_BOX_GROUND, books, null, false);
-      /* Galería de arte con pedestales de esculturas y cuadros iluminados */
       for (const [gx, gz, col] of [
         [mx + 22.0, mz + 0.5, 0xd4af37],
         [mx + 22.0, mz + 6.5, 0xe0e6ed],
@@ -2373,14 +5002,11 @@ export function initWorld(deps) {
         sc.position.set(gx, 2.05, gz);
         INTERIORS_ROOT.add(sc);
       }
-      /* Cuadros en muro separador de la galería */
       for (const px of [23.0, 28.5]) {
         B(3.2, 2.2, 0.16, 0xc9a84c, mx + px, 2.5, mz - 5.1, false, false);
         B(2.7, 1.7, 0.2, pick([0xc62828, 0x1565c0, 0x2e7d32, 0x6a1b9a]), mx + px, 2.75, mz - 5.08, false, false);
       }
 
-      /* === 6. ALA NORTE: SUITE PRINCIPAL, DESPACHO Y BÓVEDA DEL SUPERAUTO === */
-      /* Suite Principal (Norte-Oeste del ala Norte) */
       B(6.6, 0.05, 7.6, 0x4a192c, mx - 8.5, 0.01, mz + 19.8, false, false);
       B(3.6, 0.72, 4.2, 0x4e2d1d, mx - 8.5, 0, mz + 21.0, true);
       B(3.3, 0.36, 3.8, 0xfaf5eb, mx - 8.5, 0.72, mz + 21.0, false);
@@ -2390,16 +5016,13 @@ export function initWorld(deps) {
       }
       B(3.7, 0.18, 4.3, 0x6d141d, mx - 8.5, 4.25, mz + 21.0, false, false);
 
-      /* Despacho del Magnate + vitrinas de lingotes (Norte-Este del ala Norte) */
       B(5.2, 0.9, 2.0, 0x3e2214, mx + 22.0, 0, mz + 20.5, true);
       B(1.4, 0.65, 1.2, 0x161a20, mx + 22.0, 0, mz + 22.4, true);
       B(1.4, 1.05, 0.28, 0x161a20, mx + 22.0, 0.65, mz + 22.9, false);
-      /* Vitrinas con lingotes de oro */
       for (const gx of [-5.2, 5.2]) {
         B(2.2, 1.05, 1.2, 0x1e242c, mx + gx, 0, mz + 24.0, true);
         B(1.6, 0.28, 0.65, 0xffd54f, mx + gx, 1.1, mz + 24.0, false, false);
       }
-      /* Puerta blindada circular de bóveda en muro Norte central */
       for (const [rad, thick, col, zOff] of [
         [2.4, 0.42, 0x37474f, 25.45],
         [1.85, 0.48, 0x546e7a, 25.35],
@@ -2411,25 +5034,20 @@ export function initWorld(deps) {
         INTERIORS_ROOT.add(vd);
       }
 
-      /* ===== SANTUARIO CENTRAL DE LA LLAVE DEL SUPERAUTO ELÉCTRICO (mx, mz + 18.5) ===== */
       const kx = mx, kz = mz + 18.5;
-      /* Estrado circular escalonado de mármol negro y oro */
       cyl(4.2, 0.18, 0x1b2028, kx, 0, kz, false, 20);
       cyl(3.2, 0.34, 0x262d38, kx, 0, kz, false, 20);
       cyl(3.28, 0.06, 0xc9a84c, kx, 0.34, kz, false, 20);
-      /* 4 pilares de energía cian enmarcando el pedestal */
       const beamGlowMat = markShared(new THREE.MeshBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.72 }));
       for (const [dx, dz] of [[-2.1, -2.1], [2.1, -2.1], [-2.1, 2.1], [2.1, 2.1]]) {
         B(0.45, 0.6, 0.45, 0x181d24, kx + dx, 0.34, kz + dz, false);
         BmIn(0.12, 3.2, 0.12, beamGlowMat, kx + dx, 0.94, kz + dz, false);
         B(0.45, 0.2, 0.45, 0xc9a84c, kx + dx, 4.14, kz + dz, false);
       }
-      /* Pedestal central de mármol y terciopelo */
       B(1.4, 1.15, 1.4, 0x1a2028, kx, 0.34, kz, true);
       B(1.56, 0.16, 1.56, 0xd4af37, kx, 1.49, kz, false);
       B(1.05, 0.1, 1.05, 0x8e1922, kx, 1.65, kz, false);
 
-      /* Modelo 3D animado de la LLAVE DEL SUPERAUTO ELÉCTRICO */
       const keyGroup = new THREE.Group();
       keyGroup.position.set(kx, 2.15, kz);
       const fobBody = new THREE.Mesh(UNIT_BOX, M(0x181d24));
@@ -2462,7 +5080,6 @@ export function initWorld(deps) {
       keyLight.visible = false;
       INTERIORS_ROOT.add(keyLight);
 
-      /* 4 luces interiores dedicadas para cubrir las 6 alas del palacio TARDIS (apagadas afuera) */
       for (const [lx, ly, lz, col, inten, dist] of [
         [mx - 22, 7.2, mz - 14, 0xffe8c2, 0.9, 44],
         [mx - 22, 7.2, mz + 10, 0xb8f4ff, 0.95, 44],
@@ -2477,7 +5094,6 @@ export function initWorld(deps) {
         mansionStateRefs.interiorLights.push(ml);
       }
 
-      /* Carteles sutiles orientativos en las alas */
       label('🎬 SALÓN Y CINE', mx - 22, 5.2, mz - 16, 0.5, INTERIORS_ROOT);
       label('🏊 PISCINA Y SPA', mx - 22, 5.2, mz + 7, 0.5, INTERIORS_ROOT);
       label('🍸 BAR Y BANQUETES', mx + 22, 5.2, mz - 16, 0.5, INTERIORS_ROOT);
@@ -2496,7 +5112,7 @@ export function initWorld(deps) {
   GameState.hooks = GameState.hooks || {};
   GameState.hooks.syncMansion = syncMansionVisuals;
 
-  /* Linterna SpotLight anclada a posición/orientación del jugador (castShadow=false, apagada por defecto) */
+  /* Linterna SpotLight */
   const lintLight = new THREE.SpotLight(0xfff3d0, 2.6, 36, Math.PI / 6, 0.45);
   lintLight.castShadow = false;
   lintLight.visible = false;
@@ -2526,11 +5142,11 @@ export function initWorld(deps) {
 
   /* Radios del mundo */
   for (const q of world.radQueue) addRadioProp(q.x, q.y, q.z, 0);
-  addRadioProp(-16, 0.9, -67, 0);
+  addRadioProp(-16, FERIA_Y + 0.9, -67, 0);
 
-  /* Graffitis, Feria, Cielo y Cerros */
+  /* Graffitis, Feria, Cielo y Lomas lejanas */
   buildGraffitis();
-  buildFeria();
+  buildFeria(FERIA_Y);
   buildSkyAndHills();
   _labelsTrack = false;
   skyU();
@@ -2562,18 +5178,16 @@ export function updateWorld(dt) {
 
   const perfOn = !!GameState.O.perf;
 
-  /* Luces dinámicas: solo visibles cuando aportan */
   const lintOn_ = !!(LIGHT.on && ownsFlashlight());
   const plVis = isOut && (plight.intensity > 0.02 || lintOn_);
   if (plight.visible !== plVis) plight.visible = plVis;
   {
     const dl = worldRefs.dealershipLights;
-    const dxD = P.x - DX, dzD = P.z - DZ;
+    const dxD = P.x - DEAL_X, dzD = P.z - DEAL_Z;
     const showDeal = isOut && !perfOn && (dxD * dxD + dzD * dzD < 68 * 68);
     for (let i = 0; i < dl.length; i++) if (dl[i].visible !== showDeal) dl[i].visible = showDeal;
   }
 
-  /* Carteles 3D: distancia + frustum cada 4 frames */
   if ((_worldFrame++ & 3) === 0 && isOut) {
     const lbs = worldRefs.labels;
     const ds = perfOn ? 0.55 : 1;
@@ -2589,7 +5203,7 @@ export function updateWorld(dt) {
     for (let i = 0; i < worldRefs.cls.length; i++) {
       const m = worldRefs.cls[i];
       m.position.x += dt * (1.5 + 9 * wind);
-      if (m.position.x > 300) m.position.x = -300;
+      if (m.position.x > 580) m.position.x = -300;
     }
     worldRefs.cloudMat.opacity = Math.min(1, (0.15 + 0.55 * k) * (1 + wc * 1.3));
     worldRefs.cloudMat.color.setScalar(1 - 0.5 * wc);
@@ -2619,7 +5233,6 @@ export function updateWorld(dt) {
     worldRefs.st.visible = stOp > 0.01;
   }
 
-  /* Linterna SpotLight */
   if (worldRefs.lintLight) {
     const lintOn = !!(LIGHT.on && ownsFlashlight());
     worldRefs.lintLight.visible = lintOn;
@@ -2633,15 +5246,17 @@ export function updateWorld(dt) {
     }
   }
 
-  /* Rotación suave de la estrella de la concesionaria Mercedes */
   if (isOut && !perfOn && worldRefs.dealershipStar) {
-    const dxS = P.x - DX, dzS = P.z - DZ;
+    const dxS = P.x - DEAL_X, dzS = P.z - DEAL_Z;
     if (dxS * dxS + dzS * dzS < 100 * 100) {
       worldRefs.dealershipStar.rotation.y += dt * 0.48;
     }
   }
+  if (isOut && worldRefs.lighthouseBeacon) {
+    const pulse = 1.0 + 0.32 * Math.sin(time.last * 0.0045) * (1 - k * 0.6);
+    worldRefs.lighthouseBeacon.scale.setScalar(1.35 * pulse);
+  }
 
-  /* Animación de la llave del superauto eléctrico dentro de la mansión */
   if (G.inside === 6 && worldRefs.mansion && worldRefs.mansion.keyMesh && worldRefs.mansion.keyMesh.visible) {
     const km = worldRefs.mansion.keyMesh;
     const t = time.last * 0.0025;
@@ -2649,7 +5264,6 @@ export function updateWorld(dt) {
     km.position.y = 2.15 + Math.sin(t * 1.4) * 0.12;
   }
 
-  /* Feria horarios */
   const on = fAct();
   if (on !== !!runtime.fOn) fSet(on);
   if (on && runtime.fNote !== time.dayN && time.T >= 8.02) {

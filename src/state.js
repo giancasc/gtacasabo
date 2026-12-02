@@ -95,7 +95,6 @@ export const ITEMS = {
 };
 
 export const KIOSK = ['alf', 'mate', 'gas', 'bot', 'bate', 'chal'];
-export const DEAL = ['kush', 'mari', 'coca', 'hero'];
 export const SUP = [
   'leche', 'pan', 'fideos', 'arroz', 'huevos', 'carne', 'manzana', 'banana', 'queso', 'agua',
   'pucho', 'deter', 'lavan', 'jabon', 'escoba', 'papel', 'espon', 'alf', 'gas', 'mate'
@@ -251,7 +250,6 @@ export const GameState = {
     wn: [],
     dw: [],
     ex: [],
-    dealSp: [],
     beds: [],
     radQueue: [],
     gates: []

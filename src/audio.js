@@ -37,6 +37,7 @@ const EPR = {
   moto:     { f0: 92,  f1: 250, c0: 700, c1: 3000, sub: 0.25, lf0: 16, lf1: 48, g: 0.9,  n: 5, vm: 34 },
   yukon:    { f0: 50,  f1: 96,  c0: 360, c1: 1400, sub: 0.7,  lf0: 8,  lf1: 23, g: 1.1,  n: 4, vm: 40 },
   truck:    { f0: 42,  f1: 78,  c0: 300, c1: 950,  sub: 0.8,  lf0: 7,  lf1: 17, g: 1.15, n: 3, vm: 18 },
+  bus:      { f0: 36,  f1: 68,  c0: 260, c1: 860,  sub: 0.9,  lf0: 6,  lf1: 15, g: 1.2,  n: 4, vm: 24 },
   electric: { electric: true, f0: 140, f1: 760, c0: 900, c1: 4200, sub: 0.35, lf0: 6, lf1: 24, g: 0.75, n: 1, vm: 54 }
 };
 const ENG = new Map();

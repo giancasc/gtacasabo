@@ -396,7 +396,8 @@ export function startJ(k) {
     }
     pay = 580; timeLimit = 165; name = '📦 Cartonero';
   } else {
-    const pz = Math.hypot(P.x + 24, P.z + 72) < Math.hypot(P.x + 120, P.z - 72) ? [-24, -72] : [-120, 72];
+    const fp = GameState.world.feriaPos || { x: 12, z: -70 };
+    const pz = Math.hypot(P.x - fp.x, P.z - fp.z) < Math.hypot(P.x + 120, P.z - 72) ? [fp.x, fp.z] : [-120, 72];
     pts = [[13, 13], [-13, 13], [-13, -13], [13, -13]].map(o => ({ x: pz[0] + o[0], z: pz[1] + o[1], t: 'Hacé la ronda' }));
     pay = 420; timeLimit = 110; name = '💂 Guardia de plaza';
   }

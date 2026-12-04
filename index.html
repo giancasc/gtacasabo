@@ -333,6 +333,7 @@ input[type=range]{width:100%;touch-action:pan-x;accent-color:var(--gta-green)}
   animation:phSlideUp .22s cubic-bezier(.2,.9,.3,1);
 }
 @keyframes phSlideUp{from{opacity:0;transform:translateY(28px) scale(.96)}to{opacity:1;transform:none}}
+@keyframes phPopCenter{from{opacity:0;transform:translate(-50%,-44%) scale(.95)}to{opacity:1;transform:translate(-50%,-50%)}}
 #ph *{touch-action:pan-y;box-sizing:border-box}
 .ph-notch{width:74px;height:14px;background:#05070a;border-radius:0 0 10px 10px;margin:0 auto;position:relative;z-index:2;flex:0 0 auto;display:flex;align-items:center;justify-content:center;gap:6px}
 .ph-notch::before{content:"";width:28px;height:3px;border-radius:2px;background:#222a36}
@@ -460,16 +461,187 @@ body.perf-mode *{box-shadow:none!important}
   #money{font-size:26px}
 }
 @media (max-height:520px){
-  #hud-bottom-left{left:10px;bottom:calc(env(safe-area-inset-bottom,0px) + 10px);width:160px}
-  #radar-wrap{width:160px}
-  #mm{width:152px;height:88px}
-  #money{font-size:24px}
+  #hud-bottom-left{left:10px;bottom:calc(env(safe-area-inset-bottom,0px) + 10px);width:152px}
+  #radar-wrap{width:152px}
+  #mm{width:144px;height:82px}
+  #money{font-size:22px}
   #pz,#bMute,#bW,#bP,#bWl,#bRd,#bFp,#bMap{padding:4px 8px;font-size:11.5px}
-  #ph{right:10px;bottom:calc(env(safe-area-inset-bottom,0px) + 10px);max-height:calc(100vh - 96px)}
-  #spd{bottom:calc(env(safe-area-inset-bottom,0px) + 170px)}
-  #js{width:106px;height:106px;bottom:calc(env(safe-area-inset-bottom,0px) + 14px)}
-  #bt{grid-template-columns:66px 66px;gap:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 14px)}
-  #bt b{height:66px;font-size:11px}
+  #ph{right:10px;bottom:calc(env(safe-area-inset-bottom,0px) + 10px);max-height:calc(100dvh - 20px)}
+  #spd{bottom:calc(env(safe-area-inset-bottom,0px) + 14px);right:156px}
+  #js{width:108px;height:108px;bottom:calc(env(safe-area-inset-bottom,0px) + 12px)}
+  #kn{width:44px;height:44px;margin:-22px}
+  #bt{grid-template-columns:62px 62px;gap:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 12px)}
+  #bt b{height:62px;font-size:10.5px}
+}
+
+/* ===== Interfaz móvil ordenada exclusivamente en HORIZONTAL (landscape) ===== */
+@media (orientation:landscape) and (max-height:560px),
+       (orientation:landscape) and (hover:none) and (pointer:coarse){
+  /* Arriba izquierda: Pausa + Audio */
+  #top-ctrl{
+    left:calc(env(safe-area-inset-left,0px) + 10px);
+    top:calc(env(safe-area-inset-top,0px) + 8px);
+    gap:5px;z-index:16;
+  }
+  #top-ctrl #pz,#top-ctrl #bMute{
+    min-width:34px;height:32px;padding:0 9px;font-size:13px;touch-action:manipulation;
+  }
+
+  /* Minimapa táctil reubicado arriba izquierda (debajo de Pausa/Audio) para liberar el joystick */
+  body.is-touch:not(.touch-hide) #hud-bottom-left{
+    top:calc(env(safe-area-inset-top,0px) + 46px);
+    bottom:auto;
+    left:calc(env(safe-area-inset-left,0px) + 10px);
+    width:136px;
+    gap:4px;
+    z-index:15;
+  }
+  body.is-touch:not(.touch-hide) #radar-wrap{width:136px}
+  body.is-touch:not(.touch-hide) #mm{width:128px;height:68px}
+
+  /* Notificaciones, SMS y diálogos centrados abajo entre joystick y botones */
+  body.is-touch:not(.touch-hide) #notif-stack{
+    position:fixed;
+    left:50%;
+    bottom:calc(env(safe-area-inset-bottom,0px) + 10px);
+    transform:translateX(-50%);
+    width:min(300px,calc(100vw - 290px));
+    max-height:46dvh;
+    overflow-y:auto;
+    z-index:28;
+  }
+  body.is-touch:not(.touch-hide) #nt button,
+  body.is-touch:not(.touch-hide) #dlg button{
+    min-height:32px;padding:6px 11px;touch-action:manipulation;
+  }
+
+  /* Arriba centro: trabajo / marcador / waypoint sin chocar con laterales */
+  #center-stack{
+    top:calc(env(safe-area-inset-top,0px) + 6px);
+    max-width:min(220px,calc(100vw - 320px));
+    gap:3px;
+  }
+  #job,#wpt{font-size:11px;padding:3px 8px}
+
+  /* Arriba derecha: dinero, reloj/zona, mochila en fila desplazable y barra de botones en 1 fila */
+  #hud-top-right{
+    right:calc(env(safe-area-inset-right,0px) + 10px);
+    top:calc(env(safe-area-inset-top,0px) + 6px);
+    max-width:calc(100vw - 170px);
+    gap:3px;
+    z-index:16;
+  }
+  #hud{gap:1px}
+  #money{font-size:22px;line-height:1}
+  #want{font-size:14px}
+  #clk,#zone{font-size:10.5px;line-height:1.15}
+  #inv{
+    flex-wrap:nowrap;
+    overflow-x:auto;
+    max-width:min(340px,calc(100vw - 180px));
+    gap:3px;
+    margin-top:2px;
+    padding-bottom:1px;
+    scrollbar-width:none;
+    touch-action:pan-x;
+  }
+  #inv::-webkit-scrollbar{display:none}
+  #inv *{touch-action:pan-x}
+  #slots{flex:0 0 auto;font-size:10.5px;padding:2px 5px}
+  #inv b{flex:0 0 auto;padding:3px 6px;font-size:11px;min-height:26px}
+  #right-btns{
+    flex-wrap:nowrap;
+    justify-content:flex-end;
+    gap:4px;
+    margin-top:2px;
+  }
+  #right-btns #bW,#right-btns #bP,#right-btns #bWl,#right-btns #bRd,#right-btns #bFp,#right-btns #bMap{
+    min-width:34px;height:32px;padding:0 8px;font-size:12px;touch-action:manipulation;
+  }
+
+  /* Abajo izquierda: Joystick */
+  #js{
+    left:calc(env(safe-area-inset-left,0px) + 14px);
+    bottom:calc(env(safe-area-inset-bottom,0px) + 12px);
+    width:108px;height:108px;z-index:12;
+  }
+  #kn{width:44px;height:44px;margin:-22px}
+
+  /* Abajo derecha: Botones de acción táctiles 2x2 y velocímetro a su izquierda */
+  #bt{
+    right:calc(env(safe-area-inset-right,0px) + 12px);
+    bottom:calc(env(safe-area-inset-bottom,0px) + 12px);
+    grid-template-columns:62px 62px;
+    gap:8px;
+    z-index:12;
+  }
+  #bt b{height:62px;font-size:10.5px;line-height:1.1;touch-action:manipulation}
+  #spd{
+    right:calc(env(safe-area-inset-right,0px) + 154px);
+    bottom:calc(env(safe-area-inset-bottom,0px) + 14px);
+    padding:4px 8px;
+  }
+  #gear,#spd strong{font-size:22px}
+
+  /* Celular del juego (#ph): centrado en horizontal, 100% visible y táctil */
+  body.is-touch:not(.touch-hide) #ph,
+  #ph{
+    left:50%;
+    top:50%;
+    right:auto;
+    bottom:auto;
+    transform:translate(-50%,-50%);
+    width:clamp(300px,calc(100vw - 328px),380px);
+    max-width:calc(100vw - 24px);
+    height:min(334px,calc(100dvh - 14px));
+    max-height:calc(100dvh - 14px);
+    border-radius:20px;
+    z-index:36;
+    animation:phPopCenter .2s cubic-bezier(.2,.9,.3,1);
+  }
+  .ph-notch{width:54px;height:8px}
+  .ph-status{padding:2px 12px 3px;font-size:10px}
+  .ph-screen{padding:6px 10px;gap:6px;-webkit-overflow-scrolling:touch}
+  .ph-hero{
+    display:flex;align-items:center;justify-content:space-between;gap:8px;
+    text-align:left;padding:6px 10px;border-radius:12px;
+  }
+  .ph-hero-time{font-size:20px}
+  .ph-hero-sub{font-size:10px;margin-top:1px}
+  .ph-hero-bal{margin-top:0;gap:5px;flex-wrap:wrap;justify-content:flex-end}
+  .ph-grid{grid-template-columns:repeat(4,1fr);gap:6px 4px;margin-top:0}
+  .ph-tile{padding:4px 2px;gap:3px;min-height:58px;touch-action:manipulation}
+  .ph-ico{width:40px;height:40px;border-radius:12px;font-size:19px}
+  .ph-tile-lbl{font-size:10px}
+  .ph-appbar{padding-bottom:4px}
+  .ph-appbar .ph-back{min-height:28px;padding:4px 10px;touch-action:manipulation}
+  .ph-list-btn{min-height:38px;padding:8px 10px;font-size:12px;touch-action:manipulation}
+  .ph-nav{padding:4px 10px 5px}
+  .ph-nav button{min-height:30px;padding:4px 0;font-size:14px;touch-action:manipulation}
+
+  /* MyMoney compacto y totalmente tocable en horizontal */
+  .mm-card{padding:7px 10px;border-radius:12px}
+  .mm-bal{font-size:20px;margin:2px 0}
+  .mm-sub{font-size:10.5px}
+  .mm-shield{margin-top:4px;padding:3px 6px;font-size:9.5px}
+  .mm-tab{padding:6px 4px;min-height:30px;touch-action:manipulation}
+  .mm-quick{grid-template-columns:repeat(6,1fr);gap:4px}
+  .mm-qbtn{padding:7px 2px;font-size:10.5px;min-height:34px;touch-action:manipulation}
+  .mm-custom input,.mm-custom button{min-height:34px}
+  .mm-custom button{touch-action:manipulation}
+
+  /* Pop-up ANR centrado y con botones cómodos */
+  .ph-anr-backdrop{padding:12px}
+  .ph-anr-box{max-width:280px;padding:14px 12px 10px;gap:8px}
+  .ph-anr-btn{min-height:38px;touch-action:manipulation}
+
+  /* Menús y tienda en horizontal compacto */
+  #tt{font-size:clamp(32px,9dvh,56px)}
+  #mb{margin-top:10px;max-height:66dvh;width:min(82vw,360px)}
+  #mb button{padding:9px 12px;font-size:13.5px}
+  #sb{top:calc(env(safe-area-inset-top,0px) + 10px);max-width:68vw;padding:7px 12px;font-size:13px}
+  #sg-wrap{bottom:calc(env(safe-area-inset-bottom,0px) + 6px)}
+  #sg div{flex:0 0 110px;padding:6px}
 }
 </style></head><body>
 <canvas id="c"></canvas>

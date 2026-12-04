@@ -835,9 +835,15 @@ export function applyBentleyModel(url, targetLength = 4.85) {
       if (!sm) return M(0x0a281d);
       if (matMap.has(sm)) return matMap.get(sm);
       const nm = sm.name || '';
-      const isGlass = nm === 'Mat_Bentley_Glass' || !!sm.transparent || (sm.opacity != null && sm.opacity < 0.95);
+      const isGlass = nm === 'Mat_Bentley_Glass' || nm === 'Mat_Bentley_TailGlass' || !!sm.transparent || (sm.opacity != null && sm.opacity < 0.95);
       let m;
-      if (isGlass) {
+      if (nm === 'Mat_Bentley_TailGlass') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x3a0508, specular: 0xffd0d4, shininess: 140,
+          transparent: true, opacity: 0.26, depthWrite: false, side: THREE.DoubleSide
+        });
+        m.userData = { nc: true };
+      } else if (isGlass) {
         m = new THREE.MeshPhongMaterial({
           color: 0x0b161c, specular: 0x9ec4d8, shininess: 115,
           transparent: true, opacity: 0.44, depthWrite: false, side: THREE.DoubleSide
@@ -850,7 +856,17 @@ export function applyBentleyModel(url, targetLength = 4.85) {
       } else if (nm === 'Mat_Bentley_HeadLED') {
         m = hl;
       } else if (nm === 'Mat_Bentley_TailLED') {
-        m = tailMat;
+        m = new THREE.MeshPhongMaterial({
+          color: 0xd90814, emissive: 0xc8040e, emissiveIntensity: 1.35,
+          specular: 0xff8088, shininess: 110, side: THREE.DoubleSide
+        });
+      } else if (nm === 'Mat_Bentley_TailDark') {
+        m = new THREE.MeshPhongMaterial({ color: 0x120305, specular: 0x552228, shininess: 95, side: THREE.DoubleSide });
+      } else if (nm === 'Mat_Bentley_RevLED') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xf4f7fc, emissive: 0xdbe6f6, emissiveIntensity: 0.65,
+          specular: 0xffffff, shininess: 120
+        });
       } else if (nm === 'Mat_Bentley_Leather') {
         m = new THREE.MeshPhongMaterial({ color: 0x8b4f26, specular: 0x3b2414, shininess: 28, side: THREE.DoubleSide });
       } else if (nm === 'Mat_Bentley_Wood') {

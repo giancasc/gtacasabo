@@ -309,7 +309,7 @@ body #dlg button:active, body #nt button:active, body #pdlg button:active{backgr
 body #ph, body #ph *:not(canvas):not(script):not(style){font-family:'Segoe UI',system-ui,-apple-system,sans-serif!important}
 body #ph{
   color:var(--g5-white)!important;
-  border:3px solid #0b0e14!important; border-radius:28px!important;
+  border:3px solid #0b0e14!important;
   box-shadow:0 0 0 2px rgba(255,255,255,.2),0 16px 44px rgba(0,0,0,.84)!important;
 }
 
@@ -898,8 +898,10 @@ function phDraw() {
   if (phv === 'home') {
     body.push(
       '<div class="ph-hero">' +
-        '<div class="ph-hero-time">' + clk + '</div>' +
-        '<div class="ph-hero-sub">' + dayStr + ' · ' + _lastZoneName + '</div>' +
+        '<div class="ph-hero-meta">' +
+          '<div class="ph-hero-time">' + clk + '</div>' +
+          '<div class="ph-hero-sub">' + dayStr + ' · ' + _lastZoneName + '</div>' +
+        '</div>' +
         '<div class="ph-hero-bal">' +
           '<span class="cash">💵 ' + fmtMoney(cashBal) + '</span>' +
           '<span class="bank">🏦 ' + fmtMoney(bankBal) + '</span>' +
@@ -2570,6 +2572,9 @@ export function initUI() {
     if (a === 's') { playClick(); D.nt.style.display = 'none'; phToggle(1); phv = 'm'; unr = 0; phDraw(); }
   };
   D.ph.onpointerdown = e => {
+    e.stopPropagation();
+  };
+  D.ph.onclick = e => {
     if (G.paused || G.busy || runtime.mOpen) return;
     if (e.target && e.target.tagName === 'INPUT') {
       e.stopPropagation();
@@ -2682,11 +2687,23 @@ export function initUI() {
   /* Resize de mapa HD, minimapa HiDPI y flechas de tienda */
   onResize(() => {
     syncMinimapDPR();
+    drawMM();
     if (runtime.mOpen) {
       sizeHDMapCanvas();
       drawMap();
     }
     if (SH.open) updateShopScrollNav();
+  });
+  addEventListener('orientationchange', () => {
+    setTimeout(() => {
+      syncMinimapDPR();
+      drawMM();
+      if (runtime.mOpen) {
+        sizeHDMapCanvas();
+        drawMap();
+      }
+      if (SH.open) updateShopScrollNav();
+    }, 120);
   });
   onGraphicsApply(() => {
     syncMinimapDPR();

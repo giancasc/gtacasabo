@@ -65,393 +65,6 @@ const faceAtlas = (() => {
   return { mat, frames };
 })();
 
-/* ---------- Atlas facial monocromático GigaChad 256x256 (cejas gruesas, barba pintada al ras, sonrisa con dientes) ---------- */
-const gigaFaceAtlas = (() => {
-  const FW = 256, PI = Math.PI;
-  const fc = document.createElement('canvas');
-  fc.width = FW * 6;
-  fc.height = FW;
-  const g = fc.getContext('2d');
-  const K = '#101013';
-  const SH = 'rgba(16,16,20,0.78)';
-  g.lineCap = 'round';
-  g.lineJoin = 'round';
-
-  for (let e = 0; e < 6; e++) {
-    g.save();
-    g.translate(e * FW, 0);
-
-    /* 1. Sombras de cuencas oculares, pómulos y líneas de expresión */
-    for (const s of [-1, 1]) {
-      const ex = 128 + s * 40, ey = 80;
-      const grad = g.createRadialGradient(ex, ey, 6, ex, ey, 40);
-      grad.addColorStop(0, SH);
-      grad.addColorStop(1, 'rgba(16,16,20,0)');
-      g.fillStyle = grad;
-      g.beginPath();
-      g.arc(ex, ey, 40, 0, 7);
-      g.fill();
-
-      /* Ojos intensos / entrecejo */
-      g.strokeStyle = K;
-      g.lineWidth = 8;
-      if (e === 4) {
-        g.beginPath();
-        g.moveTo(ex - 14, ey - 14); g.lineTo(ex + 14, ey + 14);
-        g.moveTo(ex + 14, ey - 14); g.lineTo(ex - 14, ey + 14);
-        g.stroke();
-      } else {
-        g.fillStyle = '#d8dade';
-        g.beginPath();
-        g.ellipse(ex, ey + 2, 17, e === 2 ? 16 : 8.5, 0, 0, 7);
-        g.fill();
-        g.strokeStyle = '#141418';
-        g.lineWidth = 3.5;
-        g.stroke();
-
-        g.fillStyle = '#0d0d10';
-        g.beginPath();
-        g.arc(ex + (e === 5 ? s * 4 : 0), ey + 2, e === 2 ? 6.5 : 7.5, 0, 7);
-        g.fill();
-        g.fillStyle = '#f5f7fa';
-        g.beginPath();
-        g.arc(ex - 2.5, ey - 0.5, 2.4, 0, 7);
-        g.fill();
-      }
-
-      /* Cejas gruesas GigaChad */
-      g.strokeStyle = '#111115';
-      g.lineWidth = 14;
-      g.beginPath();
-      const by = e === 5 ? (s < 0 ? 52 : 66) : e === 2 ? 50 : 60;
-      if (e === 3) {
-        g.moveTo(ex + s * 26, by - 12);
-        g.lineTo(ex - s * 24, by + 10);
-      } else if (e === 2) {
-        g.moveTo(ex - 24, by + 2);
-        g.quadraticCurveTo(ex, by - 14, ex + 24, by + 2);
-      } else {
-        g.moveTo(ex - 25, by + 3);
-        g.quadraticCurveTo(ex, by - 4, ex + 25, by - (s > 0 ? 3 : -3));
-      }
-      g.stroke();
-
-      /* Hundimiento de mejilla + surco nasogeniano marcado */
-      g.strokeStyle = 'rgba(18,18,22,0.58)';
-      g.lineWidth = 6;
-      g.beginPath();
-      g.moveTo(128 + s * 22, 128);
-      g.quadraticCurveTo(128 + s * 46, 146, 128 + s * 50, 182);
-      g.stroke();
-    }
-
-    /* Sombra del entrecejo */
-    g.strokeStyle = 'rgba(16,16,20,0.65)';
-    g.lineWidth = 5;
-    g.beginPath();
-    g.moveTo(122, 54); g.lineTo(122, 68);
-    g.moveTo(134, 54); g.lineTo(134, 68);
-    g.stroke();
-
-    /* 3. Barba pintada al ras siguiendo la forma de la foto de referencia */
-    const drawBeardPath = () => {
-      g.beginPath();
-      g.moveTo(0, 108);
-      g.quadraticCurveTo(28, 134, 56, 152);
-      g.quadraticCurveTo(72, 162, 82, 146);
-      g.quadraticCurveTo(106, 136, 128, 138);
-      g.quadraticCurveTo(150, 136, 174, 146);
-      g.quadraticCurveTo(184, 162, 200, 152);
-      g.quadraticCurveTo(228, 134, FW, 108);
-      g.lineTo(FW, FW);
-      g.lineTo(0, FW);
-      g.closePath();
-    };
-
-    /* Halo suave de barba incipiente (transición realista en mejillas) */
-    drawBeardPath();
-    g.lineWidth = 10;
-    g.strokeStyle = 'rgba(24,24,29,0.42)';
-    g.stroke();
-
-    /* Relleno de barba con degradado oscuro hacia la mandíbula */
-    const bGrad = g.createLinearGradient(0, 138, 0, FW);
-    bGrad.addColorStop(0, 'rgba(28,28,33,0.90)');
-    bGrad.addColorStop(0.45, 'rgba(20,20,24,0.96)');
-    bGrad.addColorStop(1, 'rgba(15,15,18,0.99)');
-    g.fillStyle = bGrad;
-    drawBeardPath();
-    g.fill();
-
-    /* Sutil zona de piel bajo el labio inferior (como en la foto, la pera tiene barba pero los costados de la boca muestran textura) */
-    for (const s of [-1, 1]) {
-      const chG = g.createRadialGradient(128 + s * 44, 174, 2, 128 + s * 44, 174, 20);
-      chG.addColorStop(0, 'rgba(78,80,86,0.34)');
-      chG.addColorStop(1, 'rgba(78,80,86,0)');
-      g.fillStyle = chG;
-      g.beginPath();
-      g.arc(128 + s * 44, 174, 20, 0, 7);
-      g.fill();
-    }
-
-    /* Bigote definido sobre el labio superior */
-    g.fillStyle = 'rgba(14,14,18,0.95)';
-    g.beginPath();
-    g.moveTo(76, 162);
-    g.quadraticCurveTo(104, 140, 128, 145);
-    g.quadraticCurveTo(152, 140, 180, 162);
-    g.quadraticCurveTo(152, 155, 128, 156);
-    g.quadraticCurveTo(104, 155, 76, 162);
-    g.closePath();
-    g.fill();
-
-    /* 4. Sonrisa muy marcada con dientes definidos */
-    if (e === 4) {
-      g.fillStyle = '#111115';
-      g.strokeStyle = K;
-      g.lineWidth = 4;
-      g.beginPath();
-      g.ellipse(128, 176, 18, 12, 0, 0, 7);
-      g.fill();
-      g.stroke();
-    } else if (e === 2) {
-      g.fillStyle = '#111115';
-      g.beginPath();
-      g.ellipse(128, 178, 22, 14, 0, 0, 7);
-      g.fill();
-      g.fillStyle = '#eaecf0';
-      g.fillRect(110, 166, 36, 8);
-    } else if (e === 3) {
-      /* Apretando los dientes en combate */
-      g.save();
-      g.beginPath();
-      g.roundRect ? g.roundRect(92, 162, 72, 22, 9) : g.rect(92, 162, 72, 22);
-      g.clip();
-      g.fillStyle = '#e8eaef';
-      g.fillRect(92, 162, 72, 22);
-      g.strokeStyle = '#3c3e45';
-      g.lineWidth = 2.5;
-      g.beginPath();
-      g.moveTo(92, 173); g.lineTo(164, 173);
-      for (let tx = 102; tx <= 154; tx += 10.4) {
-        g.moveTo(tx, 162); g.lineTo(tx, 184);
-      }
-      g.stroke();
-      g.restore();
-      g.strokeStyle = K;
-      g.lineWidth = 4;
-      g.strokeRect(92, 162, 72, 22);
-    } else {
-      /* Sonrisa GigaChad amplia mostrando los dientes */
-      const wSmile = e === 1 ? 46 : 41;
-      const dSmile = e === 1 ? 26 : 21;
-      const drawMouth = () => {
-        g.beginPath();
-        g.moveTo(128 - wSmile, 164);
-        g.quadraticCurveTo(128, 159, 128 + wSmile, 164);
-        g.quadraticCurveTo(128 + wSmile * 0.72, 164 + dSmile * 1.12, 128, 164 + dSmile * 1.15);
-        g.quadraticCurveTo(128 - wSmile * 0.72, 164 + dSmile * 1.12, 128 - wSmile, 164);
-        g.closePath();
-      };
-
-      /* Interior oscuro de la boca + dientes blancos con separación individual */
-      g.save();
-      drawMouth();
-      g.clip();
-      g.fillStyle = '#121216';
-      g.fillRect(80, 154, 96, 44);
-
-      /* Hilera superior de dientes */
-      g.fillStyle = '#f2f4f8';
-      g.beginPath();
-      g.moveTo(128 - wSmile + 3, 162);
-      g.lineTo(128 + wSmile - 3, 162);
-      g.lineTo(128 + wSmile - 6, 175);
-      g.quadraticCurveTo(128, 178, 128 - wSmile + 6, 175);
-      g.closePath();
-      g.fill();
-
-      /* Hilera inferior sutil de dientes */
-      g.fillStyle = '#cfd2d9';
-      g.beginPath();
-      g.moveTo(128 - wSmile + 12, 179);
-      g.quadraticCurveTo(128, 181, 128 + wSmile - 12, 179);
-      g.lineTo(128 + wSmile - 14, 188);
-      g.lineTo(128 - wSmile + 14, 188);
-      g.closePath();
-      g.fill();
-
-      /* Divisiones finas entre dientes */
-      g.strokeStyle = 'rgba(70,74,82,0.72)';
-      g.lineWidth = 1.6;
-      g.beginPath();
-      const teethX = [-27, -18, -9, 0, 9, 18, 27];
-      for (let ti = 0; ti < teethX.length; ti++) {
-        const tx = 128 + teethX[ti];
-        g.moveTo(tx, 162);
-        g.lineTo(tx, 176);
-      }
-      g.stroke();
-      g.restore();
-
-      /* Contorno marcado de labios y comisuras */
-      drawMouth();
-      g.strokeStyle = K;
-      g.lineWidth = 4.2;
-      g.stroke();
-
-      /* Labio inferior iluminado */
-      g.strokeStyle = '#6c6f77';
-      g.lineWidth = 4.5;
-      g.beginPath();
-      g.moveTo(106, 169 + dSmile);
-      g.quadraticCurveTo(128, 173 + dSmile, 150, 169 + dSmile);
-      g.stroke();
-    }
-
-    /* Highlight sutil de barbilla esculpida sobre la barba */
-    g.fillStyle = 'rgba(56,58,64,0.45)';
-    g.beginPath();
-    g.ellipse(128, 224, 24, 10, 0, 0, 7);
-    g.fill();
-
-    g.restore();
-  }
-
-  const tex = markShared(new THREE.CanvasTexture(fc));
-  tex.encoding = THREE.sRGBEncoding;
-  const mat = markShared(new THREE.MeshLambertMaterial({
-    map: tex,
-    transparent: true,
-    alphaTest: 0.04,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1
-  }));
-  return { mat };
-})();
-
-/* ---------- Textura de Pelo GigaChad 512x256 (peinado hacia atrás pintado al ras, sienes, patillas y nuca fade) ---------- */
-const gigaHairAtlas = (() => {
-  const W = 512, H = 256;
-  const hc = document.createElement('canvas');
-  hc.width = W;
-  hc.height = H;
-  const g = hc.getContext('2d');
-  g.lineCap = 'round';
-  g.lineJoin = 'round';
-
-  /* Base de pelo oscuro monocromático con degradado de fade hacia abajo */
-  const baseGrad = g.createLinearGradient(0, 0, 0, H);
-  baseGrad.addColorStop(0.0, '#1d1e24');
-  baseGrad.addColorStop(0.45, '#15151a');
-  baseGrad.addColorStop(0.78, '#19191f');
-  baseGrad.addColorStop(1.0, '#23242a');
-  g.fillStyle = baseGrad;
-  g.fillRect(0, 0, W, H);
-
-  /* Sombras laterales de volumen y brillo superior peinado hacia atrás */
-  const topSheen = g.createRadialGradient(W * 0.5, H * 0.28, 18, W * 0.5, H * 0.28, 145);
-  topSheen.addColorStop(0, 'rgba(72,75,84,0.45)');
-  topSheen.addColorStop(0.6, 'rgba(42,44,50,0.20)');
-  topSheen.addColorStop(1, 'rgba(18,18,22,0)');
-  g.fillStyle = topSheen;
-  g.fillRect(0, 0, W, H);
-
-  /* Hebras peinadas hacia atrás en frente/coronilla y degradado atrás (envuelto sin costura en x=0/W) */
-  for (let i = 0; i < 160; i++) {
-    const x0 = ((i * 73) % W);
-    const y0 = 12 + ((i * 37) % 140);
-    const isLight = (i % 3) === 0;
-    g.strokeStyle = isLight
-      ? 'rgba(84,88,98,0.34)'
-      : 'rgba(10,10,13,0.58)';
-    g.lineWidth = isLight ? 2.0 : 3.2;
-
-    const drawStroke = ox => {
-      g.beginPath();
-      if (ox > 155 && ox < 357) {
-        /* Frente y coronilla: peinado hacia arriba y atrás */
-        const lean = (ox - 256) * 0.14;
-        g.moveTo(ox, y0 + 24);
-        g.quadraticCurveTo(ox + lean * 0.4, y0, ox + lean, Math.max(2, y0 - 44));
-      } else {
-        /* Costados y nuca: peinado hacia atrás y abajo */
-        const dir = ox <= 155 ? -1 : 1;
-        g.moveTo(ox, y0);
-        g.quadraticCurveTo(ox + dir * 16, y0 + 18, ox + dir * 32, Math.min(H - 6, y0 + 42));
-      }
-      g.stroke();
-    };
-    drawStroke(x0);
-    if (x0 < 45) drawStroke(x0 + W);
-    if (x0 > W - 45) drawStroke(x0 - W);
-  }
-
-  /* Recorte limpio (destination-out) para frente, rostro, orejas y nuca fade como la foto de referencia */
-  g.save();
-  g.globalCompositeOperation = 'destination-out';
-
-  /* A) Abertura frontal de rostro + línea de pelo peinado hacia atrás + sienes y patillas */
-  const drawFaceCutout = () => {
-    g.beginPath();
-    g.moveTo(182, H);                    // borde interno patilla izq
-    g.lineTo(186, 206);                  // sube delante de oreja
-    g.quadraticCurveTo(192, 168, 198, 146); // sien izq
-    g.quadraticCurveTo(205, 118, 224, 116); // entrada sutil izq
-    g.quadraticCurveTo(244, 116, 256, 124); // centro frente (nacimiento suave)
-    g.quadraticCurveTo(268, 116, 288, 116); // entrada sutil der
-    g.quadraticCurveTo(307, 118, 314, 146); // sien der
-    g.quadraticCurveTo(320, 168, 326, 206); // baja delante de oreja
-    g.lineTo(330, H);                    // borde interno patilla der
-    g.closePath();
-  };
-  drawFaceCutout();
-  g.fillStyle = '#000';
-  g.fill();
-  g.lineWidth = 8;
-  g.strokeStyle = 'rgba(0,0,0,0.45)';
-  g.stroke();
-
-  /* B) Contorno inferior detrás de orejas y nuca (fade limpio arriba del cuello) */
-  const drawNapeCutout = () => {
-    g.beginPath();
-    g.moveTo(-10, 196);
-    g.quadraticCurveTo(64, 196, 112, 184);  // nuca -> detrás oreja izq
-    g.quadraticCurveTo(140, 174, 162, 208); // arco sobre oreja izq -> patilla izq
-    g.lineTo(166, H + 4);
-    g.lineTo(-10, H + 4);
-    g.closePath();
-
-    g.moveTo(W + 10, 196);
-    g.quadraticCurveTo(W - 64, 196, W - 112, 184); // nuca -> detrás oreja der
-    g.quadraticCurveTo(W - 140, 174, W - 162, 208); // arco sobre oreja der -> patilla der
-    g.lineTo(W - 166, H + 4);
-    g.lineTo(W + 10, H + 4);
-    g.closePath();
-  };
-  drawNapeCutout();
-  g.fillStyle = '#000';
-  g.fill();
-  g.lineWidth = 10;
-  g.strokeStyle = 'rgba(0,0,0,0.5)';
-  g.stroke();
-  g.restore();
-
-  const tex = markShared(new THREE.CanvasTexture(hc));
-  tex.encoding = THREE.sRGBEncoding;
-  tex.wrapS = THREE.RepeatWrapping;
-  const mat = markShared(new THREE.MeshLambertMaterial({
-    map: tex,
-    transparent: true,
-    alphaTest: 0.04,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2
-  }));
-  return { mat };
-})();
-
 const EM = ['', '😄', '😨', '😠', '😵', '🤪'];
 const emojiTexCache = {};
 function etex(e) {
@@ -470,7 +83,15 @@ function etex(e) {
 }
 
 export function setF(g, e) {
-  if (g && g.fm && g.fe !== e) {
+  if (!g) return;
+  if (g.rig && g.rig.skin === 'gigachad') {
+    if (g.fe !== e) {
+      g.fe = e;
+      applyGigaChadExpression(g, e);
+    }
+    return;
+  }
+  if (g.fm && g.fe !== e) {
     g.fe = e;
     const frames = g.faceFrames || faceAtlas.frames;
     g.fm.geometry = frames[e] || frames[0];
@@ -691,247 +312,534 @@ const BODY_GEOS = {
   jacket: buildBodyGeometry('jacket')
 };
 
-/* ---------- Geometría GigaChad Hiper-Musculosa en Escala de Grises + Jeans Oscuros ---------- */
-const _gigaCol = new THREE.Color();
-function buildGigaChadBodyGeometry() {
-  const pos = [];
-  const col = [];
-  const sIdx = [];
-  const sWgt = [];
-  const triGroups = [[], []]; // 0: piel muscular gris, 1: jeans/cinturón/botas oscuras
+/* ---------- Modelo 3D GigaChad desde Blender (assets/models/gigachad.glb, 17 huesos + shape keys) ---------- */
+const GIGACHAD_GLB_URL = 'assets/models/gigachad.glb';
+const GIGACHAD_SCALE_MULT = 1.08;
+const _gigaGlb = {
+  loading: false,
+  loaded: false,
+  failed: false,
+  parts: null,
+  waiters: []
+};
 
-  function pushVert(x, y, z, shadeHex, i0, w0, i1, w1, i2 = 0, w2 = 0) {
-    const sum = w0 + w1 + w2 || 1;
-    const idx = pos.length / 3;
-    pos.push(x, y, z);
-    _gigaCol.setHex(shadeHex);
-    col.push(_gigaCol.r, _gigaCol.g, _gigaCol.b);
-    sIdx.push(i0, i1, i2, 0);
-    sWgt.push(w0 / sum, w1 / sum, w2 / sum, 0);
-    return idx;
+function convertGigaGlbMaterial(sm, hasMorphs, hasMorphNormals, cache) {
+  const key = (sm ? sm.uuid : 'null') + '|' + (hasMorphs ? 1 : 0) + '|' + (hasMorphNormals ? 1 : 0);
+  if (cache.has(key)) return cache.get(key);
+
+  const nm = (sm && sm.name) ? sm.name : '';
+  const map = sm && sm.map ? sm.map : null;
+  const normalMap = sm && sm.normalMap ? sm.normalMap : null;
+  if (map) {
+    map.encoding = THREE.sRGBEncoding;
+    markShared(map);
   }
+  if (normalMap) markShared(normalMap);
 
-  function addTri(matIdx, a, b, c) {
-    triGroups[matIdx].push(a, b, c);
-  }
-
-  function addQuad(matIdx, a, b, c, d) {
-    triGroups[matIdx].push(a, b, c, a, c, d);
-  }
-
-  function shadeLerp(hexA, hexB, t) {
-    const ar = (hexA >> 16) & 255, ag = (hexA >> 8) & 255, ab = hexA & 255;
-    const br = (hexB >> 16) & 255, bg = (hexB >> 8) & 255, bb = hexB & 255;
-    const r = Math.round(ar + (br - ar) * t);
-    const g = Math.round(ag + (bg - ag) * t);
-    const b = Math.round(ab + (bb - ab) * t);
-    return (r << 16) | (g << 8) | b;
-  }
-
-  function buildLoft(rings, segs, capBottomMat, capTopMat) {
-    const ringVerts = [];
-    for (let r = 0; r < rings.length; r++) {
-      const rg = rings[r];
-      const cx = rg.cx || 0;
-      const cy = rg.cy;
-      const cz = rg.cz || 0;
-      const vs = [];
-      for (let k = 0; k < segs; k++) {
-        const th = (k / segs) * Math.PI * 2 + (rg.phase || 0);
-        const cs = Math.cos(th);
-        const sn = Math.sin(th);
-        let px = cx + cs * rg.rx;
-        let pz = cz + sn * rg.rz;
-        let vCol = rg.col;
-
-        if (rg.sculpt) {
-          const out = rg.sculpt(cs, sn, px, pz);
-          if (out.dx) px += out.dx;
-          if (out.dz) pz += out.dz;
-          if (out.col != null) vCol = out.col;
-        }
-        vs.push(pushVert(px, cy, pz, vCol, rg.i0, rg.w0, rg.i1 || 0, rg.w1 || 0, rg.i2 || 0, rg.w2 || 0));
-      }
-      ringVerts.push(vs);
-    }
-    for (let r = 0; r < rings.length - 1; r++) {
-      const mat = rings[r + 1].mat != null ? rings[r + 1].mat : rings[r].mat;
-      const A = ringVerts[r], B = ringVerts[r + 1];
-      for (let k = 0; k < segs; k++) {
-        const k1 = (k + 1) % segs;
-        addQuad(mat, A[k], B[k], B[k1], A[k1]);
-      }
-    }
-    if (capBottomMat != null) {
-      const r0 = rings[0], v0 = ringVerts[0];
-      const center = pushVert(r0.cx || 0, r0.cy, r0.cz || 0, r0.col, r0.i0, r0.w0, r0.i1 || 0, r0.w1 || 0, r0.i2 || 0, r0.w2 || 0);
-      for (let k = 0; k < segs; k++) addTri(capBottomMat, center, v0[k], v0[(k + 1) % segs]);
-    }
-    if (capTopMat != null) {
-      const rL = rings[rings.length - 1], vL = ringVerts[ringVerts.length - 1];
-      const center = pushVert(rL.cx || 0, rL.cy, rL.cz || 0, rL.col, rL.i0, rL.w0, rL.i1 || 0, rL.w1 || 0, rL.i2 || 0, rL.w2 || 0);
-      for (let k = 0; k < segs; k++) addTri(capTopMat, center, vL[(k + 1) % segs], vL[k]);
-    }
-  }
-
-  /* 1. Torso en V hiper-musculoso (12 lados) con sombreado claroscuro en pecho, 6-pack y dorsales */
-  const sculptAb = (depth, baseLight, darkGroove) => (cs, sn) => {
-    const absCs = Math.abs(cs);
-    if (sn > 0.25) {
-      /* Frente: dos columnas abdominales con surco línea alba al centro */
-      const centerGroove = Math.exp(-Math.pow(absCs * 3.8, 2));
-      const sideEdge = Math.max(0, 1 - Math.abs(absCs - 0.36) * 2.5);
-      const dz = (sideEdge * 0.026 - centerGroove * 0.018) * depth;
-      const t = cl(centerGroove * 0.92, 0, 1);
-      return { dz, col: shadeLerp(baseLight, darkGroove, t) };
-    }
-    if (sn < -0.25) {
-      /* Espalda: surco espinal central y lumbares */
-      const spineGroove = Math.exp(-Math.pow(absCs * 4.2, 2));
-      const latBump = Math.max(0, 1 - Math.abs(absCs - 0.48) * 2.2);
-      const dz = -(latBump * 0.022 - spineGroove * 0.020) * depth;
-      return { dz, col: shadeLerp(baseLight, darkGroove, cl(spineGroove * 0.85, 0, 1)) };
-    }
-    /* Laterales / oblicuos sombreados */
-    return { col: shadeLerp(baseLight, darkGroove, 0.52) };
+  const opts = {
+    map,
+    normalMap,
+    color: map ? 0xffffff : (sm && sm.color ? sm.color.getHex() : 0x80848c),
+    specular: 0x585e68,
+    shininess: 32,
+    skinning: true,
+    morphTargets: !!hasMorphs,
+    morphNormals: !!hasMorphNormals,
+    side: sm && sm.side != null ? sm.side : THREE.FrontSide
   };
 
-  const sculptPec = (baseLight, darkGroove) => (cs, sn) => {
-    const absCs = Math.abs(cs);
-    if (sn > 0.18) {
-      /* Pectorales dobles grandes con hendidura esternal oscura en el medio */
-      const sternum = Math.exp(-Math.pow(absCs * 4.4, 2));
-      const pecPeak = Math.max(0, 1 - Math.abs(absCs - 0.44) * 2.1);
-      const dz = pecPeak * 0.058 - sternum * 0.026;
-      return { dz, col: shadeLerp(baseLight, darkGroove, cl(sternum * 0.96, 0, 1)) };
-    }
-    if (sn < -0.18) {
-      /* Dorsales anchos y surco espinal profundo (visible en 3ª persona) */
-      const spineGroove = Math.exp(-Math.pow(absCs * 4.5, 2));
-      const latPeak = Math.max(0, 1 - Math.abs(absCs - 0.52) * 2.0);
-      const dz = -(latPeak * 0.045 - spineGroove * 0.028);
-      return { dz, col: shadeLerp(baseLight, darkGroove, cl(spineGroove * 0.92, 0, 1)) };
-    }
-    return { col: shadeLerp(baseLight, darkGroove, 0.45) };
-  };
-
-  buildLoft([
-    { cy: 0.78, rx: 0.215, rz: 0.148, col: 0x222429, mat: 1, i0: 0, w0: 1 },                        // base pelvis jeans
-    { cy: 0.89, rx: 0.238, rz: 0.158, col: 0x2c2f36, mat: 1, i0: 0, w0: 0.9, i1: 1, w1: 0.1 },     // caderas jeans
-    { cy: 0.94, rx: 0.232, rz: 0.152, col: 0x16171b, mat: 1, i0: 0, w0: 0.7, i1: 1, w1: 0.3 },     // cinturón oscuro
-    { cy: 0.965, rx: 0.218, rz: 0.142, col: 0x28282d, mat: 0, i0: 0, w0: 0.45, i1: 1, w1: 0.55 },  // transición cintura baja
-    { cy: 1.02, rx: 0.222, rz: 0.145, col: 0x8e9096, mat: 0, i0: 1, w0: 0.75, i1: 0, w1: 0.25, sculpt: sculptAb(1.0, 0x9fa2a8, 0x242429) },  // abs bajo
-    { cy: 1.09, rx: 0.236, rz: 0.150, col: 0x52545a, mat: 0, i0: 1, w0: 0.85, i1: 2, w1: 0.15, sculpt: sculptAb(0.35, 0x62646b, 0x1e1e23) }, // surco horizontal abs
-    { cy: 1.15, rx: 0.255, rz: 0.160, col: 0x9fa2a8, mat: 0, i0: 1, w0: 0.65, i1: 2, w1: 0.35, sculpt: sculptAb(1.15, 0xa8abb2, 0x232328) }, // abs medio
-    { cy: 1.21, rx: 0.268, rz: 0.164, col: 0x45474d, mat: 0, i0: 2, w0: 0.55, i1: 1, w1: 0.45, sculpt: sculptAb(0.25, 0x56585f, 0x1a1a1f) }, // corte bajo pectorales
-    { cy: 1.33, rx: 0.325, rz: 0.188, col: 0xb6b8be, mat: 0, i0: 2, w0: 0.85, i1: 1, w1: 0.15, sculpt: sculptPec(0xb8babf, 0x202025) },       // pectorales / dorsales
-    { cy: 1.44, rx: 0.348, rz: 0.185, col: 0xb4b6bc, mat: 0, i0: 2, w0: 0.95, i1: 3, w1: 0.05, sculpt: sculptPec(0xb4b6bc, 0x26262c) },       // pecho alto / espalda V
-    { cy: 1.52, rx: 0.275, rz: 0.155, col: 0x86888e, mat: 0, i0: 2, w0: 0.65, i1: 3, w1: 0.35, sculpt: (cs, sn) => ({ col: sn < 0 ? 0x6c6e74 : 0x909298 }) }, // trapecios masivos
-    { cy: 1.58, rx: 0.116, rz: 0.110, col: 0x76787e, mat: 0, i0: 3, w0: 0.78, i1: 2, w1: 0.22 },   // cuello musculoso base
-    { cy: 1.67, rx: 0.106, rz: 0.104, col: 0x888a90, mat: 0, i0: 4, w0: 0.70, i1: 3, w1: 0.30 }    // cuello alto
-  ], 12, 1, 0);
-
-  /* 2. Brazos descubiertos hiper-musculosos (8 lados, triple anillo en codo) */
-  for (let side = 0; side < 2; side++) {
-    const sx = side === 0 ? -0.325 : 0.325;
-    const bUp = side === 0 ? 5 : 8;
-    const bLow = side === 0 ? 6 : 9;
-    const bHand = side === 0 ? 7 : 10;
-    const ph = Math.PI / 8;
-    const armCol = (cs, sn) => {
-      const outer = (side === 0 ? cs < -0.2 : cs > 0.2);
-      const base = outer ? 0xb0b2b8 : 0x787a80;
-      const shade = sn < -0.35 ? 0x484a50 : sn > 0.35 ? base : shadeLerp(base, 0x2b2b30, 0.45);
-      return { col: shade };
-    };
-    buildLoft([
-      { cx: sx, cy: 0.82, cz: 0.01,  rx: 0.066, rz: 0.074, phase: ph, col: 0x7a7c82, mat: 0, i0: bHand, w0: 0.95, i1: bLow, w1: 0.05 }, // puño
-      { cx: sx, cy: 0.92, cz: 0.01,  rx: 0.070, rz: 0.070, phase: ph, col: 0x585a60, mat: 0, i0: bHand, w0: 0.65, i1: bLow, w1: 0.35 }, // muñeca
-      { cx: sx, cy: 1.05, cz: 0.0,   rx: 0.088, rz: 0.088, phase: ph, col: 0x989aa0, mat: 0, i0: bLow, w0: 0.95, i1: bHand, w1: 0.05, sculpt: armCol }, // antebrazo musculoso
-      { cx: sx, cy: 1.155, cz: -0.004, rx: 0.094, rz: 0.094, phase: ph, col: 0x62646a, mat: 0, i0: bLow, w0: 0.85, i1: bUp, w1: 0.15 }, // codo inferior
-      { cx: sx, cy: 1.20, cz: -0.016, rx: 0.096, rz: 0.098, phase: ph, col: 0x45474c, mat: 0, i0: bLow, w0: 0.50, i1: bUp, w1: 0.50 }, // olécranon / codo
-      { cx: sx, cy: 1.245, cz: -0.004, rx: 0.102, rz: 0.100, phase: ph, col: 0x66686e, mat: 0, i0: bUp, w0: 0.85, i1: bLow, w1: 0.15 }, // codo superior
-      { cx: sx, cy: 1.33, cz: 0.005, rx: 0.118, rz: 0.118, phase: ph, col: 0xb2b4ba, mat: 0, i0: bUp, w0: 0.95, i1: bLow, w1: 0.05, sculpt: armCol }, // bíceps/tríceps pico
-      { cx: sx, cy: 1.41, cz: 0.0,   rx: 0.110, rz: 0.110, phase: ph, col: 0x42444a, mat: 0, i0: bUp, w0: 0.90, i1: 2, w1: 0.10 }, // surco deltoides-bíceps
-      { cx: sx, cy: 1.49, cz: 0.0,   rx: 0.132, rz: 0.128, phase: ph, col: 0xb8babf, mat: 0, i0: bUp, w0: 0.72, i1: 2, w1: 0.28, sculpt: armCol }, // deltoides grande
-      { cx: sx * 0.78, cy: 1.54, cz: 0.0, rx: 0.110, rz: 0.110, phase: ph, col: 0x686a70, mat: 0, i0: 2, w0: 0.7, i1: bUp, w1: 0.3 } // encastre hombro
-    ], 8, 0, 0);
+  if (nm === 'Mat_GigaSkin') {
+    opts.specular = 0x686e7a;
+    opts.shininess = 38;
+    if (normalMap) opts.normalScale = new THREE.Vector2(1.05, 1.05);
+  } else if (nm === 'Mat_GigaFace') {
+    opts.specular = 0x5a606c;
+    opts.shininess = 34;
+    if (normalMap) opts.normalScale = new THREE.Vector2(0.85, 0.85);
+  } else if (nm === 'Mat_GigaTeeth') {
+    opts.color = 0xffffff;
+    opts.emissive = 0x1a1c22;
+    opts.specular = 0xffffff;
+    opts.shininess = 120;
+  } else if (nm === 'Mat_GigaEyes') {
+    opts.color = 0xffffff;
+    opts.emissive = 0x0c0e12;
+    opts.specular = 0xffffff;
+    opts.shininess = 145;
+  } else if (nm === 'Mat_GigaBeard') {
+    opts.specular = 0x22252b;
+    opts.shininess = 14;
+    if (normalMap) opts.normalScale = new THREE.Vector2(1.0, 1.0);
+  } else if (nm === 'Mat_GigaHair') {
+    opts.specular = 0x484c56;
+    opts.shininess = 28;
+    if (normalMap) opts.normalScale = new THREE.Vector2(1.0, 1.0);
+  } else if (nm === 'Mat_GigaBriefs') {
+    opts.color = 0x101116;
+    opts.specular = 0x2c3038;
+    opts.shininess = 22;
+    if (normalMap) opts.normalScale = new THREE.Vector2(0.65, 0.65);
+  } else if (nm === 'Mat_GigaGums') {
+    opts.color = 0x14151a;
+    opts.specular = 0x1c1e24;
+    opts.shininess = 16;
   }
 
-  /* 3. Piernas con jeans gris carbón oscuro (8 lados, triple anillo en rodilla) */
-  for (let side = 0; side < 2; side++) {
-    const lx = side === 0 ? -0.145 : 0.145;
-    const bThigh = side === 0 ? 11 : 14;
-    const bShin = side === 0 ? 12 : 15;
-    const bFoot = side === 0 ? 13 : 16;
-    const ph = Math.PI / 8;
-    const jeanCol = (cs, sn) => ({
-      col: sn > 0.35 ? 0x3b3f47 : sn < -0.35 ? 0x22242a : 0x2b2e35
-    });
-    buildLoft([
-      { cx: lx, cy: 0.00,  cz: 0.055, rx: 0.098, rz: 0.160, phase: ph, col: 0x16171a, mat: 1, i0: bFoot, w0: 1 }, // suela bota
-      { cx: lx, cy: 0.048, cz: 0.055, rx: 0.096, rz: 0.154, phase: ph, col: 0x222429, mat: 1, i0: bFoot, w0: 0.95, i1: bShin, w1: 0.05 }, // bota oscura
-      { cx: lx, cy: 0.105, cz: 0.015, rx: 0.088, rz: 0.105, phase: ph, col: 0x1c1e22, mat: 1, i0: bFoot, w0: 0.65, i1: bShin, w1: 0.35 }, // tobillo
-      { cx: lx, cy: 0.19,  cz: 0.0,   rx: 0.090, rz: 0.096, phase: ph, col: 0x282b31, mat: 1, i0: bShin, w0: 0.95, i1: bFoot, w1: 0.05, sculpt: jeanCol },
-      { cx: lx, cy: 0.29,  cz: -0.015, rx: 0.106, rz: 0.114, phase: ph, col: 0x343840, mat: 1, i0: bShin, w0: 0.95, i1: bThigh, w1: 0.05, sculpt: jeanCol }, // gemelo
-      { cx: lx, cy: 0.385, cz: 0.004, rx: 0.102, rz: 0.106, phase: ph, col: 0x24272d, mat: 1, i0: bShin, w0: 0.85, i1: bThigh, w1: 0.15 }, // rodilla inferior
-      { cx: lx, cy: 0.44,  cz: 0.012, rx: 0.106, rz: 0.112, phase: ph, col: 0x42464f, mat: 1, i0: bShin, w0: 0.52, i1: bThigh, w1: 0.48, sculpt: (cs, sn) => ({ dz: sn > 0 ? sn * 0.025 : 0, col: sn > 0.25 ? 0x444852 : 0x1e2025 }) }, // rótula
-      { cx: lx, cy: 0.495, cz: 0.004, rx: 0.110, rz: 0.112, phase: ph, col: 0x262930, mat: 1, i0: bThigh, w0: 0.85, i1: bShin, w1: 0.15 }, // rodilla superior
-      { cx: lx, cy: 0.66,  cz: 0.0,   rx: 0.128, rz: 0.130, phase: ph, col: 0x383c44, mat: 1, i0: bThigh, w0: 0.9, i1: bShin, w1: 0.1, sculpt: jeanCol }, // cuádriceps
-      { cx: lx, cy: 0.84,  cz: 0.0,   rx: 0.132, rz: 0.134, phase: ph, col: 0x2e3138, mat: 1, i0: bThigh, w0: 0.72, i1: 0, w1: 0.28, sculpt: jeanCol },
-      { cx: lx * 0.9, cy: 0.90, cz: 0.0, rx: 0.118, rz: 0.120, phase: ph, col: 0x22242a, mat: 1, i0: 0, w0: 0.75, i1: bThigh, w1: 0.25 }
-    ], 8, 1, 1);
-  }
+  const mat = markShared(new THREE.MeshPhongMaterial(opts));
+  cache.set(key, mat);
+  return mat;
+}
 
-  const flatPos = [];
-  const flatCol = [];
-  const flatIdx = [];
-  const flatWgt = [];
-  const geo = new THREE.BufferGeometry();
-  let vertCursor = 0;
-
-  for (let m = 0; m < triGroups.length; m++) {
-    const tris = triGroups[m];
-    const start = vertCursor;
-    for (let t = 0; t < tris.length; t++) {
-      const vi = tris[t];
-      flatPos.push(pos[vi * 3], pos[vi * 3 + 1], pos[vi * 3 + 2]);
-      flatCol.push(col[vi * 3], col[vi * 3 + 1], col[vi * 3 + 2]);
-      flatIdx.push(sIdx[vi * 4], sIdx[vi * 4 + 1], sIdx[vi * 4 + 2], sIdx[vi * 4 + 3]);
-      flatWgt.push(sWgt[vi * 4], sWgt[vi * 4 + 1], sWgt[vi * 4 + 2], sWgt[vi * 4 + 3]);
-      vertCursor++;
+function remapSkinnedGeometryToGameRig(srcMesh) {
+  const geo = srcMesh.geometry.clone();
+  const sIdx = geo.attributes.skinIndex;
+  if (sIdx && srcMesh.skeleton && srcMesh.skeleton.bones) {
+    const remap = srcMesh.skeleton.bones.map(b => (BONE_INDEX[b.name] != null ? BONE_INDEX[b.name] : 0));
+    const arr = new Uint16Array(sIdx.count * 4);
+    for (let i = 0; i < sIdx.count; i++) {
+      arr[i * 4]     = remap[sIdx.getX(i)] || 0;
+      arr[i * 4 + 1] = remap[sIdx.getY(i)] || 0;
+      arr[i * 4 + 2] = remap[sIdx.getZ(i)] || 0;
+      arr[i * 4 + 3] = remap[sIdx.getW(i)] || 0;
     }
-    if (tris.length > 0) geo.addGroup(start, tris.length, m);
+    geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(arr, 4));
   }
-
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(flatPos, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(flatCol, 3));
-  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(flatIdx, 4));
-  geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(flatWgt, 4));
-  geo.computeVertexNormals();
   return markShared(geo);
 }
 
-BODY_GEOS.gigachad = buildGigaChadBodyGeometry();
+function loadGigaChadGlb(retryCount = 0) {
+  if (_gigaGlb.loaded || _gigaGlb.loading) return;
+  if (!THREE.GLTFLoader) {
+    if (retryCount < 25) setTimeout(() => loadGigaChadGlb(retryCount + 1), 250);
+    else console.warn('GLTFLoader no disponible para gigachad.glb');
+    return;
+  }
+  _gigaGlb.loading = true;
+  const loader = new THREE.GLTFLoader();
+  loader.load(
+    GIGACHAD_GLB_URL,
+    gl => {
+      const parts = [];
+      const matCache = new Map();
+      gl.scene.updateMatrixWorld(true);
+      gl.scene.traverse(o => {
+        if (!o.isSkinnedMesh) return;
+        const geo = remapSkinnedGeometryToGameRig(o);
+        const morphPos = geo.morphAttributes && geo.morphAttributes.position;
+        const morphNrm = geo.morphAttributes && geo.morphAttributes.normal;
+        const morphCount = morphPos ? morphPos.length : 0;
+        const hasMorphs = morphCount > 0;
+        const hasMorphNormals = !!(morphNrm && morphNrm.length > 0);
+        const mat = Array.isArray(o.material)
+          ? o.material.map(m => convertGigaGlbMaterial(m, hasMorphs, hasMorphNormals, matCache))
+          : convertGigaGlbMaterial(o.material, hasMorphs, hasMorphNormals, matCache);
+        const morphDict = o.morphTargetDictionary ? Object.assign({}, o.morphTargetDictionary) : null;
+        parts.push({
+          name: o.name || '',
+          geometry: geo,
+          material: mat,
+          morphCount,
+          morphDict
+        });
+      });
+      _gigaGlb.parts = parts;
+      _gigaGlb.loaded = true;
+      _gigaGlb.loading = false;
+      const waiters = _gigaGlb.waiters.splice(0, _gigaGlb.waiters.length);
+      for (let i = 0; i < waiters.length; i++) {
+        mountGigaChadGlb(waiters[i]);
+      }
+    },
+    undefined,
+    err => {
+      _gigaGlb.loading = false;
+      _gigaGlb.failed = true;
+      console.warn('Error cargando assets/models/gigachad.glb:', err);
+    }
+  );
+}
 
-const gigaSkinMat = markShared(new THREE.MeshPhongMaterial({
-  color: 0xffffff,
-  specular: 0x52565e,
-  shininess: 28,
-  skinning: true,
-  vertexColors: true
-}));
-const gigaClothMat = markShared(new THREE.MeshLambertMaterial({
-  color: 0xffffff,
-  skinning: true,
-  vertexColors: true
-}));
-const gigaHeadMat = markShared(new THREE.MeshPhongMaterial({
-  color: 0xffffff,
-  specular: 0x444850,
-  shininess: 20,
-  vertexColors: true
-}));
+function applyGigaChadExpression(g, e) {
+  if (!g || !g.rig || !g.rig.gigaMorphMeshes) return;
+  const list = g.rig.gigaMorphMeshes;
+  const wWide = (e === 1) ? 0.90 : (e === 5 ? 0.65 : 0.0);
+  const wCombat = (e === 3) ? 0.95 : (e === 2 ? 0.45 : 0.0);
+  const wKO = (e === 4) ? 1.00 : 0.0;
+  for (let i = 0; i < list.length; i++) {
+    const sm = list[i];
+    const dict = sm.morphTargetDictionary;
+    const inf = sm.morphTargetInfluences;
+    if (!dict || !inf) continue;
+    if (dict.SmileWide != null) inf[dict.SmileWide] = wWide;
+    if (dict.Combat != null) inf[dict.Combat] = wCombat;
+    if (dict.KO != null) inf[dict.KO] = wKO;
+  }
+}
+
+const _IDENTITY_BIND = new THREE.Matrix4();
+
+function mountGigaChadGlb(g) {
+  if (!g || !g.rig || !g.rig.gigaGroup) return;
+  const rig = g.rig;
+  if (!_gigaGlb.loaded) {
+    if (_gigaGlb.waiters.indexOf(g) < 0) _gigaGlb.waiters.push(g);
+    loadGigaChadGlb();
+    return;
+  }
+  if (!rig.gigaMounted) {
+    rig.gigaMounted = true;
+    rig.gigaMorphMeshes = [];
+    const parts = _gigaGlb.parts || [];
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      const sm = new THREE.SkinnedMesh(part.geometry, part.material);
+      sm.name = part.name;
+      sm.frustumCulled = false;
+      sm.castShadow = true;
+      sm.receiveShadow = true;
+      if (part.morphCount > 0) {
+        sm.morphTargetDictionary = part.morphDict;
+        sm.morphTargetInfluences = new Array(part.morphCount).fill(0);
+        rig.gigaMorphMeshes.push(sm);
+      }
+      /* Vincular directamente al esqueleto de 17 huesos con bindMatrix identidad (preserva boneInverses en reposo) */
+      sm.bind(rig.skeleton, _IDENTITY_BIND);
+      rig.gigaGroup.add(sm);
+    }
+  }
+  rig.gigaGroup.visible = (rig.skin === 'gigachad');
+  applyGigaChadExpression(g, g.fe || 0);
+}
+
+/* ---------- Clips de animación desde Blender (assets/models/humanoid_anims.glb, compartidos por todos los humanoides) ---------- */
+const HUMANOID_ANIMS_GLB_URL = 'assets/models/humanoid_anims.glb';
+const _animLib = {
+  loading: false,
+  loaded: false,
+  failed: false,
+  clips: Object.create(null)
+};
+
+/* Scratch objects sin alocaciones por frame para muestreo rápido de clips */
+const _qK0 = new THREE.Quaternion();
+const _qK1 = new THREE.Quaternion();
+const _qS = new THREE.Quaternion();
+const _qS2 = new THREE.Quaternion();
+const _qAdd = new THREE.Quaternion();
+const _eAdd = new THREE.Euler(0, 0, 0, 'YXZ');
+const _vPos = new THREE.Vector3();
+const _vPos2 = new THREE.Vector3();
+const _TWO_PI = Math.PI * 2;
+const _KEY_HINT = { i0: 0, i1: 0, alpha: 0 };
+
+function compileBlenderClip(clip) {
+  const rotTracks = new Array(BONE_DEFS.length).fill(null);
+  let hipPosTrack = null;
+  const tracks = clip.tracks || [];
+  for (let i = 0; i < tracks.length; i++) {
+    const tr = tracks[i];
+    if (!tr || !tr.name || !tr.times || !tr.times.length) continue;
+    const dot = tr.name.lastIndexOf('.');
+    if (dot < 0) continue;
+    const rawNode = tr.name.slice(0, dot);
+    const prop = tr.name.slice(dot + 1);
+    const slash = rawNode.lastIndexOf('/');
+    const boneName = slash >= 0 ? rawNode.slice(slash + 1) : rawNode;
+    const idx = BONE_INDEX[boneName];
+    if (idx == null) continue;
+    if (prop === 'quaternion' && tr.values && tr.values.length >= tr.times.length * 4) {
+      rotTracks[idx] = { times: tr.times, values: tr.values };
+    } else if (prop === 'position' && idx === 0 && tr.values && tr.values.length >= tr.times.length * 3) {
+      hipPosTrack = { times: tr.times, values: tr.values };
+    }
+  }
+  return {
+    name: clip.name,
+    duration: clip.duration > 1e-4 ? clip.duration : 1.0,
+    rotTracks,
+    hipPosTrack
+  };
+}
+
+function loadHumanoidAnimsGlb(retryCount = 0) {
+  if (_animLib.loaded || _animLib.loading) return;
+  if (!THREE.GLTFLoader) {
+    if (retryCount < 25) setTimeout(() => loadHumanoidAnimsGlb(retryCount + 1), 250);
+    else console.warn('GLTFLoader no disponible para humanoid_anims.glb');
+    return;
+  }
+  _animLib.loading = true;
+  const loader = new THREE.GLTFLoader();
+  loader.load(
+    HUMANOID_ANIMS_GLB_URL,
+    gl => {
+      const anims = gl && gl.animations ? gl.animations : [];
+      for (let i = 0; i < anims.length; i++) {
+        const compiled = compileBlenderClip(anims[i]);
+        _animLib.clips[compiled.name] = compiled;
+      }
+      _animLib.loaded = true;
+      _animLib.loading = false;
+    },
+    undefined,
+    err => {
+      _animLib.loading = false;
+      _animLib.failed = true;
+      console.warn('Error cargando assets/models/humanoid_anims.glb:', err);
+    }
+  );
+}
+
+export function getBlenderAnimClips() {
+  return _animLib.clips;
+}
+
+/* ---------- Animaciones de Recoil de Armas desde Blender (assets/models/weapon_recoil_anims.glb) ---------- */
+const WEAPON_RECOIL_GLB_URL = 'assets/models/weapon_recoil_anims.glb';
+const _recoilLib = {
+  loading: false,
+  loaded: false,
+  failed: false,
+  clips: Object.create(null)
+};
+const _recoilClipMap = {
+  pist: 'recoil_glock',
+  esc:  'recoil_escopeta',
+  smg:  'recoil_uzi'
+};
+const _recoilDefaultDur = { pist: 0.25, esc: 0.58, smg: 0.125 };
+
+function loadWeaponRecoilAnimsGlb(retryCount = 0) {
+  if (_recoilLib.loaded || _recoilLib.loading) return;
+  if (!THREE.GLTFLoader) {
+    if (retryCount < 25) setTimeout(() => loadWeaponRecoilAnimsGlb(retryCount + 1), 250);
+    return;
+  }
+  _recoilLib.loading = true;
+  const loader = new THREE.GLTFLoader();
+  loader.load(
+    WEAPON_RECOIL_GLB_URL,
+    gl => {
+      const anims = gl && gl.animations ? gl.animations : [];
+      for (let i = 0; i < anims.length; i++) {
+        const compiled = compileBlenderClip(anims[i]);
+        _recoilLib.clips[compiled.name] = compiled;
+      }
+      _recoilLib.loaded = true;
+      _recoilLib.loading = false;
+    },
+    undefined,
+    err => {
+      _recoilLib.loading = false;
+      _recoilLib.failed = true;
+      console.warn('Error cargando ' + WEAPON_RECOIL_GLB_URL + ':', err);
+    }
+  );
+}
+
+export function getWeaponRecoilDuration(weaponKey) {
+  const cname = _recoilClipMap[weaponKey];
+  const clip = cname ? _recoilLib.clips[cname] : null;
+  return clip ? clip.duration : (_recoilDefaultDur[weaponKey] || 0.25);
+}
+
+export function applyWeaponRecoil(g, weaponKey, t) {
+  if (!g || !g.rig || !weaponKey || t < 0) return false;
+  if (!_recoilLib.loaded && !_recoilLib.loading && !_recoilLib.failed) {
+    loadWeaponRecoilAnimsGlb();
+  }
+  const cname = _recoilClipMap[weaponKey];
+  const clip = cname ? _recoilLib.clips[cname] : null;
+  if (!clip || t >= clip.duration) return false;
+
+  const boneList = g.rig.boneList;
+  const rotTracks = clip.rotTracks;
+  const twoHanded = weaponKey === 'esc';
+  for (let i = 0; i < boneList.length; i++) {
+    /* Para pistola y Uzi nunca tocar el brazo izquierdo (upperArmR/lowerArmR/handR: 8..10) */
+    if (!twoHanded && i >= 8 && i <= 10) continue;
+    const tr = rotTracks[i];
+    if (!tr) continue;
+    const v = tr.values;
+    const span = findKeyframeSpan(tr.times, t);
+    const o0 = span.i0 * 4;
+    _qK0.set(v[o0], v[o0 + 1], v[o0 + 2], v[o0 + 3]);
+    if (span.i1 !== span.i0 && span.alpha > 0) {
+      const o1 = span.i1 * 4;
+      _qK1.set(v[o1], v[o1 + 1], v[o1 + 2], v[o1 + 3]);
+      _qS.copy(_qK0).slerp(_qK1, span.alpha);
+    } else {
+      _qS.copy(_qK0);
+    }
+    /* Convertir a delta puro relativo al frame 0 (evita cualquier giro de reposo heredado) */
+    _qS2.set(v[0], v[1], v[2], v[3]).invert().multiply(_qS);
+    boneList[i].quaternion.multiply(_qS2);
+  }
+  return true;
+}
+
+function findKeyframeSpan(times, t) {
+  const n = times.length;
+  if (n <= 1 || t <= times[0]) {
+    _KEY_HINT.i0 = 0; _KEY_HINT.i1 = 0; _KEY_HINT.alpha = 0;
+    return _KEY_HINT;
+  }
+  const last = n - 1;
+  if (t >= times[last]) {
+    _KEY_HINT.i0 = last; _KEY_HINT.i1 = last; _KEY_HINT.alpha = 0;
+    return _KEY_HINT;
+  }
+  let lo = 0, hi = last;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (times[mid] <= t) lo = mid;
+    else hi = mid;
+  }
+  const t0 = times[lo], t1 = times[hi];
+  _KEY_HINT.i0 = lo;
+  _KEY_HINT.i1 = hi;
+  _KEY_HINT.alpha = t1 > t0 ? (t - t0) / (t1 - t0) : 0;
+  return _KEY_HINT;
+}
+
+function sampleClipToRig(rig, clip, t, blend, opts) {
+  const boneList = rig.boneList;
+  const rotTracks = clip.rotTracks;
+  const noArm = !!(opts && opts.noArm);
+  const lockArmL = noArm || !!(opts && opts.lockArmL);
+  const lockArmR = noArm || !!(opts && opts.lockArmR);
+  const neckYaw = opts && opts.neckYaw ? opts.neckYaw : 0;
+  const headYaw = opts && opts.headYaw ? opts.headYaw : 0;
+  const hipBlend = opts && opts.hipBlend != null ? opts.hipBlend : blend;
+
+  /* Restaurar escala de pecho (la respiración ahora es esquelética desde Blender) */
+  const ch = boneList[2];
+  if (ch.scale.x !== 1 || ch.scale.y !== 1 || ch.scale.z !== 1) {
+    ch.scale.set(1, 1, 1);
+  }
+
+  for (let i = 0; i < boneList.length; i++) {
+    if (lockArmL && i >= 5 && i <= 7) continue;
+    if (lockArmR && i >= 8 && i <= 10) continue;
+    const tr = rotTracks[i];
+    if (!tr) continue;
+    const span = findKeyframeSpan(tr.times, t);
+    const v = tr.values;
+    const o0 = span.i0 * 4;
+    _qK0.set(v[o0], v[o0 + 1], v[o0 + 2], v[o0 + 3]);
+    if (span.i1 !== span.i0 && span.alpha > 0) {
+      const o1 = span.i1 * 4;
+      _qK1.set(v[o1], v[o1 + 1], v[o1 + 2], v[o1 + 3]);
+      _qS.copy(_qK0).slerp(_qK1, span.alpha);
+    } else {
+      _qS.copy(_qK0);
+    }
+    if (i === 3 && neckYaw) {
+      _eAdd.set(0, neckYaw, 0);
+      _qAdd.setFromEuler(_eAdd);
+      _qS.multiply(_qAdd);
+    } else if (i === 4 && headYaw) {
+      _eAdd.set(0, headYaw, 0);
+      _qAdd.setFromEuler(_eAdd);
+      _qS.multiply(_qAdd);
+    }
+    boneList[i].quaternion.slerp(_qS, blend);
+  }
+
+  const ht = clip.hipPosTrack;
+  if (ht) {
+    const span = findKeyframeSpan(ht.times, t);
+    const v = ht.values;
+    const o0 = span.i0 * 3;
+    if (span.i1 !== span.i0 && span.alpha > 0) {
+      const o1 = span.i1 * 3;
+      const a = span.alpha;
+      _vPos.set(
+        v[o0] + (v[o1] - v[o0]) * a,
+        v[o0 + 1] + (v[o1 + 1] - v[o0 + 1]) * a,
+        v[o0 + 2] + (v[o1 + 2] - v[o0 + 2]) * a
+      );
+    } else {
+      _vPos.set(v[o0], v[o0 + 1], v[o0 + 2]);
+    }
+    boneList[0].position.lerp(_vPos, hipBlend);
+  }
+}
+
+function sampleTrackQuat(tr, t, outQ) {
+  const span = findKeyframeSpan(tr.times, t);
+  const v = tr.values;
+  const o0 = span.i0 * 4;
+  _qK0.set(v[o0], v[o0 + 1], v[o0 + 2], v[o0 + 3]);
+  if (span.i1 !== span.i0 && span.alpha > 0) {
+    const o1 = span.i1 * 4;
+    _qK1.set(v[o1], v[o1 + 1], v[o1 + 2], v[o1 + 3]);
+    outQ.copy(_qK0).slerp(_qK1, span.alpha);
+  } else {
+    outQ.copy(_qK0);
+  }
+}
+
+function sampleTrackPos(ht, t, outV) {
+  const span = findKeyframeSpan(ht.times, t);
+  const v = ht.values;
+  const o0 = span.i0 * 3;
+  if (span.i1 !== span.i0 && span.alpha > 0) {
+    const o1 = span.i1 * 3;
+    const a = span.alpha;
+    outV.set(
+      v[o0] + (v[o1] - v[o0]) * a,
+      v[o0 + 1] + (v[o1 + 1] - v[o0 + 1]) * a,
+      v[o0 + 2] + (v[o1 + 2] - v[o0 + 2]) * a
+    );
+  } else {
+    outV.set(v[o0], v[o0 + 1], v[o0 + 2]);
+  }
+}
+
+/* Mezcla continua de 2 clips sincronizados en fase (ej. Walk + WalkTurnL/R o Run + RunTurnL/R) */
+function sampleBlendedClipsToRig(rig, clipA, clipB, t, clipMix, blend, opts) {
+  if (!clipB || clipMix <= 0.005) {
+    sampleClipToRig(rig, clipA, t, blend, opts);
+    return;
+  }
+  const mix = cl(clipMix, 0, 1);
+  const boneList = rig.boneList;
+  const rotA = clipA.rotTracks;
+  const rotB = clipB.rotTracks;
+  const noArm = !!(opts && opts.noArm);
+  const lockArmL = noArm || !!(opts && opts.lockArmL);
+  const lockArmR = noArm || !!(opts && opts.lockArmR);
+  const hipBlend = opts && opts.hipBlend != null ? opts.hipBlend : blend;
+
+  const ch = boneList[2];
+  if (ch.scale.x !== 1 || ch.scale.y !== 1 || ch.scale.z !== 1) {
+    ch.scale.set(1, 1, 1);
+  }
+
+  for (let i = 0; i < boneList.length; i++) {
+    if (lockArmL && i >= 5 && i <= 7) continue;
+    if (lockArmR && i >= 8 && i <= 10) continue;
+    const trA = rotA[i];
+    if (!trA) continue;
+    sampleTrackQuat(trA, t, _qS);
+    const trB = rotB[i];
+    if (trB) {
+      sampleTrackQuat(trB, t, _qS2);
+      _qS.slerp(_qS2, mix);
+    }
+    boneList[i].quaternion.slerp(_qS, blend);
+  }
+
+  if (clipA.hipPosTrack) {
+    sampleTrackPos(clipA.hipPosTrack, t, _vPos);
+    if (clipB.hipPosTrack) {
+      sampleTrackPos(clipB.hipPosTrack, t, _vPos2);
+      _vPos.lerp(_vPos2, mix);
+    }
+    boneList[0].position.lerp(_vPos, hipBlend);
+  }
+}
 
 /* ---------- Cabeza Low-Poly Esculpida + Peinados Low-Poly Compartidos ---------- */
 const HEAD_GEO = (() => {
@@ -1045,238 +953,19 @@ function buildCopHat(headBone) {
   return cap;
 }
 
-/* ---------- Cabeza GigaChad Esculpida (gran mandíbula cuadrada, pómulos, barba y pelo pintados al ras) ---------- */
-const { geo: GIGACHAD_HEAD_GEO, faceFrames: GIGACHAD_FACE_FRAMES, hairGeo: GIGACHAD_HAIR_GEO } = (() => {
-  const rings = [
-    { cy: -0.205, cz: 0.068, rx: 0.148, rz: 0.118, col: 0x151519, jaw: 1.0 }, // base del mentón cuadrado saliente
-    { cy: -0.155, cz: 0.062, rx: 0.184, rz: 0.148, col: 0x18181c, jaw: 1.0 }, // gran mandíbula inferior
-    { cy: -0.095, cz: 0.042, rx: 0.194, rz: 0.165, col: 0x1c1c21, jaw: 0.85 }, // ángulo mandibular ancho + boca
-    { cy: -0.032, cz: 0.022, rx: 0.180, rz: 0.172, col: 0x6c6e74, cheekHollow: true }, // mejillas hundidas
-    { cy:  0.030, cz: 0.015, rx: 0.198, rz: 0.184, col: 0xa4a6ac, cheekBone: true },   // pómulos altos marcados
-    { cy:  0.090, cz: 0.014, rx: 0.184, rz: 0.186, col: 0x989aa0, brow: true },        // arco superciliar fuerte
-    { cy:  0.155, cz: 0.002, rx: 0.168, rz: 0.178, col: 0x8e9096, hairline: true },    // frente alta / nacimiento del pelo
-    { cy:  0.212, cz: -0.012, rx: 0.136, rz: 0.154, col: 0x1a1a1f, hairTop: true },    // cráneo peinado hacia atrás
-    { cy:  0.242, cz: -0.020, rx: 0.072, rz: 0.092, col: 0x24242a, hairTop: true }     // coronilla
-  ];
-
-  function evalPoint(r, th) {
-    const rg = rings[r];
-    const cs = Math.cos(th), sn = Math.sin(th);
-    const absCs = Math.abs(cs);
-    let px = cs * rg.rx;
-    let pz = rg.cz + sn * rg.rz;
-    let hex = rg.col;
-
-    /* Gran mandíbula cuadrada y mentón prominente */
-    if (rg.jaw && sn > -0.15) {
-      const frontAmt = Math.max(0, sn);
-      const jawCorner = Math.exp(-Math.pow((absCs - 0.68) * 3.2, 2));
-      px *= 1 + jawCorner * 0.12 * rg.jaw;
-      pz += (frontAmt * 0.024 + jawCorner * 0.016) * rg.jaw;
-    }
-    /* Mejillas hundidas debajo del pómulo */
-    if (rg.cheekHollow && absCs > 0.42 && sn > -0.1) {
-      const hollow = Math.exp(-Math.pow((absCs - 0.68) * 3.0, 2));
-      px *= 1 - hollow * 0.075;
-      pz -= hollow * 0.012;
-      hex = 0x45474d;
-    }
-    /* Pómulos iluminados */
-    if (rg.cheekBone && sn > 0.15) {
-      hex = absCs > 0.45 ? 0xb4b6bc : 0x9c9ea4;
-    }
-    /* Arco superciliar saliente */
-    if (rg.brow && sn > 0.35) {
-      pz += 0.015 * sn;
-      hex = absCs < 0.4 ? 0x86888e : 0xa6a8ae;
-    }
-    /* Sienes, nuca y pelo pintados al ras sin bloques sobresalientes */
-    if (rg.hairTop) {
-      hex = (sn > -0.2 && absCs < 0.65) ? 0x26262d : 0x17171b;
-    } else if (rg.hairline) {
-      hex = sn > 0.32 ? 0xa4a6ac : 0x18181d;
-    } else if (r >= 3 && r <= 5) {
-      if (sn < -0.28) hex = r === 5 ? 0x18181c : 0x5c5e64; // nuca / pelo atrás
-      else if (absCs > 0.80 && sn > -0.25 && r <= 4) hex = 0x1b1b20; // patillas pintadas al ras
-      else if (absCs > 0.78 && r === 5) hex = 0x18181c; // sien con pelo
-    } else if (r <= 2) {
-      if (sn < -0.35) hex = 0x4c4e54; // parte trasera de la cabeza bajo la nuca
-      else if (r === 2 && absCs < 0.45 && sn > 0.65) hex = 0x7a7c82; // zona boca/bigote bajo máscara
-    }
-
-    return { x: px, y: rg.cy, z: pz, hex, cs, sn };
-  }
-
-  /* 1. Geometría sólida de cabeza (16 lados) */
-  const segs = 16;
-  const pos = [], col = [], tris = [], ringVs = [];
-  const cTmp = new THREE.Color();
-  for (let r = 0; r < rings.length; r++) {
-    const vs = [];
-    for (let k = 0; k < segs; k++) {
-      const th = (k / segs) * Math.PI * 2;
-      const p = evalPoint(r, th);
-      vs.push(pos.length / 3);
-      pos.push(p.x, p.y, p.z);
-      cTmp.setHex(p.hex);
-      col.push(cTmp.r, cTmp.g, cTmp.b);
-    }
-    ringVs.push(vs);
-  }
-  for (let r = 0; r < rings.length - 1; r++) {
-    const A = ringVs[r], B = ringVs[r + 1];
-    for (let k = 0; k < segs; k++) {
-      const k1 = (k + 1) % segs;
-      tris.push(A[k], B[k], B[k1], A[k], B[k1], A[k1]);
-    }
-  }
-  const cBot = pos.length / 3; pos.push(0, -0.21, 0.055); cTmp.setHex(0x131317); col.push(cTmp.r, cTmp.g, cTmp.b);
-  for (let k = 0; k < segs; k++) tris.push(cBot, ringVs[0][k], ringVs[0][(k + 1) % segs]);
-  const cTop = pos.length / 3; pos.push(0, 0.252, -0.022); cTmp.setHex(0x26262d); col.push(cTmp.r, cTmp.g, cTmp.b);
-  const topR = ringVs[ringVs.length - 1];
-  for (let k = 0; k < segs; k++) tris.push(cTop, topR[(k + 1) % segs], topR[k]);
-
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setIndex(tris);
-  const nonIdx = g.toNonIndexed();
-  g.dispose();
-  nonIdx.computeVertexNormals();
-  markShared(nonIdx);
-
-  /* 2. Máscara facial curva pegada al ras del rostro (barba pintada + sonrisa con dientes + cejas) */
-  const fCols = 10;
-  const fRowStart = 0, fRowEnd = 6; // cubre desde base del mentón (-0.205) hasta nacimiento del pelo (+0.155)
-  const thStart = Math.PI * 0.88;  // lado izquierdo de la vista frontal (-X -> u=0)
-  const thEnd   = Math.PI * 0.12;  // lado derecho de la vista frontal (+X -> u=1)
-  const fPos = [], fUv = [], fIdx = [];
-  const fRows = fRowEnd - fRowStart;
-
-  for (let rr = 0; rr <= fRows; rr++) {
-    const r = fRowStart + rr;
-    const vCoord = rr / fRows; // 0 en mentón, 1 en frente
-    for (let cc = 0; cc <= fCols; cc++) {
-      const uCoord = cc / fCols;
-      const th = thStart + (thEnd - thStart) * uCoord;
-      const p = evalPoint(r, th);
-      fPos.push(p.x + p.cs * 0.0025, p.y, p.z + p.sn * 0.0025);
-      fUv.push(uCoord, vCoord);
-    }
-  }
-  const stride = fCols + 1;
-  for (let rr = 0; rr < fRows; rr++) {
-    for (let cc = 0; cc < fCols; cc++) {
-      const a = rr * stride + cc;
-      const b = a + 1;
-      const c = a + stride + 1;
-      const d = a + stride;
-      fIdx.push(a, b, c, a, c, d);
-    }
-  }
-
-  const faceFrames = [0, 1, 2, 3, 4, 5].map(frameIdx => {
-    const fg = new THREE.BufferGeometry();
-    fg.setAttribute('position', new THREE.Float32BufferAttribute(fPos, 3));
-    const uvArr = new Float32Array(fUv.length);
-    for (let i = 0; i < fUv.length; i += 2) {
-      uvArr[i] = (fUv[i] + frameIdx) / 6;
-      uvArr[i + 1] = fUv[i + 1];
-    }
-    fg.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
-    fg.setIndex(fIdx);
-    fg.computeVertexNormals();
-    return markShared(fg);
-  });
-
-  /* 3. Casquete curvo de pelo pintado al ras (peinado hacia atrás + sienes + patillas + nuca) */
-  const hCols = 24;
-  const hRowStart = 3, hRowEnd = 8; // r=3 (-0.032) hasta r=8 (+0.242) + ápice coronilla (+0.252)
-  const hRows = (hRowEnd - hRowStart) + 1;
-  const hPos = [], hUv = [], hIdx = [];
-
-  for (let rr = 0; rr <= hRows; rr++) {
-    const vCoord = rr / hRows;
-    const isApex = rr === hRows;
-    const r = isApex ? hRowEnd : (hRowStart + rr);
-    for (let cc = 0; cc <= hCols; cc++) {
-      const uCoord = cc / hCols; // 0 y 1 = espalda (-PI/2), 0.5 = frente (+PI/2)
-      const th = -Math.PI / 2 + uCoord * Math.PI * 2;
-      if (isApex) {
-        hPos.push(0, 0.2555, -0.022);
-      } else {
-        const p = evalPoint(r, th);
-        const topLift = r >= 7 ? 0.0026 : 0.001;
-        hPos.push(p.x + p.cs * 0.0032, p.y + topLift, p.z + p.sn * 0.0032);
-      }
-      hUv.push(uCoord, vCoord);
-    }
-  }
-  const hStride = hCols + 1;
-  for (let rr = 0; rr < hRows; rr++) {
-    for (let cc = 0; cc < hCols; cc++) {
-      const a = rr * hStride + cc;
-      const b = a + hStride;
-      const c = b + 1;
-      const d = a + 1;
-      hIdx.push(a, b, c, a, c, d);
-    }
-  }
-  const hairGeo = new THREE.BufferGeometry();
-  hairGeo.setAttribute('position', new THREE.Float32BufferAttribute(hPos, 3));
-  hairGeo.setAttribute('uv', new THREE.Float32BufferAttribute(hUv, 2));
-  hairGeo.setIndex(hIdx);
-  hairGeo.computeVertexNormals();
-  markShared(hairGeo);
-
-  return { geo: nonIdx, faceFrames, hairGeo };
-})();
-
-/* Nariz cincelada low-poly para GigaChad */
-const GIGACHAD_NOSE_GEO = (() => {
-  const g = new THREE.ConeGeometry(0.034, 0.088, 4);
-  g.rotateY(Math.PI / 4);
-  g.scale(0.80, 1.0, 1.25);
-  const nonIdx = g.toNonIndexed();
-  g.dispose();
-  nonIdx.computeVertexNormals();
-  return markShared(nonIdx);
-})();
-
 function buildHeadVisuals(g, skinCol, o) {
   const hv = g.rig.headVisuals;
   while (hv.children.length) hv.remove(hv.children[0]);
 
   if (o.skin === 'gigachad') {
-    const headMesh = new THREE.Mesh(GIGACHAD_HEAD_GEO, gigaHeadMat);
-    headMesh.userData.isHead = true;
-    hv.add(headMesh);
-
-    const nose = new THREE.Mesh(GIGACHAD_NOSE_GEO, M(0x989aa0));
-    nose.position.set(0, 0.006, 0.208);
-    nose.rotation.x = 0.22;
-    hv.add(nose);
-
-    for (const s of [-1, 1]) {
-      const ear = new THREE.Mesh(UNIT_SPH, M(0x787a80));
-      ear.scale.set(0.026, 0.054, 0.042);
-      ear.position.set(s * 0.198, 0.005, -0.01);
-      hv.add(ear);
-    }
-
-    const facePlane = new THREE.Mesh(GIGACHAD_FACE_FRAMES[0], gigaFaceAtlas.mat);
-    hv.add(facePlane);
-
-    const hairShell = new THREE.Mesh(GIGACHAD_HAIR_GEO, gigaHairAtlas.mat);
-    hairShell.userData.isHair = true;
-    hv.add(hairShell);
-
-    g.faceFrames = GIGACHAD_FACE_FRAMES;
-    g.fm = facePlane;
+    hv.visible = false;
+    g.faceFrames = null;
+    g.fm = null;
     g.fe = 0;
     return;
   }
 
+  hv.visible = true;
   /* Cabeza clásica */
   const skinMat = M(skinCol);
   const headMesh = new THREE.Mesh(HEAD_GEO, skinMat);
@@ -1316,11 +1005,11 @@ function buildHeadVisuals(g, skinCol, o) {
 export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts = null) {
   const o = opts || {};
   const skinId = o.skin === 'gigachad' ? 'gigachad' : 'classic';
-  const style = skinId === 'gigachad' ? 'gigachad' : (o.style === 'jacket' ? 'jacket' : 'casual');
+  const classicStyle = o.style === 'jacket' ? 'jacket' : 'casual';
   const g = new THREE.Group();
   g.rotation.order = 'YXZ';
 
-  /* 1. Crear 17 huesos */
+  /* 1. Crear 17 huesos directamente bajo g (así ocultar mallas de piel nunca oculta armas en handR ni accesorios) */
   const boneList = [];
   const bones = {};
   const bindPos = [];
@@ -1335,8 +1024,9 @@ export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts 
     bones[d.name] = b;
     bindPos.push([d.pos[0], d.pos[1], d.pos[2]]);
   }
+  g.add(bones.hips);
 
-  /* 2. SkinnedMesh con materiales skinning:true */
+  /* 2. SkinnedMesh clásico + contenedor dedicado para GigaChad 3D (.glb) compartiendo el mismo skeleton */
   const shoeCol = o.shoeCol != null ? o.shoeCol : pick(SHOE_COLORS);
   const classicMats = [
     getSkinnedMat(skinCol),
@@ -1345,32 +1035,41 @@ export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts 
     getSkinnedMat(shoeCol),
     getSkinnedMat(0x181a1f)
   ];
-  const gigaMats = [gigaSkinMat, gigaClothMat];
-  const mesh = new THREE.SkinnedMesh(BODY_GEOS[style], skinId === 'gigachad' ? gigaMats : classicMats);
+  const mesh = new THREE.SkinnedMesh(BODY_GEOS[classicStyle], classicMats);
   mesh.frustumCulled = false;
   mesh.castShadow = false;
   mesh.receiveShadow = true;
-  mesh.add(bones.hips);
 
-  const skeleton = new THREE.Skeleton(boneList);
-  mesh.bind(skeleton);
   g.add(mesh);
+  /* Actualizar matrices mundiales de g y sus 17 huesos en pose de reposo antes de calcular boneInverses */
+  g.updateMatrixWorld(true);
+  const skeleton = new THREE.Skeleton(boneList);
+  skeleton.calculateInverses();
+  mesh.bind(skeleton, _IDENTITY_BIND);
+  mesh.visible = (skinId !== 'gigachad');
 
-  /* 3. Contenedor de visuales de cabeza (permite cambiar skin en vivo sin afectar huesos ni accesorios) */
+  const gigaGroup = new THREE.Group();
+  gigaGroup.name = 'GigaChadGlbGroup';
+  gigaGroup.visible = (skinId === 'gigachad');
+  g.add(gigaGroup);
+
+  /* 3. Contenedor de visuales de cabeza clásica */
   const headVisuals = new THREE.Group();
   bones.head.add(headVisuals);
 
-  const baseScale = PERSON_SCALE * (skinId === 'gigachad' ? 1.06 : (o.varyBuild ? rnd(0.95, 1.05) : 1));
+  const baseScale = PERSON_SCALE * (skinId === 'gigachad' ? GIGACHAD_SCALE_MULT : (o.varyBuild ? rnd(0.95, 1.05) : 1));
   g.rig = {
     bones,
     boneList,
     skeleton,
     mesh,
+    gigaGroup,
+    gigaMounted: false,
+    gigaMorphMeshes: null,
     headVisuals,
     skin: skinId,
-    style: o.style === 'jacket' ? 'jacket' : 'casual',
+    style: classicStyle,
     classicMats,
-    gigaMats,
     baseShirtCol: shirtCol,
     baseSkinCol: skinCol,
     baseOpts: o,
@@ -1380,6 +1079,9 @@ export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts 
   };
 
   buildHeadVisuals(g, skinCol, Object.assign({}, o, { skin: skinId }));
+  if (skinId === 'gigachad') {
+    mountGigaChadGlb(g);
+  }
 
   g.arms = [bones.upperArmL, bones.upperArmR];
   g.legs = [bones.thighL, bones.thighR];
@@ -1388,7 +1090,14 @@ export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts 
   g.handL = bones.handL;
   g.handR = bones.handR;
   g.headMount = bones.head;
-  g.ia = { t: rnd(0, 9), lt: 0, ly: 0, ar: 0, ai: 0 };
+  g.ia = { t: rnd(0, 9), lt: 0, ly: 0, lyCur: 0, ar: 0, ai: 0, comb: 0, combDur: 2.2 };
+
+  if (!_animLib.loaded && !_animLib.loading && !_animLib.failed) {
+    loadHumanoidAnimsGlb();
+  }
+  if (!_recoilLib.loaded && !_recoilLib.loading && !_recoilLib.failed) {
+    loadWeaponRecoilAnimsGlb();
+  }
 
   g.scale.setScalar(baseScale);
   if (parent) parent.add(g);
@@ -1401,12 +1110,16 @@ export function setHumanoidSkin(g, skinId) {
   const rig = g.rig;
   rig.skin = nextSkin;
   if (nextSkin === 'gigachad') {
-    rig.mesh.geometry = BODY_GEOS.gigachad;
-    rig.mesh.material = rig.gigaMats;
-    rig.baseScale = PERSON_SCALE * 1.06;
+    rig.mesh.visible = false;
+    rig.headVisuals.visible = false;
+    rig.gigaGroup.visible = true;
+    rig.baseScale = PERSON_SCALE * GIGACHAD_SCALE_MULT;
+    mountGigaChadGlb(g);
   } else {
+    rig.gigaGroup.visible = false;
     rig.mesh.geometry = BODY_GEOS[rig.style || 'casual'];
     rig.mesh.material = rig.classicMats;
+    rig.mesh.visible = true;
     rig.baseScale = PERSON_SCALE;
   }
   buildHeadVisuals(g, rig.baseSkinCol, Object.assign({}, rig.baseOpts || {}, { skin: nextSkin }));
@@ -1509,10 +1222,43 @@ export function animateHumanoid(g, mode, params, dt = 0.016) {
   let hipY = 0.88;
   let hipZ = 0;
 
+  if (mode === 'clip') {
+    if (g.ia) g.ia.comb = 0;
+    const cname = p.clip;
+    const clip = cname ? _animLib.clips[cname] : null;
+    if (clip) {
+      const t = cl(p.t != null ? p.t : 0, 0, Math.max(0.001, clip.duration - 0.0001));
+      const blend = p.blend != null ? p.blend : (1 - Math.exp(-20 * Math.min(dt, 0.05)));
+      sampleClipToRig(g.rig, clip, t, blend, {
+        lockArmL: !!p.lockArmL,
+        lockArmR: !!p.lockArmR
+      });
+      return;
+    }
+  }
+
   if (mode === 'walk' || mode === 'run') {
+    if (g.ia) g.ia.comb = 0;
     const ph = p.ph || 0;
     const spd = p.speed != null ? p.speed : 4.5;
     const isRun = mode === 'run' || spd > 6.2;
+
+    const clip = isRun ? _animLib.clips.Run : _animLib.clips.Walk;
+    if (clip) {
+      const u = (((ph % _TWO_PI) + _TWO_PI) % _TWO_PI) / _TWO_PI;
+      const t = u * clip.duration;
+      const blend = 1 - Math.exp(-(isRun ? 18 : 15) * Math.min(dt, 0.05));
+      const turn = cl(p.turn || 0, -1, 1);
+      const turnClip = turn > 0
+        ? (isRun ? _animLib.clips.RunTurnL : _animLib.clips.WalkTurnL)
+        : (isRun ? _animLib.clips.RunTurnR : _animLib.clips.WalkTurnR);
+      sampleBlendedClipsToRig(g.rig, clip, turnClip, t, Math.abs(turn), blend, {
+        lockArmL: !!p.lockArmL,
+        lockArmR: !!p.lockArmR
+      });
+      return;
+    }
+
     const amp = isRun
       ? cl(0.80 + (spd / 8.5) * 0.25, 0.78, 1.08)
       : cl(0.72 + (spd / 5.7) * 0.30, 0.70, 1.05);
@@ -1685,7 +1431,55 @@ export function animateHumanoid(g, mode, params, dt = 0.016) {
     lerpR(b.lowerArmL, -1.85 + jabL * 1.65, 0, 0);
     lerpR(b.upperArmR, -0.85 - jabR * 0.72, -jabR * 0.25, 0.15);
     lerpR(b.lowerArmR, -1.85 + jabR * 1.65, 0, 0);
-  } else if (mode === 'air') {
+  } else if (mode === 'pivot') {
+    if (g.ia) g.ia.comb = 0;
+    const dir = (p.dir || 1) >= 0 ? 1 : -1;
+    const clip = dir >= 0 ? _animLib.clips.PivotL : _animLib.clips.PivotR;
+    if (clip) {
+      const t = cl(p.t != null ? p.t : (p.u || 0) * clip.duration, 0, clip.duration);
+      const blend = 1 - Math.exp(-(p.blendRate || 20) * Math.min(dt, 0.05));
+      sampleClipToRig(g.rig, clip, t, blend, {
+        lockArmL: !!p.lockArmL,
+        lockArmR: !!p.lockArmR
+      });
+      return;
+    }
+    /* Fallback procedural si aún está cargando el GLB */
+    hipY = 0.78;
+    lerpR(b.hips, -0.06, dir * 0.25, -dir * 0.12);
+    lerpR(b.spine, -0.10, dir * 0.22, -dir * 0.08);
+    lerpR(b.chest, -0.06, dir * 0.24, -dir * 0.05);
+    lerpR(b.neck, 0.08, dir * 0.30, 0);
+    lerpR(b.thighL, -0.45, 0, -0.12);
+    lerpR(b.shinL, 0.85, 0, 0);
+    lerpR(b.thighR, -0.45, 0, 0.12);
+    lerpR(b.shinR, 0.85, 0, 0);
+    if (!p.lockArmL) lerpR(b.upperArmL, -0.4, 0, -0.55);
+    if (!p.lockArmR) lerpR(b.upperArmR, -0.4, 0, 0.55);
+  } else if (mode === 'jump_up' || mode === 'jump_fall' || mode === 'jump_land' || mode === 'air') {
+    if (g.ia) g.ia.comb = 0;
+    const cUp = _animLib.clips.JumpUp;
+    const cFall = _animLib.clips.JumpFall;
+    const cLand = _animLib.clips.JumpLand;
+    if (mode === 'jump_up' && cUp) {
+      const t = cl(p.t || 0, 0, cUp.duration);
+      const blend = 1 - Math.exp(-24 * Math.min(dt, 0.05));
+      sampleClipToRig(g.rig, cUp, t, blend, { lockArmL: !!p.lockArmL, lockArmR: !!p.lockArmR });
+      return;
+    }
+    if ((mode === 'jump_fall' || mode === 'air') && cFall) {
+      const t = (((p.t || 0) % cFall.duration) + cFall.duration) % cFall.duration;
+      const blend = 1 - Math.exp(-14 * Math.min(dt, 0.05));
+      sampleClipToRig(g.rig, cFall, t, blend, { lockArmL: !!p.lockArmL, lockArmR: !!p.lockArmR });
+      return;
+    }
+    if (mode === 'jump_land' && cLand) {
+      const t = cl(p.t != null ? p.t : (p.u || 0) * cLand.duration, 0, cLand.duration);
+      const blend = 1 - Math.exp(-(p.blendRate || 24) * Math.min(dt, 0.05));
+      sampleClipToRig(g.rig, cLand, t, blend, { lockArmL: !!p.lockArmL, lockArmR: !!p.lockArmR });
+      return;
+    }
+
     hipY = 0.90;
     lerpR(b.spine, 0.14, 0, 0);
     lerpR(b.chest, 0.08, 0, 0);
@@ -1812,18 +1606,60 @@ export function animateHumanoid(g, mode, params, dt = 0.016) {
     lerpR(b.upperArmR, -2.35 + Math.sin(t * 7) * 0.25, 0, 0.25);
     lerpR(b.lowerArmR, -0.45 + Math.cos(t * 7) * 0.25, 0, 0);
   } else {
-    /* idle */
+    /* idle (Blender Idle + Comb automático + giro de cabeza y fumar por código) */
     const a = g.ia;
     a.t += dt;
     a.lt -= dt;
+    if (p.noArm || p.lockArmR || g.sm) a.comb = 0;
+    const combClip = _animLib.clips.Comb;
+    const idleClip = _animLib.clips.Idle;
+    const combDur = combClip ? combClip.duration : 1.9;
     if (a.lt <= 0) {
       a.lt = rnd(1.5, 4);
       a.ly = pick([-0.75, -0.4, 0, 0.4, 0.75]);
       if (Math.random() < 0.35) { a.ar = 1.4; a.ai = Math.random() < 0.5 ? 0 : 1; }
-      else if (!g.sm && !p.lockArmR && Math.random() < 0.28) { a.comb = 1.9; }
+      else if (!g.sm && !p.noArm && !p.lockArmR && Math.random() < 0.28) {
+        a.comb = combDur;
+        a.combDur = combDur;
+      }
     }
     a.ar = Math.max(0, a.ar - dt);
     a.comb = Math.max(0, (a.comb || 0) - dt);
+    a.lyCur = (a.lyCur || 0) + (((a.comb > 0 ? 0 : a.ly) - (a.lyCur || 0)) * (1 - Math.exp(-3.2 * Math.min(dt, 0.05))));
+
+    if (a.comb > 0 && combClip && !p.noArm && !p.lockArmR && !g.sm) {
+      const tComb = cl((a.combDur || combClip.duration) - a.comb, 0, combClip.duration);
+      const blend = 1 - Math.exp(-12 * Math.min(dt, 0.05));
+      sampleClipToRig(g.rig, combClip, tComb, blend, {
+        lockArmL: !!p.lockArmL,
+        lockArmR: false
+      });
+      return;
+    }
+
+    if (idleClip) {
+      const tIdle = a.t % idleClip.duration;
+      const blend = 1 - Math.exp(-10 * Math.min(dt, 0.05));
+      const smokeArmR = !!(g.sm && !p.noArm && !p.lockArmR);
+      sampleClipToRig(g.rig, idleClip, tIdle, blend, {
+        noArm: !!p.noArm,
+        lockArmL: !!p.lockArmL,
+        lockArmR: !!(p.lockArmR || smokeArmR),
+        neckYaw: a.lyCur * 0.35,
+        headYaw: a.lyCur * 0.65
+      });
+      if (smokeArmR) {
+        const u = (a.t % 4) / 4;
+        const lift = u < 0.3 ? Math.sin((u / 0.3) * Math.PI) : 0;
+        if (lift > 0.9 && p.onPuff && Math.random() < 0.2) p.onPuff(g);
+        const ax = -lift * 1.35 + Math.sin(a.t * 1.7 + 1) * 0.04;
+        const az = 0.08;
+        lerpR(b.upperArmR, ax, 0, az, blend);
+        lerpR(b.lowerArmR, -0.26 - lift * 0.58, 0, 0, blend);
+      }
+      return;
+    }
+
     const combP = a.comb > 0 ? 1 - a.comb / 1.9 : 0;
     const combW = a.comb > 0 ? Math.sin(Math.PI * combP) : 0;
     const br = Math.sin(a.t * 2.2);
@@ -1867,6 +1703,7 @@ export function animateHumanoid(g, mode, params, dt = 0.016) {
     }
   }
 
+  b.hips.position.x += (0 - b.hips.position.x) * k;
   b.hips.position.y += (hipY - b.hips.position.y) * k;
   b.hips.position.z += (hipZ - b.hips.position.z) * k;
 }

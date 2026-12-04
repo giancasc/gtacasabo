@@ -7,11 +7,11 @@ import { initWorld, exitNow, skyU, updateWorld } from './world.js';
 import { initPhysics, invalidateHG, updatePhysics } from './physics.js';
 import { initEntities, person, dmg, updateEntities } from './entities.js';
 import { RagdollSystem } from './ragdoll.js';
-import { initMissions, updateMissions } from './missions.js';
+import { initActivities, updateActivities } from './activities.js';
 import { initWeather, updateWeather } from './weather.js';
 import { initAudio, snd, playThunder, updateAudio, updateAudioAlways } from './audio.js';
 import {
-  initUI, isMenuVisible, say, fade, dlg, sms, closeShop, openScene, formatLines,
+  initUI, isMenuVisible, say, fade, sms, closeShop,
   tickFPS, updateUI
 } from './ui.js';
 
@@ -45,7 +45,7 @@ initAudio({ isMenuVisible });
 initPhysics({ dmg, say });
 initWorld({ person, say, sms, fade, invalidateHG });
 initEntities({ say, snd, sms, onPlayerFaint: handlePlayerFaint });
-initMissions({ say, snd, sms, dlg, openScene, formatLines, fade });
+initActivities({ say, snd, sms, fade });
 initWeather({ say, onThunder: playThunder });
 initUI();
 
@@ -62,6 +62,15 @@ const clockSystem = {
     if (time.T < time.pT - 5) {
       time.dayN++;
       newMatch();
+      const P = GameState.P;
+      if ((P.bank | 0) > 0) {
+        const gain = Math.min(5000, Math.max(1, Math.floor(P.bank * 0.02)));
+        P.bank += gain;
+        if (!Array.isArray(P.bankTx)) P.bankTx = [];
+        P.bankTx.push({ type: 'in', label: 'Interés diario (2%)', amt: gain, t: '00:00' });
+        if (P.bankTx.length > 20) P.bankTx.shift();
+        sms('MyMoney', '¡Ganaste +$' + gain + ' de interés diario! Saldo en cuenta: $' + P.bank + '.');
+      }
     }
     time.pT = time.T;
     tickTimers(dt);
@@ -73,9 +82,9 @@ export const systems = [
   clockSystem,
   { name: 'physics',  update: updatePhysics },
   { name: 'frustum',  update: () => FrustumCull.update(Cam) },
-  { name: 'entities', update: updateEntities },
-  { name: 'missions', update: updateMissions },
-  { name: 'world',    update: updateWorld },
+  { name: 'entities',   update: updateEntities },
+  { name: 'activities', update: updateActivities },
+  { name: 'world',      update: updateWorld },
   { name: 'weather',  update: updateWeather },
   { name: 'audio',    update: updateAudio },
   { name: 'ui',       update: updateUI }

@@ -23,13 +23,16 @@ export const MENU_TRACK = {
 /* Contexto, sub-buses y compresor maestro */
 let AC = null, MG = null, COMP = null;
 let BUS_SFX = null, BUS_MUS = null, BUS_AMB = null;
-let RDB = null, RDF = null, RDP = null, NBF = null;
+let RDB = null, RDBass = null, RDCab = null, RDMid = null, RDF = null, RDP = null, NBF = null;
 let OUT = null, ag = null, mpG = null;
 let unl = 0;
 
 let mode = null, step = 0, nextT = 0;
 let activeAudioEl = null, activeAudioUrl = null;
 const mpCache = new Map();
+
+/* Audio 3D dedicado para la música siempre-activa del Peugeot del NPC */
+let npcPeuAudio = null; // { el, src, g, f, p, url }
 
 /* Motores procedurales */
 const EPR = {
@@ -163,6 +166,7 @@ export function getBusVolumes() {
 export function suspendAudio() {
   if (AC && AC.state === 'running') AC.suspend();
   if (activeAudioEl && !activeAudioEl.paused) activeAudioEl.pause();
+  if (npcPeuAudio && npcPeuAudio.el && !npcPeuAudio.el.paused) npcPeuAudio.el.pause();
 }
 
 export function resumeAudio() {
@@ -170,6 +174,7 @@ export function resumeAudio() {
   if (unl && activeAudioEl && activeAudioUrl && activeAudioEl.paused && !document.hidden) {
     activeAudioEl.play().catch(() => {});
   }
+  syncNpcPeugeotAudio();
 }
 
 /* ---------- Primitivas de síntesis ---------- */
@@ -237,17 +242,22 @@ export const SFX = {
     tn(220, 0.09, 'sawtooth', 0.24, 0, 52);
   },
   smg: () => {
-    nz(0.065, 0.34, 3200, 0, 'bandpass', 1.4);
-    nz(0.05, 0.2, 1600, 0, 'highpass');
-    tn(340, 0.05, 'square', 0.16, 0, 95);
+    /* Disparo silenciado seco para Uzi con silenciador */
+    nz(0.042, 0.16, 2600, 0, 'bandpass', 2.2);
+    nz(0.032, 0.10, 4800, 0, 'highpass');
+    tn(190, 0.032, 'triangle', 0.10, 0, 75);
+    tn(1100, 0.015, 'sine', 0.04, 0.012, 420);
   },
   shotgun: () => {
     nz(0.38, 0.62, 680, 0, 'lowpass');
     nz(0.22, 0.45, 1650, 0, 'bandpass', 0.9);
     tn(115, 0.26, 'sawtooth', 0.42, 0, 30);
     tn(85, 0.32, 'sine', 0.36, 0, 26);
-    /* Clack sutil de corredera */
-    nz(0.045, 0.14, 2400, 0.26, 'bandpass', 3.0);
+    /* Corredera (pump-action) en 2 tiempos: "CHK" atrás (0.28s) + "CHK" adelante (0.43s) */
+    nz(0.065, 0.26, 2600, 0.28, 'bandpass', 2.4);
+    tn(460, 0.045, 'triangle', 0.12, 0.285, 210);
+    nz(0.075, 0.30, 1950, 0.43, 'bandpass', 2.0);
+    tn(340, 0.055, 'triangle', 0.16, 0.435, 140);
   },
   empty: () => {
     tn(1600, 0.025, 'square', 0.12, 0, 1250);
@@ -296,11 +306,47 @@ export const SFX = {
       tn(520, 0.14, 'sawtooth', 0.1 * k, 0.02, 210);
     }
   },
-  door: () => {
-    nz(0.025, 0.15, 2500, 0, 'highpass');
-    tn(132, 0.11, 'sine', 0.26, 0.01, 46);
-    nz(0.09, 0.24, 440, 0.01, 'lowpass');
+  doorOpen: (vehType = 'car') => {
+    if (vehType === 'bus') {
+      /* Puerta neumática de ómnibus: siseo de aire + destrabe mecánico */
+      nzSweep(0.28, 0.2, 4200, 1400, 'bandpass', 2.2, 0);
+      tn(240, 0.065, 'triangle', 0.14, 0.04, 145);
+      nz(0.055, 0.15, 1300, 0.05, 'bandpass', 2.4);
+      return;
+    }
+    const heavy = vehType === 'truck' || vehType === 'yukon';
+    const fMul = heavy ? 0.86 : 1.0;
+    /* 1. Perilla / manija levantándose (click metálico/plástico agudo) */
+    tn(1950 * fMul, 0.022, 'triangle', 0.12, 0, 1180 * fMul);
+    nz(0.018, 0.18, 3800 * fMul, 0, 'highpass');
+    /* 2. Mecanismo / pestillo destrabando (clack mecánico seco) */
+    tn(680 * fMul, 0.036, 'square', 0.11, 0.045, 310 * fMul);
+    nz(0.032, 0.22, 1650 * fMul, 0.045, 'bandpass', 2.6);
+    tn(195 * fMul, 0.055, 'sine', 0.15, 0.05, 92 * fMul);
+    /* 3. Despegue de burlete y movimiento leve de bisagra */
+    nzSweep(0.11, heavy ? 0.1 : 0.08, 580 * fMul, 1020 * fMul, 'bandpass', 2.0, 0.09);
   },
+  doorClose: (vehType = 'car') => {
+    if (vehType === 'bus') {
+      /* Cierre neumático de ómnibus: golpe de hojas con goma + descarga breve */
+      nz(0.14, 0.14, 2400, 0, 'bandpass', 1.8);
+      tn(118, 0.14, 'sine', 0.28, 0.04, 42);
+      nz(0.10, 0.24, 520, 0.04, 'lowpass');
+      nz(0.03, 0.16, 1900, 0.05, 'bandpass', 2.2);
+      return;
+    }
+    const heavy = vehType === 'truck' || vehType === 'yukon';
+    /* 1. Traba metálica al hacer contacto con el marco */
+    nz(heavy ? 0.024 : 0.02, heavy ? 0.2 : 0.18, heavy ? 2200 : 2500, 0, 'bandpass', 2.1);
+    tn(heavy ? 420 : 510, 0.028, 'triangle', heavy ? 0.14 : 0.12, 0, heavy ? 160 : 210);
+    /* 2. Golpe grave de chapa + compresión de cabina */
+    tn(heavy ? 98 : 126, heavy ? 0.17 : 0.13, 'sine', heavy ? 0.42 : 0.34, 0.011, heavy ? 34 : 42);
+    tn(heavy ? 152 : 195, heavy ? 0.10 : 0.08, 'triangle', heavy ? 0.22 : 0.18, 0.011, heavy ? 54 : 72);
+    nz(heavy ? 0.13 : 0.10, heavy ? 0.34 : 0.28, heavy ? 340 : 430, 0.011, 'lowpass');
+    /* 3. Click seco del pestillo trabando */
+    nz(0.02, heavy ? 0.18 : 0.15, heavy ? 2800 : 3100, heavy ? 0.035 : 0.028, 'highpass');
+  },
+  door: (vehType = 'car') => SFX.doorClose(vehType),
   gatePush: (k = 0.6) => {
     const v = cl(k, 0.25, 1);
     nz(0.08, 0.14 * v, 1400, 0, 'bandpass', 2.2);
@@ -369,6 +415,17 @@ export const SFX = {
     tn(1318, 0.11, 'sine', 0.16, 0.08);
     tn(1568, 0.18, 'triangle', 0.18, 0.16);
     tn(2093, 0.26, 'sine', 0.14, 0.24);
+  },
+  alarm: () => {
+    for (let i = 0; i < 6; i++) {
+      const off = i * 0.26;
+      tn(880, 0.12, 'sawtooth', 0.14, off, 660);
+      tn(660, 0.12, 'sawtooth', 0.13, off + 0.13, 880);
+    }
+  },
+  hydraulic: () => {
+    tn(95, 1.4, 'sawtooth', 0.09, 0, 58);
+    nz(1.2, 0.07, 620, 0.05, 'lowpass');
   },
   whistle: () => {
     if (!AC || !unl) return;
@@ -632,20 +689,51 @@ function radioSpace() {
   if (!AC || !RDB) return;
   const { G, P, input } = GameState;
   const t = AC.currentTime;
-  let vol = 1, pan = 0, cut = 20000;
+  let vol = 1, pan = 0, cut = 20000, q = 0.707;
+  let bassGain = 0, cabGain = 0, midGain = 0;
+  let tc = 0.1;
   const b = rsrc();
   if (_menuVisible() || !b) {
     // default full stereo for menu
   } else if (b.v) {
     const rv = b.v;
-    if (G.inside >= 0) vol = 0;
-    else if (P.veh !== rv) {
+    const enclosed = !rv.bike && rv.type !== 'moto';
+    if (G.inside >= 0) {
+      vol = 0;
+    } else if (P.veh !== rv) {
       const dx = rv.x - P.x, dz = rv.z - P.z;
       const d = Math.hypot(dx, dz) || 1;
-      const k = Math.max(0, 1 - d / 70);
-      vol = Math.pow(k, 1.6);
-      cut = 900 + k * 9000;
-      pan = Math.max(-1, Math.min(1, (dx * -Math.cos(input.camYaw) + dz * Math.sin(input.camYaw)) / d)) * Math.min(1, d / 5);
+      pan = cl((dx * -Math.cos(input.camYaw) + dz * Math.sin(input.camYaw)) / d, -1, 1) * Math.min(1, d / 5);
+      if (enclosed) {
+        const physOpen = rv.doors ? Math.max(rv.doors.fl?.open || 0, rv.doors.fr?.open || 0) : 0;
+        const animDoorOpen = (P.exitingVeh && !P.exitingVeh.isMoto && d < 6)
+          || (P.enteringVeh && P.enteringVeh.v === rv && (P.enteringVeh.phase === 'openDoor' || P.enteringVeh.phase === 'board'));
+        const oAmt = cl(Math.max(physOpen, animDoorOpen ? 0.85 : 0), 0, 1);
+
+        /* Mezcla continua entre auto cerrado realista (oAmt=0) y puerta abierta (oAmt=1) */
+        const kClosed = Math.max(0, 1 - d / 50);
+        const kOpen = Math.max(0, 1 - d / 65);
+        const volClosed = Math.pow(kClosed, 1.55) * 0.62;
+        const volOpen = Math.pow(kOpen, 1.55) * 0.90;
+        const cutClosed = 190 + Math.pow(kClosed, 1.55) * 660;
+        const cutOpen = 850 + Math.pow(kOpen, 1.35) * 6800;
+
+        vol = volClosed + (volOpen - volClosed) * oAmt;
+        cut = cutClosed + (cutOpen - cutClosed) * oAmt;
+        q = 1.15 + (0.75 - 1.15) * oAmt;
+        bassGain = 5.5 * (1 - oAmt) + 1.0 * oAmt;
+        cabGain = (3.5 * kClosed) * (1 - oAmt) + (0.6 * kOpen) * oAmt;
+        midGain = (-3.5 * kClosed) * (1 - oAmt) + (-0.5 * kOpen) * oAmt;
+        tc = oAmt > 0.05 ? 0.05 : 0.065;
+      } else {
+        /* Vehículo abierto (Vespa/moto): sonido al aire libre */
+        const k = Math.max(0, 1 - d / 70);
+        vol = Math.pow(k, 1.6);
+        cut = 900 + k * 9000;
+      }
+    } else {
+      /* Adentro del vehículo: transición rápida a audio limpio */
+      tc = 0.06;
     }
   } else if (b.pt) {
     // portátil en mano
@@ -657,11 +745,180 @@ function radioSpace() {
     const k = Math.max(0, 1 - d / 45);
     vol = Math.pow(k, 1.6);
     cut = 900 + k * 9000;
-    pan = Math.max(-1, Math.min(1, (dx * -Math.cos(input.camYaw) + dz * Math.sin(input.camYaw)) / d)) * Math.min(1, d / 5);
+    pan = cl((dx * -Math.cos(input.camYaw) + dz * Math.sin(input.camYaw)) / d, -1, 1) * Math.min(1, d / 5);
   }
-  RDB.gain.setTargetAtTime(vol, t, 0.12);
-  RDF.frequency.setTargetAtTime(cut, t, 0.12);
-  if (RDP) RDP.pan.setTargetAtTime(pan, t, 0.1);
+  RDB.gain.setTargetAtTime(vol, t, tc);
+  if (RDBass) RDBass.gain.setTargetAtTime(bassGain, t, tc);
+  if (RDCab) RDCab.gain.setTargetAtTime(cabGain, t, tc);
+  if (RDMid) RDMid.gain.setTargetAtTime(midGain, t, tc);
+  RDF.frequency.setTargetAtTime(cut, t, tc);
+  RDF.Q.setTargetAtTime(q, t, tc);
+  if (RDP) RDP.pan.setTargetAtTime(pan, t, 0.08);
+}
+
+/* ---------- Música 3D siempre-activa del Peugeot del NPC (lista en orden aleatorio) ---------- */
+function buildShuffledQueue(list, lastUrl) {
+  const arr = list.slice();
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = (Math.random() * (i + 1)) | 0;
+    const tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp;
+  }
+  if (arr.length > 1 && lastUrl && arr[0] === lastUrl) {
+    const swapIdx = 1 + ((Math.random() * (arr.length - 1)) | 0);
+    const tmp = arr[0]; arr[0] = arr[swapIdx]; arr[swapIdx] = tmp;
+  }
+  return arr;
+}
+
+function nextNpcPeugeotTrack(aud, list) {
+  if (!aud || !list || !list.length) return;
+  if (!aud.queue || !aud.queue.length) {
+    aud.queue = buildShuffledQueue(list, aud.url);
+  }
+  const nextUrl = aud.queue.shift();
+  aud.url = nextUrl;
+  aud.el.loop = list.length <= 1;
+  aud.el.src = nextUrl;
+  aud.el.currentTime = 0;
+  if (!document.hidden && !GameState.G.paused && !_menuVisible()) {
+    aud.el.play().catch(() => {});
+  }
+}
+
+function makeCarSatCurve(drive = 5.2) {
+  const n = 512;
+  const c = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = (i / (n - 1)) * 2 - 1;
+    /* Saturación asimétrica de parlante pasado de rosca + vibración de chapa */
+    c[i] = Math.tanh(x * drive + 0.14 * x * x) * 0.92;
+  }
+  return c;
+}
+
+const CAR_SAT_CURVE = makeCarSatCurve(5.2);
+
+function ensureNpcPeugeotAudio(tracks) {
+  if (!AC || !unl || !tracks) return null;
+  const list = Array.isArray(tracks) ? tracks.filter(Boolean) : [tracks];
+  if (!list.length) return null;
+  if (npcPeuAudio) {
+    npcPeuAudio.list = list;
+    if (!list.includes(npcPeuAudio.url)) {
+      npcPeuAudio.queue = buildShuffledQueue(list, npcPeuAudio.url);
+      nextNpcPeugeotTrack(npcPeuAudio, list);
+    }
+    return npcPeuAudio;
+  }
+  const el = document.createElement('audio');
+  el.preload = 'auto';
+  el.crossOrigin = 'anonymous';
+
+  /* Cadena DSP de equipo de auto real con vidrios cerrados, graves inflados y saturación sucia */
+  const bassShelf = AC.createBiquadFilter();
+  bassShelf.type = 'lowshelf';
+  bassShelf.frequency.value = 115;
+  bassShelf.gain.value = 13.5;
+
+  const cabinRes = AC.createBiquadFilter();
+  cabinRes.type = 'peaking';
+  cabinRes.frequency.value = 185;
+  cabinRes.Q.value = 1.7;
+  cabinRes.gain.value = 4.5;
+
+  const midDip = AC.createBiquadFilter();
+  midDip.type = 'peaking';
+  midDip.frequency.value = 480;
+  midDip.Q.value = 1.1;
+  midDip.gain.value = -4.5;
+
+  const drive = AC.createGain();
+  drive.gain.value = 2.4;
+
+  const sat = AC.createWaveShaper();
+  sat.curve = CAR_SAT_CURVE;
+  sat.oversample = '2x';
+
+  const satTrim = AC.createGain();
+  satTrim.gain.value = 0.48;
+
+  const f = AC.createBiquadFilter();
+  f.type = 'lowpass';
+  f.frequency.value = 650;
+  f.Q.value = 1.35;
+
+  const g = AC.createGain();
+  g.gain.value = 0;
+
+  const p = AC.createStereoPanner ? AC.createStereoPanner() : null;
+
+  bassShelf.connect(cabinRes);
+  cabinRes.connect(midDip);
+  midDip.connect(drive);
+  drive.connect(sat);
+  sat.connect(satTrim);
+  satTrim.connect(f);
+  f.connect(g);
+  if (p) { g.connect(p); p.connect(BUS_MUS || MG); } else g.connect(BUS_MUS || MG);
+
+  let src = null;
+  try {
+    src = AC.createMediaElementSource(el);
+    src.connect(bassShelf);
+  } catch (e) {
+    console.warn('NPC Peugeot MediaElementSource fallback:', e);
+  }
+  npcPeuAudio = { el, src, g, f, p, url: null, list, queue: [] };
+  el.addEventListener('ended', () => {
+    if (!npcPeuAudio || !npcPeuAudio.list || npcPeuAudio.list.length <= 1) return;
+    nextNpcPeugeotTrack(npcPeuAudio, npcPeuAudio.list);
+  });
+  nextNpcPeugeotTrack(npcPeuAudio, list);
+  return npcPeuAudio;
+}
+
+function syncNpcPeugeotAudio() {
+  if (!AC || !unl) return;
+  const { G, P, O, input, runtime } = GameState;
+  const rv = runtime.npcPeugeot;
+  const tracks = rv && rv.npcMusic ? rv.npcMusic : null;
+  if (!rv || !tracks || (Array.isArray(tracks) && !tracks.length)) {
+    if (npcPeuAudio && npcPeuAudio.el && !npcPeuAudio.el.paused) npcPeuAudio.el.pause();
+    return;
+  }
+  const aud = ensureNpcPeugeotAudio(tracks);
+  if (!aud) return;
+  const pausedOrMenu = G.paused || _menuVisible() || document.hidden;
+  if (pausedOrMenu) {
+    if (!aud.el.paused) aud.el.pause();
+    if (aud.src) aud.g.gain.setTargetAtTime(0, AC.currentTime, 0.05);
+    else aud.el.volume = 0;
+    return;
+  }
+  if (aud.el.paused) aud.el.play().catch(() => {});
+
+  const t = AC.currentTime;
+  let vol = 0, pan = 0, cut = 200;
+  if (G.inside < 0) {
+    const dx = rv.x - P.x, dz = rv.z - P.z;
+    const d = Math.hypot(dx, dz) || 1;
+    const maxDist = 96;
+    if (d < maxDist) {
+      const k = Math.max(0, 1 - d / maxDist);
+      vol = Math.pow(k, 1.35) * 0.62;
+      /* De lejos (80-96m) solo retumba el bajo (~200-350 Hz); al acercarse entra la cabina cerrada (~2150 Hz) */
+      cut = 190 + Math.pow(k, 1.75) * 1960;
+      pan = cl((dx * -Math.cos(input.camYaw) + dz * Math.sin(input.camYaw)) / d, -1, 1) * Math.min(1, d / 5);
+    }
+  }
+  if (aud.src) {
+    aud.g.gain.setTargetAtTime(vol, t, 0.08);
+    aud.f.frequency.setTargetAtTime(cut, t, 0.08);
+    if (aud.p) aud.p.pan.setTargetAtTime(pan, t, 0.08);
+  } else {
+    aud.el.muted = !!O.muted;
+    aud.el.volume = O.muted ? 0 : cl(O.vol * O.volMus * vol, 0, 1);
+  }
 }
 
 /* ---------- Motores procedurales (en BUS_AMB) ---------- */
@@ -789,18 +1046,27 @@ function engTick(dt) {
   if (v && !v.bike && !SEAT.on) {
     const keys = input.keys;
     const ky = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
-    const engType = (v.type === 'patrol' || v.type === 'lambo') ? 'car' : v.type;
+    const engType = (v.type === 'patrol' || v.type === 'lambo') ? 'car' : v.type === 'bentley' ? 'yukon' : v.type;
     want.set(v, { type: engType, sp: v.v, thr: v.wl > 0 ? 1 : Math.min(1, Math.max(Math.abs(ky), Math.abs(input.jy))), vol: 0.17, pan: 0 });
   }
   if (G.inside < 0) {
     const rx = -Math.cos(input.camYaw), rz = Math.sin(input.camYaw);
-    const add = (o, sp) => {
+    const add = (o, sp, thr = 0.5, volMul = 0.15) => {
       const dx = o.x - P.x, dz = o.z - P.z, d = Math.hypot(dx, dz);
-      if (sp < 0.8 || d > 90) return;
-      want.set(o, { type: 'car', sp, thr: 0.5, vol: 0.15 * Math.pow(1 - d / 90, 2), pan: Math.max(-1, Math.min(1, (dx * rx + dz * rz) / 30)) });
+      if (sp < 0.8 || d > 95) return;
+      want.set(o, { type: 'car', sp, thr, vol: volMul * Math.pow(1 - d / 95, 2), pan: Math.max(-1, Math.min(1, (dx * rx + dz * rz) / 30)) });
     };
     for (const c of world.cops) add(c, Math.abs(c.v || 0));
     for (const c of world.GC) add(c, Math.abs(c.v || 0));
+    const peu = GameState.runtime.npcPeugeot;
+    if (peu) {
+      const revSp = peu._revBoost || 0;
+      const baseSp = Math.abs(peu.v || 0);
+      const effSp = Math.max(baseSp, revSp);
+      const effThr = revSp > 1 ? 1.0 : (peu._sprintMode ? 0.95 : 0.55);
+      const effVol = revSp > 1 ? 0.36 : (peu._sprintMode ? 0.24 : 0.16);
+      add(peu, effSp, effThr, effVol);
+    }
   }
   for (const [o, e] of ENG) if (!want.has(o)) { killEng(e); ENG.delete(o); }
   for (const [o, w] of want) {
@@ -808,6 +1074,79 @@ function engTick(dt) {
     if (!e) { e = mkEng(w.type); ENG.set(o, e); }
     setEng(e, w.sp, w.thr, w.vol, w.pan);
   }
+}
+
+/* ---------- Mini explosión espacial 3D tipo balazo / corte seco de escape ---------- */
+function playSpatialBackfire(dist, pan = 0) {
+  if (!AC || !unl || !NBF) return;
+  const { G } = GameState;
+  if (G.paused || _menuVisible() || G.inside >= 0) return;
+  const maxD = 145;
+  if (dist >= maxD) return;
+  const k = Math.pow(Math.max(0, 1 - dist / maxD), 1.0);
+  if (k < 0.015) return;
+
+  const t = AC.currentTime;
+  const pitch = rnd(0.9, 1.15);
+
+  const ws = AC.createWaveShaper();
+  ws.curve = WSC;
+  const master = AC.createGain();
+  master.gain.value = k * 1.85;
+  ws.connect(master);
+
+  const pn = AC.createStereoPanner ? AC.createStereoPanner() : null;
+  if (pn) {
+    pn.pan.setValueAtTime(cl(pan, -1, 1), t);
+    master.connect(pn);
+    pn.connect(BUS_SFX || MG);
+  } else {
+    master.connect(BUS_SFX || MG);
+  }
+
+  /* 1. Latigazo supersónico seco (transiente instantáneo de balazo) */
+  const sCrack = AC.createBufferSource(), fCrack = AC.createBiquadFilter(), gCrack = AC.createGain();
+  sCrack.buffer = NBF; sCrack.loop = true;
+  fCrack.type = 'bandpass'; fCrack.Q.value = 0.7;
+  fCrack.frequency.setValueAtTime(3200 * pitch, t);
+  fCrack.frequency.exponentialRampToValueAtTime(950 * pitch, t + 0.042);
+  gCrack.gain.setValueAtTime(1.5, t);
+  gCrack.gain.exponentialRampToValueAtTime(0.001, t + 0.048);
+  sCrack.connect(fCrack); fCrack.connect(gCrack); gCrack.connect(ws);
+  sCrack.start(t); sCrack.stop(t + 0.06);
+
+  /* 2. Explosión de boca (cuerpo seco del disparo) */
+  const sBody = AC.createBufferSource(), fBody = AC.createBiquadFilter(), gBody = AC.createGain();
+  sBody.buffer = NBF; sBody.loop = true;
+  fBody.type = 'lowpass';
+  fBody.frequency.setValueAtTime(1500 * pitch, t);
+  fBody.frequency.exponentialRampToValueAtTime(280, t + 0.11);
+  gBody.gain.setValueAtTime(1.2, t);
+  gBody.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+  sBody.connect(fBody); fBody.connect(gBody); gBody.connect(ws);
+  sBody.start(t); sBody.stop(t + 0.14);
+
+  /* 3. Patada seca de presión (golpe instantáneo en pecho) */
+  const o = AC.createOscillator(), go = AC.createGain();
+  o.type = 'triangle';
+  o.frequency.setValueAtTime(260 * pitch, t);
+  o.frequency.exponentialRampToValueAtTime(34, t + 0.055);
+  go.gain.setValueAtTime(0.95, t);
+  go.gain.exponentialRampToValueAtTime(0.001, t + 0.065);
+  o.connect(go); go.connect(ws);
+  o.start(t); o.stop(t + 0.08);
+
+  /* 4. Eco urbano breve rebotando en las casas */
+  const sEcho = AC.createBufferSource(), fEcho = AC.createBiquadFilter(), gEcho = AC.createGain();
+  sEcho.buffer = NBF; sEcho.loop = true;
+  fEcho.type = 'bandpass'; fEcho.Q.value = 0.85;
+  fEcho.frequency.setValueAtTime(900 * pitch, t + 0.045);
+  fEcho.frequency.exponentialRampToValueAtTime(360, t + 0.24);
+  gEcho.gain.setValueAtTime(0.001, t + 0.04);
+  gEcho.gain.linearRampToValueAtTime(0.38, t + 0.055);
+  gEcho.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+  sEcho.connect(fEcho); fEcho.connect(gEcho); gEcho.connect(master);
+  sEcho.start(t + 0.04); sEcho.stop(t + 0.27);
 }
 
 /* ---------- Ambiente clima (en BUS_AMB) ---------- */
@@ -883,7 +1222,9 @@ export function initAudio(deps = {}) {
     onLand: (speed) => { if (unl) SFX.land(speed); },
     onCrash: (speed) => { if (unl) SFX.crash(speed); },
     onSkid: (intensity) => updateSkidSound(intensity),
-    onDoor: () => { if (unl) SFX.door(); },
+    onDoor: (vehType) => { if (unl) SFX.doorClose(vehType); },
+    onDoorOpen: (vehType) => { if (unl) SFX.doorOpen(vehType); },
+    onDoorClose: (vehType) => { if (unl) SFX.doorClose(vehType); },
     onGatePush: (k) => { if (unl) SFX.gatePush(k); },
     onElectricGate: (opening) => { if (unl) SFX.electricGate(opening); },
     onHorn: () => { if (unl) SFX.horn(); },
@@ -903,6 +1244,7 @@ export function initAudio(deps = {}) {
       extSirenT = 0.5;
       updateSpatialSiren(dist, pan, active);
     },
+    onBackfire: (dist, pan) => playSpatialBackfire(dist, pan),
     toggleMute: () => toggleMute(),
     isMuted: () => isMuted(),
     setBusVolumes: (opts) => setBusVolumes(opts),
@@ -938,13 +1280,35 @@ export function initAudio(deps = {}) {
 
   OUT = BUS_SFX;
 
-  /* Radio espacial 3D -> BUS_MUS */
+  /* Radio espacial 3D -> cadena de cabina cerrada (neutra en interior/aire libre) -> BUS_MUS */
   RDB = AC.createGain();
+  RDBass = AC.createBiquadFilter();
+  RDBass.type = 'lowshelf';
+  RDBass.frequency.value = 110;
+  RDBass.gain.value = 0;
+
+  RDCab = AC.createBiquadFilter();
+  RDCab.type = 'peaking';
+  RDCab.frequency.value = 185;
+  RDCab.Q.value = 1.6;
+  RDCab.gain.value = 0;
+
+  RDMid = AC.createBiquadFilter();
+  RDMid.type = 'peaking';
+  RDMid.frequency.value = 520;
+  RDMid.Q.value = 1.0;
+  RDMid.gain.value = 0;
+
   RDF = AC.createBiquadFilter();
   RDP = AC.createStereoPanner ? AC.createStereoPanner() : null;
   RDF.type = 'lowpass';
   RDF.frequency.value = 20000;
-  RDB.connect(RDF);
+  RDF.Q.value = 0.707;
+
+  RDB.connect(RDBass);
+  RDBass.connect(RDCab);
+  RDCab.connect(RDMid);
+  RDMid.connect(RDF);
   if (RDP) { RDF.connect(RDP); RDP.connect(BUS_MUS); } else RDF.connect(BUS_MUS);
 
   /* Buffer de ruido blanco reutilizable */
@@ -968,6 +1332,7 @@ export function initAudio(deps = {}) {
       const h = $('snd');
       if (h) h.remove();
       mp3Sync();
+      syncNpcPeugeotAudio();
     }
   };
   ['pointerdown', 'keydown', 'touchstart'].forEach(e => addEventListener(e, unlock, { passive: true }));
@@ -1027,9 +1392,10 @@ export function updateAudioAlways(dt) {
   }
 
   spaceAcc += dt;
-  if (spaceAcc >= 0.1) {
+  if (spaceAcc >= 0.05) {
     spaceAcc = 0;
     radioSpace();
+    syncNpcPeugeotAudio();
   }
 }
 

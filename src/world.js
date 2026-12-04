@@ -39,8 +39,10 @@ export const worldRefs = {
   stadiumLights: [],
   feriaRads: [],
   mansion: null,
+  dealership: null,
   dealershipStar: null,
   dealershipLights: [],
+  armoryLights: [],
   cloudMat: null,
   graffitiMesh: null,
   clutterMesh: null,
@@ -72,6 +74,8 @@ const MANSION_X = 288;
 const MANSION_Z = 48 + VC_DZ;
 const DEAL_X = -146;
 const DEAL_Z = -104;
+const ARM_X = 50;
+const ARM_Z = -4;
 const LICEO_X_NEW = -6;
 const LICEO_Z_NEW = 134;
 const RAMBLA_Y = 7.2;
@@ -789,6 +793,7 @@ export function skyU() {
     u.uSunGlow.value = sunset * 0.65;
   }
 
+  time.night = n;
   if (Cam && sun) {
     const ind = G.inside >= 0;
     hemi.intensity = ind ? 0 : 0.18 + 0.6 * k;
@@ -798,15 +803,14 @@ export function skyU() {
     const sy = Math.max(0, Math.round(P.y * 0.5) * 2);
     sun.position.set(sx + Math.cos(a) * 90, sy + s * 100 + 8, sz + 35);
     sun.target.position.set(sx, sy, sz);
-    plight.intensity = ind ? 0 : n * 1.4;
-    plight.position.set(P.x, P.y + 4, P.z);
-    plight.visible = !ind && plight.intensity > 0.02;
+    plight.intensity = 0;
+    plight.visible = false;
     GraphicsController.syncSunShadowActive(!ind && sun.intensity > 0.02);
   }
   winMat.emissive.setRGB(n, n * 0.78, n * 0.4);
   lampMat.emissive.setRGB(n, n * 0.9, n * 0.6);
-  hl.emissive.setRGB(n * 0.9, n * 0.9, n * 0.5);
-  peuGlow.emissive.setRGB(n * 0.9, n * 0.9, n * 0.9);
+  hl.emissive.setRGB(n * 0.95, n * 0.92, n * 0.65);
+  peuGlow.emissive.setRGB(n * 0.95, n * 0.95, n * 0.95);
 }
 
 /* Texturas procedurales */
@@ -2302,6 +2306,10 @@ export function initWorld(deps) {
   const ELECTRO_Y = rawTerrainHeight(ELECTRO_X, ELECTRO_Z);
   addPad(ELECTRO_X, ELECTRO_Z, 10, 10, ELECTRO_Y, 10, true);
 
+  /* Nueva Armería céntrica (exterior + interior caminable directo en Blender) */
+  const ARM_Y = rawTerrainHeight(ARM_X, ARM_Z);
+  addPad(ARM_X, ARM_Z, 11.5, 10.5, ARM_Y, 12, true);
+
   /* Rotonda Central */
   addPad(ROTONDA_X, ROTONDA_Z, ROTONDA_R + 5, ROTONDA_R + 5, rawTerrainHeight(ROTONDA_X, ROTONDA_Z), 14, false);
 
@@ -2801,25 +2809,6 @@ export function initWorld(deps) {
     label('AV. JOSÉ BATLLE Y ORDÓÑEZ', fx, getTerrainHeight(fx, fz - 62) + 7.2, fz - 62, 0.9);
   };
 
-  const hub = (cx, cz, by) => {
-    foundation(cx, cz, 38, 28, by, 3.6, 0xa9a8a2);
-    for (const [n, c, o, i, p] of [
-      ['ARMERÍA', 0x37474f, -13.5, 0, 0],
-      ['CASA CHICA', 0xf4a261, -4.5, 1, 3000],
-      ['DEPTO', 0x4a90d9, 4.5, 2, 8000],
-      ['MANSIÓN', 0xf1c40f, 13.5, 3, 20000]
-    ]) {
-      const x = cx + o, z = cz - 4;
-      B(8, 5, 8, c, x, by + 0.2, z, true);
-      B(8.6, 0.5, 8.6, 0x333333, x, by + 5.2, z, false);
-      B(1.8, 2.6, 0.2, 0x4e342e, x, by + 0.2, z - 4.1, false);
-      label(n, x, by + 7.4, z - 4.4, 0.5);
-      DOORS.push({ x, z: z - 6, i, n, p });
-    }
-    LM.push({ n: 'Armería y Casas', x: cx, z: cz - 4 });
-    sp.push([cx, cz, 0x8bc34a]);
-  };
-
   /* Mansión Privada con rejas perimetrales, patio y portones sobre su terraza */
   const mansionStateRefs = {
     breaker: null,
@@ -3246,22 +3235,98 @@ export function initWorld(deps) {
     const bcz = (bz0 + bz1) / 2;
     BD(31.6, 0.02, 27.6, 0x3c414b, cx, by + 0.205, bcz, false, false);
 
-    const padRingGeo = markShared(new THREE.CylinderGeometry(3.75, 3.75, 0.018, 28));
-    const padTopGeo = markShared(new THREE.CylinderGeometry(3.55, 3.55, 0.024, 28));
+    const MAX_LIFT = 2.6;
+    const padLedMat = markShared(new THREE.MeshBasicMaterial({ color: 0xe8f4ff }));
+    const padPitGeo = markShared(new THREE.CylinderGeometry(3.88, 3.88, 0.016, 28));
+    const padRingGeo = markShared(new THREE.CylinderGeometry(3.75, 3.75, 0.055, 28));
+    const padRimGeo = markShared(new THREE.CylinderGeometry(3.66, 3.58, 0.14, 28));
+    const padTopGeo = markShared(new THREE.CylinderGeometry(3.55, 3.55, 0.08, 28));
+    const colOuterGeo = markShared(new THREE.CylinderGeometry(0.95, 1.05, 1.0, 20));
+    const colInnerGeo = markShared(new THREE.CylinderGeometry(0.62, 0.62, 1.0, 18));
     const padTopMat = M(0xdce2e8);
-    for (const [px, pz] of [
-      [cx - 7.8, cz + 3.2], [cx + 7.8, cz + 3.2],
-      [cx - 8.2, cz - 6.2], [cx + 8.2, cz - 6.2]
-    ]) {
-      const wx = dxR(px, pz), wz = dzR(px, pz);
-      const ring = new THREE.Mesh(padRingGeo, ledMat);
-      ring.position.set(wx, by + 0.22, wz);
-      WORLD_ROOT.add(ring);
+    const padPitMat = M(0x161a22);
+    const dealershipPads = [];
+    const padSpecs = [
+      { px: cx - 7.8, pz: cz + 3.2, carKey: 'yk' },
+      { px: cx + 7.8, pz: cz + 3.2, carKey: 'lambo' },
+      { px: cx - 8.2, pz: cz - 6.2, carKey: null },
+      { px: cx + 8.2, pz: cz - 6.2, carKey: null }
+    ];
+    for (let pi = 0; pi < padSpecs.length; pi++) {
+      const sp_ = padSpecs[pi];
+      const wx = dxR(sp_.px, sp_.pz), wz = dzR(sp_.px, sp_.pz);
+      const pit = new THREE.Mesh(padPitGeo, padPitMat);
+      pit.position.set(wx, by + 0.214, wz);
+      WORLD_ROOT.add(pit);
+
+      const platGroup = new THREE.Group();
+      platGroup.position.set(wx, by + 0.22 + MAX_LIFT, wz);
+      const rim = new THREE.Mesh(padRimGeo, darkTrimMat);
+      rim.position.y = -0.07;
+      platGroup.add(rim);
+      const ring = new THREE.Mesh(padRingGeo, padLedMat);
+      ring.position.y = -0.01;
+      platGroup.add(ring);
       const top = new THREE.Mesh(padTopGeo, padTopMat);
-      top.position.set(wx, by + 0.224, wz);
+      top.position.y = 0.0;
       top.receiveShadow = true;
-      WORLD_ROOT.add(top);
+      platGroup.add(top);
+      WORLD_ROOT.add(platGroup);
+
+      const outerCyl = new THREE.Mesh(colOuterGeo, blackMat);
+      outerCyl.position.set(wx, by + 0.22 + MAX_LIFT * 0.29, wz);
+      outerCyl.scale.set(1, MAX_LIFT * 0.58, 1);
+      WORLD_ROOT.add(outerCyl);
+
+      const innerCyl = new THREE.Mesh(colInnerGeo, chromeMat);
+      innerCyl.position.set(wx, by + 0.22 + MAX_LIFT * 0.5, wz);
+      innerCyl.scale.set(1, MAX_LIFT, 1);
+      WORLD_ROOT.add(innerCyl);
+
+      const colOrig = [wx - 1.05, wz - 1.05, wx + 1.05, wz + 1.05];
+      const col = colOrig.slice();
+      colliders.push(col);
+
+      dealershipPads.push({
+        wx, wz, by, carKey: sp_.carKey,
+        lift: MAX_LIFT, targetLift: MAX_LIFT, maxLift: MAX_LIFT,
+        lowered: false, platGroup, outerCyl, innerCyl,
+        col, colOrig, colActive: true
+      });
     }
+
+    /* Recepcionista vestida de negro detrás del mostrador del fondo */
+    const recX = dxR(cx, bz0 + 1.95);
+    const recZ = dzR(cx, bz0 + 1.95);
+    const recBaseY = by + 0.22;
+    const recNpc = _personFn(0x111318, 0x0c0e12, 0xf1c27d, WORLD_ROOT, { style: 'jacket', hair: 2, hairCol: 0x1a1410 });
+    recNpc.position.set(recX, recBaseY, recZ);
+    recNpc.rotation.y = -Math.PI / 2;
+    const recLb = label('💼 RECEPCIÓN · VENTAS', recX, recBaseY + 2.75 * PERSON_SCALE, recZ, 0.42, WORLD_ROOT);
+    const recState = {
+      m: recNpc, lb: recLb, x: recX, z: recZ, baseY: recBaseY, baseRotY: -Math.PI / 2,
+      handsUp: false, aimT: 0, shot: false, scaredT: 0
+    };
+
+    const shopX = dxR(cx, bz0 + 5.0);
+    const shopZ = dzR(cx, bz0 + 5.0);
+    shops.push({
+      x: shopX, z: shopZ, t: 'dealership', r: 3.4, npc: recNpc, always: 1,
+      items: ['buy_yk', 'buy_lambo'],
+      cam: [dxR(cx + 2.5, bz0 + 7.2), by + 1.9, dzR(cx + 2.5, bz0 + 7.2)],
+      look: [recX, recBaseY + 1.48 * PERSON_SCALE, recZ],
+      hi: [
+        '¡Bienvenido a Mercedes-Benz Casabó! Elegí tu próximo vehículo.',
+        'Buenas, tenemos la Black SUV y el Lamborghini en exhibición. ¿Cuál te llevás?'
+      ]
+    });
+
+    worldRefs.dealership = {
+      cx, cz, by, maxLift: MAX_LIFT,
+      pads: dealershipPads,
+      padLedMat,
+      receptionist: recState
+    };
 
     Bm(32.0, 10.2, 0.65, blackMat, cx, by + 0.2, bz0 + 0.32, true, false);
     for (let rx_ = -13.5; rx_ <= 13.5; rx_ += 1.5) {
@@ -3367,6 +3432,101 @@ export function initWorld(deps) {
     flushBm();
   };
 
+  /* Nueva Armería (exterior + interior caminable modelada en Blender: assets/models/armeria.glb) */
+  const armoryBuilding = (cx, cz, by) => {
+    foundation(cx, cz, 16.4, 14.8, by, 4.0, 0x7a766d);
+
+    /* Colisiones caminables: paredes perimetrales con entrada abierta al Norte (-Z, 3.1m libres) */
+    colliders.push(
+      [cx - 7.1, cz - 6.2, cx - 1.55, cz - 5.6], /* Fachada frente izquierda */
+      [cx + 1.55, cz - 6.2, cx + 7.1, cz - 5.6], /* Fachada frente derecha */
+      [cx - 7.1, cz + 5.6, cx + 7.1, cz + 6.2],  /* Pared trasera */
+      [cx - 7.1, cz - 6.2, cx - 6.2, cz + 6.2],  /* Pared izquierda + exhibidores */
+      [cx + 6.2, cz - 6.2, cx + 7.1, cz + 6.2],  /* Pared derecha */
+      [cx - 3.85, cz + 1.65, cx + 3.85, cz + 2.75], /* Mostrador principal */
+      [cx - 4.25, cz + 2.2, cx - 3.25, cz + 4.65],  /* Retorno izquierdo del mostrador */
+      [cx + 5.4, cz - 3.3, cx + 6.45, cz - 0.05]    /* Cajas tácticas pared derecha */
+    );
+
+    /* Contenedor 3D del modelo Blender (.glb) */
+    const holder = new THREE.Group();
+    holder.position.set(cx, by - 0.18, cz);
+    WORLD_ROOT.add(holder);
+
+    const loadArmoryGlb = (tries = 0) => {
+      if (typeof THREE.GLTFLoader === 'undefined') {
+        if (tries < 60) setTimeout(() => loadArmoryGlb(tries + 1), 150);
+        else console.warn('GLTFLoader no disponible para assets/models/armeria.glb');
+        return;
+      }
+      const loader = new THREE.GLTFLoader();
+      loader.load(
+        'assets/models/armeria.glb',
+        gl => {
+          const root = gl.scene;
+          root.traverse(o => {
+            if (!o.isMesh) return;
+            markShared(o.geometry);
+            const mats = Array.isArray(o.material) ? o.material : [o.material];
+            const conv = mats.map(sm => {
+              if (!sm) return M(0x37474f);
+              const isGlass = sm.transparent || (sm.opacity != null && sm.opacity < 0.95) || /glass/i.test(sm.name || '');
+              const hasEmissive = sm.emissive && (sm.emissive.r + sm.emissive.g + sm.emissive.b > 0.05);
+              if (hasEmissive) {
+                const em = new THREE.MeshBasicMaterial({ color: sm.emissive.clone() });
+                markShared(em);
+                return em;
+              }
+              const m = new THREE.MeshLambertMaterial({
+                color: sm.color ? sm.color.clone() : new THREE.Color(0xffffff),
+                transparent: isGlass,
+                opacity: isGlass ? Math.min(0.32, sm.opacity ?? 0.25) : 1.0,
+                depthWrite: !isGlass,
+                side: isGlass ? THREE.DoubleSide : (sm.side || THREE.FrontSide)
+              });
+              markShared(m);
+              return m;
+            });
+            o.material = Array.isArray(o.material) ? conv : conv[0];
+            o.castShadow = !o.material.transparent;
+            o.receiveShadow = true;
+          });
+          holder.add(root);
+        },
+        undefined,
+        err => console.warn('Error cargando assets/models/armeria.glb:', err)
+      );
+    };
+    loadArmoryGlb();
+
+    /* Iluminación cálida interior (visible al acercarse cuando no está Modo Rendimiento) */
+    worldRefs.armoryLights.length = 0;
+    for (const [lx, ly, lz, col, inten, dist] of [
+      [cx, by + 3.6, cz - 0.5, 0xfff2dc, 1.05, 16],
+      [cx, by + 3.5, cz + 4.2, 0xffd78a, 1.15, 14]
+    ]) {
+      const pl_ = new THREE.PointLight(col, inten, dist);
+      pl_.position.set(lx, ly, lz);
+      pl_.visible = false;
+      WORLD_ROOT.add(pl_);
+      worldRefs.armoryLights.push(pl_);
+    }
+
+    /* Vendedor detrás del mostrador */
+    const vn = _personFn(0x263238, 0x111111, 0xc68642, WORLD_ROOT);
+    vn.position.set(cx, by + 0.02, cz + 3.55);
+    vn.rotation.y = Math.PI;
+    shops.push({
+      x: cx, z: cz + 0.7, t: 'gun', r: 3.4, npc: vn, always: 1,
+      items: ['pist', 'esc', 'smg', 'muni', 'chal'],
+      cam: [cx + 3.8, by + 1.95, cz - 0.8], look: [cx, by + 1.55 * PERSON_SCALE, cz + 3.55],
+      hi: ['Bienvenido a la Armería. Todo legal... más o menos. ¿Qué te llevás?', 'Mirá nomás: pistola, escopeta, subfusil y munición.']
+    });
+
+    LM.push({ n: 'Armería', x: cx, z: cz - 6 });
+    sp.push([cx, cz, 0x37474f]);
+  };
+
   /* ===== 4. COLOCAR TODOS LOS EDIFICIOS EMBLEMÁTICOS ===== */
   fortress(FORT_Y);
   balcon(BALCON_X, BALCON_Z, BALCON_Y);
@@ -3377,6 +3537,7 @@ export function initWorld(deps) {
   liceo(LICEO_X, LICEO_Z, LICEO_Y);
   pizza(PIZZA_X, PIZZA_Z, PIZZA_Y);
   electro(ELECTRO_X, ELECTRO_Z, ELECTRO_Y);
+  armoryBuilding(ARM_X, ARM_Z, ARM_Y);
 
   /* Puertas de Estadio y Supermercado en exterior */
   const gate = (gx, gz, w, d, c, name, k, hh, by) => {
@@ -4610,40 +4771,7 @@ export function initWorld(deps) {
 
   _curRoot = INTERIORS_ROOT;
   {
-    let [x, z] = room(0, 14, 12, 0x555555, 0x3a3a40);
-    tab(x, z + 1.5, 9, 1.2, 0x5d4037);
-    for (let k = -5; k <= 5; k += 2.5) {
-      B(0.9, 0.25, 0.15, 0x222222, x + k, 2.2, z + 5.7, false);
-      B(0.3, 0.4, 0.15, 0x222222, x + k - 0.3, 1.9, z + 5.7, false);
-    }
-    const vn = _personFn(0x263238, 0x111111, 0xc68642, INTERIORS_ROOT);
-    vn.position.set(x, 0, z + 2.9);
-    vn.rotation.y = Math.PI;
-    shops.push({
-      x, z: z - 1, t: 'gun', r: 4.2, npc: vn, always: 1,
-      items: ['pist', 'esc', 'smg', 'muni', 'chal'],
-      cam: [x + 5, 1.85, z - 3.5], look: [x, 1.5 * PERSON_SCALE, z + 2.9],
-      hi: ['Bienvenido a la Armería. Todo legal... más o menos. ¿Qué te llevás?', 'Mirá nomás: pistola, escopeta, subfusil y munición.']
-    });
-
-    [x, z] = room(1, 12, 10, 0xb08968, 0xe8d9b5);
-    bed(1, x - 4, z + 2.5, 0x4a90d9); sofa(x + 2, z - 0.5, 0x8e44ad); tv(x + 2, z + 4.3); tab(x + 2, z + 1.6, 1.6, 0.8); lamp(x - 5, z - 3);
-
-    [x, z] = room(2, 16, 12, 0xcdb38b, 0xdfe6e9);
-    bed(2, x - 6, z + 3, 0xe84393); sofa(x + 3, z - 0.5, 0x16a085); tv(x + 3, z + 5);
-    tab(x + 3, z + 1.8, 2, 1); tab(x - 5, z - 3, 4, 1, 0x95a5a6); tab(x - 6, z - 1.3, 4.4, 0.5, 0x7f8c8d);
-    B(3, 2.2, 0.5, 0x5d4037, x + 7, 0, z + 2, true); lamp(x - 7.3, z + 0.5); plant(x + 7, z - 4);
-
-    [x, z] = room(3, 22, 16, 0xd7ccc8, 0xfff3e0);
-    bed(3, x - 9, z + 5, 0xc0392b); bed(3, x - 5, z + 5.5, 0x2980b9);
-    sofa(x + 4, z - 2, 0x1abc9c); sofa(x + 8, z + 1, 0xf39c12); tv(x + 4, z + 7);
-    B(4, 0.9, 2, 0x1b5e20, x - 6, 0, z - 1, true); B(4.4, 0.2, 2.4, 0x4e342e, x - 6, 0.9, z - 1, false);
-    tab(x + 2, z + 3, 2.4, 1.2); tab(x - 2, z - 6, 8, 1, 0x4e342e);
-    B(3, 2.6, 0.5, 0x5d4037, x + 10, 0, z + 3, true); B(3, 2.6, 0.5, 0x5d4037, x + 10, 0, z - 1, true);
-    lamp(x - 10, z - 6); lamp(x + 9.5, z - 6); lamp(x, z + 7); plant(x + 9.5, z + 7); plant(x - 10, z + 7);
-    for (const o of [-4, 4]) B(2, 1.4, 0.1, pick([0xe74c3c, 0x3498db, 0xf1c40f]), x + o * 2, 1.6, z + 7.8, false);
-
-    [x, z] = room(5, 20, 16, 0xe0e0e0, 0xf5f5f5);
+    let [x, z] = room(5, 20, 16, 0xe0e0e0, 0xf5f5f5);
     tab(x, z + 1.5, 8, 1.2, 0x5d4037);
     for (const s of [-1, 1]) {
       B(1.2, 2.2, 10, 0x78909c, x + s * 8.4, 0, z - 1.5, true);
@@ -5109,8 +5237,87 @@ export function initWorld(deps) {
   _batching = false;
   flushBoxBatches();
 
+  const applyPadVisual = pad => {
+    const h = Math.max(0, pad.lift);
+    pad.platGroup.position.y = pad.by + 0.22 + h;
+    const showCol = h > 0.04;
+    pad.outerCyl.visible = showCol;
+    pad.innerCyl.visible = showCol;
+    if (showCol) {
+      const oh = Math.max(0.02, h * 0.58);
+      pad.outerCyl.scale.set(1, oh, 1);
+      pad.outerCyl.position.y = pad.by + 0.22 + oh * 0.5;
+      pad.innerCyl.scale.set(1, h, 1);
+      pad.innerCyl.position.y = pad.by + 0.22 + h * 0.5;
+    }
+    const wantCol = h > 0.35;
+    if (wantCol !== pad.colActive) {
+      pad.colActive = wantCol;
+      for (let i = 0; i < 4; i++) pad.col[i] = wantCol ? pad.colOrig[i] : 1e5;
+      _invalidateHG();
+    }
+  };
+
+  const syncDealership = () => {
+    const dl = worldRefs.dealership;
+    if (!dl) return;
+    const owned = GameState.dealership?.owned || {};
+    const robbed = !!GameState.dealership?.robbed;
+    for (let i = 0; i < dl.pads.length; i++) {
+      const pad = dl.pads[i];
+      const down = robbed || (pad.carKey && !!owned[pad.carKey]);
+      pad.targetLift = down ? 0 : pad.maxLift;
+      pad.lift = pad.targetLift;
+      pad.lowered = down;
+      pad.platGroup.rotation.y = 0;
+      applyPadVisual(pad);
+      if (pad.carKey) {
+        const car = GameState.runtime[pad.carKey];
+        if (car) {
+          car._liftY = pad.lift;
+          car._onLift = !down;
+        }
+      }
+    }
+    const rec = dl.receptionist;
+    if (rec && rec.m) {
+      rec.handsUp = false;
+      rec.shot = false;
+      rec.aimT = 0;
+      rec.scaredT = 0;
+      rec.m.position.set(rec.x, rec.baseY, rec.z);
+      rec.m.rotation.set(0, rec.baseRotY, 0);
+      if (rec.m.arms && rec.m.arms[0] && rec.m.arms[1]) {
+        rec.m.arms[0].rotation.set(0, 0, 0);
+        rec.m.arms[1].rotation.set(0, 0, 0);
+      }
+      if (rec.m.rig?.bones?.lowerArmL) rec.m.rig.bones.lowerArmL.rotation.set(0, 0, 0);
+      if (rec.m.rig?.bones?.lowerArmR) rec.m.rig.bones.lowerArmR.rotation.set(0, 0, 0);
+    }
+    if (dl.padLedMat) dl.padLedMat.color.setHex(0xe8f4ff);
+  };
+
+  const lowerDealershipPad = (targetKey = 'all') => {
+    const dl = worldRefs.dealership;
+    if (!dl) return false;
+    let triggered = false;
+    for (let i = 0; i < dl.pads.length; i++) {
+      const pad = dl.pads[i];
+      if (targetKey === 'all' || pad.carKey === targetKey) {
+        if (pad.targetLift > 0) {
+          pad.targetLift = 0;
+          triggered = true;
+        }
+      }
+    }
+    return triggered;
+  };
+
   GameState.hooks = GameState.hooks || {};
   GameState.hooks.syncMansion = syncMansionVisuals;
+  GameState.hooks.syncDealership = syncDealership;
+  GameState.hooks.lowerDealershipPad = lowerDealershipPad;
+  GameState.hooks.applyDealershipPadVisual = applyPadVisual;
 
   /* Linterna SpotLight */
   const lintLight = new THREE.SpotLight(0xfff3d0, 2.6, 36, Math.PI / 6, 0.45);
@@ -5136,9 +5343,11 @@ export function initWorld(deps) {
       worldRefs.mansion.evGateLedMat.color.setHex(0xff3d00);
     }
     syncMansionVisuals();
+    syncDealership();
   });
 
   syncMansionVisuals();
+  syncDealership();
 
   /* Radios del mundo */
   for (const q of world.radQueue) addRadioProp(q.x, q.y, q.z, 0);
@@ -5157,7 +5366,10 @@ export function initWorld(deps) {
     if (worldRefs.clutterMesh) worldRefs.clutterMesh.visible = !pf;
     for (const c of worldRefs.cls) c.visible = !pf;
     if (worldRefs.st && pf) worldRefs.st.visible = false;
-    if (pf) for (const l of worldRefs.dealershipLights) l.visible = false;
+    if (pf) {
+      for (const l of worldRefs.dealershipLights) l.visible = false;
+      for (const l of worldRefs.armoryLights) l.visible = false;
+    }
   });
 }
 
@@ -5179,13 +5391,21 @@ export function updateWorld(dt) {
   const perfOn = !!GameState.O.perf;
 
   const lintOn_ = !!(LIGHT.on && ownsFlashlight());
-  const plVis = isOut && (plight.intensity > 0.02 || lintOn_);
+  const plVis = isOut && lintOn_;
+  plight.intensity = plVis ? 1.7 : 0;
+  if (plVis) plight.position.set(P.x, P.y + 4, P.z);
   if (plight.visible !== plVis) plight.visible = plVis;
   {
     const dl = worldRefs.dealershipLights;
     const dxD = P.x - DEAL_X, dzD = P.z - DEAL_Z;
     const showDeal = isOut && !perfOn && (dxD * dxD + dzD * dzD < 68 * 68);
     for (let i = 0; i < dl.length; i++) if (dl[i].visible !== showDeal) dl[i].visible = showDeal;
+  }
+  const al = worldRefs.armoryLights;
+  if (al && al.length) {
+    const dxA = P.x - ARM_X, dzA = P.z - ARM_Z;
+    const showArm = isOut && !perfOn && (dxA * dxA + dzA * dzA < 48 * 48);
+    for (let i = 0; i < al.length; i++) if (al[i].visible !== showArm) al[i].visible = showArm;
   }
 
   if ((_worldFrame++ & 3) === 0 && isOut) {
@@ -5250,6 +5470,115 @@ export function updateWorld(dt) {
     const dxS = P.x - DEAL_X, dzS = P.z - DEAL_Z;
     if (dxS * dxS + dzS * dzS < 100 * 100) {
       worldRefs.dealershipStar.rotation.y += dt * 0.48;
+    }
+  }
+
+  /* Concesionaria: cilindros hidráulicos, rotación de autos elevados y recepcionista */
+  if (isOut && worldRefs.dealership) {
+    const dl = worldRefs.dealership;
+    const dDeal = Math.hypot(P.x - dl.cx, P.z - dl.cz);
+    const applyVis = GameState.hooks?.applyDealershipPadVisual;
+    const liftSpeed = dl.maxLift / 4.5;
+
+    if (GameState.dealership && GameState.dealership.alarmT > 0) {
+      GameState.dealership.alarmT = Math.max(0, GameState.dealership.alarmT - dt);
+      const flash = Math.sin(time.last * 0.018) > 0;
+      if (dl.padLedMat) dl.padLedMat.color.setHex(GameState.dealership.alarmT > 0 ? (flash ? 0xff2a2a : 0xffb300) : 0xe8f4ff);
+    }
+
+    for (let i = 0; i < dl.pads.length; i++) {
+      const pad = dl.pads[i];
+      if (pad.lift > pad.targetLift) {
+        pad.lift = Math.max(pad.targetLift, pad.lift - liftSpeed * dt);
+        if (applyVis) applyVis(pad);
+        if (pad.lift <= 0.01) {
+          pad.lift = 0;
+          pad.lowered = true;
+          if (applyVis) applyVis(pad);
+        }
+      }
+      if (pad.carKey) {
+        const car = GameState.runtime[pad.carKey];
+        if (car) {
+          if (!pad.lowered) {
+            car._liftY = pad.lift;
+            car._onLift = true;
+            car.x = pad.wx;
+            car.z = pad.wz;
+            car.v = 0;
+            car.vx = 0;
+            car.vz = 0;
+            if (pad.lift > 0.35 && dDeal < 85) {
+              const rotStep = dt * 0.35 * Math.min(1, (pad.lift - 0.35) / 1.0);
+              car.a += rotStep;
+              pad.platGroup.rotation.y += rotStep;
+            }
+          } else if (car._onLift || car._liftY) {
+            car._liftY = 0;
+            car._onLift = false;
+          }
+        }
+      } else if (pad.lift > 0.35 && dDeal < 85) {
+        pad.platGroup.rotation.y += dt * 0.35 * Math.min(1, (pad.lift - 0.35) / 1.0);
+      }
+    }
+
+    const rec = dl.receptionist;
+    if (rec && rec.m) {
+      if ((rec.handsUp || rec.shot) && dDeal > 36) {
+        rec.handsUp = false;
+        rec.shot = false;
+        rec.aimT = 0;
+        rec.m.position.y = rec.baseY;
+        rec.m.rotation.y = rec.baseRotY;
+      }
+      const armL = rec.m.arms && rec.m.arms[0];
+      const armR = rec.m.arms && rec.m.arms[1];
+      const lowL = rec.m.rig?.bones?.lowerArmL;
+      const lowR = rec.m.rig?.bones?.lowerArmR;
+      const kArm = 1 - Math.exp(-8 * dt);
+      if (rec.shot) {
+        rec.m.position.y += ((rec.baseY - 0.52) - rec.m.position.y) * kArm;
+        if (armL && armR) {
+          armL.rotation.x += (-2.35 - armL.rotation.x) * kArm;
+          armR.rotation.x += (-2.35 - armR.rotation.x) * kArm;
+          armL.rotation.z += (-0.45 - armL.rotation.z) * kArm;
+          armR.rotation.z += (0.45 - armR.rotation.z) * kArm;
+        }
+        if (lowL && lowR) {
+          lowL.rotation.x += (-1.1 - lowL.rotation.x) * kArm;
+          lowR.rotation.x += (-1.1 - lowR.rotation.x) * kArm;
+        }
+      } else if (rec.handsUp) {
+        const tremble = Math.sin(time.last * 0.028) * 0.06;
+        const angToP = Math.atan2(P.x - rec.x, P.z - rec.z);
+        rec.m.rotation.y = angToP;
+        rec.m.position.y += (rec.baseY - rec.m.position.y) * kArm;
+        if (armL && armR) {
+          armL.rotation.x += (-2.85 + tremble - armL.rotation.x) * kArm;
+          armR.rotation.x += (-2.85 - tremble - armR.rotation.x) * kArm;
+          armL.rotation.z += (0.32 - armL.rotation.z) * kArm;
+          armR.rotation.z += (-0.32 - armR.rotation.z) * kArm;
+        }
+        if (lowL && lowR) {
+          lowL.rotation.x += (-0.28 - lowL.rotation.x) * kArm;
+          lowR.rotation.x += (-0.28 - lowR.rotation.x) * kArm;
+        }
+      } else {
+        rec.m.position.y += (rec.baseY - rec.m.position.y) * kArm;
+        rec.m.rotation.y += (rec.baseRotY - rec.m.rotation.y) * kArm;
+        if (armL && armR) {
+          armL.rotation.x += (0 - armL.rotation.x) * kArm;
+          armR.rotation.x += (0 - armR.rotation.x) * kArm;
+          armL.rotation.z += (0 - armL.rotation.z) * kArm;
+          armR.rotation.z += (0 - armR.rotation.z) * kArm;
+        }
+        if (lowL && lowR) {
+          lowL.rotation.x += (0 - lowL.rotation.x) * kArm;
+          lowR.rotation.x += (0 - lowR.rotation.x) * kArm;
+        }
+      }
+      if (rec.lb) rec.lb.visible = !rec.shot && dDeal < 26;
     }
   }
   if (isOut && worldRefs.lighthouseBeacon) {

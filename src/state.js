@@ -50,9 +50,9 @@ export const ITEMS = {
   mari:    { e: '🍃', n: 'Marihuana', d: 'Relax 45s · +8 vida · máx 3', p: 60, hp: 8, fx: 45, max: 3, m: '😶‍🌫️ Te relajaste... (Marihuana)' },
   bate:    { e: '🏏', n: 'Bate', d: 'Objeto: golpes más fuertes', p: 220, eq: 1 },
   chal:    { e: '🦺', n: 'Chaleco', d: 'Objeto: armadura +50', p: 180, eq: 1 },
-  pist:    { e: '🔫', n: 'Pistola', d: 'Arma · incluye 30 balas', p: 400, gun: 'pist', eq: 1 },
-  esc:     { e: '💥', n: 'Escopeta', d: 'Arma · corto alcance', p: 900, gun: 'esc', eq: 1 },
-  smg:     { e: '🔥', n: 'Subfusil', d: 'Arma · cadencia alta', p: 1400, gun: 'smg', eq: 1 },
+  pist:    { e: '🔫', n: 'Glock', d: 'Pistola 9mm · incluye 30 balas', p: 400, gun: 'pist', eq: 1 },
+  esc:     { e: '💥', n: 'Escopeta', d: 'Corredera cal. 12 · corto alcance', p: 900, gun: 'esc', eq: 1 },
+  smg:     { e: '🔇', n: 'Uzi Silenciada', d: 'Subfusil con silenciador · cadencia alta', p: 1400, gun: 'smg', eq: 1 },
   muni:    { e: '📦', n: 'Munición', d: '+30 balas', p: 60, ammo: 30, eq: 1 },
   leche:   { e: '🥛', n: 'Leche', d: '+12 vida', p: 70, hp: 12 },
   pan:     { e: '🍞', n: 'Pan', d: '+14 vida', p: 50, hp: 14 },
@@ -91,7 +91,9 @@ export const ITEMS = {
   churro:  { e: '🍩', n: 'Churro', d: '+12 vida', p: 20, hp: 12 },
   jugo:    { e: '🧃', n: 'Jugo', d: '+8 vida', p: 20, hp: 8 },
   botF:    { e: '🩹', n: 'Botiquín', d: '+60 vida · feria', p: 65, hp: 60 },
-  mateF:   { e: '🧉', n: 'Mate', d: '+8 vida · feria', p: 12, hp: 8 }
+  mateF:   { e: '🧉', n: 'Mate', d: '+8 vida · feria', p: 12, hp: 8 },
+  buy_yk:    { e: '🚙', n: 'Black SUV Mercedes', d: 'Concesionaria · baja el cilindro y es tuya', p: 6000, dealershipCar: 'yk', eq: 1 },
+  buy_lambo: { e: '🏎️', n: 'Lamborghini Huracán', d: 'Concesionaria · baja el cilindro y es tuyo', p: 12000, dealershipCar: 'lambo', eq: 1 }
 };
 
 export const KIOSK = ['alf', 'mate', 'gas', 'bot', 'bate', 'chal'];
@@ -100,9 +102,9 @@ export const SUP = [
   'pucho', 'deter', 'lavan', 'jabon', 'escoba', 'papel', 'espon', 'alf', 'gas', 'mate'
 ];
 export const GUN = {
-  pist: { r: 45, cd: 0.35, sp: 0.05, n: 'Pistola' },
+  pist: { r: 45, cd: 0.35, sp: 0.05, n: 'Glock' },
   esc:  { r: 22, cd: 0.9,  sp: 0.35, n: 'Escopeta' },
-  smg:  { r: 38, cd: 0.11, sp: 0.08, n: 'Subfusil' }
+  smg:  { r: 38, cd: 0.11, sp: 0.08, n: 'Uzi Silenciada' }
 };
 
 function makeEmptyInv() {
@@ -160,6 +162,8 @@ export const GameState = {
     a: 0,
     hp: 100,
     money: 200,
+    bank: 0,
+    bankTx: [],
     inv: makeEmptyInv(),
     bat: 0,
     arm: 0,
@@ -184,9 +188,9 @@ export const GameState = {
   LIGHT: { on: 0 },
   PR: { x: 0, z: 0, st: 0, pt: 1 },
   W: { ty: 'sol', cl: 0, rn: 0, w: 0.15, fg: 0, tt: 70, fl: 0, lt: 8 },
-  SV: { m: 0, s: {} },
   MV: { g: [], nn: 0, np: 0, ann: 0, done: 0, lg: 0 },
   mansion: { hasDoorKey: 0, hasKey: 0 },
+  dealership: { owned: { yk: 0, lambo: 0 }, robbed: 0, alarmT: 0 },
   time: {
     T: 9,
     dayN: 0,
@@ -237,7 +241,6 @@ export const GameState = {
     FQ: [],
     TR: [],
     TQ: [],
-    tk: [],
     fs: [],
     fc: [],
     sl: [],
@@ -263,9 +266,7 @@ export const GameState = {
     mansionBoss: null,
     mansionKeyDrop: null,
     BALL: null,
-    cur: null,
     JB: null,
-    SC: null,
     WP: null,
     rt: [],
     fOn: 0,
@@ -409,6 +410,10 @@ export function resetWorldState() {
     v.wp = 0;
     v.wpVel = 0;
   }
+  GameState.dealership.owned.yk = 0;
+  GameState.dealership.owned.lambo = 0;
+  GameState.dealership.robbed = 0;
+  GameState.dealership.alarmT = 0;
   time.dayN = 0;
   time.pT = 9;
   newMatch();
@@ -446,7 +451,6 @@ export function loadOptions() {
     const f = localStorage.getItem('gtac_fps');
     if (f !== null) GameState.O.fps = +f ? 1 : 0;
   } catch (_) {}
-  migrateLegacyMissions();
 }
 
 export function saveOptions() {
@@ -462,22 +466,6 @@ export function saveOptions() {
   } catch (_) {}
 }
 
-function migrateLegacyMissions() {
-  try {
-    const oldMis = JSON.parse(localStorage.getItem('gtac_mis'));
-    if (oldMis && (oldMis.m || Object.keys(oldMis.s || {}).length)) {
-      for (let i = 0; i < 3; i++) {
-        const k = 'gtac_s' + i;
-        const o = JSON.parse(localStorage.getItem(k));
-        if (o && !o.sv) {
-          o.sv = { m: oldMis.m | 0, s: Object.assign({}, oldMis.s || {}) };
-          localStorage.setItem(k, JSON.stringify(o));
-        }
-      }
-    }
-  } catch (_) {}
-}
-
 export function loadSlot(i) {
   try {
     return JSON.parse(localStorage.getItem('gtac_s' + i));
@@ -487,16 +475,20 @@ export function loadSlot(i) {
 }
 
 export function saveSlot(i, sayFn) {
-  const { G, P, W, PR, SV, mansion, time } = GameState;
+  const { G, P, W, PR, mansion, time } = GameState;
   const o = G.inside >= 0 ? G.out : P;
   try {
     localStorage.setItem('gtac_s' + i, JSON.stringify({
       x: o.x, z: o.z, a: P.a, hp: P.hp, money: P.money,
+      bank: P.bank | 0, bankTx: Array.isArray(P.bankTx) ? P.bankTx.slice(-20) : [],
       inv: P.inv, bat: P.bat, arm: P.arm, guns: P.guns,
       cur: P.cur, ammo: P.ammo, own: G.own,
       T: time.T, dayN: time.dayN, wx: W.ty, prt: PR.st,
       mansion: { hasDoorKey: mansion.hasDoorKey ? 1 : 0, hasKey: mansion.hasKey ? 1 : 0 },
-      sv: { m: SV.m | 0, s: Object.assign({}, SV.s) },
+      dealership: {
+        yk: GameState.dealership.owned.yk ? 1 : 0,
+        lambo: GameState.dealership.owned.lambo ? 1 : 0
+      },
       t: Date.now()
     }));
     if (sayFn) sayFn('💾 Guardado en espacio ' + (i + 1));
@@ -507,18 +499,20 @@ export function saveSlot(i, sayFn) {
 
 export function newGame() {
   resetWorldState();
-  const { P, G, SV, time, input } = GameState;
+  const { P, G, time, input } = GameState;
   Object.assign(P, {
     x: O + 4 * P_ + 6, z: O + 3 * P_ + 10, y: 0.2, vy: 0, a: 0,
-    hp: 100, money: 200, bat: 0, arm: 0, fx: 0, sp: 0,
+    hp: 100, money: 200, bank: 0, bankTx: [], bat: 0, arm: 0, fx: 0, sp: 0,
     hold: 'fist', veh: null, enteringVeh: null, guns: {}, cur: null, ammo: 0, want: 0,
     ragdollT: 0, ragdollImmunity: 0
   });
   for (const k in P.inv) P.inv[k] = 0;
   G.own = {};
-  SV.m = 0;
-  SV.s = {};
   time.T = 9;
+  GameState.dealership.owned.yk = 0;
+  GameState.dealership.owned.lambo = 0;
+  GameState.dealership.robbed = 0;
+  GameState.dealership.alarmT = 0;
   time.dayN = 0;
   time.pT = 9;
   input.camYaw = 0;
@@ -527,12 +521,14 @@ export function newGame() {
 
 export function applySave(s, onSlabFn, validWeatherMap) {
   resetWorldState();
-  const { P, G, SV, W, PR, time, input } = GameState;
+  const { P, G, W, PR, time, input } = GameState;
   const sx = s.x ?? (O + 4 * P_ + 6);
   const sz = s.z ?? (O + 3 * P_ + 10);
   Object.assign(P, {
     x: sx, z: sz, y: onSlabFn ? onSlabFn(sx, sz) : 0.2, vy: 0,
     a: s.a || 0, hp: s.hp ?? 100, money: s.money ?? 200,
+    bank: Math.max(0, s.bank | 0),
+    bankTx: Array.isArray(s.bankTx) ? s.bankTx.slice(-20) : [],
     bat: s.bat || 0, arm: s.arm || 0,
     guns: Object.assign({}, s.guns || {}),
     cur: s.cur || null, ammo: s.ammo || 0,
@@ -558,20 +554,13 @@ export function applySave(s, onSlabFn, validWeatherMap) {
     GameState.mansion.hasDoorKey = s.mansion.hasDoorKey ? 1 : 0;
     GameState.mansion.hasKey = s.mansion.hasKey ? 1 : 0;
   }
+  if (s.dealership && typeof s.dealership === 'object') {
+    GameState.dealership.owned.yk = s.dealership.yk ? 1 : 0;
+    GameState.dealership.owned.lambo = s.dealership.lambo ? 1 : 0;
+  }
   GameState.hooks?.syncMansion?.();
   GameState.hooks?.syncMansionBoss?.();
-  if (s.sv) {
-    SV.m = s.sv.m | 0;
-    SV.s = Object.assign({}, s.sv.s || {});
-  } else {
-    try {
-      const old = JSON.parse(localStorage.getItem('gtac_mis'));
-      if (old) {
-        SV.m = old.m | 0;
-        SV.s = Object.assign({}, old.s || {});
-      }
-    } catch (_) {}
-  }
+  GameState.hooks?.syncDealership?.();
 }
 
 newMatch();

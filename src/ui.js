@@ -1,16 +1,16 @@
-/* ===== src/ui.js — HUD responsive cacheado (0 innerHTML/frame), Menús, Tienda, Celular, Cinemáticas, Mapas HiDPI e Input ===== */
+/* ===== src/ui.js — HUD responsive cacheado (0 innerHTML/frame), Menús, Tienda, Celular, Mapas HiDPI e Input ===== */
 import {
-  GameState, ITEMS, GUN, MEV, MAXS, SX0, SZ0, P_, O, PERSON_SCALE,
+  GameState, ITEMS, GUN, MEV, MAXS, SX0, SZ0, P_, O, PERSON_SCALE, DN,
   $, rnd, pick, cl,
   usedSlots, isInvFull, ownsPortableRadio, ownsFlashlight,
-  isMatchDay, getMatchScore, after,
+  isMatchDay, getMatchScore, currentWeekday, after,
   saveOptions, loadSlot, saveSlot, newGame, applySave, registerResetHandler
 } from './state.js';
 import { R, plight, GraphicsController, onResize, onGraphicsApply } from './graphics.js';
-import { onSlab, exitNow, inn, out, dNear, xNear, gateNear, bedNear, mansionKeyNear, syncMansionVisuals } from './world.js';
-import { enterVehicle, exitVehicle, jump } from './physics.js';
+import { onSlab, exitNow, inn, out, dNear, xNear, gateNear, bedNear, mansionKeyNear, syncMansionVisuals, worldRefs } from './world.js';
+import { enterVehicle, exitVehicle, jump, toggleNearbyCarDoor } from './physics.js';
 import { punch, cycWeapon, spawnCop, shirt, patrolNear, stealPoliceCar } from './entities.js';
-import { MAIN, nearMissionNPC, talkMissionNPC, startJ, endJ, setWP, routeUpd, missionHudState } from './missions.js';
+import { startJ, endJ, setWP, routeUpd, activityHudState } from './activities.js';
 import { TG } from './weather.js';
 import { ST, snd, tn, isAudioUnlocked, getMasterGain, setMasterVolume, suspendAudio, resumeAudio } from './audio.js';
 
@@ -144,7 +144,6 @@ function applyTouchMode() {
   b.classList.add('touch-' + mode);
   b.classList.add(isTouchUIActive() ? 'is-touch' : 'is-desktop');
   if (typeof syncMinimapDPR === 'function' && D.mm) requestAnimationFrame(syncMinimapDPR);
-  if (GameState.runtime.SC) drawSceneCloud();
 }
 
 /* ---------- Estado local UI ---------- */
@@ -162,14 +161,14 @@ let _lastZoneName = 'Casabó';
 let _lastClkKey = '';
 let _lastInvSig = '';
 
-let _fT1 = null, _fT2 = null, _fT3 = null, _cbT = null;
+let _fT1 = null, _fT2 = null, _fT3 = null;
 let _fainting = false;
 const _msgQueue = [];
 let _curMsg = '';
 let dmgFlash = 0;
 
 const MS_ = [];
-let phv = 'home', unr = 0, ntT = 0;
+let phv = 'home', mmTab = 'dep', phAnr = false, unr = 0, ntT = 0;
 const cdl = {};
 let sT = rnd(90, 150);
 let pM = 200, pH = 100;
@@ -262,16 +261,15 @@ body #inv .inv-key{color:var(--g5-yellow)!important;font-weight:800!important}
 body #inv b.inv-on .inv-key{color:#7a5a00!important}
 body #inv .inv-drop{color:#ff7b7b!important}
 
-/* Mensaje de misión / trabajo: barra con degradé y filo amarillo */
-body #mis-hud, body #job{
+/* Mensaje de trabajo: barra con degradé y filo amarillo */
+body #job{
   font-family:var(--g5-ui)!important; color:var(--g5-white)!important;
   background:linear-gradient(90deg,rgba(0,0,0,.72),rgba(0,0,0,.38) 70%,rgba(0,0,0,0))!important;
   border:0!important; border-left:3px solid var(--g5-yellow)!important; border-radius:0!important; box-shadow:none!important;
   text-shadow:0 1px 3px #000!important;
 }
-body #mis-t, body #job-l1{color:var(--g5-yellow)!important;font-weight:800!important;text-transform:uppercase;letter-spacing:.05em}
-body #mis-s, body #job-l2{color:var(--g5-white)!important;font-weight:600!important}
-body #mis-d{color:rgba(255,255,255,.7)!important;font-weight:600!important}
+body #job-l1{color:var(--g5-yellow)!important;font-weight:800!important;text-transform:uppercase;letter-spacing:.05em}
+body #job-l2{color:var(--g5-white)!important;font-weight:600!important}
 
 /* Velocímetro y marcador */
 body #spd{background:transparent!important;border:0!important;box-shadow:none!important;font-family:var(--g5-ui)!important;color:var(--g5-white)!important;text-shadow:-1px -1px 0 #000,1px 1px 0 #000,0 2px 6px #000!important}
@@ -308,22 +306,12 @@ body #dlg button, body #nt button, body #pdlg button{
 }
 body #dlg button:hover, body #nt button:hover, body #pdlg button:hover,
 body #dlg button:active, body #nt button:active, body #pdlg button:active{background:var(--g5-white)!important;color:#000!important;border-color:#fff!important}
+body #ph, body #ph *:not(canvas):not(script):not(style){font-family:'Segoe UI',system-ui,-apple-system,sans-serif!important}
 body #ph{
-  font-family:var(--g5-ui)!important; color:var(--g5-white)!important; background:linear-gradient(180deg,#14181d,#07090b)!important;
-  border:3px solid #000!important; border-radius:22px!important; box-shadow:0 0 0 2px rgba(255,255,255,.22),0 14px 40px rgba(0,0,0,.75)!important;
+  color:var(--g5-white)!important;
+  border:3px solid #0b0e14!important; border-radius:28px!important;
+  box-shadow:0 0 0 2px rgba(255,255,255,.2),0 16px 44px rgba(0,0,0,.84)!important;
 }
-body #ph .ph1{color:#fff!important;border-bottom:1px solid var(--g5-line)!important;text-transform:uppercase;letter-spacing:.06em}
-body #ph button{font-family:var(--g5-ui)!important;font-weight:700!important;color:var(--g5-white)!important;background:rgba(255,255,255,.07)!important;border:1px solid var(--g5-line)!important;border-radius:3px!important}
-body #ph button:hover, body #ph button:active{background:var(--g5-white)!important;color:#000!important}
-
-/* Cinemática (conversaciones con barras negras) */
-body #cloud{font-family:var(--g5-ui)!important;color:var(--g5-white)!important;background:transparent!important;border:0!important;box-shadow:none!important}
-body #cloud-w{font-family:var(--g5-ui)!important;color:var(--g5-yellow)!important;font-weight:800!important;letter-spacing:.08em;text-shadow:-1px -1px 0 #000,1px 1px 0 #000!important}
-body #cloud-t{font-family:var(--g5-ui)!important;color:#fff!important;font-weight:600!important;text-shadow:-2px -2px 0 #000,2px -2px 0 #000,-2px 2px 0 #000,2px 2px 0 #000,0 3px 10px rgba(0,0,0,.85)!important}
-body #cloud-u{color:rgba(255,255,255,.8)!important;font-weight:700!important}
-body #cloud-ok, body #cloud-no{font-family:var(--g5-ui)!important;font-weight:800!important;text-transform:uppercase;letter-spacing:.06em;border-radius:0!important;border:1px solid var(--g5-line)!important;color:var(--g5-white)!important;background:rgba(0,0,0,.6)!important}
-body #cloud-ok:hover, body #cloud-ok:active{background:var(--g5-white)!important;color:#000!important}
-body #cloud-no:hover, body #cloud-no:active{background:var(--g5-red)!important;border-color:var(--g5-red)!important;color:#fff!important}
 
 /* Tienda */
 body #sb{font-family:var(--g5-ui)!important;color:#fff!important;font-weight:600!important;background:rgba(0,0,0,.78)!important;border:1px solid var(--g5-line)!important;border-left:4px solid var(--g5-yellow)!important;border-radius:2px!important;text-shadow:0 1px 2px #000!important}
@@ -535,7 +523,7 @@ export function dlg(html, buttons) {
 /* ---------- Pointer Lock (Desktop) ---------- */
 function canLockPointer() {
   const { G, SH, runtime } = GameState;
-  return !isTouchUIActive() && G.started && !G.paused && !G.busy && !SH.open && !runtime.mOpen && !runtime.phO && !runtime.SC;
+  return !isTouchUIActive() && G.started && !G.paused && !G.busy && !SH.open && !runtime.mOpen && !runtime.phO;
 }
 
 function lockPointer() {
@@ -611,89 +599,16 @@ function toggleFirstPersonAction() {
   say(input.fp ? '👁️ Primera persona' : '🎥 Tercera persona');
 }
 
-/* ---------- Cinemáticas con Aceptar / Rechazar y hint táctil/PC ---------- */
-function drawSceneCloud() {
-  const SC = GameState.runtime.SC;
-  if (!SC) return;
-  const q = SC.L[SC.i];
-  setText(D.cloudSpeaker, q.w.toUpperCase());
-  setText(D.cloudText, q.t.slice(0, SC.c | 0));
-  const doneLine = SC.c >= q.t.length;
-  const isFinalChoice = doneLine && SC.i === SC.L.length - 1 && typeof SC.done === 'function';
-  SC.awaitChoice = isFinalChoice;
-  if (isFinalChoice) {
-    setDisplay(D.cloudHint, 'none');
-    setDisplay(D.cloudActions, 'flex');
-  } else {
-    setDisplay(D.cloudActions, 'none');
-    setText(D.cloudHint, isTouchUIActive() ? '▼ TOCÁ' : '▼ ESPACIO');
-    setDisplay(D.cloudHint, doneLine ? 'inline' : 'none');
-  }
-}
-
-function finishScene(accepted) {
-  const { G, runtime } = GameState;
-  const SC = runtime.SC;
-  if (!SC) return;
-  const f = SC.done;
-  runtime.SC = null;
-  setDisplay(D.cloud, 'none');
-  setDisplay(D.cloudActions, 'none');
-  D.cb.className = '';
-  _cbT = setTimeout(() => { setDisplay(D.cb, 'none'); }, 500);
-  G.busy = 0;
-  if (accepted) {
-    if (f) f();
-  } else {
-    say('Misión rechazada');
-  }
-}
-
-export function formatLines(who, d, isStr) {
-  const L = (d.d.match(/[^.!?]+[.!?]*/g) || [d.d]).map(t => ({ w: who, t: t.trim() })).filter(q => q.t);
-  L.unshift({ w: who, t: isStr ? '¡Eh, vecino! ¿Tenés un minuto?' : '¡Pibe! Llegaste justo, tengo laburo para vos.' });
-  L.push({ w: who, t: 'Te pago $' + d.r + '. ¿Me ayudás?' });
-  return L;
-}
-
-export function openScene(o, L, done) {
-  const { G, P, runtime } = GameState;
-  if (runtime.SC) return;
-  clearTimeout(_cbT);
-  clearInputs();
-  const dx = P.x - o.x, dz = P.z - o.z, l = Math.hypot(dx, dz) || 1;
-  runtime.SC = { o, L, i: 0, c: 0, done, ux: dx / l, uz: dz / l, t: 0, awaitChoice: false };
-  G.busy = 1;
-  setDisplay(D.cb, 'block');
-  requestAnimationFrame(() => { D.cb.className = 'on'; });
-  setDisplay(D.cloud, 'block');
-  o.m.rotation.y = Math.atan2(dx, dz);
-  drawSceneCloud();
-}
-
-export function advanceScene() {
-  const SC = GameState.runtime.SC;
-  if (!SC) return;
-  const q = SC.L[SC.i];
-  if (SC.c < q.t.length) {
-    SC.c = q.t.length;
-    drawSceneCloud();
-    return;
-  }
-  if (SC.awaitChoice) return;
-  if (++SC.i >= SC.L.length) {
-    finishScene(true);
-    return;
-  }
-  SC.c = 0;
-  drawSceneCloud();
-}
-
 /* ---------- Tiendas (atenuación de ítems + flechas scroll #sg) ---------- */
 function getShopItemStatus(k) {
   const P = GameState.P;
   const t = ITEMS[k];
   if (!t) return { disabled: true, tag: '' };
+  if (t.dealershipCar) {
+    if (GameState.dealership?.owned?.[t.dealershipCar]) return { disabled: true, tag: 'Comprado' };
+    if (P.money < t.p) return { disabled: true, tag: 'Sin $' };
+    return { disabled: false, tag: '' };
+  }
   if (t.gun && P.guns[t.gun]) return { disabled: true, tag: 'Ya tenés' };
   if (t.eq) {
     if (k === 'bate' && P.bat) return { disabled: true, tag: 'Ya tenés' };
@@ -800,6 +715,20 @@ export function buy(k) {
   if (!t) return;
   const f = m => { SH.txt = m; SH.ti = 0; refreshShopCards(); };
 
+  /* Autos de la Concesionaria Mercedes */
+  if (t.dealershipCar) {
+    const ck = t.dealershipCar;
+    if (GameState.dealership?.owned?.[ck]) return f('Ya compraste este vehículo.');
+    if (P.money < t.p) return f('No te alcanza la plata ($' + t.p.toLocaleString() + ').');
+    P.money -= t.p;
+    GameState.dealership.owned[ck] = 1;
+    GameState.hooks?.lowerDealershipPad?.(ck);
+    snd('cash');
+    snd('hydraulic');
+    say('🔑 ¡Compraste ' + t.n + '! Bajando cilindro...');
+    return f('¡Felicitaciones! Ya estamos bajando tu ' + t.n + ' al piso.');
+  }
+
   /* Armas y munición */
   if (t.gun || t.ammo) {
     if (t.gun && P.guns[t.gun]) return f('Ya tenés esta arma. Comprá munición.');
@@ -884,13 +813,59 @@ function useItem(k) {
 }
 
 /* ---------- Celular ---------- */
+function formatGameClock() {
+  const totalMins = (GameState.time.T * 60) | 0;
+  const hh = String((totalMins / 60) | 0).padStart(2, '0');
+  const mm = String(totalMins % 60).padStart(2, '0');
+  return hh + ':' + mm;
+}
+
+function fmtMoney(n) {
+  return '$' + Math.max(0, Math.floor(Number(n) || 0)).toLocaleString('es-UY');
+}
+
+function pushBankTx(type, label, amt) {
+  const P = GameState.P;
+  if (!Array.isArray(P.bankTx)) P.bankTx = [];
+  P.bankTx.push({ type, label, amt: amt | 0, t: formatGameClock() });
+  if (P.bankTx.length > 20) P.bankTx.shift();
+}
+
+function bankDeposit(rawAmt) {
+  const P = GameState.P;
+  const amt = Math.floor(Number(rawAmt));
+  if (!Number.isFinite(amt) || amt <= 0) { say('Ingresá un monto válido'); return false; }
+  if (P.money < amt) { say('No tenés suficiente efectivo'); return false; }
+  P.money -= amt;
+  P.bank = (P.bank | 0) + amt;
+  pM = P.money;
+  pushBankTx('in', 'Depósito en efectivo', amt);
+  snd('cash');
+  say('🏦 Depositaste ' + fmtMoney(amt) + ' en MyMoney');
+  return true;
+}
+
+function bankWithdraw(rawAmt) {
+  const P = GameState.P;
+  const amt = Math.floor(Number(rawAmt));
+  if (!Number.isFinite(amt) || amt <= 0) { say('Ingresá un monto válido'); return false; }
+  if ((P.bank | 0) < amt) { say('Saldo insuficiente en MyMoney'); return false; }
+  P.bank = (P.bank | 0) - amt;
+  P.money += amt;
+  pM = P.money;
+  pushBankTx('out', 'Retiro a efectivo', amt);
+  snd('cash');
+  say('💵 Retiraste ' + fmtMoney(amt) + ' de MyMoney');
+  return true;
+}
+
 export function sms(f, t) {
-  MS_.push({ f, t });
+  MS_.push({ f, t, clk: formatGameClock() });
   if (MS_.length > 12) MS_.shift();
   snd('notif');
   if (navigator.vibrate) navigator.vibrate(120);
   if (GameState.runtime.phO) {
-    if (phv === 'm') phDraw();
+    if (phv === 'm' || phv === 'home') phDraw();
     return;
   }
   unr++;
@@ -906,50 +881,208 @@ function nextMatchStr() {
   return 'En ' + (MEV - GameState.time.dayN % MEV) + ' día(s) a las 17:00';
 }
 
+function getQuickGpsPlaces() {
+  const list = dedupeLandmarks(GameState.world.LM || []);
+  return list.slice(0, 10);
+}
+
 function phDraw() {
-  const JB = GameState.runtime.JB;
-  const h = ['<div class=ph1><b>📱 Celular</b><span data-a=x>✕</span></div>'];
+  const { G, P, PR, runtime } = GameState;
+  const JB = runtime.JB;
+  const clk = formatGameClock();
+  const dayStr = DN[currentWeekday()] || 'Dom';
+  const bankBal = P.bank | 0;
+  const cashBal = P.money | 0;
+
+  const body = [];
   if (phv === 'home') {
-    h.push(
-      '<button data-a=m>📨 Mensajes' + (unr ? ' (' + unr + ')' : '') + '</button>',
-      '<button data-a=c:d>🌿 Vendedor de Kush</button>',
-      '<button data-a=c:p>🚔 Policía</button>',
-      '<button data-a=c:a>🚑 Ambulancia</button>',
-      '<button data-a=c:m>👩 Mamá</button>',
-      '<button data-a=j>💼 Trabajos</button>',
-      '<button data-a=f>⚽ Partido</button>'
+    body.push(
+      '<div class="ph-hero">' +
+        '<div class="ph-hero-time">' + clk + '</div>' +
+        '<div class="ph-hero-sub">' + dayStr + ' · ' + _lastZoneName + '</div>' +
+        '<div class="ph-hero-bal">' +
+          '<span class="cash">💵 ' + fmtMoney(cashBal) + '</span>' +
+          '<span class="bank">🏦 ' + fmtMoney(bankBal) + '</span>' +
+        '</div>' +
+      '</div>',
+      '<div class="ph-grid">' +
+        '<button type="button" class="ph-tile" data-a="m"><span class="ph-ico c-msg">📨' + (unr ? '<i class="ph-badge">' + unr + '</i>' : '') + '</span><span class="ph-tile-lbl">Mensajes</span></button>' +
+        '<button type="button" class="ph-tile" data-a="b"><span class="ph-ico c-bank">🏦</span><span class="ph-tile-lbl">MyMoney</span></button>' +
+        '<button type="button" class="ph-tile" data-a="contacts"><span class="ph-ico c-call">📞</span><span class="ph-tile-lbl">Contactos</span></button>' +
+        '<button type="button" class="ph-tile" data-a="j"><span class="ph-ico c-job">💼' + (JB ? '<i class="ph-badge">!</i>' : '') + '</span><span class="ph-tile-lbl">Trabajos</span></button>' +
+        '<button type="button" class="ph-tile" data-a="gps"><span class="ph-ico c-gps">🗺️</span><span class="ph-tile-lbl">GPS</span></button>' +
+        '<button type="button" class="ph-tile" data-a="f"><span class="ph-ico c-foot">⚽</span><span class="ph-tile-lbl">Partido</span></button>' +
+        '<button type="button" class="ph-tile" data-a="rad"><span class="ph-ico c-rad">📻</span><span class="ph-tile-lbl">Radio</span></button>' +
+        '<button type="button" class="ph-tile" data-a="info"><span class="ph-ico c-info">📊</span><span class="ph-tile-lbl">Estado</span></button>' +
+      '</div>'
     );
+  } else if (phv === 'b') {
+    const isDep = mmTab === 'dep';
+    const isWd = mmTab === 'wd';
+    const isTx = mmTab === 'tx';
+    body.push(
+      '<div class="ph-appbar"><b>🏦 MyMoney</b><button type="button" class="ph-back" data-a="h">← Inicio</button></div>',
+      '<div class="mm-card">' +
+        '<div class="mm-card-top"><span>BANCO ONLINE</span><span>● ACTIVA</span></div>' +
+        '<div class="mm-bal">' + fmtMoney(bankBal) + '</div>' +
+        '<div class="mm-sub"><span>Efectivo: ' + fmtMoney(cashBal) + '</span><span>+2% / día</span></div>' +
+        '<div class="mm-shield">🛡️ Protegido si te desmayás</div>' +
+      '</div>',
+      '<div class="mm-tabs">' +
+        '<button type="button" class="mm-tab' + (isDep ? ' on' : '') + '" data-a="btab:dep">Depositar</button>' +
+        '<button type="button" class="mm-tab' + (isWd ? ' on' : '') + '" data-a="btab:wd">Retirar</button>' +
+        '<button type="button" class="mm-tab' + (isTx ? ' on' : '') + '" data-a="btab:tx">Historial</button>' +
+      '</div>'
+    );
+    if (isDep) {
+      body.push(
+        '<div class="mm-quick">' +
+          '<button type="button" class="mm-qbtn" data-a="bdep:50">+$50</button>' +
+          '<button type="button" class="mm-qbtn" data-a="bdep:100">+$100</button>' +
+          '<button type="button" class="mm-qbtn" data-a="bdep:500">+$500</button>' +
+          '<button type="button" class="mm-qbtn" data-a="bdep:1000">+$1000</button>' +
+          '<button type="button" class="mm-qbtn" data-a="bdep:half">50%</button>' +
+          '<button type="button" class="mm-qbtn" data-a="bdep:all">Todo</button>' +
+        '</div>',
+        '<div class="mm-custom">' +
+          '<input id="mm-amt" type="number" min="1" step="1" inputmode="numeric" placeholder="Otro monto...">' +
+          '<button type="button" data-a="bdep:custom">Enviar</button>' +
+        '</div>'
+      );
+    } else if (isWd) {
+      body.push(
+        '<div class="mm-quick">' +
+          '<button type="button" class="mm-qbtn wd" data-a="bwd:50">-$50</button>' +
+          '<button type="button" class="mm-qbtn wd" data-a="bwd:100">-$100</button>' +
+          '<button type="button" class="mm-qbtn wd" data-a="bwd:500">-$500</button>' +
+          '<button type="button" class="mm-qbtn wd" data-a="bwd:1000">-$1000</button>' +
+          '<button type="button" class="mm-qbtn wd" data-a="bwd:half">50%</button>' +
+          '<button type="button" class="mm-qbtn wd" data-a="bwd:all">Todo</button>' +
+        '</div>',
+        '<div class="mm-custom">' +
+          '<input id="mm-amt" type="number" min="1" step="1" inputmode="numeric" placeholder="Otro monto...">' +
+          '<button type="button" class="wd" data-a="bwd:custom">Sacar</button>' +
+        '</div>'
+      );
+    } else {
+      const txs = Array.isArray(P.bankTx) ? P.bankTx.slice(-10).reverse() : [];
+      if (!txs.length) {
+        body.push('<div class="ph-card">Sin movimientos todavía. Depositá efectivo para resguardar tu plata.</div>');
+      } else {
+        txs.forEach(tx => {
+          const isIn = tx.type === 'in';
+          body.push(
+            '<div class="mm-tx">' +
+              '<div class="mm-tx-l"><b>' + tx.label + '</b><small>' + (tx.t || '--:--') + '</small></div>' +
+              '<span class="mm-tx-amt ' + (isIn ? 'in' : 'out') + '">' + (isIn ? '+' : '-') + fmtMoney(tx.amt) + '</span>' +
+            '</div>'
+          );
+        });
+      }
+    }
   } else if (phv === 'm') {
-    MS_.slice(-6).reverse().forEach(m => h.push('<p><b>' + m.f + '</b><br>' + m.t + '</p>'));
-    if (!MS_.length) h.push('<p>Sin mensajes</p>');
-    h.push('<button data-a=h>← Volver</button>');
+    body.push('<div class="ph-appbar"><b>📨 Mensajes</b><button type="button" class="ph-back" data-a="h">← Inicio</button></div>');
+    MS_.slice(-8).reverse().forEach(m => {
+      body.push('<div class="ph-card"><b>' + m.f + '</b> <small style="float:right;opacity:.65">' + (m.clk || '') + '</small><br>' + m.t + '</div>');
+    });
+    if (!MS_.length) body.push('<div class="ph-card">Sin mensajes nuevos.</div>');
+  } else if (phv === 'contacts') {
+    const cdTag = k => cdl[k] > 0 ? '<small>' + Math.ceil(cdl[k]) + 's</small>' : '<small>Llamar</small>';
+    body.push(
+      '<div class="ph-appbar"><b>📞 Contactos</b><button type="button" class="ph-back" data-a="h">← Inicio</button></div>',
+      '<button type="button" class="ph-list-btn" data-a="c:d"><span>🌿 Vendedor de Kush ($150)</span>' + cdTag('d') + '</button>',
+      '<button type="button" class="ph-list-btn" data-a="c:p"><span>🚔 Policía</span>' + cdTag('p') + '</button>',
+      '<button type="button" class="ph-list-btn" data-a="c:a"><span>🚑 Ambulancia</span>' + cdTag('a') + '</button>',
+      '<button type="button" class="ph-list-btn" data-a="c:m"><span>👩 Mamá</span>' + cdTag('m') + '</button>'
+    );
   } else if (phv === 'j') {
-    h.push(
-      '<button data-a=k:taxi>🚕 Taxista</button>',
-      '<button data-a=k:trash>🗑 Recolector de basura</button>',
-      '<button data-a=k:guard>💂 Guardia de plaza</button>',
-      '<button data-a=k:pizza>🍕 Repartidor de pizzas</button>',
-      '<button data-a=k:diario>📰 Repartidor de diarios</button>',
-      '<button data-a=k:mens>🏍 Mensajero express</button>',
-      '<button data-a=k:cartn>📦 Cartonero</button>',
-      JB ? '<button data-a=k:no>✖ Cancelar trabajo</button>' : '',
-      '<button data-a=h>← Volver</button>'
+    body.push(
+      '<div class="ph-appbar"><b>💼 Trabajos</b><button type="button" class="ph-back" data-a="h">← Inicio</button></div>',
+      '<button type="button" class="ph-list-btn" data-a="k:taxi"><span>🚕 Taxista</span><small>Auto</small></button>',
+      '<button type="button" class="ph-list-btn" data-a="k:trash"><span>🗑 Recolector</span><small>Camión</small></button>',
+      '<button type="button" class="ph-list-btn" data-a="k:guard"><span>💂 Guardia de plaza</span><small>A pie</small></button>',
+      '<button type="button" class="ph-list-btn" data-a="k:pizza"><span>🍕 Repartidor pizzas</span><small>Rápido</small></button>',
+      '<button type="button" class="ph-list-btn" data-a="k:diario"><span>📰 Repartidor diarios</span><small>Barrio</small></button>',
+      '<button type="button" class="ph-list-btn" data-a="k:mens"><span>🏍 Mensajero express</span><small>Moto</small></button>',
+      '<button type="button" class="ph-list-btn" data-a="k:cartn"><span>📦 Cartonero</span><small>A pie</small></button>',
+      JB ? '<button type="button" class="ph-list-btn danger" data-a="k:no"><span>✖ Cancelar trabajo actual</span></button>' : ''
+    );
+  } else if (phv === 'gps') {
+    body.push('<div class="ph-appbar"><b>🗺️ GPS Rápido</b><button type="button" class="ph-back" data-a="h">← Inicio</button></div>');
+    if (runtime.WP) {
+      body.push('<button type="button" class="ph-list-btn danger" data-a="gps:clear"><span>✖ Quitar destino marcado</span></button>');
+    }
+    const places = getQuickGpsPlaces();
+    places.forEach((l, idx) => {
+      const dist = Math.round(Math.hypot(l.x - P.x, l.z - P.z));
+      body.push('<button type="button" class="ph-list-btn" data-a="gps:' + idx + '"><span>📍 ' + l.n + '</span><small>' + dist + 'm</small></button>');
+    });
+    if (!places.length) body.push('<div class="ph-card">No hay puntos cargados en el GPS.</div>');
+  } else if (phv === 'rad') {
+    const canRadio = (P.veh && !P.veh.bike) || ownsPortableRadio();
+    const curIdx = (P.veh && !P.veh.bike) ? runtime.radio : PR.st;
+    body.push('<div class="ph-appbar"><b>📻 Radio</b><button type="button" class="ph-back" data-a="h">← Inicio</button></div>');
+    if (!canRadio) {
+      body.push('<div class="ph-card">Necesitás estar en un auto o tener una <b>radio portátil</b> para sintonizar emisoras.</div>');
+    } else {
+      body.push('<div class="ph-card"><b>Sonando:</b> ' + (ST[curIdx] ? ST[curIdx].n : 'Apagada') + '</div>');
+      ST.forEach((st, idx) => {
+        const active = idx === curIdx;
+        body.push('<button type="button" class="ph-list-btn" data-a="rad:' + idx + '" style="' + (active ? 'border-color:#10b981;background:rgba(16,185,129,.22)' : '') + '"><span>' + (active ? '▶ ' : '🎵 ') + st.n + '</span><small>' + (active ? 'ON' : '') + '</small></button>');
+      });
+    }
+  } else if (phv === 'info') {
+    const ownedCount = Object.keys(G.own || {}).filter(k => G.own[k]).length;
+    body.push(
+      '<div class="ph-appbar"><b>📊 Estado</b><button type="button" class="ph-back" data-a="h">← Inicio</button></div>',
+      '<div class="ph-card"><b>Patrimonio total:</b> ' + fmtMoney(cashBal + bankBal) + '<br>💵 Efectivo: ' + fmtMoney(cashBal) + '<br>🏦 MyMoney: ' + fmtMoney(bankBal) + '</div>',
+      '<div class="ph-card"><b>Salud y seguridad</b><br>❤️ Vida: ' + Math.ceil(P.hp) + '/100<br>🦺 Armadura: ' + (P.arm | 0) + '/50<br>★ Búsqueda: ' + (P.want | 0) + '/3</div>',
+      '<div class="ph-card"><b>Progreso</b><br>🏠 Propiedades: ' + ownedCount + '<br>📍 Zona: ' + _lastZoneName + '</div>'
     );
   } else {
-    h.push('<p><b>⚽ Nacional vs Peñarol</b><br>' + nextMatchStr() + '<br>Entrada $1000 · Estadio (plaza oeste)</p><button data-a=h>← Volver</button>');
+    body.push(
+      '<div class="ph-appbar"><b>⚽ Partido</b><button type="button" class="ph-back" data-a="h">← Inicio</button></div>',
+      '<div class="ph-card"><b>⚽ Nacional vs Peñarol</b><br>' + nextMatchStr() + '<br>🎟 Entrada: $1.000<br>📍 Estadio (plaza oeste)</div>'
+    );
   }
-  D.ph.innerHTML = h.join('');
+
+  const anrHtml = phAnr
+    ? '<div class="ph-anr-backdrop" data-a="anr:bg">' +
+        '<div class="ph-anr-box" role="alertdialog" aria-label="Ui sistema no responde">' +
+          '<div class="ph-anr-title">⚠️ Ui sistema no responde</div>' +
+          '<div class="ph-anr-actions">' +
+            '<button type="button" class="ph-anr-btn close-app" data-a="anr:close"><span>Cerrar app</span><span>X</span></button>' +
+            '<button type="button" class="ph-anr-btn wait-app" data-a="anr:wait"><span>Esperar</span><span>&amp;</span></button>' +
+          '</div>' +
+        '</div>' +
+      '</div>'
+    : '';
+
+  D.ph.innerHTML =
+    '<div class="ph-notch"></div>' +
+    '<div class="ph-status"><span>' + clk + '</span><span class="ph-status-r"><span>📶 4G</span><span>🔋 88%</span></span></div>' +
+    '<div class="ph-screen">' + body.join('') + '</div>' +
+    '<div class="ph-nav">' +
+      '<button type="button" data-a="nav:back" title="Atrás">◀</button>' +
+      '<button type="button" data-a="h" title="Inicio">●</button>' +
+      '<button type="button" data-a="x" title="Cerrar celular">✕</button>' +
+    '</div>' +
+    anrHtml;
 }
 
 export function phToggle(o) {
+  const wasOpen = !!GameState.runtime.phO;
   GameState.runtime.phO = o ? 1 : 0;
-  D.ph.style.display = o ? 'block' : 'none';
+  D.ph.style.display = o ? 'flex' : 'none';
   if (o) {
     unlockPointer();
     phv = 'home';
     unr = 0;
     D.nt.style.display = 'none';
+    if (!wasOpen) phAnr = Math.random() < 0.15;
     phDraw();
+  } else {
+    phAnr = false;
   }
 }
 
@@ -981,7 +1114,12 @@ export function callService(k) {
   } else {
     sms('Mamá', pick(['¿Comiste, mi hijo? Cuidate mucho.', 'Vení a casa que hay guiso.', 'No andes en la calle de noche, por favor.']));
     P.hp = Math.min(100, P.hp + 10);
-    if (Math.random() < 0.3) after(3, () => { P.money += 300; sms('Mamá', 'Te deposité $300, no lo gastes en pavadas.'); });
+    if (Math.random() < 0.3) after(3, () => {
+      P.bank = (P.bank | 0) + 300;
+      pushBankTx('in', 'Transferencia de Mamá', 300);
+      snd('cash');
+      sms('Mamá', 'Te deposité $300 en MyMoney, no lo gastes en pavadas.');
+    });
   }
 }
 
@@ -1003,7 +1141,11 @@ function tix() {
 /* ---------- Acción contextual única priorizada ---------- */
 function shopNear() {
   const { P, world } = GameState;
-  return world.shops.find(s => Math.hypot(s.x - P.x, s.z - P.z) < (s.r || 6)) || null;
+  const rec = worldRefs.dealership && worldRefs.dealership.receptionist;
+  return world.shops.find(s => {
+    if (s.t === 'dealership' && rec && (rec.handsUp || rec.shot)) return false;
+    return Math.hypot(s.x - P.x, s.z - P.z) < (s.r || 6);
+  }) || null;
 }
 
 function vehNear() {
@@ -1011,6 +1153,7 @@ function vehNear() {
   let b = null, bd = 4.5;
   for (let i = 0; i < world.vehs.length; i++) {
     const v = world.vehs[i];
+    if (v.npcDriven) continue;
     let d;
     if (v.type === 'bus') {
       const sn = Math.sin(v.a), cs = Math.cos(v.a);
@@ -1035,7 +1178,6 @@ export function getContextAction() {
   const { G, P, SH, SEAT, runtime } = GameState;
   if (P.ragdollT > 0) return null;
   if (SH.open) return { type: 'closeShop', label: 'SALIR', run: closeShop };
-  if (runtime.SC) return { type: 'advanceScene', label: 'SEGUIR', run: advanceScene };
   if (G.inside === 4 && SEAT.on) {
     return { type: 'standUp', label: 'LEVANTARSE', run: () => { SEAT.on = 0; P.z = SZ0 + 14.8; } };
   }
@@ -1101,13 +1243,11 @@ export function getContextAction() {
       run: () => g.k === 'est' ? tix() : inn({ x: g.x, z: g.z, i: 5, n: 'Supermercado' })
     };
   }
-  const npc = nearMissionNPC();
-  if (npc) return { type: 'talkNPC', label: 'HABLAR', run: talkMissionNPC };
   const s = shopNear();
   if (s) {
     return {
       type: 'shop',
-      label: s.t === 'lele' ? 'PIZZA $120' : 'ACCEDER',
+      label: s.t === 'lele' ? 'PIZZA $120' : s.t === 'dealership' ? '🚗 COMPRAR AUTO' : 'ACCEDER',
       run: () => {
         if (s.t !== 'lele') { openShop(s); return; }
         if (!P.inv.pizza && isInvFull()) { say('🎒 Inventario lleno (máx. 5)'); return; }
@@ -1130,6 +1270,16 @@ export function getContextAction() {
     };
   }
   if (v) {
+    if (v._onLift) {
+      return {
+        type: 'elevatedVehicle',
+        label: '⬆ ELEVADO',
+        run: () => {
+          snd('locked');
+          say('⬆ El auto está elevado. Compralo en recepción o bajá los cilindros.');
+        }
+      };
+    }
     if (v.locked && !GameState.mansion.hasKey) {
       return {
         type: 'lockedVehicle',
@@ -1140,9 +1290,10 @@ export function getContextAction() {
         }
       };
     }
+    const encHint = (!v.bike && v.type !== 'moto') ? ' · [G] PUERTA' : '';
     return {
       type: 'enterVehicle',
-      label: v.type === 'bus' ? '🚌 ENTRAR' : v.type === 'lambo' ? '🏎️ ENTRAR' : v.type === 'electric' ? '⚡ ENTRAR' : v.type === 'patrol' ? '🚔 ENTRAR' : 'ENTRAR',
+      label: (v.type === 'bus' ? '🚌 ENTRAR' : v.type === 'lambo' ? '🏎️ ENTRAR' : v.type === 'bentley' ? '🚘 BENTLEY' : v.type === 'electric' ? '⚡ ENTRAR' : v.type === 'patrol' ? '🚔 ENTRAR' : 'ENTRAR') + encHint,
       run: () => enterVehicle(v)
     };
   }
@@ -1163,7 +1314,6 @@ export function executeContextAction() {
   const { G, SH, runtime } = GameState;
   if (G.paused || runtime.mOpen) return;
   if (SH.open) { closeShop(); return; }
-  if (runtime.SC) { advanceScene(); return; }
   if (G.busy) return;
   const act = getContextAction();
   if (act && act.run) act.run();
@@ -1469,13 +1619,6 @@ function getActiveObjectiveSafe() {
     if (res && Number.isFinite(res.x) && Number.isFinite(res.z)) return res;
   }
   const { runtime } = GameState;
-  if (runtime.cur && runtime.cur.d && runtime.cur.d.s) {
-    const step = runtime.cur.d.s[Math.min(runtime.cur.i, runtime.cur.d.s.length - 1)];
-    if (step) {
-      if (step.k === 'ko' && runtime.cur.tg) return { x: runtime.cur.tg.x, z: runtime.cur.tg.z, color: '#ffd54a', type: 'mission' };
-      if (Number.isFinite(step.x) && Number.isFinite(step.z)) return { x: step.x, z: step.z, color: runtime.cur.type === 'm' ? '#ffd54a' : '#7cff7c', type: 'mission' };
-    }
-  }
   if (runtime.JB && runtime.JB.pts && runtime.JB.pts[runtime.JB.i]) {
     const pt = runtime.JB.pts[runtime.JB.i];
     return { x: pt.x, z: pt.z, color: '#00e5ff', type: 'job' };
@@ -1784,8 +1927,8 @@ export function drawMM() {
     if (!v.hid) {
       const bx_ = cx + (v.x - po.x) * k, by_ = cy + (v.z - po.z) * k;
       if (bx_ < -8 || bx_ > wLim || by_ < -8 || by_ > hLim) continue;
-      c.fillStyle = v.type === 'bus' ? '#4caf50' : v.type === 'lambo' ? '#ff6d00' : v.type === 'electric' ? '#00e5ff' : v.type === 'patrol' ? '#2979ff' : '#fdd835';
-      const sz = v.type === 'bus' ? 5 : 4;
+      c.fillStyle = v.npcDriven ? '#e040fb' : v.type === 'bus' ? '#4caf50' : v.type === 'lambo' ? '#ff6d00' : v.type === 'electric' ? '#00e5ff' : v.type === 'patrol' ? '#2979ff' : '#fdd835';
+      const sz = (v.type === 'bus' || v.npcDriven) ? 5 : 4;
       c.fillRect(bx_ - sz / 2, by_ - sz / 2, sz, sz);
     }
   }
@@ -1958,7 +2101,7 @@ function sizeHDMapCanvas() {
 export function drawMap() {
   if (!fmCtx || !HM) return;
   const b = syncMapBounds();
-  const { G, P, SV, runtime, world } = GameState;
+  const { G, P, runtime, world } = GameState;
   const curDpr = D.fm.width / (mapW || 1);
   const kx = mapW / (b.maxX - b.minX);
   const kz = mapH / (b.maxZ - b.minZ);
@@ -1972,8 +2115,8 @@ export function drawMap() {
   g.drawImage(HM, 0, 0, mapW, mapH);
   for (const v of world.vehs) {
     if (!v.hid) {
-      g.fillStyle = v.type === 'bus' ? '#4caf50' : v.type === 'lambo' ? '#ff6d00' : v.type === 'electric' ? '#00e5ff' : v.type === 'patrol' ? '#2979ff' : '#fdd835';
-      const sz = v.type === 'bus' ? 6 : 4;
+      g.fillStyle = v.npcDriven ? '#e040fb' : v.type === 'bus' ? '#4caf50' : v.type === 'lambo' ? '#ff6d00' : v.type === 'electric' ? '#00e5ff' : v.type === 'patrol' ? '#2979ff' : '#fdd835';
+      const sz = (v.type === 'bus' || v.npcDriven) ? 6 : 4;
       g.fillRect(X(v.x) - sz / 2, Z(v.z) - sz / 2, sz, sz);
     }
   }
@@ -1992,16 +2135,6 @@ export function drawMap() {
   if (runtime.fOn) {
     const fp = world.feriaPos || { x: 12, z: -70 };
     g.font = '22px sans-serif'; g.textAlign = 'center'; g.fillText('🛍', X(fp.x), Z(fp.z) + 8);
-  }
-  for (const o of world.tk) {
-    const d = o.def;
-    let ch = '?', col = '#4fc3f7';
-    if (o.boss) { if (SV.m >= MAIN.length) continue; ch = d.letter || 'B'; col = '#43a047'; }
-    else if (SV.s[d.id]) continue;
-    g.beginPath(); g.arc(X(o.x), Z(o.z), 12, 0, 7); g.fillStyle = col; g.fill();
-    g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke();
-    g.fillStyle = '#fff'; g.font = '18px Pricedown,Impact,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(ch, X(o.x), Z(o.z) + 1); g.textBaseline = 'alphabetic';
   }
   const WP = runtime.WP, rt = runtime.rt;
   if (WP && rt.length > 1) {
@@ -2119,10 +2252,7 @@ export function initUI() {
     mapx: $('mapx'), mapLegend: $('map-legend'),
     job: $('job'), jobL1: $('job-l1'), jobL2: $('job-l2'), jobArw: $('job-arw'),
     sc: $('sc'), wpt: $('wpt'), fpsd: $('fpsd'),
-    spd: $('spd'), spdV: $('spd-v'), gear: $('gear'), reticle: $('reticle'),
-    cb: $('cb'), cloud: $('cloud'), cloudSpeaker: $('cloud-w'), cloudText: $('cloud-t'),
-    cloudHint: $('cloud-u'), cloudActions: $('cloud-actions'), cloudOk: $('cloud-ok'), cloudNo: $('cloud-no'),
-    misHud: $('mis-hud'), misTitle: $('mis-t'), misStep: $('mis-s'), misDist: $('mis-d'), arw: $('arw')
+    spd: $('spd'), spdV: $('spd-v'), gear: $('gear'), reticle: $('reticle')
   });
 
   wantStars = D.want ? Array.from(D.want.querySelectorAll('span')) : [];
@@ -2224,21 +2354,15 @@ export function initUI() {
 
   /* Teclado completo (Desktop + Fix Escape -> pause()) */
   addEventListener('keydown', e => {
-    if (runtime.SC) {
-      if (e.code === 'Escape' && runtime.SC.awaitChoice) {
+    const ae = document.activeElement;
+    if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) {
+      if (e.code === 'Escape') {
         e.preventDefault();
-        finishScene(false);
-        return;
-      }
-      if (e.code === 'Enter' && runtime.SC.awaitChoice) {
+        ae.blur();
+      } else if (e.code === 'Enter' && ae.id === 'mm-amt') {
         e.preventDefault();
-        finishScene(true);
-        return;
-      }
-      if (e.code === 'Space' || e.code === 'Enter' || e.code === 'KeyE') {
-        e.preventDefault();
-        advanceScene();
-        return;
+        const ok = mmTab === 'wd' ? bankWithdraw(ae.value) : bankDeposit(ae.value);
+        if (ok) phDraw();
       }
       return;
     }
@@ -2286,6 +2410,11 @@ export function initUI() {
       }
     } else if (e.code === 'KeyE') {
       if (!e.repeat) executeContextAction();
+    } else if (e.code === 'KeyG') {
+      if (!e.repeat) {
+        const res = toggleNearbyCarDoor();
+        if (res) say(res.open ? '🚪 Puerta abierta' : '🚪 Puerta cerrada');
+      }
     } else if (e.code === 'Space') {
       e.preventDefault();
       if (P.veh) {
@@ -2357,7 +2486,7 @@ export function initUI() {
 
   document.addEventListener('mousemove', e => {
     if (document.pointerLockElement !== D.c) return;
-    if (G.paused || G.busy || runtime.mOpen || SH.open || runtime.SC) return;
+    if (G.paused || G.busy || runtime.mOpen || SH.open) return;
     const dx = cl(e.movementX || 0, -120, 120);
     const dy = cl(e.movementY || 0, -120, 120);
     if (dx === 0 && dy === 0) return;
@@ -2433,16 +2562,6 @@ export function initUI() {
   if (D.sgPrev) D.sgPrev.onclick = () => { playClick(); D.sg.scrollBy({ left: -260, behavior: 'smooth' }); };
   if (D.sgNext) D.sgNext.onclick = () => { playClick(); D.sg.scrollBy({ left: 260, behavior: 'smooth' }); };
 
-  /* Cinemáticas botones */
-  D.cloud.onpointerdown = e => {
-    if (e.target.closest && e.target.closest('#cloud-actions')) return;
-    e.preventDefault();
-    e.stopPropagation();
-    advanceScene();
-  };
-  if (D.cloudOk) D.cloudOk.onpointerdown = e => { e.preventDefault(); e.stopPropagation(); playClick(); finishScene(true); };
-  if (D.cloudNo) D.cloudNo.onpointerdown = e => { e.preventDefault(); e.stopPropagation(); playClick(); finishScene(false); };
-
   /* Celular & Notificaciones */
   D.nt.onpointerdown = e => {
     if (G.paused || G.busy || runtime.mOpen) return;
@@ -2452,15 +2571,81 @@ export function initUI() {
   };
   D.ph.onpointerdown = e => {
     if (G.paused || G.busy || runtime.mOpen) return;
-    const a = e.target.dataset.a;
+    if (e.target && e.target.tagName === 'INPUT') {
+      e.stopPropagation();
+      return;
+    }
+    const target = e.target && e.target.closest ? e.target.closest('[data-a]') : null;
+    const a = target && target.dataset ? target.dataset.a : '';
     if (!a) return;
+    e.stopPropagation();
+    if (a === 'anr:close') { playClick(); phToggle(0); return; }
+    if (a === 'anr:wait') { playClick(); phAnr = false; phDraw(); return; }
+    if (phAnr) return;
     playClick();
     if (a === 'x') { phToggle(0); return; }
-    if (a === 'm') { phv = 'm'; unr = 0; }
+    if (a === 'nav:back') {
+      if (phv === 'home') { phToggle(0); return; }
+      phv = 'home';
+    } else if (a === 'm') { phv = 'm'; unr = 0; }
     else if (a === 'h') phv = 'home';
+    else if (a === 'b') { phv = 'b'; }
+    else if (a === 'contacts') phv = 'contacts';
     else if (a === 'j') phv = 'j';
     else if (a === 'f') phv = 'f';
-    else if (a[0] === 'c') callService(a[2]);
+    else if (a === 'gps') phv = 'gps';
+    else if (a === 'rad') phv = 'rad';
+    else if (a === 'info') phv = 'info';
+    else if (a.startsWith('btab:')) {
+      mmTab = a.slice(5);
+    } else if (a.startsWith('bdep:')) {
+      const val = a.slice(5);
+      let amt = 0;
+      if (val === 'all') amt = P.money;
+      else if (val === 'half') amt = Math.floor(P.money / 2);
+      else if (val === 'custom') {
+        const inp = $('mm-amt');
+        amt = inp ? Number(inp.value) : 0;
+      } else amt = Number(val);
+      bankDeposit(amt);
+    } else if (a.startsWith('bwd:')) {
+      const val = a.slice(4);
+      let amt = 0;
+      if (val === 'all') amt = P.bank | 0;
+      else if (val === 'half') amt = Math.floor((P.bank | 0) / 2);
+      else if (val === 'custom') {
+        const inp = $('mm-amt');
+        amt = inp ? Number(inp.value) : 0;
+      } else amt = Number(val);
+      bankWithdraw(amt);
+    } else if (a.startsWith('gps:')) {
+      const arg = a.slice(4);
+      if (arg === 'clear') {
+        setWP(null);
+        say('📍 Destino borrado');
+      } else {
+        const places = getQuickGpsPlaces();
+        const l = places[Number(arg)];
+        if (l) {
+          setWP({ x: l.x, z: l.z });
+          routeUpd(true);
+          say('📍 GPS: ' + l.n);
+          phToggle(0);
+          return;
+        }
+      }
+    } else if (a.startsWith('rad:')) {
+      const idx = Number(a.slice(4));
+      if (idx >= 0 && idx < ST.length) {
+        if (P.veh && !P.veh.bike) {
+          runtime.radio = idx;
+          say('📻 ' + ST[idx].n);
+        } else if (ownsPortableRadio()) {
+          PR.st = idx;
+          say('📻 ' + ST[idx].n);
+        }
+      }
+    } else if (a[0] === 'c') callService(a[2]);
     else if (a[0] === 'k') { a.slice(2) === 'no' ? endJ() : startJ(a.slice(2)); phToggle(0); return; }
     phDraw();
   };
@@ -2528,6 +2713,8 @@ export function initUI() {
     dmgFlash = 0;
     setOpacity(D.dmgFx, '0');
     phToggle(0);
+    phAnr = false;
+    mmTab = 'dep';
     D.nt.style.display = 'none';
     ntT = 0;
     for (const k in cdl) delete cdl[k];
@@ -2536,14 +2723,6 @@ export function initUI() {
     setDisplay(D.sc, 'none');
     setDisplay(D.spd, 'none');
     setDisplay(D.reticle, 'none');
-    clearTimeout(_cbT);
-    if (runtime.SC) {
-      runtime.SC = null;
-      setDisplay(D.cloud, 'none');
-      setDisplay(D.cloudActions, 'none');
-      D.cb.className = '';
-      setDisplay(D.cb, 'none');
-    }
     if (runtime.mOpen) closeMap();
   });
 
@@ -2624,22 +2803,6 @@ export function updateUI(dt) {
       D.shop.style.display = 'none';
       if (n && !s.always) n.visible = false;
       SH.s = null;
-    }
-  }
-
-  /* Cinemática typewriter */
-  const SC = runtime.SC;
-  if (SC) {
-    const q = SC.L[SC.i];
-    if (SC.c < q.t.length) {
-      const prev = SC.c | 0;
-      SC.c = Math.min(q.t.length, SC.c + dt * 30);
-      if (prev !== (SC.c | 0)) {
-        drawSceneCloud();
-        if ((SC.c | 0) % 2 === 0 && isAudioUnlocked()) {
-          tn(150 + (q.w.length * 29 % 6) * 40 + Math.random() * 30, 0.045, 'square', 0.1);
-        }
-      }
     }
   }
 
@@ -2741,7 +2904,7 @@ export function updateUI(dt) {
   }
 
   /* Retícula central: punto blanco siempre visible al jugar, cruz completa al equipar arma */
-  const playing = G.started && !G.paused && !G.busy && !SH.open && !runtime.mOpen && !runtime.SC;
+  const playing = G.started && !G.paused && !G.busy && !SH.open && !runtime.mOpen;
   const armedReticle = (typeof fx.reticle === 'boolean' ? fx.reticle : !!P.cur) && !P.veh;
   setDisplay(D.reticle, playing ? 'block' : 'none');
   setClass(D.reticle, 'dot-only', !armedReticle);
@@ -2803,36 +2966,20 @@ export function updateUI(dt) {
     setDisplay(D.sc, 'none');
   }
 
-  /* HUD de Misión */
-  if (missionHudState.active) {
-    setDisplay(D.misHud, 'block');
-    setText(D.misTitle, '🎯 ' + missionHudState.title);
-    setText(D.misStep, missionHudState.stepText);
-    setText(D.misDist, missionHudState.distText);
-  } else {
-    setDisplay(D.misHud, 'none');
-  }
-  if (missionHudState.arrowVisible) {
-    setDisplay(D.arw, 'block');
-    setTransform(D.arw, missionHudState.arrowTransform);
-  } else {
-    setDisplay(D.arw, 'none');
-  }
-
   /* HUD de Trabajo (siempre oculto si G.inside >= 0) */
-  if (missionHudState.jobActive && G.inside < 0) {
+  if (activityHudState.jobActive && G.inside < 0) {
     setDisplay(D.job, 'block');
-    setText(D.jobL1, missionHudState.jobLine1);
-    setText(D.jobL2, missionHudState.jobLine2);
-    setTransform(D.jobArw, 'rotate(' + missionHudState.jobAngle.toFixed(3) + 'rad)');
+    setText(D.jobL1, activityHudState.jobLine1);
+    setText(D.jobL2, activityHudState.jobLine2);
+    setTransform(D.jobArw, 'rotate(' + activityHudState.jobAngle.toFixed(3) + 'rad)');
   } else {
     setDisplay(D.job, 'none');
   }
 
   /* HUD Waypoint */
-  if (missionHudState.wpVisible && G.inside < 0) {
+  if (activityHudState.wpVisible && G.inside < 0) {
     setDisplay(D.wpt, 'block');
-    setText(D.wpt, missionHudState.wpText);
+    setText(D.wpt, activityHudState.wpText);
   } else {
     setDisplay(D.wpt, 'none');
   }

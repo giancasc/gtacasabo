@@ -201,12 +201,8 @@ body.is-desktop #inv .inv-key{display:inline-block}
 #hpv,#armv{display:none}
 #arm-row.empty{opacity:.42}
 
-/* ===== Stack central superior/inferior (Misión / Trabajo / Marcador / Waypoint) ===== */
+/* ===== Stack central superior/inferior (Trabajo / Marcador / Waypoint) ===== */
 #center-stack{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 12px);transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:5px;z-index:8;pointer-events:none;width:min(86vw,420px)}
-#mis-hud{display:none;background:var(--gta-bg);border:1px solid var(--gta-border);border-top:2px solid var(--gta-gold);border-radius:3px;padding:5px 14px;text-align:center;color:#f5f7fa;font:600 12.5px/1.35 var(--ui-font);box-shadow:0 3px 12px rgba(0,0,0,.6);max-width:100%}
-#mis-hud b{display:block;font-family:var(--gta-font);font-size:17px;font-weight:normal;letter-spacing:.6px;color:var(--gta-gold)}
-#mis-hud span{display:block;color:#fff}
-#mis-d{color:var(--gta-gold) !important;font-size:12px}
 #job{display:none;background:var(--gta-bg);border:1px solid var(--gta-border);border-left:3px solid var(--gta-blue);border-radius:3px;padding:4px 12px;text-align:center;font-size:12.5px;box-shadow:0 2px 10px rgba(0,0,0,.6)}
 #job-arw{display:inline-block;margin-left:5px;color:var(--gta-blue)}
 #sc{display:none;background:var(--gta-bg-solid);border:1px solid var(--gta-gold);border-radius:3px;padding:4px 14px;font-family:var(--gta-font);font-size:20px;font-weight:normal;letter-spacing:1px;box-shadow:0 3px 10px rgba(0,0,0,.7)}
@@ -283,15 +279,13 @@ body.is-desktop #pc-hints{display:flex}
 #faint-banner small{margin-top:10px;font:600 15px var(--ui-font);color:#e6eaf0;background:var(--gta-bg-solid);border:1px solid var(--gta-border);padding:6px 16px;border-radius:3px}
 
 /* ===== Ocultar HUD en tienda ===== */
-body.shopping #bt,body.shopping #js,body.shopping #inv,body.shopping #mm,body.shopping #radar-wrap,body.shopping #hud-bottom-left,body.shopping #hud-top-right,body.shopping #pz,body.shopping #bMute,body.shopping #top-ctrl,body.shopping #bW,body.shopping #bP,body.shopping #job,body.shopping #ph,body.shopping #bWl,body.shopping #bRd,body.shopping #bFp,body.shopping #nt,body.shopping #bMap,body.shopping #mis-hud,body.shopping #center-stack,body.shopping #spd,body.shopping #pc-hints,body.shopping #reticle,body.shopping #arw{display:none !important}
+body.shopping #bt,body.shopping #js,body.shopping #inv,body.shopping #mm,body.shopping #radar-wrap,body.shopping #hud-bottom-left,body.shopping #hud-top-right,body.shopping #pz,body.shopping #bMute,body.shopping #top-ctrl,body.shopping #bW,body.shopping #bP,body.shopping #job,body.shopping #ph,body.shopping #bWl,body.shopping #bRd,body.shopping #bFp,body.shopping #nt,body.shopping #bMap,body.shopping #center-stack,body.shopping #spd,body.shopping #pc-hints,body.shopping #reticle{display:none !important}
 
 /* ===== Mapa HD + leyenda HTML ===== */
 #fm{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:60;display:none;border:2px solid rgba(255,255,255,.35);box-shadow:0 0 0 1px #000,0 16px 40px rgba(0,0,0,.88);background:#000;cursor:crosshair}
 #mapx{position:fixed;z-index:62;right:14px;top:calc(env(safe-area-inset-top,0px) + 12px);display:none;background:var(--gta-bg-solid);color:#fff;border:1px solid var(--gta-border);border-radius:3px;padding:7px 14px;font:700 13px var(--ui-font);cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.75)}
 #mapx:hover{border-color:var(--gta-red);color:#ff8a80}
 #map-legend{position:fixed;z-index:61;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 10px);transform:translateX(-50%);display:none;background:var(--gta-bg-solid);backdrop-filter:blur(6px);border:1px solid var(--gta-border);border-radius:3px;padding:5px 14px;font:600 12px/1.3 var(--ui-font);color:#e6eaf0;box-shadow:0 4px 14px rgba(0,0,0,.75);text-align:center;max-width:94vw;pointer-events:none}
-#map-legend .lg-b{display:inline-block;background:#43a047;color:#fff;border-radius:50%;width:17px;height:17px;line-height:17px;font-weight:800;text-align:center}
-#map-legend .lg-s{display:inline-block;background:#4fc3f7;color:#111;border-radius:50%;width:17px;height:17px;line-height:17px;font-weight:800;text-align:center}
 #map-legend .lg-o{color:var(--gta-gold);font-weight:800}
 
 /* ===== Menú principal y pausa (tipografía GTA Pricedown + estilo GTA 5) ===== */
@@ -328,37 +322,121 @@ input[type=range]{width:100%;touch-action:pan-x;accent-color:var(--gta-green)}
 @keyframes sl{from{opacity:0;transform:translateX(-24px)}}
 @keyframes pop{from{transform:scale(.88);opacity:0}}
 
-/* ===== Celular estilo iFruit GTA 5 (esquina inferior derecha, sin pisar mapa ni joystick) ===== */
-#ph{position:fixed;right:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 46px);width:224px;max-height:min(360px,calc(100vh - 220px));min-height:130px;overflow-y:auto;z-index:20;background:rgba(12,16,22,.96);backdrop-filter:blur(8px);border:2px solid rgba(255,255,255,.24);border-radius:16px;padding:10px;display:none;touch-action:pan-y;box-shadow:0 10px 30px rgba(0,0,0,.82)}
-#ph *{touch-action:pan-y}
-#ph button{display:block;width:100%;margin:5px 0;padding:8px 10px;font:600 13px var(--ui-font);border:1px solid rgba(255,255,255,.1);border-radius:6px;background:rgba(255,255,255,.08);color:#fff;text-align:left;cursor:pointer}
-#ph button:active,#ph button:hover{background:var(--gta-blue);color:#06121a;border-color:var(--gta-blue)}
-#ph p{margin:6px 0;padding:8px;border-radius:6px;background:rgba(255,255,255,.08);font-weight:500;font-size:12.5px;line-height:1.35}
-.ph1{display:flex;justify-content:space-between;align-items:center;font-size:14px;margin-bottom:6px;padding-bottom:4px;border-bottom:1px solid rgba(255,255,255,.14)}.ph1 span{padding:0 6px;cursor:pointer}
+/* ===== Celular moderno estilo Smartphone (esquina inferior derecha, sin pisar mapa ni joystick) ===== */
+#ph{
+  position:fixed;right:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 46px);
+  width:268px;height:452px;max-height:calc(100vh - 110px);
+  z-index:26;display:none;flex-direction:column;overflow:hidden;
+  background:linear-gradient(180deg,rgba(7,10,16,.38) 0%,rgba(7,10,16,.58) 100%),url('assets/phone_bg.jpg') center/cover no-repeat;
+  border:3px solid #1e242e;border-radius:28px;padding:0;
+  box-shadow:0 0 0 1px rgba(255,255,255,.18),0 18px 46px rgba(0,0,0,.88);
+  animation:phSlideUp .22s cubic-bezier(.2,.9,.3,1);
+}
+@keyframes phSlideUp{from{opacity:0;transform:translateY(28px) scale(.96)}to{opacity:1;transform:none}}
+#ph *{touch-action:pan-y;box-sizing:border-box}
+.ph-notch{width:74px;height:14px;background:#05070a;border-radius:0 0 10px 10px;margin:0 auto;position:relative;z-index:2;flex:0 0 auto;display:flex;align-items:center;justify-content:center;gap:6px}
+.ph-notch::before{content:"";width:28px;height:3px;border-radius:2px;background:#222a36}
+.ph-notch::after{content:"";width:5px;height:5px;border-radius:50%;background:#1b3358;border:1px solid #2b4d82}
+.ph-status{display:flex;justify-content:space-between;align-items:center;padding:3px 14px 5px;font-size:11px;font-weight:700;color:#dce4f0;letter-spacing:.3px;flex:0 0 auto;background:rgba(0,0,0,.22)}
+.ph-status-r{display:flex;align-items:center;gap:5px;font-size:10.5px;color:#b8c7dc}
+.ph-screen{flex:1;min-height:0;overflow-y:auto;padding:10px 12px;display:flex;flex-direction:column;gap:8px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.2) transparent}
+.ph-screen::-webkit-scrollbar{width:4px}
+.ph-screen::-webkit-scrollbar-thumb{background:rgba(255,255,255,.2);border-radius:4px}
+.ph-nav{flex:0 0 auto;display:grid;grid-template-columns:1fr 1fr 1fr;background:rgba(5,8,13,.92);border-top:1px solid rgba(255,255,255,.1);padding:5px 10px 7px;gap:6px}
+.ph-nav button{margin:0;padding:5px 0;text-align:center;font-size:13px;border-radius:10px;background:transparent;border:0;color:#b8c4d4;cursor:pointer}
+.ph-nav button:hover,.ph-nav button:active{background:rgba(255,255,255,.12);color:#fff}
+.ph-appbar{display:flex;align-items:center;justify-content:space-between;padding-bottom:6px;border-bottom:1px solid rgba(255,255,255,.12);gap:6px}
+.ph-appbar b{font-size:14px;color:#fff;letter-spacing:.2px}
+.ph-appbar .ph-back{width:auto;margin:0;padding:4px 9px;font-size:11.5px;border-radius:8px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.14);color:#e6eef8}
+.ph-hero{text-align:center;padding:8px 6px 6px;border-radius:14px;background:rgba(8,12,18,.62);backdrop-filter:blur(4px);border:1px solid rgba(255,255,255,.16)}
+.ph-hero-time{font-size:28px;font-weight:800;line-height:1;color:#fff;letter-spacing:.5px}
+.ph-hero-sub{font-size:11px;color:#b8c7dc;margin-top:3px;font-weight:600}
+.ph-hero-bal{display:flex;justify-content:center;gap:8px;margin-top:6px;font-size:11px;font-weight:700}
+.ph-hero-bal span{background:rgba(0,0,0,.35);padding:2px 7px;border-radius:999px;border:1px solid rgba(255,255,255,.1)}
+.ph-hero-bal .cash{color:#7ee081}
+.ph-hero-bal .bank{color:#4fd1c5}
+.ph-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px 6px;margin-top:2px}
+.ph-tile{display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 3px;border-radius:12px;background:transparent;border:0;color:#e6edf7;cursor:pointer;position:relative;transition:transform .1s,background .12s}
+.ph-tile:hover,.ph-tile:active{background:rgba(255,255,255,.1);transform:scale(.96)}
+.ph-ico{width:46px;height:46px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:22px;box-shadow:0 4px 12px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.25);position:relative}
+.ph-ico.c-msg{background:linear-gradient(135deg,#25d366,#128c7e)}
+.ph-ico.c-bank{background:linear-gradient(135deg,#00c896,#006d5b)}
+.ph-ico.c-call{background:linear-gradient(135deg,#3b82f6,#1d4ed8)}
+.ph-ico.c-job{background:linear-gradient(135deg,#f59e0b,#b45309)}
+.ph-ico.c-foot{background:linear-gradient(135deg,#10b981,#047857)}
+.ph-ico.c-gps{background:linear-gradient(135deg,#ec4899,#9d174d)}
+.ph-ico.c-rad{background:linear-gradient(135deg,#8b5cf6,#5b21b6)}
+.ph-ico.c-info{background:linear-gradient(135deg,#64748b,#334155)}
+.ph-tile-lbl{font-size:10.5px;font-weight:700;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.95),0 0 6px rgba(0,0,0,.9);text-align:center;line-height:1.15;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ph-badge{position:absolute;top:-4px;right:-4px;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:#ef4444;color:#fff;font-size:10px;font-weight:800;display:flex;align-items:center;justify-content:center;border:2px solid #0c121c}
+.ph-list-btn{display:flex;align-items:center;justify-content:space-between;width:100%;margin:0;padding:9px 10px;font-size:12.5px;font-weight:700;border:1px solid rgba(255,255,255,.12);border-radius:10px;background:rgba(255,255,255,.07);color:#f2f6fc;text-align:left;cursor:pointer;transition:background .12s,border-color .12s}
+.ph-list-btn:hover,.ph-list-btn:active{background:rgba(69,166,229,.25);border-color:rgba(69,166,229,.7);color:#fff}
+.ph-list-btn.danger{background:rgba(224,72,72,.18);border-color:rgba(224,72,72,.45);color:#ffb3b3}
+.ph-list-btn.danger:hover{background:#e04848;color:#fff}
+.ph-list-btn small{font-size:10.5px;font-weight:600;color:#9eb0c7}
+.ph-card{margin:0;padding:9px 10px;border-radius:10px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);font-weight:500;font-size:12px;line-height:1.4;color:#e8eef6}
+.ph-card b{color:#fff;font-weight:700}
+
+/* ===== App MyMoney (Banco Online) ===== */
+.mm-card{background:linear-gradient(135deg,#059669 0%,#047857 52%,#064e3b 100%);border:1px solid rgba(255,255,255,.22);border-radius:14px;padding:11px 12px;color:#fff;box-shadow:0 6px 18px rgba(0,0,0,.45)}
+.mm-card-top{display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:700;opacity:.92;letter-spacing:.4px}
+.mm-bal{font-size:26px;font-weight:800;line-height:1.15;margin:4px 0 2px;letter-spacing:.3px;color:#fff}
+.mm-sub{font-size:11px;color:#d1fae5;display:flex;justify-content:space-between;align-items:center;gap:6px}
+.mm-shield{margin-top:6px;padding:4px 7px;border-radius:7px;background:rgba(0,0,0,.25);font-size:10px;color:#a7f3d0;font-weight:600}
+.mm-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:rgba(255,255,255,.06);padding:3px;border-radius:10px;border:1px solid rgba(255,255,255,.08)}
+.mm-tab{margin:0;padding:6px 4px;font-size:11px;font-weight:700;text-align:center;border:0;border-radius:7px;background:transparent;color:#b8c7dc;cursor:pointer}
+.mm-tab.on{background:#10b981;color:#052016}
+.mm-quick{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+.mm-qbtn{margin:0;padding:7px 4px;font-size:11.5px;font-weight:800;text-align:center;border-radius:8px;background:rgba(16,185,129,.16);border:1px solid rgba(16,185,129,.42);color:#a7f3d0;cursor:pointer}
+.mm-qbtn:hover,.mm-qbtn:active{background:#10b981;color:#052016}
+.mm-qbtn.wd{background:rgba(59,130,246,.16);border-color:rgba(59,130,246,.45);color:#bfdbfe}
+.mm-qbtn.wd:hover,.mm-qbtn.wd:active{background:#3b82f6;color:#fff}
+.mm-custom{display:flex;gap:5px;margin-top:2px}
+.mm-custom input{flex:1;min-width:0;padding:7px 9px;border-radius:8px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.38);color:#fff;font-size:12.5px;font-weight:700;outline:none;touch-action:auto;user-select:text;-webkit-user-select:text}
+.mm-custom input:focus{border-color:#10b981}
+.mm-custom button{width:auto;margin:0;padding:7px 11px;border-radius:8px;border:0;background:#10b981;color:#042015;font-size:12px;font-weight:800;cursor:pointer}
+.mm-custom button.wd{background:#3b82f6;color:#fff}
+.mm-tx{display:flex;justify-content:space-between;align-items:center;padding:7px 9px;border-radius:9px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);font-size:11.5px}
+.mm-tx-l{display:flex;flex-direction:column;gap:1px;min-width:0}
+.mm-tx-l b{font-size:11.5px;color:#f1f5f9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mm-tx-l small{font-size:10px;color:#94a3b8}
+.mm-tx-amt{font-weight:800;font-size:12px;white-space:nowrap;margin-left:6px}
+.mm-tx-amt.in{color:#34d399}
+.mm-tx-amt.out{color:#f87171}
+
+/* ===== Pop up ANR: Ui sistema no responde ===== */
+.ph-anr-backdrop{
+  position:absolute;inset:0;z-index:20;
+  background:rgba(0,0,0,.74);backdrop-filter:blur(2px);
+  display:flex;align-items:center;justify-content:center;padding:16px;
+  animation:anrFadeIn .16s ease-out;
+}
+@keyframes anrFadeIn{from{opacity:0}to{opacity:1}}
+.ph-anr-box{
+  width:100%;background:#1e2128;color:#f1f3f5;
+  border:1px solid rgba(255,255,255,.16);border-radius:16px;
+  padding:16px 14px 12px;box-shadow:0 12px 32px rgba(0,0,0,.9);
+  display:flex;flex-direction:column;gap:10px;
+}
+.ph-anr-title{font-size:14.5px;font-weight:800;color:#fff;display:flex;align-items:center;gap:7px;line-height:1.25}
+.ph-anr-actions{display:flex;flex-direction:column;gap:6px;margin-top:2px}
+.ph-anr-btn{
+  width:100%;margin:0;padding:9px 11px;border-radius:10px;
+  border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.07);
+  color:#e8edf5;font-size:12.5px;font-weight:700;text-align:left;cursor:pointer;
+  display:flex;align-items:center;justify-content:space-between;transition:background .12s,border-color .12s;
+}
+.ph-anr-btn.close-app:hover,.ph-anr-btn.close-app:active{background:rgba(239,68,68,.26);border-color:#ef4444;color:#fff}
+.ph-anr-btn.wait-app:hover,.ph-anr-btn.wait-app:active{background:rgba(59,130,246,.28);border-color:#60a5fa;color:#fff}
+
 body.is-touch:not(.touch-hide) #ph{bottom:calc(env(safe-area-inset-bottom,0px) + 190px)}
 
-/* ===== Flecha 3D, Hint sonido menú, Dialogo rendimiento ===== */
-#arw{position:fixed;pointer-events:none;font:700 30px var(--ui-font);text-shadow:0 1px 3px #000;left:50%;top:50%;width:36px;height:36px;margin:-18px;text-align:center;color:var(--gta-gold);display:none;z-index:7}
+/* ===== Hint sonido menú, Dialogo rendimiento ===== */
 #snd{position:absolute;bottom:14px;z-index:3;font-size:12.5px;color:#e6eaf0;background:var(--gta-bg-solid);padding:6px 14px;border:1px solid var(--gta-border);border-radius:3px;animation:pop .5s both}
 #pdlg{position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;touch-action:auto}
 #pdlg div{background:var(--gta-bg-solid);color:#f2f4f8;border:1px solid var(--gta-border);border-top:3px solid var(--gta-gold);border-radius:3px;padding:18px;max-width:min(420px,90vw);font:600 14.5px/1.45 var(--ui-font);text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.85)}
 #pdlg button{margin:12px 6px 0;padding:9px 18px;font:700 14px var(--ui-font);text-transform:uppercase;border:1px solid var(--gta-green);border-radius:2px;background:var(--gta-green);color:#081206;touch-action:auto;cursor:pointer}
 #pdlg button.n{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.22);color:#fff}
-
-/* ===== Cinemáticas estilo GTA 5 (subtítulos limpios sobre barras negras) ===== */
-#cb{position:fixed;inset:0;pointer-events:none;z-index:44;display:none}
-#cb i{position:absolute;left:0;right:0;height:10vh;background:#000;transition:transform .5s}
-#cb i:first-child{top:0;transform:translateY(-100%)}
-#cb i:last-child{bottom:0;transform:translateY(100%)}
-#cb.on i{transform:none}
-#cloud{position:fixed;left:50%;bottom:11vh;transform:translateX(-50%);width:min(620px,92vw);min-height:84px;z-index:46;display:none;background:rgba(8,10,14,.88);backdrop-filter:blur(8px);color:#f5f7fa;border:1px solid rgba(255,255,255,.2);border-left:3px solid var(--gta-gold);border-radius:3px;padding:12px 18px 26px;font:600 clamp(14px,3.6vw,17px)/1.4 var(--ui-font);box-shadow:0 8px 28px rgba(0,0,0,.85);touch-action:auto}
-#cloud:after{display:none}
-#cloud b{display:block;font-family:var(--gta-font);font-size:21px;font-weight:normal;letter-spacing:.8px;color:var(--gta-gold);margin-bottom:3px;-webkit-text-stroke:.8px #000;paint-order:stroke fill}
-#cloud u{position:absolute;right:16px;bottom:7px;font:700 11.5px var(--ui-font);letter-spacing:.6px;text-decoration:none;color:var(--gta-gold);animation:bl 1s infinite}
-#cloud-actions{display:none;gap:8px;margin-top:10px;justify-content:flex-end}
-#cloud-actions button{padding:7px 15px;font:700 13px var(--ui-font);letter-spacing:.5px;text-transform:uppercase;border:1px solid var(--gta-green);border-radius:2px;background:var(--gta-green);color:#081206;cursor:pointer}
-#cloud-actions button.no{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.24);color:#fff}
-#cloud-actions button:active{filter:brightness(.92)}
 @keyframes bl{50%{opacity:0}}
 
 /* ===== Aviso file:// ===== */
@@ -425,7 +503,6 @@ body.perf-mode *{box-shadow:none!important}
 </div>
 
 <div id="center-stack">
-  <div id="mis-hud"><b id="mis-t"></b><span id="mis-s"></span><span id="mis-d"></span></div>
   <div id="job" class="t"><span id="job-l1"></span><br><span id="job-l2"></span><span id="job-arw">▲</span></div>
   <div id="sc"></div>
   <div id="wpt"></div>
@@ -469,20 +546,9 @@ body.perf-mode *{box-shadow:none!important}
 <div id="faint-banner"><span>DESMAYADO</span><small>Te llevaron a la esquina...</small></div>
 
 <div id="ph"></div>
-<div id="arw">▲</div>
-<div id="cb"><i></i><i></i></div>
-<div id="cloud">
-  <b id="cloud-w"></b>
-  <span id="cloud-t"></span>
-  <u id="cloud-u">▼ ESPACIO</u>
-  <div id="cloud-actions">
-    <button id="cloud-ok" type="button">✓ Aceptar</button>
-    <button id="cloud-no" class="no" type="button">✕ Rechazar</button>
-  </div>
-</div>
 <canvas id="fm"></canvas>
 <div id="mapx">✕ Cerrar (M)</div>
-<div id="map-legend">Clic: marcar/quitar destino · <span class="lg-b">B</span> Don Beto · <span class="lg-s">?</span> Extraños · <span class="lg-o">◆</span> Objetivo · <b>M</b> cerrar</div>
+<div id="map-legend">Clic: marcar/quitar destino · <span class="lg-o">◆</span> Objetivo · <b>M</b> cerrar</div>
 <div id="menu"><canvas id="sk"></canvas><div id="tt"></div><div id="mb"></div></div>
 <div id="file-warn"><div class="card">
   <h2>⚠️ ABRÍ EL JUEGO CON SERVIDOR LOCAL</h2>

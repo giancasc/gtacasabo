@@ -9,7 +9,7 @@ R.toneMappingExposure = 1.15;
 R.outputEncoding = THREE.sRGBEncoding;
 
 export const S = new THREE.Scene();
-export const Cam = new THREE.PerspectiveCamera(62, 1, 0.3, 330);
+export const Cam = new THREE.PerspectiveCamera(62, 1, 0.1, 330);
 S.fog = new THREE.Fog(0x8ec5ff, 50, 250);
 
 export const cD = new THREE.Color(0x8ec5ff);

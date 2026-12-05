@@ -245,11 +245,6 @@ body.is-touch:not(.touch-hide) #mm{width:160px;height:94px}
   body.touch-auto #mm{width:216px;height:128px}
 }
 
-/* ===== Barra discreta de atajos PC ===== */
-#pc-hints{position:fixed;right:16px;bottom:10px;z-index:6;display:none;flex-wrap:wrap;justify-content:flex-end;gap:4px 8px;background:var(--gta-bg);backdrop-filter:blur(6px);border:1px solid var(--gta-border);border-radius:3px;padding:4px 10px;font-size:11px;color:#d6dce5;pointer-events:none;max-width:calc(100vw - 270px)}
-#pc-hints b{color:var(--gta-gold);font-weight:700;margin-right:2px}
-body.is-desktop #pc-hints{display:flex}
-
 /* ===== Tienda (estilo GTA 5) ===== */
 #shop{position:fixed;inset:0;display:none;pointer-events:none;z-index:18}
 #sb{position:absolute;left:50%;top:calc(env(safe-area-inset-top,0px) + 56px);transform:translateX(-50%);width:max-content;max-width:84%;background:var(--gta-bg-solid);color:#fff;border:1px solid var(--gta-border);border-left:3px solid var(--gta-gold);border-radius:3px;padding:10px 16px;font:600 15px var(--ui-font);opacity:0;transition:opacity .4s;box-shadow:0 6px 20px rgba(0,0,0,.75)}
@@ -279,7 +274,7 @@ body.is-desktop #pc-hints{display:flex}
 #faint-banner small{margin-top:10px;font:600 15px var(--ui-font);color:#e6eaf0;background:var(--gta-bg-solid);border:1px solid var(--gta-border);padding:6px 16px;border-radius:3px}
 
 /* ===== Ocultar HUD en tienda ===== */
-body.shopping #bt,body.shopping #js,body.shopping #inv,body.shopping #mm,body.shopping #radar-wrap,body.shopping #hud-bottom-left,body.shopping #hud-top-right,body.shopping #pz,body.shopping #bMute,body.shopping #top-ctrl,body.shopping #bW,body.shopping #bP,body.shopping #job,body.shopping #ph,body.shopping #bWl,body.shopping #bRd,body.shopping #bFp,body.shopping #nt,body.shopping #bMap,body.shopping #center-stack,body.shopping #spd,body.shopping #pc-hints,body.shopping #reticle{display:none !important}
+body.shopping #bt,body.shopping #js,body.shopping #inv,body.shopping #mm,body.shopping #radar-wrap,body.shopping #hud-bottom-left,body.shopping #hud-top-right,body.shopping #pz,body.shopping #bMute,body.shopping #top-ctrl,body.shopping #bW,body.shopping #bP,body.shopping #job,body.shopping #ph,body.shopping #bWl,body.shopping #bRd,body.shopping #bFp,body.shopping #nt,body.shopping #bMap,body.shopping #center-stack,body.shopping #spd,body.shopping #reticle{display:none !important}
 
 /* ===== Mapa HD + leyenda HTML ===== */
 #fm{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:60;display:none;border:2px solid rgba(255,255,255,.35);box-shadow:0 0 0 1px #000,0 16px 40px rgba(0,0,0,.88);background:#000;cursor:crosshair}
@@ -457,7 +452,6 @@ body.perf-mode *{box-shadow:none!important}
 /* ===== Media Queries Responsive ===== */
 @media (max-width:700px){
   #sb{top:calc(env(safe-area-inset-top,0px) + 178px);max-width:90vw;font-size:14px}
-  #pc-hints{display:none !important}
   #money{font-size:26px}
 }
 @media (max-height:520px){
@@ -712,7 +706,6 @@ body.perf-mode *{box-shadow:none!important}
 
 <div id="js"><i id="kn"></i></div>
 <div id="bt"><b id="bC">SALTAR</b><b id="bA">👊 PEGAR</b><b id="bD">CORRER</b><b id="bB">ACCIÓN</b></div>
-<div id="pc-hints"><span><b>WASD</b>Mover</span><span><b>Shift</b>Correr</span><span><b>E</b>Acción</span><span><b>F</b>Pegar/Disparar</span><span><b>Espacio</b>Saltar/Freno</span><span><b>Q</b>Arma</span><span><b>M</b>Mapa</span><span><b>P</b>Celular</span><span><b>R</b>Radio</span><span><b>H</b>Bocina</span><span><b>N</b>Audio</span><span><b>1–5</b>Mochila</span></div>
 
 <div id="fade"></div>
 <div id="faint-banner"><span>DESMAYADO</span><small>Te llevaron a la esquina...</small></div>

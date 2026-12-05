@@ -7,7 +7,7 @@ import {
   saveOptions, loadSlot, saveSlot, newGame, applySave, registerResetHandler
 } from './state.js';
 import { R, plight, GraphicsController, onResize, onGraphicsApply } from './graphics.js';
-import { onSlab, exitNow, inn, out, dNear, xNear, gateNear, bedNear, mansionKeyNear, syncMansionVisuals, worldRefs } from './world.js';
+import { onSlab, exitNow, inn, out, dNear, xNear, gateNear, mansionKeyNear, syncMansionVisuals, worldRefs } from './world.js';
 import { enterVehicle, exitVehicle, jump, toggleNearbyCarDoor } from './physics.js';
 import { punch, cycWeapon, spawnCop, shirt, patrolNear, stealPoliceCar } from './entities.js';
 import { startJ, endJ, setWP, routeUpd, activityHudState } from './activities.js';
@@ -373,35 +373,6 @@ function injectGtaTheme() {
   }
   if (st.textContent !== GTA5_CSS) st.textContent = GTA5_CSS;
 }
-
-/* Quita el cartel de ayuda de teclas: primero por id (#lt) y, si no, por su contenido */
-function removeKeysHint() {
-  if (typeof document === 'undefined' || !document.body) return;
-  const byId = document.getElementById('lt');
-  if (byId) byId.remove();
-  const NEED = ['WASD', 'Correr', 'Pegar/Disparar'];
-  const SKIP = { SCRIPT: 1, STYLE: 1, CANVAS: 1 };
-  const hits = [];
-  document.body.querySelectorAll('*').forEach(el => {
-    if (SKIP[el.tagName]) return;
-    const t = el.textContent || '';
-    if (t.length > 400) return; /* nunca borrar contenedores grandes */
-    if (NEED.every(k => t.includes(k))) hits.push(el);
-  });
-  /* el elemento más interno que contiene todo el texto */
-  let bar = hits.find(el => !hits.some(o => o !== el && el.contains(o)));
-  if (!bar) return;
-  /* si solo es un envoltorio del mismo texto, subir al contenedor del cartel */
-  while (bar.parentElement && bar.parentElement !== document.body &&
-         (bar.parentElement.textContent || '').trim() === (bar.textContent || '').trim()) {
-    bar = bar.parentElement;
-  }
-  bar.remove();
-}
-
-/* Hook extensible para cama en Fase 3 */
-let _bedInteractFn = null;
-export function setBedInteractHandler(fn) { _bedInteractFn = fn; }
 
 export function isMenuVisible() {
   return D.menu && !D.menu.classList.contains('menu-hidden');
@@ -1034,12 +1005,11 @@ function phDraw() {
       });
     }
   } else if (phv === 'info') {
-    const ownedCount = Object.keys(G.own || {}).filter(k => G.own[k]).length;
     body.push(
       '<div class="ph-appbar"><b>📊 Estado</b><button type="button" class="ph-back" data-a="h">← Inicio</button></div>',
       '<div class="ph-card"><b>Patrimonio total:</b> ' + fmtMoney(cashBal + bankBal) + '<br>💵 Efectivo: ' + fmtMoney(cashBal) + '<br>🏦 MyMoney: ' + fmtMoney(bankBal) + '</div>',
       '<div class="ph-card"><b>Salud y seguridad</b><br>❤️ Vida: ' + Math.ceil(P.hp) + '/100<br>🦺 Armadura: ' + (P.arm | 0) + '/50<br>★ Búsqueda: ' + (P.want | 0) + '/3</div>',
-      '<div class="ph-card"><b>Progreso</b><br>🏠 Propiedades: ' + ownedCount + '<br>📍 Zona: ' + _lastZoneName + '</div>'
+      '<div class="ph-card"><b>Ubicación</b><br>📍 Zona: ' + _lastZoneName + '</div>'
     );
   } else {
     body.push(
@@ -1220,22 +1190,7 @@ export function getContextAction() {
       }
       return { type: 'enterDoor', label: 'ENTRAR', run: () => inn(d) };
     }
-    return {
-      type: 'enterDoor', label: 'ENTRAR', run: () => {
-        if (d.p && !G.own[d.i]) {
-          if (P.money >= d.p) {
-            dlg('🏠 ' + d.n + '<br>Precio: $' + d.p, [
-              ['Comprar y entrar', () => { P.money -= d.p; G.own[d.i] = 1; say('¡Ya es tuya! 🏠'); inn(d); }],
-              ['Cancelar']
-            ]);
-          } else {
-            dlg('Esta propiedad cuesta $' + d.p + '. Te falta plata.', [['OK']]);
-          }
-          return;
-        }
-        inn(d);
-      }
-    };
+    return { type: 'enterDoor', label: 'ENTRAR', run: () => inn(d) };
   }
   const g = gateNear();
   if (g) {
@@ -1258,9 +1213,6 @@ export function getContextAction() {
       }
     };
   }
-  const bedFn = _bedInteractFn || (GameState.hooks && GameState.hooks.handleBedRest);
-  const bed = bedFn ? bedNear() : null;
-  if (bed) return { type: 'bed', label: '🛏 DORMIR', run: () => bedFn(bed) };
   const v = vehNear();
   const copTarget = patrolNear();
   const vDist = v ? Math.hypot(v.x - P.x, v.z - P.z) : 999;
@@ -2230,11 +2182,6 @@ export function initUI() {
   /* Tema visual estilo GTA V (solo apariencia) */
   injectGtaTheme();
 
-  /* Se elimina el cartel de teclas (WASD Mover · Shift Correr · E Acción…) */
-  removeKeysHint();
-  setTimeout(removeKeysHint, 0);
-  addEventListener('load', removeKeysHint, { once: true });
-
   /* Registrar hooks UI en contrato compartido */
   GameState.hooks.onDamage = triggerDamageOverlay;
   GameState.hooks.onFaint = triggerFaintTransition;
@@ -2677,7 +2624,7 @@ export function initUI() {
     } else if (wx > b.minX + 15 && wx < b.maxX - 15 && wz > b.minZ + 15 && wz < b.maxZ - 15) {
       setWP({ x: wx, z: wz });
       playClick();
-      say('📍 Destino marcado · seguí la línea rosa');
+      say('📍 Destino marcado en el mapa');
       routeUpd(true);
     }
     drawMap();

@@ -119,7 +119,6 @@ function applyBusGains(tc = 0.025) {
 
 /* ---------- Exports públicos de control ---------- */
 export function isAudioUnlocked() { return !!unl; }
-export function getAudioContext() { return AC; }
 export function getMasterGain() { return MG; }
 
 export function setMasterVolume(v) {

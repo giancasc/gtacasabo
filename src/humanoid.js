@@ -828,10 +828,6 @@ function loadHumanoidAnimsGlb(retryCount = 0) {
   );
 }
 
-export function getBlenderAnimClips() {
-  return _animLib.clips;
-}
-
 /* ---------- Animaciones de Recoil de Armas desde Blender (assets/models/weapon_recoil_anims.glb) ---------- */
 const WEAPON_RECOIL_GLB_URL = 'assets/models/weapon_recoil_anims.glb';
 const _recoilLib = {
@@ -845,7 +841,6 @@ const _recoilClipMap = {
   esc:  'recoil_escopeta',
   smg:  'recoil_uzi'
 };
-const _recoilDefaultDur = { pist: 0.25, esc: 0.58, smg: 0.125 };
 
 function loadWeaponRecoilAnimsGlb(retryCount = 0) {
   if (_recoilLib.loaded || _recoilLib.loading) return;
@@ -873,12 +868,6 @@ function loadWeaponRecoilAnimsGlb(retryCount = 0) {
       console.warn('Error cargando ' + WEAPON_RECOIL_GLB_URL + ':', err);
     }
   );
-}
-
-export function getWeaponRecoilDuration(weaponKey) {
-  const cname = _recoilClipMap[weaponKey];
-  const clip = cname ? _recoilLib.clips[cname] : null;
-  return clip ? clip.duration : (_recoilDefaultDur[weaponKey] || 0.25);
 }
 
 export function applyWeaponRecoil(g, weaponKey, t) {

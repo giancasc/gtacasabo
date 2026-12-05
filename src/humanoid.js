@@ -91,6 +91,13 @@ export function setF(g, e) {
     }
     return;
   }
+  if (g.rig && g.rig.skin === 'classic' && g.rig.classicGlbMounted) {
+    if (g.fe !== e) {
+      g.fe = e;
+      applyClassicExpression(g, e);
+    }
+    return;
+  }
   if (g.fm && g.fe !== e) {
     g.fe = e;
     const frames = g.faceFrames || faceAtlas.frames;
@@ -509,6 +516,237 @@ function mountGigaChadGlb(g) {
   }
   rig.gigaGroup.visible = (rig.skin === 'gigachad');
   applyGigaChadExpression(g, g.fe || 0);
+}
+
+/* ---------- Modelo 3D Clásico del jugador desde Blender (assets/models/classic_player.glb, 17 huesos + 5 shape keys) ---------- */
+const CLASSIC_GLB_URL = 'assets/models/classic_player.glb';
+const _classicGlb = {
+  loading: false,
+  loaded: false,
+  failed: false,
+  parts: null,
+  waiters: []
+};
+
+function convertClassicGlbMaterial(sm, hasMorphs, hasMorphNormals, cache) {
+  const nm = (sm && sm.name) ? sm.name : '';
+  const isShirt = nm === 'Mat_ClassicShirt';
+  const key = (sm ? sm.uuid : 'null') + '|' + (hasMorphs ? 1 : 0) + '|' + (hasMorphNormals ? 1 : 0);
+  if (!isShirt && cache.has(key)) return cache.get(key);
+
+  const map = sm && sm.map ? sm.map : null;
+  const normalMap = sm && sm.normalMap ? sm.normalMap : null;
+  if (map) {
+    map.encoding = THREE.sRGBEncoding;
+    markShared(map);
+  }
+  if (normalMap) markShared(normalMap);
+
+  const opts = {
+    map,
+    normalMap,
+    color: map ? 0xffffff : (sm && sm.color ? sm.color.getHex() : 0xcccccc),
+    specular: 0x383c44,
+    shininess: 22,
+    skinning: true,
+    morphTargets: !!hasMorphs,
+    morphNormals: !!hasMorphNormals,
+    side: sm && sm.side != null ? sm.side : THREE.FrontSide
+  };
+
+  if (isShirt) {
+    opts.color = 0x6ab7ff;
+    opts.specular = 0x242830;
+    opts.shininess = 14;
+    if (normalMap) opts.normalScale = new THREE.Vector2(0.95, 0.95);
+  } else if (nm === 'Mat_ClassicJeans') {
+    opts.specular = 0x1e2430;
+    opts.shininess = 12;
+    if (normalMap) opts.normalScale = new THREE.Vector2(1.0, 1.0);
+  } else if (nm === 'Mat_ClassicSkin' || nm === 'Mat_ClassicFace') {
+    opts.specular = 0x4a3d33;
+    opts.shininess = 22;
+    if (normalMap) opts.normalScale = new THREE.Vector2(0.75, 0.75);
+  } else if (nm === 'Mat_ClassicEyes') {
+    opts.color = 0xffffff;
+    opts.emissive = 0x0e1014;
+    opts.specular = 0xffffff;
+    opts.shininess = 140;
+  } else if (nm === 'Mat_ClassicTeeth') {
+    opts.color = 0xffffff;
+    opts.emissive = 0x181816;
+    opts.specular = 0xffffff;
+    opts.shininess = 110;
+  } else if (nm === 'Mat_ClassicMouthInner') {
+    opts.color = 0x301012;
+    opts.specular = 0x180a0c;
+    opts.shininess = 10;
+  } else if (nm === 'Mat_ClassicHair' || nm === 'Mat_ClassicBrows') {
+    opts.specular = 0x3c3430;
+    opts.shininess = 24;
+    if (normalMap) opts.normalScale = new THREE.Vector2(0.75, 0.75);
+  } else if (nm === 'Mat_ClassicBelt') {
+    opts.color = 0x261a12;
+    opts.specular = 0x483c34;
+    opts.shininess = 34;
+  } else if (nm === 'Mat_ClassicBuckle') {
+    opts.color = 0xc6ccd6;
+    opts.specular = 0xe8eef6;
+    opts.shininess = 115;
+  } else if (nm === 'Mat_SneakerUpper') {
+    opts.specular = 0x2c3240;
+    opts.shininess = 20;
+    if (normalMap) opts.normalScale = new THREE.Vector2(0.75, 0.75);
+  } else if (nm === 'Mat_SneakerAccent') {
+    opts.color = 0xeef1f6;
+    opts.specular = 0x40444c;
+    opts.shininess = 30;
+  } else if (nm === 'Mat_SneakerSole') {
+    opts.color = 0x181a20;
+    opts.specular = 0x1a1c22;
+    opts.shininess = 10;
+  }
+
+  const mat = new THREE.MeshPhongMaterial(opts);
+  mat.name = nm;
+  if (!isShirt) {
+    markShared(mat);
+    cache.set(key, mat);
+  }
+  return mat;
+}
+
+function loadClassicPlayerGlb(retryCount = 0) {
+  if (_classicGlb.loaded || _classicGlb.loading) return;
+  if (!THREE.GLTFLoader) {
+    if (retryCount < 25) setTimeout(() => loadClassicPlayerGlb(retryCount + 1), 250);
+    else console.warn('GLTFLoader no disponible para classic_player.glb');
+    return;
+  }
+  _classicGlb.loading = true;
+  const loader = new THREE.GLTFLoader();
+  loader.load(
+    CLASSIC_GLB_URL,
+    gl => {
+      const parts = [];
+      const matCache = new Map();
+      gl.scene.updateMatrixWorld(true);
+      gl.scene.traverse(o => {
+        if (!o.isSkinnedMesh) return;
+        const geo = remapSkinnedGeometryToGameRig(o);
+        const morphPos = geo.morphAttributes && geo.morphAttributes.position;
+        const morphNrm = geo.morphAttributes && geo.morphAttributes.normal;
+        const morphCount = morphPos ? morphPos.length : 0;
+        const hasMorphs = morphCount > 0;
+        const hasMorphNormals = !!(morphNrm && morphNrm.length > 0);
+        const rawMats = Array.isArray(o.material) ? o.material : [o.material];
+        const isShirtPart = rawMats.some(m => m && m.name === 'Mat_ClassicShirt');
+        const mat = Array.isArray(o.material)
+          ? o.material.map(m => convertClassicGlbMaterial(m, hasMorphs, hasMorphNormals, matCache))
+          : convertClassicGlbMaterial(o.material, hasMorphs, hasMorphNormals, matCache);
+        const morphDict = o.morphTargetDictionary ? Object.assign({}, o.morphTargetDictionary) : null;
+        parts.push({
+          name: o.name || '',
+          geometry: geo,
+          material: mat,
+          isShirtPart,
+          morphCount,
+          morphDict
+        });
+      });
+      _classicGlb.parts = parts;
+      _classicGlb.loaded = true;
+      _classicGlb.loading = false;
+      const waiters = _classicGlb.waiters.splice(0, _classicGlb.waiters.length);
+      for (let i = 0; i < waiters.length; i++) {
+        mountClassicPlayerGlb(waiters[i]);
+      }
+    },
+    undefined,
+    err => {
+      _classicGlb.loading = false;
+      _classicGlb.failed = true;
+      console.warn('Error cargando assets/models/classic_player.glb:', err);
+    }
+  );
+}
+
+function applyClassicExpression(g, e) {
+  if (!g || !g.rig || !g.rig.classicMorphMeshes) return;
+  const list = g.rig.classicMorphMeshes;
+  const wSmile  = (e === 1) ? 0.95 : 0.0;
+  const wScared = (e === 2) ? 0.95 : 0.0;
+  const wCombat = (e === 3) ? 0.95 : 0.0;
+  const wKO     = (e === 4) ? 1.00 : 0.0;
+  const wCrazy  = (e === 5) ? 0.95 : 0.0;
+  for (let i = 0; i < list.length; i++) {
+    const sm = list[i];
+    const dict = sm.morphTargetDictionary;
+    const inf = sm.morphTargetInfluences;
+    if (!dict || !inf) continue;
+    if (dict.Smile != null)  inf[dict.Smile]  = wSmile;
+    if (dict.Scared != null) inf[dict.Scared] = wScared;
+    if (dict.Combat != null) inf[dict.Combat] = wCombat;
+    if (dict.KO != null)     inf[dict.KO]     = wKO;
+    if (dict.Crazy != null)  inf[dict.Crazy]  = wCrazy;
+  }
+}
+
+function mountClassicPlayerGlb(g) {
+  if (!g || !g.rig || !g.rig.classicGroup) return;
+  const rig = g.rig;
+  if (!_classicGlb.loaded) {
+    if (_classicGlb.waiters.indexOf(g) < 0) _classicGlb.waiters.push(g);
+    loadClassicPlayerGlb();
+    return;
+  }
+  if (!rig.classicGlbMounted) {
+    rig.classicGlbMounted = true;
+    rig.classicMorphMeshes = [];
+    rig.classicShirtMat = null;
+    const parts = _classicGlb.parts || [];
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      let mat = part.material;
+      if (part.isShirtPart) {
+        if (Array.isArray(mat)) {
+          mat = mat.map(m => {
+            if (m && m.name === 'Mat_ClassicShirt') {
+              const cloned = m.clone();
+              rig.classicShirtMat = cloned;
+              return cloned;
+            }
+            return m;
+          });
+        } else if (mat && mat.name === 'Mat_ClassicShirt') {
+          mat = mat.clone();
+          rig.classicShirtMat = mat;
+        }
+      }
+      const sm = new THREE.SkinnedMesh(part.geometry, mat);
+      sm.name = part.name;
+      sm.frustumCulled = false;
+      sm.castShadow = true;
+      sm.receiveShadow = true;
+      if (part.morphCount > 0) {
+        sm.morphTargetDictionary = part.morphDict;
+        sm.morphTargetInfluences = new Array(part.morphCount).fill(0);
+        rig.classicMorphMeshes.push(sm);
+      }
+      sm.bind(rig.skeleton, _IDENTITY_BIND);
+      rig.classicGroup.add(sm);
+    }
+  }
+  if (rig.classicShirtMat) {
+    rig.classicShirtMat.color.setHex(rig.currentShirtCol != null ? rig.currentShirtCol : rig.baseShirtCol);
+  }
+  const active = (rig.skin === 'classic');
+  rig.classicGroup.visible = active;
+  if (active) {
+    rig.mesh.visible = false;
+    rig.headVisuals.visible = false;
+  }
+  applyClassicExpression(g, g.fe || 0);
 }
 
 /* ---------- Clips de animación desde Blender (assets/models/humanoid_anims.glb, compartidos por todos los humanoides) ---------- */
@@ -1053,10 +1291,16 @@ export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts 
   gigaGroup.visible = (skinId === 'gigachad');
   g.add(gigaGroup);
 
+  const classicGroup = new THREE.Group();
+  classicGroup.name = 'ClassicPlayerGlbGroup';
+  classicGroup.visible = false;
+  g.add(classicGroup);
+
   /* 3. Contenedor de visuales de cabeza clásica */
   const headVisuals = new THREE.Group();
   bones.head.add(headVisuals);
 
+  const useClassicGlb = !!o.useClassicGlb;
   const baseScale = PERSON_SCALE * (skinId === 'gigachad' ? GIGACHAD_SCALE_MULT : (o.varyBuild ? rnd(0.95, 1.05) : 1));
   g.rig = {
     bones,
@@ -1066,11 +1310,17 @@ export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts 
     gigaGroup,
     gigaMounted: false,
     gigaMorphMeshes: null,
+    classicGroup,
+    useClassicGlb,
+    classicGlbMounted: false,
+    classicMorphMeshes: null,
+    classicShirtMat: null,
     headVisuals,
     skin: skinId,
     style: classicStyle,
     classicMats,
     baseShirtCol: shirtCol,
+    currentShirtCol: shirtCol,
     baseSkinCol: skinCol,
     baseOpts: o,
     baseScale,
@@ -1081,6 +1331,8 @@ export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts 
   buildHeadVisuals(g, skinCol, Object.assign({}, o, { skin: skinId }));
   if (skinId === 'gigachad') {
     mountGigaChadGlb(g);
+  } else if (useClassicGlb) {
+    mountClassicPlayerGlb(g);
   }
 
   g.arms = [bones.upperArmL, bones.upperArmR];
@@ -1112,22 +1364,47 @@ export function setHumanoidSkin(g, skinId) {
   if (nextSkin === 'gigachad') {
     rig.mesh.visible = false;
     rig.headVisuals.visible = false;
+    if (rig.classicGroup) rig.classicGroup.visible = false;
     rig.gigaGroup.visible = true;
     rig.baseScale = PERSON_SCALE * GIGACHAD_SCALE_MULT;
     mountGigaChadGlb(g);
   } else {
     rig.gigaGroup.visible = false;
+    rig.baseScale = PERSON_SCALE;
+    if (rig.useClassicGlb) {
+      if (rig.classicGlbMounted) {
+        rig.mesh.visible = false;
+        rig.headVisuals.visible = false;
+        rig.classicGroup.visible = true;
+        if (rig.classicShirtMat) {
+          rig.classicShirtMat.color.setHex(rig.currentShirtCol != null ? rig.currentShirtCol : rig.baseShirtCol);
+        }
+        applyClassicExpression(g, g.fe || 0);
+      } else {
+        rig.mesh.geometry = BODY_GEOS[rig.style || 'casual'];
+        rig.mesh.material = rig.classicMats;
+        rig.mesh.visible = true;
+        buildHeadVisuals(g, rig.baseSkinCol, Object.assign({}, rig.baseOpts || {}, { skin: nextSkin }));
+        mountClassicPlayerGlb(g);
+      }
+      g.scale.setScalar(rig.baseScale);
+      return;
+    }
     rig.mesh.geometry = BODY_GEOS[rig.style || 'casual'];
     rig.mesh.material = rig.classicMats;
     rig.mesh.visible = true;
-    rig.baseScale = PERSON_SCALE;
   }
   buildHeadVisuals(g, rig.baseSkinCol, Object.assign({}, rig.baseOpts || {}, { skin: nextSkin }));
   g.scale.setScalar(rig.baseScale);
 }
 
 export function setShirtColor(g, hex) {
-  if (!g || !g.rig || g.rig.skin === 'gigachad') return;
+  if (!g || !g.rig) return;
+  g.rig.currentShirtCol = hex;
+  if (g.rig.classicShirtMat) {
+    g.rig.classicShirtMat.color.setHex(hex);
+  }
+  if (g.rig.skin === 'gigachad') return;
   const mats = g.rig.mesh.material;
   if (Array.isArray(mats) && mats.length > 1) {
     mats[1] = getSkinnedMat(hex);

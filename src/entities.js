@@ -5290,7 +5290,8 @@ export function initEntities(deps) {
   const pm = person(0x6ab7ff, 0x223355, 0xe0ac69, S, {
     hair: 1,
     hairCol: 0x1a1412,
-    skin: GameState.O.skin || 'gigachad'
+    skin: GameState.O.skin || 'classic',
+    useClassicGlb: true
   });
   /* Contenedor de armas 3D en mano DERECHA real (handL, x = -0.31 mirando hacia +Z) */
   const gunM = new THREE.Group();

@@ -1465,8 +1465,8 @@ export function view(v, a) {
     }
     add('← Volver', back);
   } else {
-    seg('Skin del personaje', 'skin', ['gigachad', 'classic'], ['GigaChad', 'Clásico'], {
-      get: () => Opt.skin || 'gigachad',
+    seg('Skin del personaje', 'skin', ['classic', 'gigachad'], ['Clásico', 'GigaChad'], {
+      get: () => Opt.skin || 'classic',
       set: val => {
         Opt.skin = val;
         GameState.hooks?.setPlayerSkin?.(val);

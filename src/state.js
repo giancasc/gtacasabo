@@ -152,7 +152,7 @@ export const GameState = {
     volMus: 1,
     volSfx: 1,
     muted: 0,
-    skin: 'gigachad'
+    skin: 'classic'
   },
   P: {
     x: O + 4 * P_ + 6,
@@ -459,7 +459,7 @@ export function saveOptions() {
     localStorage.setItem('gtac_o', JSON.stringify({
       q: G.q, res: G.res, fps: G.fps, br: G.br,
       touchMode: Opt.touchMode, vol: Opt.vol, volMus: Opt.volMus, volSfx: Opt.volSfx, muted: Opt.muted,
-      skin: Opt.skin || 'gigachad'
+      skin: Opt.skin || 'classic'
     }));
     localStorage.setItem('gtac_perf', String(Opt.perf ? 1 : 0));
     localStorage.setItem('gtac_fps', String(Opt.fps ? 1 : 0));

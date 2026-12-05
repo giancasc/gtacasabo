@@ -769,6 +769,26 @@ function buildShuffledQueue(list, lastUrl) {
   return arr;
 }
 
+function tryPlayNpcPeugeot(aud) {
+  if (!aud || !aud.el || aud.playPending) return;
+  const now = performance.now();
+  if (now < (aud.nextPlayTry || 0)) return;
+  if (document.hidden || GameState.G.paused || _menuVisible()) return;
+  aud.playPending = true;
+  const p = aud.el.play();
+  if (p && typeof p.then === 'function') {
+    p.then(() => {
+      aud.playPending = false;
+      aud.errCount = 0;
+    }).catch(() => {
+      aud.playPending = false;
+      aud.nextPlayTry = performance.now() + 500;
+    });
+  } else {
+    aud.playPending = false;
+  }
+}
+
 function nextNpcPeugeotTrack(aud, list) {
   if (!aud || !list || !list.length) return;
   if (!aud.queue || !aud.queue.length) {
@@ -776,12 +796,12 @@ function nextNpcPeugeotTrack(aud, list) {
   }
   const nextUrl = aud.queue.shift();
   aud.url = nextUrl;
+  aud.playPending = false;
+  aud.nextPlayTry = 0;
   aud.el.loop = list.length <= 1;
   aud.el.src = nextUrl;
-  aud.el.currentTime = 0;
-  if (!document.hidden && !GameState.G.paused && !_menuVisible()) {
-    aud.el.play().catch(() => {});
-  }
+  aud.el.load();
+  tryPlayNpcPeugeot(aud);
 }
 
 function makeCarSatCurve(drive = 5.2) {
@@ -867,10 +887,26 @@ function ensureNpcPeugeotAudio(tracks) {
   } catch (e) {
     console.warn('NPC Peugeot MediaElementSource fallback:', e);
   }
-  npcPeuAudio = { el, src, g, f, p, url: null, list, queue: [] };
+  npcPeuAudio = { el, src, g, f, p, url: null, list, queue: [], playPending: false, nextPlayTry: 0, errCount: 0 };
   el.addEventListener('ended', () => {
     if (!npcPeuAudio || !npcPeuAudio.list || npcPeuAudio.list.length <= 1) return;
     nextNpcPeugeotTrack(npcPeuAudio, npcPeuAudio.list);
+  });
+  el.addEventListener('canplay', () => {
+    if (npcPeuAudio && npcPeuAudio.el === el && el.paused && !el.ended) {
+      tryPlayNpcPeugeot(npcPeuAudio);
+    }
+  });
+  el.addEventListener('error', () => {
+    if (!npcPeuAudio || !npcPeuAudio.list || npcPeuAudio.list.length <= 1) return;
+    npcPeuAudio.playPending = false;
+    npcPeuAudio.errCount = (npcPeuAudio.errCount || 0) + 1;
+    const delay = Math.min(4000, 400 * npcPeuAudio.errCount);
+    setTimeout(() => {
+      if (npcPeuAudio && npcPeuAudio.el === el && (el.error || el.paused)) {
+        nextNpcPeugeotTrack(npcPeuAudio, npcPeuAudio.list);
+      }
+    }, delay);
   });
   nextNpcPeugeotTrack(npcPeuAudio, list);
   return npcPeuAudio;
@@ -894,7 +930,11 @@ function syncNpcPeugeotAudio() {
     else aud.el.volume = 0;
     return;
   }
-  if (aud.el.paused) aud.el.play().catch(() => {});
+  if (aud.el.ended && aud.list && aud.list.length > 1) {
+    nextNpcPeugeotTrack(aud, aud.list);
+  } else if (aud.el.paused) {
+    tryPlayNpcPeugeot(aud);
+  }
 
   const t = AC.currentTime;
   let vol = 0, pan = 0, cut = 200;

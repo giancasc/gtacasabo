@@ -37,7 +37,6 @@ export const rnd = (a, b) => a + Math.random() * (b - a);
 export const pick = a => a[(Math.random() * a.length) | 0];
 export const cl = (v, a, b) => Math.max(a, Math.min(b, v));
 export const es_ = x => { x = x < 0 ? 0 : x > 1 ? 1 : x; return x * x * (3 - 2 * x); };
-export const eo_ = x => { x = x < 0 ? 0 : x > 1 ? 1 : x; return 1 - Math.pow(1 - x, 3); };
 
 /* Catálogo completo de ítems (base + armería + súper + electrónica + feria) */
 export const ITEMS = {
@@ -65,21 +64,12 @@ export const ITEMS = {
   queso:   { e: '🧀', n: 'Queso', d: '+16 vida', p: 140, hp: 16 },
   agua:    { e: '💧', n: 'Agua', d: '+8 vida', p: 45, hp: 8 },
   pucho:   { e: '🚬', n: 'Puchos', d: 'Relax 12s · -2 vida', p: 190, hp: -2, fx: 12, m: 'Te prendiste un pucho...' },
-  deter:   { e: '🧴', n: 'Detergente', d: 'Limpieza', p: 120, hp: 0, m: 'Dejaste todo limpio ✨' },
-  lavan:   { e: '🧪', n: 'Lavandina', d: 'Limpieza', p: 90, hp: 0, m: 'Desinfectaste la casa' },
-  jabon:   { e: '🧼', n: 'Jabón', d: 'Limpieza', p: 55, hp: 0, m: 'Te lavaste las manos 🧼' },
-  escoba:  { e: '🧹', n: 'Escoba', d: 'Limpieza', p: 150, hp: 0, m: 'Barriste la vereda 🧹' },
-  papel:   { e: '🧻', n: 'Papel higiénico', d: 'Limpieza', p: 100, hp: 0, m: 'Siempre hace falta 🧻' },
-  espon:   { e: '🧽', n: 'Esponja', d: 'Limpieza', p: 40, hp: 0, m: 'Fregaste los platos' },
   coca:    { e: '❄️', n: 'Cocaína', d: 'Velocidad 25s · -5 vida · máx 3', p: 320, hp: -5, sp: 25, max: 3, m: '⚡ Vas acelerado' },
   hero:    { e: '💉', n: 'Heroína', d: 'Relax 60s · +30 vida · máx 2', p: 450, hp: 30, fx: 60, max: 2, m: 'Todo va en cámara lenta...' },
   radio:   { e: '📻', n: 'Radio portátil', d: 'Escuchá música a pie · tocá para cambiar', p: 650, hp: 0, keep: 1, special: 'radio' },
   lint:    { e: '🔦', n: 'Linterna', d: 'Ilumina de noche · tocá para prender', p: 300, hp: 0, keep: 1, special: 'lint' },
-  consola: { e: '🎮', n: 'Consola portátil', d: 'Un ratito de juego · +12 vida', p: 900, hp: 12, m: '🎮 Jugaste un rato' },
-  pbank:   { e: '🔋', n: 'Power bank', d: 'Cargá el celu · +6 vida', p: 150, hp: 6, m: '🔋 Cargaste el celular' },
   radioU:  { e: '📻', n: 'Radio usada', d: 'Feria · igual que la nueva', p: 350, hp: 0, keep: 1, special: 'radio' },
   lintU:   { e: '🔦', n: 'Linterna usada', d: 'Feria · ilumina de noche', p: 140, hp: 0, keep: 1, special: 'lint' },
-  gorra:   { e: '🧢', n: 'Gorra', d: 'Te sentís canchero · +5 vida', p: 90, hp: 5, m: '🧢 Qué gorra, pa' },
   campera: { e: '🧥', n: 'Campera', d: 'Chaleco +30', p: 260, hp: 0, special: 'campera', m: '🧥 Abrigadito (+armadura)' },
   remN:    { e: '👕', n: 'Camiseta Nacional', d: 'Tricolor · +5 vida', p: 180, hp: 5, special: 'remN', m: '👕 ¡Vamo Nacional!' },
   remP:    { e: '👕', n: 'Camiseta Peñarol', d: 'Aurinegra · +5 vida', p: 180, hp: 5, special: 'remP', m: '👕 ¡Vamo Peñarol!' },
@@ -99,7 +89,7 @@ export const ITEMS = {
 export const KIOSK = ['alf', 'mate', 'gas', 'bot', 'bate', 'chal'];
 export const SUP = [
   'leche', 'pan', 'fideos', 'arroz', 'huevos', 'carne', 'manzana', 'banana', 'queso', 'agua',
-  'pucho', 'deter', 'lavan', 'jabon', 'escoba', 'papel', 'espon', 'alf', 'gas', 'mate'
+  'pucho', 'alf', 'gas', 'mate'
 ];
 export const GUN = {
   pist: { r: 45, cd: 0.35, sp: 0.05, n: 'Glock' },
@@ -137,7 +127,6 @@ export const GameState = {
     res: 1,
     fps: 60,
     br: 1,
-    own: {},
     slot: 0,
     pm: 0,
     started: 0,
@@ -253,7 +242,6 @@ export const GameState = {
     wn: [],
     dw: [],
     ex: [],
-    beds: [],
     radQueue: [],
     gates: []
   },
@@ -483,7 +471,7 @@ export function saveSlot(i, sayFn) {
       x: o.x, z: o.z, a: P.a, hp: P.hp, money: P.money,
       bank: P.bank | 0, bankTx: Array.isArray(P.bankTx) ? P.bankTx.slice(-20) : [],
       inv: P.inv, bat: P.bat, arm: P.arm, guns: P.guns,
-      cur: P.cur, ammo: P.ammo, own: G.own,
+      cur: P.cur, ammo: P.ammo,
       T: time.T, dayN: time.dayN, wx: W.ty, prt: PR.st,
       mansion: { hasDoorKey: mansion.hasDoorKey ? 1 : 0, hasKey: mansion.hasKey ? 1 : 0 },
       dealership: {
@@ -508,7 +496,6 @@ export function newGame() {
     ragdollT: 0, ragdollImmunity: 0
   });
   for (const k in P.inv) P.inv[k] = 0;
-  G.own = {};
   time.T = 9;
   GameState.dealership.owned.yk = 0;
   GameState.dealership.owned.lambo = 0;
@@ -539,8 +526,11 @@ export function applySave(s, onSlabFn, validWeatherMap) {
   input.camYaw = P.a;
   input.camPitch = 0;
   for (const k in P.inv) P.inv[k] = 0;
-  Object.assign(P.inv, s.inv || {});
-  G.own = Object.assign({}, s.own || {});
+  if (s.inv && typeof s.inv === 'object') {
+    for (const k in s.inv) {
+      if (ITEMS[k] && k in P.inv) P.inv[k] = s.inv[k] | 0;
+    }
+  }
   time.T = Number.isFinite(s.T) ? s.T : 9;
   if (s.dayN != null) {
     time.dayN = s.dayN;

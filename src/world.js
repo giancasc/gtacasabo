@@ -660,7 +660,6 @@ export function inn(d) {
     input.camYaw = 0;
     P.y = 0;
     P.vy = 0;
-    if (d.i === 7) GameState.hooks?.onEnterColosseum?.();
     _say(d.n);
   });
 }
@@ -719,12 +718,6 @@ export function gateNear() {
   const { P, G, world } = GameState;
   if (G.inside >= 0 || P.veh) return null;
   return world.GT.find(g => Math.hypot(P.x - g.x, P.z - g.z) < 3.2) || null;
-}
-
-export function bedNear() {
-  const { P, G, world } = GameState;
-  if (G.inside < 1 || G.inside > 3) return null;
-  return world.beds.find(b => b.room === G.inside && Math.hypot(P.x - b.x, P.z - b.z) < 2.6) || null;
 }
 
 export function fAct() {
@@ -2001,7 +1994,7 @@ function buildFeria(feriaY) {
     feriaBoxes.push({ w, h, d, c, x, y: fy + y, z, rx });
   };
   const TYPES = [
-    { n: 'ROPA', it: ['gorra', 'campera', 'remN', 'remP', 'zapas'], c: [0xe53935, 0x1e88e5], g: [0xe53935, 0xfdd835, 0x1e88e5, 0xffffff, 0x43a047], hi: ['¡Llevá ropa barata, vecino!', 'Camisetas del clásico, a precio de feria.'] },
+    { n: 'ROPA', it: ['campera', 'remN', 'remP', 'zapas'], c: [0xe53935, 0x1e88e5], g: [0xe53935, 0xfdd835, 0x1e88e5, 0xffffff, 0x43a047], hi: ['¡Llevá ropa barata, vecino!', 'Camisetas del clásico, a precio de feria.'] },
     { n: 'COMIDA', it: ['chori', 'torta', 'biz', 'chivi', 'churro', 'jugo'], c: [0xff8f00, 0xfdd835], g: [0xbf8040, 0xffb74d, 0xd7ccc8, 0x8d6e63], hi: ['¡Calentito el choripán!', 'Torta frita recién hecha, pasá.'] },
     { n: 'VARIOS', it: ['radioU', 'lintU', 'botF', 'mateF'], c: [0x26a69a, 0x7e57c2], g: [0x607d8b, 0x9e9e9e, 0x8bc34a, 0xff7043], hi: ['Cosas usadas, todo funciona.', 'A buen precio, llevá nomás.'] }
   ];
@@ -2242,7 +2235,7 @@ export function initWorld(deps) {
   _batching = true;
 
   const { world } = GameState;
-  const { colliders, LM, shops, sp, DOORS, R_, GT, sl, hb, hr, tr, cr, pl, lp, wn, dw, ex, beds } = world;
+  const { colliders, LM, shops, sp, DOORS, R_, GT, sl, hb, hr, tr, cr, pl, lp, wn, dw, ex } = world;
   const { gr, as, wl, foliage, bark } = makeProcTextures();
 
   /* ===== 1. REGISTRAR TERRAZAS DE COMPLEJOS Y EDIFICIOS PRINCIPALES ===== */
@@ -2486,9 +2479,9 @@ export function initWorld(deps) {
     k.visible = false;
     k.scale.setScalar(0.01);
     shops.push({
-      x, z: z + 7.8, t: 'kiosk', npc: k, items: ['radio', 'lint', 'consola', 'pbank'],
+      x, z: z + 7.8, t: 'kiosk', npc: k, items: ['radio', 'lint'],
       cam: [x + 5, by + 1.7, z + 11], look: [x, by + 1.5 * PERSON_SCALE, z + 4.9],
-      hi: ['¡Bienvenido a Tecno Casabó! Radios, linternas y más.', 'Tecnología al mejor precio del barrio, pasá.']
+      hi: ['¡Bienvenido a Tecno Casabó! Radios y linternas.', 'Tecnología al mejor precio del barrio, pasá.']
     });
     world.radQueue.push({ x: x - 4.6, y: by + 1.3, z: z + 5.8 }, { x: x + 4.6, y: by + 1.3, z: z + 5.8 });
   };
@@ -4757,16 +4750,7 @@ export function initWorld(deps) {
     label('SALIDA', x, 3.4, z - d / 2 + 0.6, 0.35);
     return [x, z];
   };
-  const bed = (roomIdx, x, z, c) => {
-    B(2.2, 0.5, 3, 0x6d4c41, x, 0, z, true);
-    B(2, 0.3, 2.7, c, x, 0.5, z, false);
-    B(1.8, 0.25, 0.6, 0xffffff, x, 0.8, z + 1);
-    beds.push({ room: roomIdx, x, z });
-  };
-  const sofa = (x, z, c) => { B(3.2, 0.6, 1.2, c, x, 0, z, true); B(3.2, 0.9, 0.3, c, x, 0.6, z - 0.5, false); };
-  const tv = (x, z) => { B(2.6, 0.6, 0.8, 0x4e342e, x, 0, z, true); B(2.2, 1.2, 0.1, 0x111111, x, 0.8, z); };
   const tab = (x, z, w, d, c) => B(w, 0.8, d, c || 0x8d6e63, x, 0, z, true);
-  const lamp = (x, z) => { B(0.2, 1.6, 0.2, 0x333333, x, 0, z, false); B(0.7, 0.5, 0.7, 0xfff3c0, x, 1.6, z, false); };
   const plant = (x, z) => { cyl(0.3, 0.5, 0x8d6e63, x, 0, z, false, 8); B(0.7, 0.9, 0.7, 0x2e7d32, x, 0.5, z, false); };
 
   _curRoot = INTERIORS_ROOT;
@@ -4785,10 +4769,10 @@ export function initWorld(deps) {
     shops.push({
       x, z: z - 1, t: 'super', r: 4.2, npc: vnSup, always: 1, items: [
         'leche', 'pan', 'fideos', 'arroz', 'huevos', 'carne', 'manzana', 'banana', 'queso', 'agua',
-        'pucho', 'deter', 'lavan', 'jabon', 'escoba', 'papel', 'espon', 'alf', 'gas', 'mate'
+        'pucho', 'alf', 'gas', 'mate'
       ],
       cam: [x + 5, 1.85, z - 3.5], look: [x, 1.5 * PERSON_SCALE, z + 2.9],
-      hi: ['Bienvenido al súper. ¿Qué te llevás hoy?', 'Tenemos de todo: leche, pan, carne, limpieza, puchos...']
+      hi: ['Bienvenido al súper. ¿Qué te llevás hoy?', 'Tenemos de todo: leche, pan, carne, puchos y más...']
     });
 
     /* Estadio (room 4) */

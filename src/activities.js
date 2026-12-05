@@ -1,9 +1,9 @@
-/* ===== src/activities.js — Trabajos reequilibrados, Cama interactiva y GPS ===== */
+/* ===== src/activities.js — Trabajos reequilibrados y GPS ===== */
 import {
-  GameState, P_, O, cl, saveSlot, newMatch, registerResetHandler
+  GameState, P_, O, cl, registerResetHandler
 } from './state.js';
 import {
-  WORLD_ROOT, W2, M, UNIT_BAG, disposeObj
+  W2, M, UNIT_BAG, disposeObj
 } from './graphics.js';
 import { spot, nearP } from './world.js';
 
@@ -14,11 +14,8 @@ GameState.fx = GameState.fx || {};
 let _say = () => {};
 let _snd = () => {};
 let _sms = () => {};
-let _fade = fn => fn();
 
 let jm = null;
-let rib = null;
-let bm_ = null;
 const bagMatTrash = M(0x111111);
 const bagMatCarton = M(0xb08968);
 
@@ -33,30 +30,6 @@ export const activityHudState = {
   wpVisible: false,
   wpText: ''
 };
-
-/* ---------- Cama interactiva en room(1..3) ---------- */
-function handleBedRest() {
-  const { G, P, time } = GameState;
-  if (G.busy || G.inside < 1 || G.inside > 3) return;
-  const doRest = () => {
-    P.hp = 100;
-    P.want = 0;
-    P.wantTimer = 0;
-    const oldT = time.T;
-    time.T = (time.T + 6) % 24;
-    if (time.T < oldT) {
-      time.dayN++;
-      newMatch();
-    }
-    time.pT = time.T;
-    if (G.slot != null) saveSlot(G.slot);
-    _say('🛏 Descansaste 6 horas · HP 100% · Partida guardada');
-    if (GameState.hooks?.onClick) GameState.hooks.onClick();
-    else _snd('click');
-  };
-  if (typeof _fade === 'function') _fade(doRest);
-  else doRest();
-}
 
 /* ---------- Trabajos reequilibrados ($350-$900 + timers) ---------- */
 export function endJ() {
@@ -205,8 +178,6 @@ export function setWP(w) {
   if (!w) {
     runtime.rt = [];
     activityHudState.wpVisible = false;
-    if (bm_) bm_.visible = false;
-    if (rib) rib.visible = false;
   }
 }
 
@@ -216,27 +187,7 @@ export function routeUpd(force) {
   if (!force && Math.hypot(P.x - rtX, P.z - rtZ) < 4) return;
   rtX = P.x;
   rtZ = P.z;
-  const rt = routeCalc();
-  runtime.rt = rt;
-  if (!rib) return;
-  const pa = rib.pa;
-  let n = 0;
-  for (let i = 0; i < rt.length - 1 && n < rib.mx; i++) {
-    const p = rt[i], q = rt[i + 1];
-    const dx = q.x - p.x, dz = q.z - p.z, l = Math.hypot(dx, dz);
-    if (l < 0.3) continue;
-    const w = (i === 0 || i === rt.length - 2) ? 0.35 : 0.5;
-    const px = -dz / l * w, pz = dx / l * w;
-    const y = (i === 0 || i === rt.length - 2) ? 0.32 : 0.08;
-    const o = n * 12;
-    pa[o] = p.x - px; pa[o + 1] = y; pa[o + 2] = p.z - pz;
-    pa[o + 3] = p.x + px; pa[o + 4] = y; pa[o + 5] = p.z + pz;
-    pa[o + 6] = q.x + px; pa[o + 7] = y; pa[o + 8] = q.z + pz;
-    pa[o + 9] = q.x - px; pa[o + 10] = y; pa[o + 11] = q.z - pz;
-    n++;
-  }
-  rib.geometry.setDrawRange(0, n * 6);
-  rib.geometry.attributes.position.needsUpdate = true;
+  runtime.rt = routeCalc();
 }
 
 function getActiveObjective() {
@@ -258,40 +209,18 @@ export function initActivities(deps) {
   _say = deps.say || (() => {});
   _snd = deps.snd || (() => {});
   _sms = deps.sms || (() => {});
-  _fade = deps.fade || (fn => fn());
 
   /* Registrar hooks compartidos */
   GameState.hooks = GameState.hooks || {};
   GameState.hooks.getActiveObjective = getActiveObjective;
-  GameState.hooks.handleBedRest = handleBedRest;
 
-  /* Marcadores 3D */
+  /* Marcador 3D de trabajo */
   jm = new THREE.Mesh(
     new THREE.CylinderGeometry(0.9, 0.9, 60, 12, 1, true),
     new THREE.MeshBasicMaterial({ color: 0xffee00, transparent: true, opacity: 0.35, depthWrite: false, fog: false })
   );
   jm.visible = false;
   W2.add(jm);
-
-  /* Cinta GPS rosa */
-  const mx = 64, pa = new Float32Array(mx * 12), g = new THREE.BufferGeometry(), ia = [];
-  g.setAttribute('position', new THREE.BufferAttribute(pa, 3));
-  for (let i = 0; i < mx; i++) ia.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3);
-  g.setIndex(ia);
-  rib = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xff2d95, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide, fog: false }));
-  rib.frustumCulled = false;
-  rib.renderOrder = 3;
-  rib.visible = false;
-  rib.pa = pa;
-  rib.mx = mx;
-  WORLD_ROOT.add(rib);
-
-  bm_ = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.1, 1.1, 60, 16, 1, true),
-    new THREE.MeshBasicMaterial({ color: 0xff2d95, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide, fog: false })
-  );
-  bm_.visible = false;
-  WORLD_ROOT.add(bm_);
 
   registerResetHandler(() => {
     endJ();
@@ -346,8 +275,6 @@ export function updateActivities(dt) {
   if (!WP) {
     activityHudState.wpVisible = false;
   } else {
-    if (rib) rib.visible = false;
-    if (bm_) bm_.visible = false;
     const d = Math.hypot(WP.x - P.x, WP.z - P.z);
     if (d < 6) {
       setWP(null);

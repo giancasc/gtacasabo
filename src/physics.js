@@ -737,6 +737,7 @@ export function rayWall(x0, z0, fx, fz, maxD, step = 1) {
 /* ---------- Sistema de puertas de vehículos (keyframes Blender directos + audio perilla/golpe) ---------- */
 const _dq0 = new THREE.Quaternion();
 const _dq1 = new THREE.Quaternion();
+const _DOOR_UP = new THREE.Vector3(0, 1, 0);
 
 function sampleDoorQuatTrack(tr, t, outQ) {
   const times = tr.times;
@@ -830,7 +831,7 @@ export function updateVehicleDoors(v, dt) {
       d.open = d.dur > 1e-4 ? cl(d.t / d.dur, 0, 1) : 1;
       if (piv) {
         if (tracks && tracks.open) sampleDoorQuatTrack(tracks.open, d.t, piv.quaternion);
-        else piv.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), (s === 'fl' ? -1.12 : 1.12) * d.open);
+        else piv.quaternion.setFromAxisAngle(_DOOR_UP, (s === 'fl' ? -1.12 : 1.12) * d.open);
       }
       if (d.t >= d.dur) {
         d.mode = 'idle';
@@ -841,7 +842,7 @@ export function updateVehicleDoors(v, dt) {
       d.open = d.dur > 1e-4 ? cl(1 - d.t / d.dur, 0, 1) : 0;
       if (piv) {
         if (tracks && tracks.close) sampleDoorQuatTrack(tracks.close, d.t, piv.quaternion);
-        else piv.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), (s === 'fl' ? -1.12 : 1.12) * d.open);
+        else piv.quaternion.setFromAxisAngle(_DOOR_UP, (s === 'fl' ? -1.12 : 1.12) * d.open);
       }
       if (d.t >= d.dur) {
         d.mode = 'idle';

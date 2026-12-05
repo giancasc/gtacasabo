@@ -400,28 +400,58 @@ export function setVehicleDetail(g, useHigh) {
   }
 }
 
+function extractQuatTrack(clip) {
+  if (!clip || !clip.tracks || !clip.tracks.length) return null;
+  for (let i = 0; i < clip.tracks.length; i++) {
+    const tr = clip.tracks[i];
+    if (!tr || !tr.name || !tr.times || !tr.times.length) continue;
+    if (tr.name.endsWith('.quaternion') && tr.values && tr.values.length >= tr.times.length * 4) {
+      return {
+        times: tr.times,
+        values: tr.values,
+        duration: clip.duration > 1e-4 ? clip.duration : tr.times[tr.times.length - 1] || 0.35
+      };
+    }
+  }
+  return null;
+}
+
 function bindVehicleDoorRig(g, glb, clips) {
-  const fl = glb.getObjectByName('Door_FL_Pivot');
-  const fr = glb.getObjectByName('Door_FR_Pivot');
+  let fl = glb.getObjectByName('Door_FL_Pivot');
+  let fr = glb.getObjectByName('Door_FR_Pivot');
   if (!fl && !fr) {
     g._doorRig = null;
     return;
   }
   if (fl) fl.quaternion.set(0, 0, 0, 1);
   if (fr) fr.quaternion.set(0, 0, 0, 1);
-  const mixer = (THREE.AnimationMixer && clips && clips.length) ? new THREE.AnimationMixer(glb) : null;
-  const actions = Object.create(null);
-  if (mixer && clips) {
+
+  const byName = Object.create(null);
+  if (clips) {
     for (let i = 0; i < clips.length; i++) {
       const c = clips[i];
-      if (!c || !c.name) continue;
-      const act = mixer.clipAction(c);
-      act.setLoop(THREE.LoopOnce, 1);
-      act.clampWhenFinished = true;
-      actions[c.name] = act;
+      if (c && c.name) byName[c.name] = extractQuatTrack(c);
     }
   }
-  g._doorRig = { mixer, actions, pivots: { fl, fr } };
+  let flTracks = { open: byName.DoorFL_Open || null, close: byName.DoorFL_Close || null };
+  let frTracks = { open: byName.DoorFR_Open || null, close: byName.DoorFR_Close || null };
+
+  /* Detectar lado real en espacio local del vehículo (corrige modelos rotados 90° como el Tesla) */
+  if (fl && fr && g.userData.vehicleType !== 'bus') {
+    glb.updateMatrixWorld(true);
+    const invGlb = new THREE.Matrix4().copy(glb.matrixWorld).invert();
+    const pFL = new THREE.Vector3().setFromMatrixPosition(fl.matrixWorld).applyMatrix4(invGlb);
+    const pFR = new THREE.Vector3().setFromMatrixPosition(fr.matrixWorld).applyMatrix4(invGlb);
+    if (pFL.x < -0.1 && pFR.x > 0.1) {
+      const tmpP = fl; fl = fr; fr = tmpP;
+      const tmpT = flTracks; flTracks = frTracks; frTracks = tmpT;
+    }
+  }
+
+  g._doorRig = {
+    pivots: { fl, fr },
+    tracks: { fl: flTracks, fr: frTracks }
+  };
 }
 
 function attachGlbDetail(g, glb, keepYHigh = 1.52, keepYLow = 1.8, doorClips = null) {

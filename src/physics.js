@@ -734,7 +734,37 @@ export function rayWall(x0, z0, fx, fz, maxD, step = 1) {
   return maxD;
 }
 
-/* ---------- Sistema de puertas de vehículos (animaciones Blender + audio perilla/golpe) ---------- */
+/* ---------- Sistema de puertas de vehículos (keyframes Blender directos + audio perilla/golpe) ---------- */
+const _dq0 = new THREE.Quaternion();
+const _dq1 = new THREE.Quaternion();
+
+function sampleDoorQuatTrack(tr, t, outQ) {
+  const times = tr.times;
+  const vals = tr.values;
+  const n = times.length;
+  if (n <= 1 || t <= times[0]) {
+    outQ.set(vals[0], vals[1], vals[2], vals[3]);
+    return;
+  }
+  if (t >= times[n - 1]) {
+    const o = (n - 1) * 4;
+    outQ.set(vals[o], vals[o + 1], vals[o + 2], vals[o + 3]);
+    return;
+  }
+  let lo = 0, hi = n - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (times[mid] <= t) lo = mid;
+    else hi = mid;
+  }
+  const t0 = times[lo], t1 = times[hi];
+  const alpha = t1 > t0 ? (t - t0) / (t1 - t0) : 0;
+  const o0 = lo * 4, o1 = hi * 4;
+  _dq0.set(vals[o0], vals[o0 + 1], vals[o0 + 2], vals[o0 + 3]);
+  _dq1.set(vals[o1], vals[o1 + 1], vals[o1 + 2], vals[o1 + 3]);
+  outQ.copy(_dq0).slerp(_dq1, alpha);
+}
+
 function isEnclosedVehicle(v) {
   return !!v && !v.bike && v.type !== 'moto';
 }
@@ -743,8 +773,8 @@ export function ensureVehicleDoors(v) {
   if (!isEnclosedVehicle(v)) return null;
   if (!v.doors) {
     v.doors = {
-      fl: { open: 0, target: 0, sfxTimer: -1 },
-      fr: { open: 0, target: 0, sfxTimer: -1 }
+      fl: { open: 0, target: 0, mode: 'idle', t: 0, dur: 0.43, sfxTimer: -1 },
+      fr: { open: 0, target: 0, mode: 'idle', t: 0, dur: 0.43, sfxTimer: -1 }
     };
   }
   return v.doors;
@@ -764,23 +794,16 @@ export function setVehicleDoor(v, side, open, playSfx = true) {
     if (!d) continue;
     if (d.target !== want) changed = true;
     d.target = want;
-    if (rig && rig.actions) {
-      const pref = s === 'fl' ? 'DoorFL' : 'DoorFR';
-      const openAct = rig.actions[pref + '_Open'];
-      const closeAct = rig.actions[pref + '_Close'];
-      const act = open ? openAct : closeAct;
-      const other = open ? closeAct : openAct;
-      if (other) other.stop();
-      if (act) {
-        act.reset();
-        act.setLoop(THREE.LoopOnce, 1);
-        act.clampWhenFinished = true;
-        act.play();
-      }
-    }
+    const tr = rig && rig.tracks && rig.tracks[s] ? (open ? rig.tracks[s].open : rig.tracks[s].close) : null;
+    const dur = tr ? tr.duration : (open ? 0.43 : 0.33);
+    d.mode = open ? 'open' : 'close';
+    d.dur = dur;
+    /* Reanudación suave desde el ángulo actual si se invierte a mitad de recorrido */
+    d.t = open ? cl(d.open, 0, 1) * dur : cl(1 - d.open, 0, 1) * dur;
+
     if (!open && playSfx && i === 0) {
-      /* Sincronizado con el momento en que la puerta golpea el marco en el clip de Blender */
-      d.sfxTimer = v.type === 'bus' ? 0.28 : 0.24;
+      const rem = Math.max(0.04, dur - d.t);
+      d.sfxTimer = rem * (v.type === 'bus' ? 0.84 : 0.78);
     } else if (open) {
       d.sfxTimer = -1;
     }
@@ -792,21 +815,48 @@ export function setVehicleDoor(v, side, open, playSfx = true) {
 }
 
 export function updateVehicleDoors(v, dt) {
-  if (!v) return;
-  const rig = v.m && v.m._doorRig ? v.m._doorRig : null;
-  if (rig && rig.mixer) {
-    rig.mixer.update(dt);
-  }
+  if (!v || !v.doors) return;
   const doors = v.doors;
-  if (!doors) return;
-  for (const s of ['fl', 'fr']) {
+  const rig = v.m && v.m._doorRig ? v.m._doorRig : null;
+  for (let i = 0; i < 2; i++) {
+    const s = i === 0 ? 'fl' : 'fr';
     const d = doors[s];
     if (!d) continue;
-    if (d.open < d.target) {
-      d.open = Math.min(d.target, d.open + dt / 0.42);
-    } else if (d.open > d.target) {
-      d.open = Math.max(d.target, d.open - dt / 0.30);
+    const piv = rig && rig.pivots ? rig.pivots[s] : null;
+    const tracks = rig && rig.tracks ? rig.tracks[s] : null;
+
+    if (d.mode === 'open') {
+      d.t = Math.min(d.dur, d.t + dt);
+      d.open = d.dur > 1e-4 ? cl(d.t / d.dur, 0, 1) : 1;
+      if (piv) {
+        if (tracks && tracks.open) sampleDoorQuatTrack(tracks.open, d.t, piv.quaternion);
+        else piv.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), (s === 'fl' ? -1.12 : 1.12) * d.open);
+      }
+      if (d.t >= d.dur) {
+        d.mode = 'idle';
+        d.open = 1;
+      }
+    } else if (d.mode === 'close') {
+      d.t = Math.min(d.dur, d.t + dt);
+      d.open = d.dur > 1e-4 ? cl(1 - d.t / d.dur, 0, 1) : 0;
+      if (piv) {
+        if (tracks && tracks.close) sampleDoorQuatTrack(tracks.close, d.t, piv.quaternion);
+        else piv.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), (s === 'fl' ? -1.12 : 1.12) * d.open);
+      }
+      if (d.t >= d.dur) {
+        d.mode = 'idle';
+        d.open = 0;
+        if (piv) piv.quaternion.set(0, 0, 0, 1);
+      }
+    } else if (piv) {
+      /* Mantener sincronizada la pose final incluso tras carga tardía del GLB o cambio de LOD */
+      if (d.open >= 0.99 && tracks && tracks.open) {
+        sampleDoorQuatTrack(tracks.open, tracks.open.duration, piv.quaternion);
+      } else if (d.open <= 0.01) {
+        piv.quaternion.set(0, 0, 0, 1);
+      }
     }
+
     if (d.sfxTimer >= 0) {
       d.sfxTimer -= dt;
       if (d.sfxTimer < 0) {
@@ -2386,6 +2436,9 @@ export function updatePhysics(dt) {
 
       if (hooks.updateVehicleDetail) hooks.updateVehicleDetail(w, dist, w === v);
 
+      /* Animar puertas siempre, incluso en vehículos estacionados (antes de idleParked) */
+      updateVehicleDoors(w, dt);
+
       const nearSh = wantSunSh && dist < shDist;
       if (w._sh !== nearSh || w._shRev !== w.m._detailRev) {
         w._sh = nearSh;
@@ -2443,7 +2496,6 @@ export function updatePhysics(dt) {
 
       /* Ruedas separadas: rodado, dirección delantera y suspensión visual independiente */
       updateVehicleWheels(w, dt, dist < 48, w === v);
-      updateVehicleDoors(w, dt);
     }
 
     /* Vehículos en movimiento golpeando al jugador a pie -> ragdoll */

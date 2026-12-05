@@ -948,6 +948,126 @@ export function applyBentleyModel(url, targetLength = 4.85) {
   }, undefined, e => console.warn('Bentley Continental GT GLB load error:', e));
 }
 
+/* Rolls-Royce (tipo 'rolls', estacionado en el spawn) */
+const ROLLS_MODEL_URL = 'assets/models/Rolls Royce by David Sirera - 3DtJTlxgO_U.glb';
+
+export function rollsCar() {
+  const g = new THREE.Group();
+  g.userData.vehicleType = 'rolls';
+  bx(g, 1.96, 0.62, 5.36, 0x8e95a0, 0, 0.58, 0, null, true);
+  bx(g, 1.98, 0.14, 5.42, 0x11141a, 0, 0.24, 0, null, false);
+  bx(g, 1.62, 0.50, 2.38, 0x11141a, 0, 1.12, -0.22, evCabinGlass, false);
+  bx(g, 1.56, 0.10, 2.10, 0x11141a, 0, 1.38, -0.26, null, true);
+  bx(g, 0.72, 0.44, 0.08, 0xcfd6df, 0, 0.62, 2.68, null, false);
+  for (const s of [-1, 1]) {
+    bx(g, 0.42, 0.18, 0.08, 0, s * 0.68, 0.70, 2.68, hl, false);
+    bx(g, 0.36, 0.22, 0.08, 0xb80c12, s * 0.68, 0.70, -2.68, null, false);
+    wheel(g, s * 0.96, 1.62, 0.37);
+    wheel(g, s * 0.96, -1.62, 0.37);
+  }
+  return wrapLowPoly(g);
+}
+
+export function applyRollsModel(url, targetLength = 5.40) {
+  const rr = GameState.runtime.rolls;
+  if (!rr || !url || !THREE.GLTFLoader) return;
+  const loader = new THREE.GLTFLoader();
+  loader.load(url, gl => {
+    const root = gl.scene;
+    const matMap = new Map();
+    const convertMat = sm => {
+      if (!sm) return M(0x8e95a0);
+      if (matMap.has(sm)) return matMap.get(sm);
+      const nm = sm.name || '';
+      if (sm.map) { sm.map.encoding = THREE.sRGBEncoding; markShared(sm.map); }
+      if (sm.emissiveMap) { sm.emissiveMap.encoding = THREE.sRGBEncoding; markShared(sm.emissiveMap); }
+
+      let m;
+      if (nm === 'light') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xf4f8ff, emissive: 0xe6f2ff, emissiveIntensity: 0.0,
+          specular: 0xffffff, shininess: 115, side: THREE.DoubleSide
+        });
+        markShared(m); _nightFrontMats.push(m); matMap.set(sm, m); return m;
+      }
+      if (nm === 'rearlight') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xb80c12, emissive: 0xe60000, emissiveIntensity: 0.0,
+          specular: 0xff7070, shininess: 100, side: THREE.DoubleSide
+        });
+        markShared(m); _nightBackMats.push(m); matMap.set(sm, m); return m;
+      }
+      if (nm === 'glass') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x0d1824, specular: 0x9ec8e6, shininess: 135, side: THREE.DoubleSide
+        });
+      } else if (nm === 'car') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x8e95a0, specular: 0xf0f5ff, shininess: 125, side: THREE.DoubleSide
+        });
+      } else if (nm === 'black') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x11141a, specular: 0x9ea8b8, shininess: 115, side: THREE.DoubleSide
+        });
+      } else if (/^grey/i.test(nm)) {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xcfd6df, specular: 0xffffff, shininess: 135, side: THREE.DoubleSide
+        });
+      } else if (/^tire/i.test(nm)) {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x1a1c20, specular: 0x262a32, shininess: 22, side: THREE.DoubleSide
+        });
+      } else if (/^black\./i.test(nm)) {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x121418, specular: 0x454c58, shininess: 50, side: THREE.DoubleSide
+        });
+      } else {
+        m = new THREE.MeshPhongMaterial({
+          map: sm.map || null,
+          color: sm.map ? 0xffffff : (sm.color ? sm.color.getHex() : 0x8e95a0),
+          specular: 0x666c78, shininess: 75, side: THREE.DoubleSide
+        });
+      }
+      markShared(m);
+      matMap.set(sm, m);
+      return m;
+    };
+    root.traverse(o => {
+      if (!o.isMesh) return;
+      markShared(o.geometry);
+      o.material = Array.isArray(o.material) ? o.material.map(convertMat) : convertMat(o.material);
+      o.castShadow = true;
+      o.receiveShadow = true;
+    });
+    root.updateMatrixWorld(true);
+    let bb = new THREE.Box3().setFromObject(root);
+    let sz = bb.getSize(new THREE.Vector3());
+    if (sz.x > sz.z * 1.15) {
+      root.rotation.y = Math.PI / 2;
+      root.updateMatrixWorld(true);
+      bb = new THREE.Box3().setFromObject(root);
+      sz = bb.getSize(new THREE.Vector3());
+    }
+    const refLen = sz.z > 0.01 ? sz.z : Math.max(sz.x, 0.01);
+    root.scale.multiplyScalar(targetLength / refLen);
+    root.updateMatrixWorld(true);
+    bb = new THREE.Box3().setFromObject(root);
+    root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+    const w = new THREE.Group();
+    w.add(root);
+    const rrWheels = [];
+    root.traverse(o => {
+      if (/^wheel/i.test(o.name || '') && !/^wheel/i.test((o.parent && o.parent.name) || '')) {
+        rrWheels.push({ spin: [o] });
+      }
+    });
+    if (rrWheels.length >= 4) rigWheelObjects(w, rrWheels);
+    else rigMergedFourWheelGlb(w, 0.36);
+    w._doorClips = gl.animations || [];
+    attachGlbDetail(rr.m, w);
+  }, undefined, e => console.warn('Rolls Royce GLB load error:', e));
+}
+
 const vespa = { tpl: null, list: [] };
 
 function useBikeModel(store, key, g) {
@@ -1396,6 +1516,10 @@ export function loadVehicleModels() {
     /* Bentley Continental GT */
     if (BENTLEY_MODEL_URL) {
       applyBentleyModel(BENTLEY_MODEL_URL);
+    }
+    /* Rolls-Royce */
+    if (ROLLS_MODEL_URL) {
+      applyRollsModel(ROLLS_MODEL_URL);
     }
 
     /* Vespa Scooter (todas las motos del mundo) */
@@ -1855,12 +1979,12 @@ function burst(x, y, z, col) {
 
 /* ---------- Spawns y utilidades de entidades ---------- */
 export function spawnVeh(t, x, z, a, opts = null) {
-  const g = t === 'moto' ? moto() : t === 'truck' ? truck() : t === 'bus' ? bus() : t === 'electric' ? electricCar() : t === 'lambo' ? lamboCar() : t === 'bentley' ? bentleyCar() : car(opts);
+  const g = t === 'moto' ? moto() : t === 'truck' ? truck() : t === 'bus' ? bus() : t === 'electric' ? electricCar() : t === 'lambo' ? lamboCar() : t === 'bentley' ? bentleyCar() : t === 'rolls' ? rollsCar() : car(opts);
   g.rotation.order = 'YXZ';
   WORLD_ROOT.add(g);
   const v = {
     m: g, x, z, a, v: 0, vx: 0, vz: 0, roll: 0, pitch: 0,
-    type: t, r: { car: 1.7, moto: 1, truck: 2.1, bus: 2.2, electric: 1.85, lambo: 1.85, bentley: 1.9 }[t] || 1.7
+    type: t, r: { car: 1.7, moto: 1, truck: 2.1, bus: 2.2, electric: 1.85, lambo: 1.85, bentley: 1.9, rolls: 2.0 }[t] || 1.7
   };
   if (opts && opts.locked) v.locked = 1;
   GameState.world.vehs.push(v);
@@ -5431,6 +5555,9 @@ export function initEntities(deps) {
   /* Bentley Continental GT estacionado cerca del inicio para probar sus puertas animadas */
   const bentley = spawnVeh('bentley', O + 4 * P_ + 3.4, O + 3 * P_ + 16, Math.PI);
   runtime.bentley = bentley;
+  /* Rolls-Royce estacionado en el spawn */
+  const rolls = spawnVeh('rolls', O + 4 * P_ + 9.0, O + 3 * P_ + 16, Math.PI);
+  runtime.rolls = rolls;
   for (let n = 0; n < 14; n++) {
     const t = pick(['car', 'car', 'car', 'moto', 'truck', 'car']);
     const k = 1 + ((Math.random() * 6) | 0), h = Math.random() < 0.5;
@@ -5831,6 +5958,14 @@ export function initEntities(deps) {
       runtime.bentley.vx = 0;
       runtime.bentley.vz = 0;
     }
+    if (runtime.rolls) {
+      runtime.rolls.x = O + 4 * P_ + 9.0;
+      runtime.rolls.z = O + 3 * P_ + 16;
+      runtime.rolls.a = Math.PI;
+      runtime.rolls.v = 0;
+      runtime.rolls.vx = 0;
+      runtime.rolls.vz = 0;
+    }
     if (runtime.yk) {
       runtime.yk.x = dpR ? dpR.ykX : YKX;
       runtime.yk.z = dpR ? dpR.ykZ : YKZ;
@@ -5998,6 +6133,9 @@ function getVehicleLightSpec(w) {
   }
   if (t === 'electric') {
     return { single: false, frontZ: 2.30, rearZ: -2.30, headX: 0.72, headY: 0.68, tailX: 0.72, tailY: 0.74, xenon: true, beamLen: 8.5, beamSpread: 1.55, groundLen: 11.5, groundW: 5.0, flareS: 1.1 };
+  }
+  if (t === 'rolls') {
+    return { single: false, frontZ: 2.62, rearZ: -2.62, headX: 0.72, headY: 0.76, tailX: 0.70, tailY: 0.74, xenon: true, beamLen: 9.0, beamSpread: 1.6, groundLen: 12.0, groundW: 5.2, flareS: 1.15 };
   }
   return { single: false, frontZ: 2.12, rearZ: -2.12, headX: 0.65, headY: 0.72, tailX: 0.65, tailY: 0.75, xenon: false, beamLen: 7.6, beamSpread: 1.45, groundLen: 10.5, groundW: 4.8, flareS: 1.05 };
 }
@@ -6723,8 +6861,8 @@ export function updateEntities(dt) {
       if (!w.m.visible) continue;
       const dxB = w.x - P.x, dzB = w.z - P.z;
       if (dxB * dxB + dzB * dzB > maxBlobD2) continue;
-      const sx = w.type === 'bus' ? 3.0 : w.type === 'truck' ? 2.6 : w.type === 'yukon' ? 2.8 : (w.type === 'electric' || w.type === 'lambo') ? 2.6 : w.bike ? 0.6 : w.type === 'moto' ? 1.0 : 2.4;
-      const sz = w.type === 'bus' ? 10.8 : w.type === 'truck' ? 5.6 : w.type === 'yukon' ? 5.6 : (w.type === 'electric' || w.type === 'lambo') ? 4.8 : w.bike ? 1.3 : w.type === 'moto' ? 2.1 : 4.6;
+      const sx = w.type === 'bus' ? 3.0 : w.type === 'truck' ? 2.6 : w.type === 'yukon' ? 2.8 : (w.type === 'electric' || w.type === 'lambo' || w.type === 'rolls') ? 2.6 : w.bike ? 0.6 : w.type === 'moto' ? 1.0 : 2.4;
+      const sz = w.type === 'bus' ? 10.8 : w.type === 'truck' ? 5.6 : w.type === 'yukon' ? 5.6 : w.type === 'rolls' ? 5.4 : (w.type === 'electric' || w.type === 'lambo') ? 4.8 : w.bike ? 1.3 : w.type === 'moto' ? 2.1 : 4.6;
       BlobShadows.add(w.x, (w._vy != null ? w._vy : onSlab(w.x, w.z)) + (w._liftY || 0), w.z, sx, sz, w.a);
     }
     for (let i = 0; i < world.cops.length; i++) {

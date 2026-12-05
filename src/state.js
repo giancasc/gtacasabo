@@ -263,6 +263,7 @@ export const GameState = {
     phM: null,
     yk: null,
     ev: null,
+    rolls: null,
     mansionBoss: null,
     mansionKeyDrop: null,
     BALL: null,

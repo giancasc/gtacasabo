@@ -100,6 +100,13 @@ const VEH_STATS = {
     yawDamp: 6.4, hbYawBoost: 1.18, drag: 0.0052, rollRes: 0.36,
     rollScale: 0.062, pitchScale: 0.0022, motoLean: false
   },
+  rolls: {
+    mass: 2480, mxs: 49, ac: 25, brake: 36, rev: -13,
+    steerMax: 0.52, steerRate: 4.8, steerReturn: 6.6,
+    wheelbase: 3.25, latGrip: 17.8, driftGrip: 5.2, gripPeak: 10.6,
+    yawDamp: 6.2, hbYawBoost: 1.15, drag: 0.0056, rollRes: 0.38,
+    rollScale: 0.078, pitchScale: 0.0024, motoLean: false
+  },
   bus: {
     mass: 11500, mxs: 24, ac: 8.8, brake: 20, rev: -7,
     steerMax: 0.46, steerRate: 3.0, steerReturn: 4.4,
@@ -117,12 +124,12 @@ function getVehStats(v) {
 function getVehicleSeatSpec(v) {
   const isMoto = v.type === 'moto' || !!v.bike;
   const isBus = v.type === 'bus';
-  const isCarLike = v.type === 'car' || v.type === 'electric' || v.type === 'patrol' || v.type === 'lambo' || v.type === 'bentley';
+  const isCarLike = v.type === 'car' || v.type === 'electric' || v.type === 'patrol' || v.type === 'lambo' || v.type === 'bentley' || v.type === 'rolls';
   const lx = isMoto ? 0 : isBus ? 0.58 : isCarLike ? 0.38 : v.type === 'yukon' ? 0.42 : -0.45;
-  const lz = v.bike ? -0.12 : isMoto ? -0.2 : isBus ? 3.45 : (v.type === 'lambo' || v.type === 'bentley') ? -0.10 : v.type === 'electric' ? -0.1 : (v.type === 'car' || v.type === 'patrol') ? -0.05 : v.type === 'yukon' ? 0.3 : -0.1;
-  const baseScale = isMoto ? 0.9 : isBus ? 0.76 : v.type === 'lambo' ? 0.62 : (v.type === 'electric' || v.type === 'bentley') ? 0.65 : (v.type === 'car' || v.type === 'patrol') ? 0.68 : v.type === 'yukon' ? 0.76 : 0.8;
-  const baseYOff = v.bike ? -0.02 : isMoto ? 0.35 : isBus ? 0.62 : v.type === 'lambo' ? -0.2 : (v.type === 'electric' || v.type === 'bentley') ? -0.14 : (v.type === 'car' || v.type === 'patrol') ? -0.1 : v.type === 'yukon' ? 0.02 : 0.2;
-  const doorLx = isMoto ? 0.95 : isBus ? -1.85 : (lx < 0 ? -1.75 : v.type === 'yukon' ? 1.58 : 1.44);
+  const lz = v.bike ? -0.12 : isMoto ? -0.2 : isBus ? 3.45 : v.type === 'rolls' ? -0.15 : (v.type === 'lambo' || v.type === 'bentley') ? -0.10 : v.type === 'electric' ? -0.1 : (v.type === 'car' || v.type === 'patrol') ? -0.05 : v.type === 'yukon' ? 0.3 : -0.1;
+  const baseScale = isMoto ? 0.9 : isBus ? 0.76 : v.type === 'lambo' ? 0.62 : (v.type === 'electric' || v.type === 'bentley' || v.type === 'rolls') ? 0.65 : (v.type === 'car' || v.type === 'patrol') ? 0.68 : v.type === 'yukon' ? 0.76 : 0.8;
+  const baseYOff = v.bike ? -0.02 : isMoto ? 0.35 : isBus ? 0.62 : v.type === 'lambo' ? -0.2 : v.type === 'rolls' ? -0.06 : (v.type === 'electric' || v.type === 'bentley') ? -0.14 : (v.type === 'car' || v.type === 'patrol') ? -0.1 : v.type === 'yukon' ? 0.02 : 0.2;
+  const doorLx = isMoto ? 0.95 : isBus ? -1.85 : (lx < 0 ? -1.75 : v.type === 'yukon' ? 1.58 : v.type === 'rolls' ? 1.48 : 1.44);
   const doorLz = isMoto ? -0.15 : isBus ? 3.85 : lz;
   return { isMoto, lx, lz, baseScale, baseYOff, doorLx, doorLz };
 }
@@ -532,6 +539,7 @@ function collidePlayerVehicles(P, r) {
     else if (w.type === 'yukon') { hx = 1.12; hz = 2.48; hTop = 1.85; }
     else if (w.type === 'electric') { hx = 1.02; hz = 2.32; hTop = 1.42; }
     else if (w.type === 'lambo' || w.type === 'bentley') { hx = 1.01; hz = 2.42; hTop = 1.44; }
+    else if (w.type === 'rolls') { hx = 0.99; hz = 2.70; hTop = 1.56; }
     resolvePlayerVehicleOBB(P, r, w.x, w.z, w.a, hx, hz, hTop);
   }
   const cops = world.cops;
@@ -1535,14 +1543,14 @@ export function updatePhysics(dt) {
         if (_skidVfxT <= 0) {
           _skidVfxT = 0.038;
           const wy = onSlab(v.x, v.z) + 0.16;
-          const rearDist = v.type === 'moto' ? 0.85 : v.type === 'bus' ? 2.4 : (v.type === 'electric' || v.type === 'lambo') ? 1.4 : 1.35;
+          const rearDist = v.type === 'moto' ? 0.85 : v.type === 'bus' ? 2.4 : v.type === 'rolls' ? 1.62 : (v.type === 'electric' || v.type === 'lambo') ? 1.4 : 1.35;
           const rx = v.x - nFwdX * rearDist;
           const rz = v.z - nFwdZ * rearDist;
           const smokeCol = hb ? 0xdde2e6 : 0xc2c9cf;
           if (v.type === 'moto') {
             hooks.spawnSparks?.(rx, wy, rz, 3, smokeCol);
           } else {
-            const trackHalf = v.type === 'bus' ? 0.92 : v.type === 'truck' ? 0.95 : (v.type === 'electric' || v.type === 'lambo') ? 0.86 : 0.72;
+            const trackHalf = v.type === 'bus' ? 0.92 : v.type === 'truck' ? 0.95 : (v.type === 'electric' || v.type === 'lambo' || v.type === 'rolls') ? 0.86 : 0.72;
             hooks.spawnSparks?.(rx + nRightX * trackHalf, wy, rz + nRightZ * trackHalf, 2, smokeCol);
             hooks.spawnSparks?.(rx - nRightX * trackHalf, wy, rz - nRightZ * trackHalf, 2, smokeCol);
           }
@@ -1733,7 +1741,7 @@ export function updatePhysics(dt) {
           }
           v.v = v.vx * nFwdX + v.vz * nFwdZ;
           if (impactSpd > 11) {
-            _dmgFn(impactSpd * (v.type === 'bus' ? 0.08 : v.type === 'yukon' ? 0.1 : (v.type === 'electric' || v.type === 'lambo') ? 0.14 : 0.22));
+            _dmgFn(impactSpd * (v.type === 'bus' ? 0.08 : v.type === 'yukon' ? 0.1 : (v.type === 'electric' || v.type === 'lambo' || v.type === 'rolls') ? 0.14 : 0.22));
           }
           if ((v.type === 'moto' || v.bike) && (v.wp || 0) > 0.18 && impactSpd > 5.5) {
             ejectFromMoto(

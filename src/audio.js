@@ -314,7 +314,7 @@ export const SFX = {
       nz(0.055, 0.15, 1300, 0.05, 'bandpass', 2.4);
       return;
     }
-    const heavy = vehType === 'truck' || vehType === 'yukon';
+    const heavy = vehType === 'truck' || vehType === 'yukon' || vehType === 'rolls';
     const fMul = heavy ? 0.86 : 1.0;
     /* 1. Perilla / manija levantándose (click metálico/plástico agudo) */
     tn(1950 * fMul, 0.022, 'triangle', 0.12, 0, 1180 * fMul);
@@ -335,7 +335,7 @@ export const SFX = {
       nz(0.03, 0.16, 1900, 0.05, 'bandpass', 2.2);
       return;
     }
-    const heavy = vehType === 'truck' || vehType === 'yukon';
+    const heavy = vehType === 'truck' || vehType === 'yukon' || vehType === 'rolls';
     /* 1. Traba metálica al hacer contacto con el marco */
     nz(heavy ? 0.024 : 0.02, heavy ? 0.2 : 0.18, heavy ? 2200 : 2500, 0, 'bandpass', 2.1);
     tn(heavy ? 420 : 510, 0.028, 'triangle', heavy ? 0.14 : 0.12, 0, heavy ? 160 : 210);
@@ -1046,7 +1046,7 @@ function engTick(dt) {
   if (v && !v.bike && !SEAT.on) {
     const keys = input.keys;
     const ky = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
-    const engType = (v.type === 'patrol' || v.type === 'lambo') ? 'car' : v.type === 'bentley' ? 'yukon' : v.type;
+    const engType = (v.type === 'patrol' || v.type === 'lambo') ? 'car' : (v.type === 'bentley' || v.type === 'rolls') ? 'yukon' : v.type;
     want.set(v, { type: engType, sp: v.v, thr: v.wl > 0 ? 1 : Math.min(1, Math.max(Math.abs(ky), Math.abs(input.jy))), vol: 0.17, pan: 0 });
   }
   if (G.inside < 0) {

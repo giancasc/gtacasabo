@@ -298,8 +298,25 @@ export function initPhysics(deps = {}) {
     const P = GameState.P;
     P.vx = 0;
     P.vz = 0;
+    P.doorAction = null;
     for (const v of GameState.world.vehs) {
       resetVehState(v);
+      if (v.doors) {
+        for (const s of ['fl', 'fr']) {
+          if (v.doors[s]) {
+            v.doors[s].open = 0;
+            v.doors[s].target = 0;
+            v.doors[s].mode = 'idle';
+            v.doors[s].t = 0;
+            v.doors[s].sfxTimer = -1;
+          }
+        }
+      }
+      const rig = v.m && v.m._doorRig;
+      if (rig && rig.pivots) {
+        if (rig.pivots.fl) rig.pivots.fl.quaternion.set(0, 0, 0, 1);
+        if (rig.pivots.fr) rig.pivots.fr.quaternion.set(0, 0, 0, 1);
+      }
     }
     if (GameState.fx) {
       GameState.fx.shake = 0;

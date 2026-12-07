@@ -9,7 +9,7 @@ import {
 import { R, plight, GraphicsController, onResize, onGraphicsApply } from './graphics.js';
 import { onSlab, exitNow, inn, out, dNear, xNear, gateNear, mansionKeyNear, syncMansionVisuals, worldRefs } from './world.js';
 import { enterVehicle, exitVehicle, jump, toggleNearbyCarDoor } from './physics.js';
-import { punch, cycWeapon, spawnCop, shirt, patrolNear, stealPoliceCar } from './entities.js';
+import { punch, cycWeapon, spawnCop, shirt, patrolNear, stealPoliceCar, mansionDoorKeyNear, pickupMansionDoorKey } from './entities.js';
 import {
   startJ, endJ, setWP, routeUpd, activityHudState,
   getBuberState, toggleBuberActive, acceptBuberOffer, rejectBuberOffer, cancelBuberRide,
@@ -1366,6 +1366,16 @@ export function getContextAction() {
   }
   if (P.veh) return { type: 'exitVehicle', label: 'SALIR', run: exitVehicle };
   if (xNear()) return { type: 'exitInterior', label: 'SALIR', run: out };
+  const doorKey = mansionDoorKeyNear();
+  if (doorKey) {
+    return {
+      type: 'mansionDoorKey',
+      label: '🗝️ AGARRAR LLAVE',
+      run: () => {
+        pickupMansionDoorKey();
+      }
+    };
+  }
   const mKey = mansionKeyNear();
   if (mKey) {
     return {

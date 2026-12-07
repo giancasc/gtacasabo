@@ -2889,6 +2889,8 @@ export function initWorld(deps) {
     return sg > 0 ? 0 : Math.PI;
   };
 
+  let _vcBlockFootprints = null;
+
   const placeHouse = (modelId, hx, hz, ax, sg, forcedColorHex = null) => {
     const def = HOUSE_BY_ID[modelId] || HOUSE_DEFS[0];
     const by = getTerrainHeight(hx, hz);
@@ -2900,7 +2902,15 @@ export function initWorld(deps) {
     const colorHex = forcedColorHex || pick(def.palette);
     const colorInt = parseInt(colorHex.slice(1), 16);
 
-    foundation(hx, hz, worldW + 0.4, worldD + 0.4, by, 8.5, 0x8a867e);
+    foundation(hx, hz, worldW + 0.4, worldD + 0.4, by - 0.02, 8.5, 0x8a867e);
+    if (_vcBlockFootprints) {
+      _vcBlockFootprints.push({
+        x: hx, z: hz,
+        hw: worldW * 0.5 + 0.45,
+        hd: worldD * 0.5 + 0.45,
+        capY: by + 0.17
+      });
+    }
     colliders.push([hx - colHW, hz - colHD, hx + colHW, hz + colHD]);
 
     /* Huella 2D para minimapa y mapa HD (isGlb omite cajita 3D vieja y graffitis) */
@@ -2966,6 +2976,14 @@ export function initWorld(deps) {
   const kiosk = (x, z) => {
     const by = getTerrainHeight(x, z);
     foundation(x + 0.4, z, 8.2, 8.2, by, 3.5, 0x989a9c);
+    if (_vcBlockFootprints) {
+      _vcBlockFootprints.push({
+        x: x + 0.4, z,
+        hw: 4.3,
+        hd: 4.3,
+        capY: by + 0.17
+      });
+    }
     const wallCol = pick([0xff7043, 0x26a69a, 0x42a5f5, 0xffca28]);
     B(6.8, 0.18, 7.2, 0xb0bec5, x + 0.3, by + 0.2, z, false);
     B(6, 3.6, 6.4, wallCol, x, by + 0.2, z, true);
@@ -4147,6 +4165,7 @@ export function initWorld(deps) {
   const vcSmallPool = ['casa_01', 'casa_02'];
   const vcMedPool = ['casa_03', 'casa_04', 'casa_05', 'casa_06'];
   const vcChaletPool = ['casa_04', 'casa_05', 'casa_06'];
+  const vcSlopedBlocks = [];
   for (let vi = 0; vi < 5; vi++) {
     for (let vj = 0; vj < 11; vj++) {
       const cx = 216 + vi * 48 + 24;
@@ -4154,9 +4173,10 @@ export function initWorld(deps) {
       if (cx === VC_PLAZA_X && cz === VC_PLAZA_Z) continue;
       if (cx === VC_CANCHA_X && cz === VC_CANCHA_Z) continue;
       if (cx === MANSION_X && cz === MANSION_Z) continue;
-      const by = getTerrainHeight(cx, cz);
-      /* Vereda / base de manzana anclada al terreno inclinado */
-      foundation(cx, cz, 34.5, 34.5, by, 9.5, 0xa9a8a2);
+      /* Recolectar huellas de casas/kioscos para construir el cemento base siguiendo el relieve sin tapar casas */
+      const blockFootprints = [];
+      vcSlopedBlocks.push({ cx, cz, footprints: blockFootprints });
+      _vcBlockFootprints = blockFootprints;
 
       const hasKiosk = vcKiosks.has(vi + ',' + vj);
       if (hasKiosk) {
@@ -4243,6 +4263,135 @@ export function initWorld(deps) {
         tree(cx - 12.8, cz - 8.6);
         tree(cx + 12.8, cz - 8.6);
       }
+    }
+  }
+  _vcBlockFootprints = null;
+
+  /* Bases de cemento inclinadas para las manzanas de Villa del Cerro: acompañan el relieve y respetan cada casa */
+  {
+    const SLAB_SIZE = 34.5;
+    const SLAB_HALF = SLAB_SIZE * 0.5;
+    const SEG = 20;
+    const STRIDE = SEG + 1;
+    const STEP = SLAB_SIZE / SEG;
+    const CONCRETE_OFF = 0.05;
+    const CLAMP_MARGIN = 1.6;
+    const SKIRT_DROP = 0.65;
+    const UV_SCALE = 0.14;
+
+    const slabChunks = new Map();
+    const gridY = new Float32Array(STRIDE * STRIDE);
+
+    for (let bi = 0; bi < vcSlopedBlocks.length; bi++) {
+      const blk = vcSlopedBlocks[bi];
+      const { cx, cz, footprints: fps } = blk;
+      const gx = Math.floor(cx * WORLD_CHUNK_INV);
+      const gz = Math.floor(cz * WORLD_CHUNK_INV);
+      const key = gx + ',' + gz;
+      let ch = slabChunks.get(key);
+      if (!ch) {
+        ch = {
+          gx, gz,
+          pos: [], uv: [], idx: [],
+          minX: Infinity, minY: Infinity, minZ: Infinity,
+          maxX: -Infinity, maxY: -Infinity, maxZ: -Infinity
+        };
+        slabChunks.set(key, ch);
+      }
+
+      const x0 = cx - SLAB_HALF;
+      const z0 = cz - SLAB_HALF;
+      const topBaseVert = ch.pos.length / 3;
+
+      for (let iz = 0; iz <= SEG; iz++) {
+        const vz = z0 + iz * STEP;
+        for (let ix = 0; ix <= SEG; ix++) {
+          const vx = x0 + ix * STEP;
+          const baseY = getTerrainHeight(vx, vz) + CONCRETE_OFF;
+          let vy = baseY;
+          for (let fi = 0; fi < fps.length; fi++) {
+            const fp = fps[fi];
+            const ex = Math.max(0, Math.abs(vx - fp.x) - fp.hw);
+            const ez = Math.max(0, Math.abs(vz - fp.z) - fp.hd);
+            if (ex < CLAMP_MARGIN && ez < CLAMP_MARGIN) {
+              const d = Math.hypot(ex, ez);
+              if (d < CLAMP_MARGIN) {
+                const t = smoothstep(0, CLAMP_MARGIN, d);
+                const cap = fp.capY * (1 - t) + baseY * t;
+                if (cap < vy) vy = cap;
+              }
+            }
+          }
+          gridY[iz * STRIDE + ix] = vy;
+          ch.pos.push(vx, vy, vz);
+          ch.uv.push(ix * STEP * UV_SCALE, iz * STEP * UV_SCALE);
+          if (vx < ch.minX) ch.minX = vx;
+          if (vx > ch.maxX) ch.maxX = vx;
+          if (vy - SKIRT_DROP < ch.minY) ch.minY = vy - SKIRT_DROP;
+          if (vy > ch.maxY) ch.maxY = vy;
+          if (vz < ch.minZ) ch.minZ = vz;
+          if (vz > ch.maxZ) ch.maxZ = vz;
+        }
+      }
+
+      /* Cara superior mirando hacia +Y */
+      for (let iz = 0; iz < SEG; iz++) {
+        const row0 = topBaseVert + iz * STRIDE;
+        const row1 = topBaseVert + (iz + 1) * STRIDE;
+        for (let ix = 0; ix < SEG; ix++) {
+          const a = row0 + ix;
+          const b = row0 + ix + 1;
+          const c = row1 + ix;
+          const d = row1 + ix + 1;
+          ch.idx.push(a, c, b, b, c, d);
+        }
+      }
+
+      /* Falda perimetral vertical corta para evitar huecos en los 4 bordes */
+      const addSkirtSide = (getCoord, flip) => {
+        const baseV = ch.pos.length / 3;
+        for (let i = 0; i <= SEG; i++) {
+          const { x, z, y } = getCoord(i);
+          ch.pos.push(x, y, z, x, y - SKIRT_DROP, z);
+          ch.uv.push(i * STEP * UV_SCALE, 0, i * STEP * UV_SCALE, SKIRT_DROP * UV_SCALE);
+        }
+        for (let i = 0; i < SEG; i++) {
+          const t0 = baseV + i * 2;
+          const b0 = t0 + 1;
+          const t1 = t0 + 2;
+          const b1 = t0 + 3;
+          if (flip) ch.idx.push(t0, b0, t1, t1, b0, b1);
+          else ch.idx.push(t0, t1, b0, t1, b1, b0);
+        }
+      };
+      /* Norte (-Z), Sur (+Z), Oeste (-X), Este (+X) */
+      addSkirtSide(i => ({ x: x0 + i * STEP, z: z0, y: gridY[i] }), false);
+      addSkirtSide(i => ({ x: x0 + i * STEP, z: z0 + SLAB_SIZE, y: gridY[SEG * STRIDE + i] }), true);
+      addSkirtSide(i => ({ x: x0, z: z0 + i * STEP, y: gridY[i * STRIDE] }), true);
+      addSkirtSide(i => ({ x: x0 + SLAB_SIZE, z: z0 + i * STEP, y: gridY[i * STRIDE + SEG] }), false);
+    }
+
+    const vcSlabMat = markShared(new THREE.MeshLambertMaterial({
+      map: wl,
+      color: 0xa9a8a2,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1
+    }));
+    for (const ch of slabChunks.values()) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(ch.pos, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(ch.uv, 2));
+      geo.setIndex(ch.idx);
+      geo.computeVertexNormals();
+      geo.computeBoundingBox();
+      geo.computeBoundingSphere();
+      const mesh = new THREE.Mesh(geo, vcSlabMat);
+      mesh.castShadow = false;
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      WORLD_ROOT.add(mesh);
+      registerWorldChunkMesh(ch.gx, ch.gz, mesh, ch.minX, ch.minY, ch.minZ, ch.maxX, ch.maxY, ch.maxZ, false, false);
     }
   }
 

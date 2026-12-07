@@ -34,6 +34,7 @@ let _skidWasOn = false;
 let _wheelieSparkT = 0;
 let _curFov = 62;
 let _camInited = false;
+let _aimT = 0;
 
 /* Parámetros físicos por tipo de vehículo */
 const VEH_STATS = {
@@ -121,7 +122,7 @@ function getVehStats(v) {
   return VEH_STATS[v.type] || VEH_STATS.car;
 }
 
-function getVehicleSeatSpec(v) {
+export function getVehicleSeatSpec(v) {
   const isMoto = v.type === 'moto' || !!v.bike;
   const isBus = v.type === 'bus';
   const isCarLike = v.type === 'car' || v.type === 'electric' || v.type === 'patrol' || v.type === 'lambo' || v.type === 'bentley' || v.type === 'rolls';
@@ -185,7 +186,7 @@ function getChassisSuspSpec(w) {
   return { springK: 44, dampK: 15.0, squatMax: 0.145, squatK: 46, squatDamp: 15.4 };
 }
 
-function getVehicleContactLift(w, roll, pitch) {
+export function getVehicleContactLift(w, roll, pitch) {
   if (!w || w.type === 'moto' || w.bike) return 0;
   const halfL = w.type === 'bus' ? 3.5 : w.type === 'truck' ? 1.75 : 1.42;
   const halfW = w.type === 'bus' ? 1.05 : 0.88;
@@ -302,6 +303,7 @@ export function initPhysics(deps = {}) {
     _wheelieSparkT = 0;
     _camInited = false;
     _curFov = 62;
+    _aimT = 0;
     const P = GameState.P;
     P.vx = 0;
     P.vz = 0;
@@ -538,18 +540,14 @@ function collidePlayerVehicles(P, r) {
     else if (w.type === 'bus') { hx = 1.15; hz = 5.1; hTop = 2.85; }
     else if (w.type === 'yukon') { hx = 1.12; hz = 2.48; hTop = 1.85; }
     else if (w.type === 'electric') { hx = 1.02; hz = 2.32; hTop = 1.42; }
-    else if (w.type === 'lambo' || w.type === 'bentley') { hx = 1.01; hz = 2.42; hTop = 1.44; }
+    else if (w.type === 'lambo') { hx = 1.12; hz = 2.44; hTop = 1.42; }
+    else if (w.type === 'bentley') { hx = 1.01; hz = 2.42; hTop = 1.44; }
     else if (w.type === 'rolls') { hx = 0.99; hz = 2.70; hTop = 1.56; }
     resolvePlayerVehicleOBB(P, r, w.x, w.z, w.a, hx, hz, hTop);
   }
   const cops = world.cops;
   for (let i = 0; i < cops.length; i++) {
     const c = cops[i];
-    resolvePlayerVehicleOBB(P, r, c.x, c.z, c.a, 0.96, 2.15, 1.45);
-  }
-  const gc = world.GC;
-  for (let i = 0; i < gc.length; i++) {
-    const c = gc[i];
     resolvePlayerVehicleOBB(P, r, c.x, c.z, c.a, 0.96, 2.15, 1.45);
   }
 }
@@ -1304,6 +1302,16 @@ export function updatePhysics(dt) {
   if (_hornCd > 0) _hornCd = Math.max(0, _hornCd - dt);
   if (fx.shake > 0) fx.shake = Math.max(0, fx.shake - dt * 2.5);
 
+  if (GameState.intro && GameState.intro.active) {
+    if (pm) {
+      pm.visible = true;
+      pm.position.set(P.x, P.y, P.z);
+      pm.rotation.set(0, P.a, 0);
+    }
+    _camInited = false;
+    return;
+  }
+
   if (G.busy || SEAT.on) {
     input.jx = 0;
     input.jy = 0;
@@ -1550,7 +1558,7 @@ export function updatePhysics(dt) {
           if (v.type === 'moto') {
             hooks.spawnSparks?.(rx, wy, rz, 3, smokeCol);
           } else {
-            const trackHalf = v.type === 'bus' ? 0.92 : v.type === 'truck' ? 0.95 : (v.type === 'electric' || v.type === 'lambo' || v.type === 'rolls') ? 0.86 : 0.72;
+            const trackHalf = v.type === 'bus' ? 0.92 : v.type === 'truck' ? 0.95 : v.type === 'lambo' ? 0.97 : (v.type === 'electric' || v.type === 'rolls') ? 0.86 : 0.72;
             hooks.spawnSparks?.(rx + nRightX * trackHalf, wy, rz + nRightZ * trackHalf, 2, smokeCol);
             hooks.spawnSparks?.(rx - nRightX * trackHalf, wy, rz - nRightZ * trackHalf, 2, smokeCol);
           }
@@ -2130,14 +2138,16 @@ export function updatePhysics(dt) {
         const mg_ = Math.min(1, Math.hypot(ix, iy));
         const curSpd = Math.hypot(P.vx, P.vz);
         const prevA = P.a;
+        const isAimingOnFoot = !!(input.aiming && !P.veh && !SH.open && !G.busy && !runtime.mOpen && !runtime.phO);
 
         if (P._pivotT > 0) {
           P._pivotT = Math.max(0, P._pivotT - dt);
         }
 
         if (mg_ > 0.1) {
-          const wantRun = !!(input.run || P.sp > 0);
-          const sp_ = (input.run ? 8.5 : 5.7) * (P.sp > 0 ? 1.5 : 1) * mg_ * (P.fx > 0 ? 0.85 : 1);
+          const wantRun = !!(input.run || P.sp > 0) && !isAimingOnFoot;
+          const aimMoveSpd = P.cur ? 4.4 : 4.75;
+          const sp_ = (isAimingOnFoot ? aimMoveSpd : (input.run ? 8.5 : 5.7)) * ((P.sp > 0 && !isAimingOnFoot) ? 1.5 : 1) * mg_ * (P.fx > 0 ? 0.85 : 1);
           const dx = Math.sin(input.camYaw) * f - Math.cos(input.camYaw) * ix;
           const dz = Math.cos(input.camYaw) * f + Math.sin(input.camYaw) * ix;
           const l = Math.hypot(dx, dz) || 1;
@@ -2161,7 +2171,7 @@ export function updatePhysics(dt) {
           /* Disparar frenado / pivote brusco al invertir dirección corriendo (o caminando rápido) */
           const isFastRun = curSpd > 5.0;
           const isFastWalk = curSpd > 3.2;
-          if (_wasGrounded && !(P._pivotT > 0) && !input.firing) {
+          if (_wasGrounded && !(P._pivotT > 0) && !input.firing && !isAimingOnFoot && !(P.pc > 0)) {
             if (isFastRun && reversal > 0.68) {
               P._pivotDur = 0.46;
               P._pivotT = 0.46;
@@ -2202,7 +2212,7 @@ export function updatePhysics(dt) {
           P.vz += (tz - P.vz) * accK;
 
           /* Rotación suave del personaje con inercia angular + intensidad de giro para mezclar WalkTurn/RunTurn */
-          if (!input.firing) {
+          if (!input.firing && !isAimingOnFoot && !(P.pc > 0)) {
             const dA = Math.atan2(Math.sin(targetA - P.a), Math.cos(targetA - P.a));
             let turnRate;
             if (P._pivotT > 0) {
@@ -2310,7 +2320,7 @@ export function updatePhysics(dt) {
           pm.rotation.y = P.a;
           pm.rotation.x = 0;
           const lockArmL = !!P.cur;
-          const lockArmR = !!(P.cur === 'esc' || runtime.eqT > 0 || runtime.phO || P.pc > 0);
+          const lockArmR = !!(P.cur === 'esc' || P.cur === 'ak' || runtime.eqT > 0 || runtime.phO || P.pc > 0);
           if (P.pc <= 0) {
             const turnAmt = cl(P._turnAnim || 0, -1, 1);
             if (P.y > g + 0.10 || !_wasGrounded) {
@@ -2576,9 +2586,17 @@ export function updatePhysics(dt) {
         );
         animateHumanoid(pm, spec.isMoto ? 'sit_moto' : 'sit_car', { steer: v.steerAngle || 0 }, dt);
       } else if (!RagdollSystem.isActive(pm) && !P.enteringVeh) {
-        pm.scale.setScalar(PERSON_SCALE);
+        pm.scale.setScalar(pm.rig?.baseScale || PERSON_SCALE);
         pm.rotation.z = 0;
-        if (input.fp) P.a = input.camYaw;
+        if (input.fp) {
+          P.a = input.camYaw;
+        } else if ((input.aiming || P.pc > 0) && !P.veh && !SH.open && !G.busy && !runtime.mOpen && !(runtime.phO && !(P.pc > 0))) {
+          const targetYaw = P.pc > 0 && P._meleeYaw != null ? P._meleeYaw : input.camYaw;
+          const dAimA = Math.atan2(Math.sin(targetYaw - P.a), Math.cos(targetYaw - P.a));
+          const aimTurnK = 1 - Math.exp((P.pc > 0 ? -30 : -24) * dt);
+          P.a = Math.atan2(Math.sin(P.a + dAimA * aimTurnK), Math.cos(P.a + dAimA * aimTurnK));
+          pm.rotation.y = P.a;
+        }
       }
     }
 
@@ -2603,6 +2621,11 @@ export function updatePhysics(dt) {
   }
 
   /* Cámara con spring follow, anti-muros contra HG, shake y FOV dinámico */
+  const aimingCam = !!(input.aiming && !v && !SH.open && !G.busy && !runtime.mOpen && !runtime.phO && !(G.inside === 4 && SEAT.on));
+  _aimT += ((aimingCam ? 1 : 0) - _aimT) * (1 - Math.exp(-14 * dt));
+  if (_aimT < 1e-4) _aimT = 0;
+  /* Con puños/bate el acercamiento de guardia es sutil y cómodo (~28%) sin el zoom cerrado de armas de fuego */
+  const aimCamK = P.cur ? _aimT : _aimT * 0.28;
   SH.t = cl(SH.t + (SH.open ? dt : -dt) / 1.3, 0, 1);
   const e = SH.t * SH.t * (3 - 2 * SH.t);
   const camK = 1 - Math.exp(-10 * dt);
@@ -2659,12 +2682,16 @@ export function updatePhysics(dt) {
   } else if (G.inside >= 0 && !SH.open && SH.t <= 0) {
     const r = world.R_[G.inside];
     const pitch = input.camPitch || 0;
+    const intDist = 2.9 - 1.05 * aimCamK;
+    const intShoulder = 0.45 * aimCamK;
+    const intRightX = -Math.cos(input.camYaw) * intShoulder;
+    const intRightZ = Math.sin(input.camYaw) * intShoulder;
     SCRATCH.camTarget.set(
-      cl(P.x - Math.sin(input.camYaw) * 2.9, r.x - r.w / 2 + 0.8, r.x + r.w / 2 - 0.8),
-      Math.max(P.y + 0.65, P.y + 1.85 - Math.sin(pitch) * 1.2),
-      cl(P.z - Math.cos(input.camYaw) * 2.9, 2000 - r.d / 2 + 0.8, 2000 + r.d / 2 - 0.8)
+      cl(P.x - Math.sin(input.camYaw) * intDist + intRightX, r.x - r.w / 2 + 0.8, r.x + r.w / 2 - 0.8),
+      Math.max(P.y + 0.65, P.y + (1.85 - 0.22 * aimCamK) - Math.sin(pitch) * (1.2 - 0.35 * aimCamK)),
+      cl(P.z - Math.cos(input.camYaw) * intDist + intRightZ, 2000 - r.d / 2 + 0.8, 2000 + r.d / 2 - 0.8)
     );
-    SCRATCH.lk.set(P.x, P.y + 1.45 * PERSON_SCALE + Math.sin(pitch) * 1.2, P.z);
+    SCRATCH.lk.set(P.x + intRightX, P.y + 1.45 * PERSON_SCALE + Math.sin(pitch) * 1.2, P.z + intRightZ);
     if (!_camInited || Cam.position.distanceTo(SCRATCH.camTarget) > 35) {
       Cam.position.copy(SCRATCH.camTarget);
     } else {
@@ -2679,7 +2706,7 @@ export function updatePhysics(dt) {
     }
     Cam.lookAt(SCRATCH.lk);
   } else {
-    const baseDist = v ? (v.type === 'bus' ? 10.5 : 4.9) : 3.1;
+    const baseDist = v ? (v.type === 'bus' ? 10.5 : 4.9) : (3.1 - 1.25 * aimCamK);
     const backX = -Math.sin(input.camYaw);
     const backZ = -Math.cos(input.camYaw);
     let safeDist = baseDist;
@@ -2694,9 +2721,9 @@ export function updatePhysics(dt) {
       safeDist = Math.max(1.25, Math.min(baseDist, minW - 0.65));
     }
     const pitch = input.camPitch || 0;
-    const yBase = v ? (v.type === 'bus' ? 4.4 : 2.45) : 1.85;
+    const yBase = v ? (v.type === 'bus' ? 4.4 : 2.45) : (1.85 - 0.25 * aimCamK);
     const yOff = Math.max(0.55, yBase * (0.68 + 0.32 * (safeDist / baseDist)) - Math.sin(pitch) * safeDist * 0.75);
-    const shoulder = v ? 0 : 0.55;
+    const shoulder = v ? 0 : (0.55 + 0.15 * aimCamK);
     const rightX = -Math.cos(input.camYaw) * shoulder;
     const rightZ = Math.sin(input.camYaw) * shoulder;
     const camX = P.x + backX * safeDist + rightX;
@@ -2736,7 +2763,7 @@ export function updatePhysics(dt) {
 
   /* FOV dinámico vehicular + zoom tienda + efecto relax */
   const vehSpd = v ? Math.hypot(v.vx || 0, v.vz || 0) : 0;
-  const baseFov = v ? (62 + cl(vehSpd / 40, 0, 1) * 16) : 62;
+  const baseFov = v ? (62 + cl(vehSpd / 40, 0, 1) * 16) : (62 - (input.fp ? 16 : 15) * aimCamK);
   const targetFov = baseFov - 24 * e + (P.fx > 0 ? Math.sin(time.last / 600) * 2.5 : 0);
   _curFov += (targetFov - _curFov) * (1 - Math.exp(-8 * dt));
   if (Math.abs(_curFov - Cam.fov) > 1e-3) {

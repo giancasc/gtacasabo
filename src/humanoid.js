@@ -839,7 +839,8 @@ const _recoilLib = {
 const _recoilClipMap = {
   pist: 'recoil_glock',
   esc:  'recoil_escopeta',
-  smg:  'recoil_uzi'
+  smg:  'recoil_uzi',
+  ak:   'recoil_ak'
 };
 
 function loadWeaponRecoilAnimsGlb(retryCount = 0) {
@@ -881,7 +882,7 @@ export function applyWeaponRecoil(g, weaponKey, t) {
 
   const boneList = g.rig.boneList;
   const rotTracks = clip.rotTracks;
-  const twoHanded = weaponKey === 'esc';
+  const twoHanded = weaponKey === 'esc' || weaponKey === 'ak';
   for (let i = 0; i < boneList.length; i++) {
     /* Para pistola y Uzi nunca tocar el brazo izquierdo (upperArmR/lowerArmR/handR: 8..10) */
     if (!twoHanded && i >= 8 && i <= 10) continue;
@@ -1578,8 +1579,11 @@ export function animateHumanoid(g, mode, params, dt = 0.016) {
     }
   } else if (mode === 'punch') {
     const u = cl(p.u || 0, 0, 1);
-    const side = p.side === 0 ? 0 : 1; // 0: izq, 1: der
+    const side = p.side === 0 ? 0 : 1; // 0: der anatómico (-X), 1: izq anatómico (+X)
     const sg = side === 1 ? 1 : -1;
+    const pitch = cl(p.pitch || 0, -0.65, 0.72);
+    const upAmt = Math.max(0, pitch);
+    const downAmt = Math.max(0, -pitch);
     const w = 0.20, s = 0.38, r = 0.86;
     const wt = es_(u / 0.10) * (u > r ? 1 - es_((u - r) / (1 - r)) : 1);
     const seg = (a0, a1) => {
@@ -1592,16 +1596,18 @@ export function animateHumanoid(g, mode, params, dt = 0.016) {
     };
 
     const legBlend = p.isMoving ? wt * 0.65 : wt;
-    hipY = 0.88 - 0.10 * wt;
+    hipY = 0.88 - (0.10 + downAmt * 0.22) * wt;
     hipZ = 0.05 * wt;
 
-    /* Caderas y torso con látigo de golpe y cabeza fija al objetivo */
+    /* Caderas y torso con látigo de golpe + inclinación vertical según cámara */
     const twist = seg(-0.42, 0.58) * sg;
+    const spinePitch = (seg(-0.08, 0.24) + downAmt * 0.34 - upAmt * 0.10) * wt;
+    const chestPitch = (seg(-0.04, 0.12) + downAmt * 0.22 - upAmt * 0.14) * wt;
     lerpR(b.hips, 0, -twist * 0.25, 0, 0.85);
-    lerpR(b.spine, seg(-0.08, 0.24) * wt, -twist * 0.45, 0, 0.85);
-    lerpR(b.chest, seg(-0.04, 0.12) * wt, -twist * 0.55, 0, 0.85);
-    lerpR(b.neck, -0.14 * wt, twist * 0.55, 0, 0.85);
-    lerpR(b.head, -0.04 * wt, twist * 0.35, 0, 0.85);
+    lerpR(b.spine, spinePitch, -twist * 0.45, 0, 0.85);
+    lerpR(b.chest, chestPitch, -twist * 0.55, 0, 0.85);
+    lerpR(b.neck, (-0.14 - pitch * 0.22) * wt, twist * 0.55, 0, 0.85);
+    lerpR(b.head, (-0.04 - pitch * 0.28) * wt, twist * 0.35, 0, 0.85);
 
     /* Stance de boxeo: rodilla adelantada absorbe, rodilla trasera empuja */
     const thFront = side === 1 ? b.thighL : b.thighR;
@@ -1610,19 +1616,22 @@ export function animateHumanoid(g, mode, params, dt = 0.016) {
     const thBack = side === 1 ? b.thighR : b.thighL;
     const shBack = side === 1 ? b.shinR : b.shinL;
     const ftBack = side === 1 ? b.footR : b.footL;
+    const crouchExtra = downAmt * 0.38;
 
-    lerpR(thFront, -0.58 * legBlend, 0, -sg * 0.06 * legBlend, 0.85);
-    lerpR(shFront, 0.72 * legBlend, 0, 0, 0.85);
+    lerpR(thFront, (-0.58 - crouchExtra) * legBlend, 0, -sg * 0.06 * legBlend, 0.85);
+    lerpR(shFront, (0.72 + crouchExtra * 1.15) * legBlend, 0, 0, 0.85);
     lerpR(ftFront, -0.14 * legBlend, 0, 0, 0.85);
-    lerpR(thBack, 0.46 * legBlend, 0, sg * 0.08 * legBlend, 0.85);
-    lerpR(shBack, 0.52 * legBlend, 0, 0, 0.85);
+    lerpR(thBack, (0.46 - crouchExtra * 0.45) * legBlend, 0, sg * 0.08 * legBlend, 0.85);
+    lerpR(shBack, (0.52 + crouchExtra * 0.85) * legBlend, 0, 0, 0.85);
     lerpR(ftBack, -0.22 * legBlend, 0, 0, 0.85);
 
-    /* Brazo atacante: carga codo muy doblado (-1.98 rad) -> extiende explosivo (-0.08 rad) en impacto */
+    /* Brazo atacante: carga codo doblado -> extiende explosivo a la altura apuntada */
     const uaAtk = side === 0 ? b.upperArmL : b.upperArmR;
     const laAtk = side === 0 ? b.lowerArmL : b.lowerArmR;
+    const hdAtk = side === 0 ? b.handL : b.handR;
     const uaGrd = side === 0 ? b.upperArmR : b.upperArmL;
     const laGrd = side === 0 ? b.lowerArmR : b.lowerArmL;
+    const hdGrd = side === 0 ? b.handR : b.handL;
 
     let elbowAtk;
     if (u < w) {
@@ -1636,13 +1645,112 @@ export function animateHumanoid(g, mode, params, dt = 0.016) {
       elbowAtk = -1.26 + 1.02 * es_((u - r) / (1 - r));
     }
 
-    lerpR(uaAtk, seg(0.45, -1.58), -sg * seg(-0.1, 0.24), sg * 0.10 * wt, 0.9);
+    const atkTargetX = -1.58 - upAmt * 0.56 + downAmt * 0.42;
+    lerpR(uaAtk, seg(0.45, atkTargetX), -sg * seg(-0.1, 0.24), sg * 0.10 * wt, 0.9);
     lerpR(laAtk, elbowAtk, 0, 0, 0.9);
+    lerpR(hdAtk, 0.22 * wt, 0, 0, 0.9);
     /* Brazo de guardia protegiendo la cara */
-    lerpR(uaGrd, -0.95 * wt, sg * 0.35 * wt, -sg * 0.14 * wt, 0.85);
+    lerpR(uaGrd, (-0.95 - upAmt * 0.20) * wt, sg * 0.35 * wt, -sg * 0.14 * wt, 0.85);
     lerpR(laGrd, -1.90 * wt, 0, 0, 0.85);
+    lerpR(hdGrd, 0.20 * wt, 0, 0, 0.85);
+  } else if (mode === 'uppercut') {
+    const u = cl(p.u || 0, 0, 1);
+    const side = p.side === 0 ? 0 : 1; // 0: mano derecha dominante (-X)
+    const sg = side === 1 ? 1 : -1;
+    const pitch = cl(p.pitch || 0, -0.65, 0.72);
+    const upAmt = Math.max(0, pitch);
+    const downAmt = Math.max(0, -pitch);
+    const w = 0.25, s = 0.54, r = 0.88;
+    const wt = es_(u / 0.10) * (u > r ? 1 - es_((u - r) / (1 - r)) : 1);
+    const seg = (a0, a1) => {
+      if (u < w) return a0 * es_(u / w);
+      if (u < s) {
+        const t = (u - w) / (s - w);
+        return a0 + (a1 - a0) * (1 - Math.pow(1 - t, 3));
+      }
+      return a1 * (1 - es_((u - s) / (1 - s)));
+    };
+
+    /* Flexión profunda de carga (0..w) + empuje explosivo de piernas hacia arriba (w..s) */
+    const legBlend = p.isMoving ? wt * 0.72 : wt;
+    if (u < w) {
+      hipY = 0.88 - (0.20 + downAmt * 0.08) * es_(u / w);
+    } else if (u < s) {
+      const t = 1 - Math.pow(1 - (u - w) / (s - w), 2.4);
+      const lowY = 0.68 - downAmt * 0.08;
+      const highY = 0.94 + upAmt * 0.03 - downAmt * 0.08;
+      hipY = lowY + (highY - lowY) * t;
+    } else {
+      const highY = 0.94 + upAmt * 0.03 - downAmt * 0.08;
+      hipY = highY + (0.88 - highY) * es_((u - s) / (1 - s));
+    }
+    hipZ = 0.09 * wt;
+
+    /* Torsión cargando el hombro atrás/abajo y proyectando el pecho hacia arriba */
+    const twist = seg(-0.54, 0.72) * sg;
+    const spinePitch = (seg(0.28, -0.12) + downAmt * 0.28 - upAmt * 0.12) * wt;
+    const chestPitch = (seg(0.18, -0.10) + downAmt * 0.18 - upAmt * 0.12) * wt;
+    lerpR(b.hips, 0, -twist * 0.28, -sg * seg(0.08, -0.06) * wt, 0.88);
+    lerpR(b.spine, spinePitch, -twist * 0.46, -sg * seg(0.10, -0.08) * wt, 0.88);
+    lerpR(b.chest, chestPitch, -twist * 0.58, -sg * seg(0.12, -0.10) * wt, 0.88);
+    lerpR(b.neck, (-0.08 - pitch * 0.24) * wt, twist * 0.52, 0, 0.88);
+    lerpR(b.head, (-0.04 - pitch * 0.28) * wt, twist * 0.36, 0, 0.88);
+
+    /* Piernas: sentadilla explosiva en carga y extensión potente al subir el gancho */
+    const crouch = u < w ? es_(u / w) : (1 - es_(Math.min(1, (u - w) / (s - w))));
+    const thFront = side === 1 ? b.thighL : b.thighR;
+    const shFront = side === 1 ? b.shinL : b.shinR;
+    const ftFront = side === 1 ? b.footL : b.footR;
+    const thBack = side === 1 ? b.thighR : b.thighL;
+    const shBack = side === 1 ? b.shinR : b.shinL;
+    const ftBack = side === 1 ? b.footR : b.footL;
+
+    lerpR(thFront, (-0.42 - 0.52 * crouch) * legBlend, 0, -sg * 0.07 * legBlend, 0.88);
+    lerpR(shFront, (0.48 + 0.68 * crouch) * legBlend, 0, 0, 0.88);
+    lerpR(ftFront, (-0.08 - 0.18 * crouch) * legBlend, 0, 0, 0.88);
+    lerpR(thBack, (0.38 - 0.44 * crouch) * legBlend, 0, sg * 0.09 * legBlend, 0.88);
+    lerpR(shBack, (0.36 + 0.64 * crouch) * legBlend, 0, 0, 0.88);
+    lerpR(ftBack, (-0.28 + 0.10 * crouch) * legBlend, 0, 0, 0.88);
+
+    /* Brazo del uppercut: baja a la cintura y sube en arco vertical cerrado (J-arc) con puño supinado */
+    const uaAtk = side === 0 ? b.upperArmL : b.upperArmR;
+    const laAtk = side === 0 ? b.lowerArmL : b.lowerArmR;
+    const hdAtk = side === 0 ? b.handL : b.handR;
+    const uaGrd = side === 0 ? b.upperArmR : b.upperArmL;
+    const laGrd = side === 0 ? b.lowerArmR : b.lowerArmL;
+    const hdGrd = side === 0 ? b.handR : b.handL;
+
+    let uaX, elbowAtk;
+    const apexX = -1.92 - upAmt * 0.34 + downAmt * 0.36;
+    if (u < w) {
+      const k0 = es_(u / w);
+      uaX = 0.24 * k0;
+      elbowAtk = -0.35 - 1.28 * k0;
+    } else if (u < s) {
+      const t = (u - w) / (s - w);
+      const easeOut = 1 - Math.pow(1 - t, 2.7);
+      uaX = 0.24 + (apexX - 0.24) * easeOut;
+      /* Codo se mantiene armado (~70°-85°) para impulsar verticalmente como un pistón */
+      elbowAtk = -1.63 + 0.52 * Math.sin(t * Math.PI * 0.85);
+    } else {
+      const kRec = es_((u - s) / (1 - s));
+      uaX = apexX * (1 - kRec);
+      elbowAtk = -1.18 * (1 - kRec) - 0.24 * kRec;
+    }
+
+    lerpR(uaAtk, uaX, -sg * seg(-0.14, 0.28), -sg * 0.24 * wt, 0.92);
+    lerpR(laAtk, elbowAtk, 0, 0, 0.92);
+    lerpR(hdAtk, 0.16 * wt, -sg * 1.35 * wt, 0, 0.92);
+
+    /* Guardia cerrada protegiendo la sien opuesta */
+    lerpR(uaGrd, -1.05 * wt, sg * 0.38 * wt, -sg * 0.18 * wt, 0.88);
+    lerpR(laGrd, -1.95 * wt, 0, 0, 0.88);
+    lerpR(hdGrd, 0.22 * wt, 0, 0, 0.88);
   } else if (mode === 'bat') {
     const u = cl(p.u || 0, 0, 1);
+    const pitch = cl(p.pitch || 0, -0.65, 0.72);
+    const upAmt = Math.max(0, pitch);
+    const downAmt = Math.max(0, -pitch);
     const w = 0.30, s = 0.52, r = 0.92;
     const wt = es_(u / 0.10) * (u > r ? 1 - es_((u - r) / (1 - r)) : 1);
     const seg = (a0, a1) => {
@@ -1654,19 +1762,19 @@ export function animateHumanoid(g, mode, params, dt = 0.016) {
       return a1 * (1 - es_((u - s) / (1 - s)));
     };
 
-    hipY = 0.88 - 0.12 * wt;
+    hipY = 0.88 - (0.12 + downAmt * 0.20) * wt;
     const tw = seg(0.55, -0.78);
     lerpR(b.hips, 0, tw * 0.3, 0, 0.85);
-    lerpR(b.spine, seg(-0.10, 0.28) * wt, tw * 0.45, 0, 0.85);
-    lerpR(b.chest, seg(-0.05, 0.14) * wt, tw * 0.55, 0, 0.85);
-    lerpR(b.neck, -0.14 * wt, -tw * 0.65, 0, 0.85);
-    lerpR(b.head, 0, -tw * 0.25, 0, 0.85);
+    lerpR(b.spine, (seg(-0.10, 0.28) + downAmt * 0.32 - upAmt * 0.10) * wt, tw * 0.45, 0, 0.85);
+    lerpR(b.chest, (seg(-0.05, 0.14) + downAmt * 0.20 - upAmt * 0.12) * wt, tw * 0.55, 0, 0.85);
+    lerpR(b.neck, (-0.14 - pitch * 0.22) * wt, -tw * 0.65, 0, 0.85);
+    lerpR(b.head, -pitch * 0.24 * wt, -tw * 0.25, 0, 0.85);
 
-    lerpR(b.thighL, -0.62 * wt, 0, -0.08 * wt, 0.85);
-    lerpR(b.shinL, 0.76 * wt, 0, 0, 0.85);
+    lerpR(b.thighL, (-0.62 - downAmt * 0.32) * wt, 0, -0.08 * wt, 0.85);
+    lerpR(b.shinL, (0.76 + downAmt * 0.42) * wt, 0, 0, 0.85);
     lerpR(b.footL, -0.14 * wt, 0, 0, 0.85);
-    lerpR(b.thighR, 0.44 * wt, 0, 0.08 * wt, 0.85);
-    lerpR(b.shinR, 0.60 * wt, 0, 0, 0.85);
+    lerpR(b.thighR, (0.44 - downAmt * 0.20) * wt, 0, 0.08 * wt, 0.85);
+    lerpR(b.shinR, (0.60 + downAmt * 0.32) * wt, 0, 0, 0.85);
     lerpR(b.footR, -0.22 * wt, 0, 0, 0.85);
 
     const elbowR = u < w
@@ -1675,28 +1783,11 @@ export function animateHumanoid(g, mode, params, dt = 0.016) {
         ? -1.40 + 1.28 * (1 - Math.pow(1 - (u - w) / (s - w), 3))
         : -0.12 - 0.85 * es_((u - s) / (1 - s));
 
-    lerpR(b.upperArmR, seg(-2.35, -1.10), seg(0.35, -0.95), seg(0.55, -0.35), 0.9);
+    const batEndX = -1.10 - upAmt * 0.42 + downAmt * 0.36;
+    lerpR(b.upperArmR, seg(-2.35, batEndX), seg(0.35, -0.95), seg(0.55, -0.35), 0.9);
     lerpR(b.lowerArmR, elbowR, 0, 0, 0.9);
-    lerpR(b.upperArmL, seg(-1.15, -0.85), -0.35 * wt, -0.15 * wt, 0.85);
+    lerpR(b.upperArmL, seg(-1.15, -0.85 - upAmt * 0.25 + downAmt * 0.22), -0.35 * wt, -0.15 * wt, 0.85);
     lerpR(b.lowerArmL, -1.55 * wt, 0, 0, 0.85);
-  } else if (mode === 'brawl') {
-    const ph = p.ph || 0;
-    const s = Math.sin(ph);
-    const jabL = Math.max(0, s);
-    const jabR = Math.max(0, -s);
-    hipY = 0.80 + Math.abs(Math.cos(ph)) * 0.03;
-    lerpR(b.hips, 0, s * 0.24, 0);
-    lerpR(b.spine, 0.16, -s * 0.22, 0);
-    lerpR(b.chest, 0.08, -s * 0.20, 0);
-    lerpR(b.neck, -0.18, s * 0.28, 0);
-    lerpR(b.thighL, -0.45 + s * 0.12, 0, -0.08);
-    lerpR(b.shinL, 0.56 - s * 0.1, 0, 0);
-    lerpR(b.thighR, 0.28 - s * 0.12, 0, 0.08);
-    lerpR(b.shinR, 0.48 + s * 0.1, 0, 0);
-    lerpR(b.upperArmL, -0.85 - jabL * 0.72, jabL * 0.25, -0.15);
-    lerpR(b.lowerArmL, -1.85 + jabL * 1.65, 0, 0);
-    lerpR(b.upperArmR, -0.85 - jabR * 0.72, -jabR * 0.25, 0.15);
-    lerpR(b.lowerArmR, -1.85 + jabR * 1.65, 0, 0);
   } else if (mode === 'pivot') {
     if (g.ia) g.ia.comb = 0;
     const dir = (p.dir || 1) >= 0 ? 1 : -1;
@@ -1818,46 +1909,6 @@ export function animateHumanoid(g, mode, params, dt = 0.016) {
     lerpR(b.upperArmR, -2.55, 0, 0.22);
     lerpR(b.lowerArmL, -0.45, 0, 0);
     lerpR(b.lowerArmR, -0.45, 0, 0);
-  } else if (mode === 'cuffed') {
-    const isMoving = !!p.moving;
-    const ph = p.ph || 0;
-    const amp = cl(p.amp || 0.78, 0.55, 0.95);
-    const s = isMoving ? Math.sin(ph) : 0;
-    const c = isMoving ? Math.cos(ph) : 0;
-
-    hipY = isMoving ? (0.87 - Math.abs(s) * 0.03 * amp) : 0.875;
-    lerpR(b.hips, 0, s * 0.06 * amp, c * 0.03 * amp);
-    lerpR(b.spine, 0.09, -s * 0.04 * amp, 0);
-    lerpR(b.chest, 0.05, -s * 0.04 * amp, 0);
-    lerpR(b.neck, 0.14, 0, 0);
-    lerpR(b.head, 0.08, Math.sin((p.time || ph * 0.35)) * 0.14, 0);
-
-    if (isMoving) {
-      const legL = evalGaitLeg(ph, false, amp);
-      lerpR(b.thighL, legL.thigh, 0, -0.025);
-      lerpR(b.shinL, legL.shin, 0, 0);
-      lerpR(b.footL, legL.foot, 0, 0);
-
-      const legR = evalGaitLeg(ph + Math.PI, false, amp);
-      lerpR(b.thighR, legR.thigh, 0, 0.025);
-      lerpR(b.shinR, legR.shin, 0, 0);
-      lerpR(b.footR, legR.foot, 0, 0);
-    } else {
-      lerpR(b.thighL, -0.03, 0, -0.035);
-      lerpR(b.thighR, 0.02, 0, 0.035);
-      lerpR(b.shinL, 0.08, 0, 0);
-      lerpR(b.shinR, 0.06, 0, 0);
-      lerpR(b.footL, -0.04, 0, 0);
-      lerpR(b.footR, -0.06, 0, 0);
-    }
-
-    /* Ambos brazos esposados con las manos juntas detrás de la espalda */
-    lerpR(b.upperArmL, 0.75, 1.15, -0.28);
-    lerpR(b.lowerArmL, -0.90, 0, 0);
-    lerpR(b.handL, 0.12, 0, 0);
-    lerpR(b.upperArmR, 0.75, -1.15, 0.28);
-    lerpR(b.lowerArmR, -0.90, 0, 0);
-    lerpR(b.handR, 0.12, 0, 0);
   } else if (mode === 'wave') {
     const t = p.time || 0;
     lerpR(b.hips, 0, 0, 0);
@@ -1972,4 +2023,49 @@ export function animateHumanoid(g, mode, params, dt = 0.016) {
   b.hips.position.x += (0 - b.hips.position.x) * k;
   b.hips.position.y += (hipY - b.hips.position.y) * k;
   b.hips.position.z += (hipZ - b.hips.position.z) * k;
+}
+
+function slerpEulerBone(bone, rx, ry, rz, w) {
+  _eAdd.set(rx, ry, rz, 'YXZ');
+  _qAdd.setFromEuler(_eAdd);
+  bone.quaternion.slerp(_qAdd, w);
+}
+
+/* Superpone suavemente la guardia de boxeo (Click Derecho con puños) sobre idle o caminata */
+export function applyBoxingGuard(g, guardW, pitch = 0, timeSec = 0, isMoving = false) {
+  if (!g || !g.rig || g.rig.ragdoll || guardW <= 1e-4) return;
+  const w = cl(guardW, 0, 1);
+  const b = g.rig.bones;
+  const p = cl(pitch || 0, -0.55, 0.65);
+  const bob = Math.sin(timeSec * 5.4) * 0.024;
+  const sway = Math.cos(timeSec * 2.7) * 0.03;
+
+  /* Torso ligeramente perfilado (hombro izquierdo adelante, hombro derecho cargado atrás para el uppercut) */
+  slerpEulerBone(b.spine, 0.14 - p * 0.22 + bob * 0.4, -0.16 + sway, 0, w * 0.85);
+  slerpEulerBone(b.chest, 0.08 - p * 0.18 + bob * 0.3, -0.18 + sway, 0, w * 0.9);
+  slerpEulerBone(b.neck, -0.08 - p * 0.25, 0.18, 0, w * 0.85);
+  slerpEulerBone(b.head, -0.06 - p * 0.30, 0.16, 0, w * 0.85);
+
+  /* Mano adelantada izquierda (upperArmR, +X): guardia media-alta al frente */
+  slerpEulerBone(b.upperArmR, -1.08 - p * 0.48 + bob * 0.8, -0.30, 0.12, w);
+  slerpEulerBone(b.lowerArmR, -1.72 + bob * 0.5, 0, 0, w);
+  slerpEulerBone(b.handR, 0.24, 0, 0, w);
+
+  /* Mano atrasada derecha (upperArmL, -X): pegada al mentón lista para el uppercut */
+  slerpEulerBone(b.upperArmL, -0.92 - p * 0.45 - bob * 0.6, 0.38, -0.16, w);
+  slerpEulerBone(b.lowerArmL, -1.96 - bob * 0.4, 0, 0, w);
+  slerpEulerBone(b.handL, 0.26, 0, 0, w);
+
+  /* Si está quieto en guardia, flexionar rodillas en postura de combate */
+  if (!isMoving) {
+    const lw = w * 0.85;
+    slerpEulerBone(b.hips, 0, -0.18, 0, lw);
+    slerpEulerBone(b.thighR, -0.28, 0, 0.05, lw);
+    slerpEulerBone(b.shinR, 0.42, 0, 0, lw);
+    slerpEulerBone(b.footR, -0.14, 0, 0, lw);
+    slerpEulerBone(b.thighL, 0.20, 0, -0.06, lw);
+    slerpEulerBone(b.shinL, 0.34, 0, 0, lw);
+    slerpEulerBone(b.footL, -0.18, 0, 0, lw);
+    b.hips.position.y += ((0.835 + bob * 0.6) - b.hips.position.y) * lw;
+  }
 }

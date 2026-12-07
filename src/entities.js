@@ -1,7 +1,7 @@
 /* ===== src/entities.js — Entidades 3D, GLB selectivos, pools VFX, Wanted 1-3★, combate y AI ===== */
 import {
   GameState, SCRATCH, P_, O, DEALERSHIP_BI, DEALERSHIP_BJ, YKX, YKZ, YK_ANG, LAMBO_X, LAMBO_Z, LAMBO_ANG, MANSION_BI, MANSION_BJ, EVX, EVZ,
-  STATION_BI, STATION_BJ, STATION_X, STATION_Z, SX0, SZ0, GUN, PERSON_SCALE,
+  SX0, SZ0, GUN, PERSON_SCALE,
   rnd, pick, cl, es_, isMatchDay, getMatchScore, after, registerResetHandler
 } from './state.js';
 import {
@@ -13,9 +13,9 @@ import { onSlab, spot, label, out, worldRefs } from './world.js';
 import { hit, rayWall, updateVehicleWheels } from './physics.js';
 import {
   createHumanoid, setShirtColor, resetShirtColor, setHumanoidSkin, attachToBone, attachAuto,
-  resetHumanoidPose, animateHumanoid, applyWeaponRecoil, disposeHumanoid, setF, bubble
+  resetHumanoidPose, animateHumanoid, applyBoxingGuard, applyWeaponRecoil, disposeHumanoid, setF, bubble
 } from './humanoid.js';
-import { RagdollSystem } from './ragdoll.js';
+import { RagdollSystem, testCapsuleVsHumanoid } from './ragdoll.js';
 
 export { setF, bubble, attachAuto, animateHumanoid };
 
@@ -30,6 +30,8 @@ let _sms = () => {};
 let _onPlayerFaint = () => {};
 
 let _emptyGunCd = 0;
+let _aimPoseT = 0;
+let _guardPoseT = 0;
 let _crimeScore = 0;
 let _wasInStadium = false;
 let _whistleCd = 0;
@@ -45,9 +47,24 @@ const SIDEWALK_OFFS = [7.2, P_ - 7.2];
 const _policeCtrl = { steer: 0, throttle: 0, brake: 0 };
 const _walkParams = { ph: 0, speed: 0, lockArmR: false };
 const _runParams = { ph: 0, speed: 0, lockArmR: false };
-const _brawlParams = { ph: 0 };
 const _idleParams = { noArm: false, lockArmR: false, onPuff: null };
-const _punchParams = { u: 0, side: 1, isMoving: false };
+const _punchParams = { u: 0, side: 1, isMoving: false, pitch: 0 };
+
+/* Scratch reutilizable para colisiones físicas 3D de puños y bate (cero alocaciones por frame) */
+const _fistPrev = new THREE.Vector3();
+const _fistCur = new THREE.Vector3();
+const _batHandle = new THREE.Vector3();
+const _batTip = new THREE.Vector3();
+const _eFistPrev = new THREE.Vector3();
+const _eFistCur = new THREE.Vector3();
+const _cratePt = new THREE.Vector3();
+const _meleeCandHit = { hit: false, s: 0, zone: 'chest', nodeA: 3, nodeB: 3, segT: 0, pointX: 0, pointY: 0, pointZ: 0 };
+const _meleeBestHit = {
+  kind: '', ref: null, trRef: null,
+  s: 1e9, zone: 'chest', nodeA: 3, nodeB: 3, segT: 0,
+  pointX: 0, pointY: 0, pointZ: 0
+};
+const _enemyHitRes = { hit: false, s: 0, zone: 'chest', nodeA: 3, nodeB: 3, segT: 0, pointX: 0, pointY: 0, pointZ: 0 };
 
 function animStep(idx, distSq, perf) {
   const d1 = perf ? 484 : 1024;
@@ -711,6 +728,7 @@ export function applyLamboModel(url, targetLength = 4.80) {
       const isChrome = nm === 'Mat_Chrome' || nm === 'Mat_Mirror' || nm === 'w206_chrome' || nm === 'w206_metallic' || nm === 'mirror.001';
       const isDarkChrome = nm === 'Mat_DarkChrome';
       const isMattePaint = nm === 'Mat_AMG_MagnoBlack';
+      const isWidebodyKit = nm === 'Mat_AMG_WidebodyKit';
       const isGlossBlack = nm === 'Mat_AMG_GlossBlack';
       const isCaliper = nm === 'Mat_AMG_CaliperRed';
       const isPaint = nm === 'w206_paint';
@@ -759,7 +777,14 @@ export function applyLamboModel(url, targetLength = 4.80) {
       }
       if (isMattePaint) {
         const m = new THREE.MeshPhongMaterial({
-          color: 0x15181d, emissive: 0x050608, specular: 0x525a68, shininess: 32,
+          color: 0x242933, emissive: 0x06070a, specular: 0x626c7e, shininess: 36,
+          side: sm.side != null ? sm.side : THREE.DoubleSide
+        });
+        markShared(m); matMap.set(sm, m); return m;
+      }
+      if (isWidebodyKit) {
+        const m = new THREE.MeshPhongMaterial({
+          color: 0x15181e, emissive: 0x030406, specular: 0x4c5464, shininess: 40,
           side: sm.side != null ? sm.side : THREE.DoubleSide
         });
         markShared(m); matMap.set(sm, m); return m;
@@ -2129,12 +2154,16 @@ export function dmg(n) {
   GameState.hooks?.onDamage?.(net);
 }
 
-/* ---------- Ragdoll del Jugador (bidireccional: atropellos, golpes enemigos, desmayo) ---------- */
-export function ragdollPlayer(vx, vy, vz, hitZone = 'chest', duration = 1.4, stayDown = false) {
+/* ---------- Ragdoll del Jugador (bidireccional: atropellos, golpes enemigos localizados, desmayo) ---------- */
+export function ragdollPlayer(vx, vy, vz, hitZone = 'chest', duration = 1.4, stayDown = false, hitOpts = null) {
   const { G, P, SH, SEAT, runtime } = GameState;
   const pm = runtime.pm;
   if (!pm || P.veh || G.busy || SH.open || SEAT.on) return false;
-  if (!stayDown && hitZone !== 'pelvis' && P.ragdollImmunity > 0) return false;
+  if (!stayDown && hitZone !== 'pelvis' && P.ragdollImmunity > 0 && !RagdollSystem.isActive(pm)) return false;
+
+  const h = hitOpts || {};
+  const prevVx = P.vx || 0;
+  const prevVz = P.vz || 0;
 
   P._meleePending = false;
   P.pc = 0;
@@ -2144,7 +2173,7 @@ export function ragdollPlayer(vx, vy, vz, hitZone = 'chest', duration = 1.4, sta
 
   const isAlready = RagdollSystem.isActive(pm);
   if (isAlready) {
-    RagdollSystem.impulse(pm, vx, vy, vz, hitZone);
+    RagdollSystem.impulse(pm, vx, vy, vz, hitZone, h);
     P.ragdollT = Math.max(P.ragdollT || 0, duration);
     if (pm.rig?.ragdoll) {
       pm.rig.ragdoll.stayDown = pm.rig.ragdoll.stayDown || stayDown;
@@ -2160,6 +2189,13 @@ export function ragdollPlayer(vx, vy, vz, hitZone = 'chest', duration = 1.4, sta
     vy,
     vz,
     hitZone,
+    nodeA: h.nodeA,
+    nodeB: h.nodeB,
+    segT: h.segT,
+    isUppercut: !!h.isUppercut,
+    fromCar: !!h.fromCar,
+    baseVx: prevVx,
+    baseVz: prevVz,
     duration: stayDown ? 99 : duration,
     stayDown,
     onRecover: (_g, ex, ez, yaw) => {
@@ -2191,40 +2227,77 @@ export function stopPlayerRagdoll() {
 export function hurt(n, vx, vz, fromPlayer = true, dmgAmt = 100, hitOpts = null) {
   const o = hitOpts || {};
   const fromCar = !!o.fromCar;
+  const isUppercut = !!o.isUppercut;
   const spd = Math.hypot(vx, vz);
   const hitZone = o.hitZone || (fromCar ? 'pelvis' : 'chest');
-  const vy = o.vy != null ? o.vy : (fromCar ? cl(spd * 0.34, 2.8, 9.5) : o.isBat ? 4.6 : o.isShotgun ? 4.2 : 2.1);
+  const vy = o.vy != null ? o.vy : (fromCar ? cl(spd * 0.34, 2.8, 9.5) : o.isBat ? 4.2 : o.isShotgun ? 4.2 : 2.1);
 
   if (n._mansionBoss) {
-    if (n.dead) return;
+    if (n.dead) {
+      if (RagdollSystem.isActive(n.m)) {
+        RagdollSystem.impulse(n.m, vx, vy, vz, hitZone, o);
+      }
+      return;
+    }
     n.hp = (n.hp == null ? 100 : n.hp) - dmgAmt;
     n.aggro = 1;
     if (n.hp > 0) {
-      if (fromCar && spd > 6) {
-        n.dn = Math.max(n.dn || 0, 1.5);
+      /* El Reja aguanta golpes normales de pie, pero un Uppercut (o atropello rápido / combo en el aire) lo derriba en ragdoll localizado */
+      if ((fromCar && spd > 6) || isUppercut || RagdollSystem.isActive(n.m)) {
+        const dur = isUppercut ? 1.85 : 1.5;
+        n.dn = Math.max(n.dn || 0, dur);
+        n.punchT = 0;
+        n._punchPending = false;
         setF(n.m, 4);
         RagdollSystem.trigger(n.m, {
-          vx, vy, vz, hitZone: 'pelvis', duration: 1.5, stayDown: false,
+          vx,
+          vy,
+          vz,
+          hitZone,
+          nodeA: o.nodeA,
+          nodeB: o.nodeB,
+          segT: o.segT,
+          isUppercut,
+          fromCar,
+          duration: dur,
+          stayDown: false,
           onRecover: (_g, ex, ez) => { n.x = cl(ex, -135, -104); n.z = cl(ez, 56, 87); n.dn = 0; setF(n.m, 3); }
         });
       } else {
-        n.x = cl(n.x + vx * 0.045, -135, -104);
-        n.z = cl(n.z + vz * 0.045, 56, 87);
+        n.x = cl(n.x + vx * 0.055, -135, -104);
+        n.z = cl(n.z + vz * 0.055, 56, 87);
         hit(n, 0.5);
+        setF(n.m, 3);
       }
-      setF(n.m, 3);
       bubble(n.m, 3);
-      spawnSparks(n.x, onSlab(n.x, n.z) + 1.2 * PERSON_SCALE, n.z, 14, fromCar ? NPC_CRASH_SPARK_COL : 0xffd54a);
+      const spX = o.pointX != null ? o.pointX : n.x;
+      const spY = o.pointY != null ? o.pointY : (onSlab(n.x, n.z) + 1.2 * PERSON_SCALE);
+      const spZ = o.pointZ != null ? o.pointZ : n.z;
+      spawnSparks(spX, spY, spZ, 14, fromCar ? NPC_CRASH_SPARK_COL : 0xffd54a);
       _say('👔 El Reja: ¡Largate! (' + Math.max(1, Math.ceil(n.hp)) + ' HP)');
       return;
     }
     n.dead = 1;
     n.dn = 99;
+    n.punchT = 0;
+    n._punchPending = false;
     n.vx = vx;
     n.vz = vz;
     if (n.lb) n.lb.visible = false;
     setF(n.m, 4);
-    RagdollSystem.trigger(n.m, { vx, vy: Math.max(vy, 3.0), vz, hitZone, duration: 99, stayDown: true });
+    RagdollSystem.trigger(n.m, {
+      vx,
+      vy: Math.max(vy, 2.8),
+      vz,
+      hitZone,
+      nodeA: o.nodeA,
+      nodeB: o.nodeB,
+      segT: o.segT,
+      isUppercut,
+      fromCar,
+      duration: 99,
+      stayDown: true
+    });
     dropMansionDoorKey(n.x, n.z);
     if (fromPlayer) reportCrime(2, 2, 'Asalto en la plaza');
     _say('💀 ¡Mataste a El Reja! Agarrá la llave de la Mansión que soltó.');
@@ -2232,14 +2305,30 @@ export function hurt(n, vx, vz, fromPlayer = true, dmgAmt = 100, hitOpts = null)
   }
 
   if (n.arr > 0 || n.dead) return;
-  if (n.dn > 0) {
-    if (fromCar && RagdollSystem.isActive(n.m)) {
-      RagdollSystem.impulse(n.m, vx, vy, vz, hitZone);
+  /* Re-impacto / combo aéreo o en caída sobre cuerpos ya en ragdoll */
+  if (n.dn > 0 || RagdollSystem.isActive(n.m)) {
+    if (RagdollSystem.isActive(n.m)) {
+      const extDur = isUppercut ? 2.8 : (fromCar ? 3.0 : 2.1);
+      n.dn = Math.max(n.dn || 0, extDur);
+      RagdollSystem.trigger(n.m, {
+        vx,
+        vy,
+        vz,
+        hitZone,
+        nodeA: o.nodeA,
+        nodeB: o.nodeB,
+        segT: o.segT,
+        isUppercut,
+        fromCar,
+        duration: n.dn
+      });
     }
     return;
   }
   if (n.th && n.loot) { cash(n.x, n.z, n.loot); n.loot = 0; }
-  const dur = o.duration || 3.2;
+  const dur = o.duration || (isUppercut ? 3.6 : 3.2);
+  const walkVx = n.th ? 0 : (n.ax ? 0 : (n.dir || 0) * 1.5);
+  const walkVz = n.th ? 0 : (n.ax ? (n.dir || 0) * 1.5 : 0);
   n.dn = dur;
   n.vx = vx;
   n.vz = vz;
@@ -2249,6 +2338,13 @@ export function hurt(n, vx, vz, fromPlayer = true, dmgAmt = 100, hitOpts = null)
     vy,
     vz,
     hitZone,
+    nodeA: o.nodeA,
+    nodeB: o.nodeB,
+    segT: o.segT,
+    isUppercut,
+    fromCar,
+    baseVx: walkVx,
+    baseVz: walkVz,
     duration: dur,
     onRecover: (_g, ex, ez) => {
       n.x = ex;
@@ -2325,19 +2421,54 @@ function syncMansionBossState() {
 }
 
 function hitOfficer(o, fx, fz, force = 12, hitOpts = null) {
-  if (!o || o.dn > 0) return false;
+  if (!o) return false;
   const h = hitOpts || {};
-  const dur = h.duration || 3.6;
-  const vy = h.vy != null ? h.vy : (h.fromCar ? cl(force * 0.34, 2.8, 9.0) : 2.5);
+  const fromCar = !!h.fromCar;
+  const isUppercut = !!h.isUppercut;
+  const hitZone = h.hitZone || (fromCar ? 'pelvis' : 'chest');
+  const vx = h.vx != null ? h.vx : fx * force;
+  const vz = h.vz != null ? h.vz : fz * force;
+  const vy = h.vy != null ? h.vy : (fromCar ? cl(force * 0.34, 2.8, 9.0) : 2.3);
+
+  o.punchT = 0;
+  o._punchPending = false;
+
+  if (o.dn > 0 || RagdollSystem.isActive(o.m)) {
+    if (RagdollSystem.isActive(o.m)) {
+      const extDur = isUppercut ? 2.8 : 2.2;
+      o.dn = Math.max(o.dn || 0, extDur);
+      RagdollSystem.trigger(o.m, {
+        vx,
+        vy,
+        vz,
+        hitZone,
+        nodeA: h.nodeA,
+        nodeB: h.nodeB,
+        segT: h.segT,
+        isUppercut,
+        fromCar,
+        duration: o.dn
+      });
+      return true;
+    }
+    return false;
+  }
+
+  const dur = h.duration || (isUppercut ? 4.0 : 3.6);
   o.dn = dur;
-  o.vx = fx * force;
-  o.vz = fz * force;
+  o.vx = vx;
+  o.vz = vz;
   setF(o.m, 4);
   RagdollSystem.trigger(o.m, {
-    vx: o.vx,
+    vx,
     vy,
-    vz: o.vz,
-    hitZone: h.fromCar ? 'pelvis' : 'chest',
+    vz,
+    hitZone,
+    nodeA: h.nodeA,
+    nodeB: h.nodeB,
+    segT: h.segT,
+    isUppercut,
+    fromCar,
     duration: dur,
     onRecover: (_g, ex, ez) => {
       o.x = ex;
@@ -2348,17 +2479,46 @@ function hitOfficer(o, fx, fz, force = 12, hitOpts = null) {
       setF(o.m, 0);
     }
   });
-  spawnSparks(o.x, onSlab(o.x, o.z) + 1.1 * PERSON_SCALE, o.z, h.fromCar ? 16 : 8, h.fromCar ? NPC_CRASH_SPARK_COL : 0x4fc3f7);
+  const spX = h.pointX != null ? h.pointX : o.x;
+  const spY = h.pointY != null ? h.pointY : (onSlab(o.x, o.z) + 1.1 * PERSON_SCALE);
+  const spZ = h.pointZ != null ? h.pointZ : o.z;
+  spawnSparks(spX, spY, spZ, fromCar ? 16 : 8, fromCar ? NPC_CRASH_SPARK_COL : 0x4fc3f7);
   reportCrime(3, 3, 'Ataque a policía');
   return true;
 }
 
 function turHit(tr, g, vx, vz, hitOpts = null) {
-  if (g.dn > 0) return;
   const h = hitOpts || {};
-  const dur = h.duration || 2.6;
+  const fromCar = !!h.fromCar;
+  const isUppercut = !!h.isUppercut;
+  const hitZone = h.hitZone || (fromCar ? 'pelvis' : 'chest');
   const spd = Math.hypot(vx, vz);
-  const vy = h.vy != null ? h.vy : (h.fromCar ? cl(spd * 0.34, 2.8, 9.0) : 2.3);
+  const vy = h.vy != null ? h.vy : (fromCar ? cl(spd * 0.34, 2.8, 9.0) : 2.3);
+
+  g.punchT = 0;
+  g._punchPending = false;
+
+  if (g.dn > 0 || RagdollSystem.isActive(g)) {
+    if (RagdollSystem.isActive(g)) {
+      const extDur = isUppercut ? 2.8 : 2.1;
+      g.dn = Math.max(g.dn || 0, extDur);
+      RagdollSystem.trigger(g, {
+        vx,
+        vy,
+        vz,
+        hitZone,
+        nodeA: h.nodeA,
+        nodeB: h.nodeB,
+        segT: h.segT,
+        isUppercut,
+        fromCar,
+        duration: g.dn
+      });
+    }
+    return;
+  }
+
+  const dur = h.duration || (isUppercut ? 3.2 : 2.6);
   g.dn = dur;
   g.vx = vx;
   g.vz = vz;
@@ -2367,7 +2527,12 @@ function turHit(tr, g, vx, vz, hitOpts = null) {
     vx,
     vy,
     vz,
-    hitZone: h.fromCar ? 'pelvis' : 'chest',
+    hitZone,
+    nodeA: h.nodeA,
+    nodeB: h.nodeB,
+    segT: h.segT,
+    isUppercut,
+    fromCar,
     duration: dur,
     onRecover: () => {
       g.vx = 0;
@@ -2379,51 +2544,20 @@ function turHit(tr, g, vx, vz, hitOpts = null) {
   if (Math.random() < 0.65) cash(g.position.x, g.position.z, Math.ceil(rnd(15, 60)));
   if (!(tr.ang > 0)) _say('🛵 Turros: ¡Ahora vas a ver, gil!');
   tr.ang = 14;
-  _snd('punch');
+  if (!h.silentPunchSnd) _snd('punch');
 }
 
-function hitFan(f, vx, vz, vy = 2.4, duration = 2.4, hitZone = 'chest') {
-  if (!f || f.dn > 0) return;
-  f.dn = duration;
-  setF(f.m, 4);
-  RagdollSystem.trigger(f.m, {
-    vx,
-    vy,
-    vz,
-    hitZone,
-    duration,
-    onRecover: (_g, ex, ez) => {
-      f.x = ex;
-      f.z = ez;
-      f.dn = 0;
-      setF(f.m, 0);
-    }
-  });
+function estimateBulletZone(tx, tz, d, aimPitch) {
+  const { P } = GameState;
+  const hitY = (P.y + 1.38 * PERSON_SCALE + Math.tan(cl(aimPitch || 0, -0.55, 0.72)) * d) - onSlab(tx, tz);
+  const hNorm = hitY / PERSON_SCALE;
+  if (hNorm >= 1.50) return 'head';
+  if (hNorm >= 1.16) return 'chest';
+  if (hNorm >= 0.86) return 'abdomen';
+  return Math.random() < 0.5 ? 'legL' : 'legR';
 }
 
-function turPunch(fx, fz) {
-  const P = GameState.P;
-  const hb_ = P.hold === 'bate';
-  const rc = hb_ ? 3.4 : 2.5, k = hb_ ? 18 : 9;
-  const TUR = GameState.world.TUR;
-  let any = false;
-  for (let i = 0; i < TUR.length; i++) {
-    const tr = TUR[i];
-    for (let j = 0; j < tr.ps.length; j++) {
-      const g = tr.ps[j];
-      if (g.dn > 0) continue;
-      const dx = g.position.x - P.x, dz = g.position.z - P.z;
-      if (Math.hypot(dx, dz) < rc && dx * fx + dz * fz > 0) {
-        turHit(tr, g, fx * k, fz * k, { vy: hb_ ? 4.4 : 2.3 });
-        spawnSparks(g.position.x, onSlab(g.position.x, g.position.z) + 1.1 * PERSON_SCALE, g.position.z, 7, 0xffd54a);
-        any = true;
-      }
-    }
-  }
-  return any;
-}
-
-function turShot(fx, fz, maxR, sp) {
+function turShot(fx, fz, maxR, sp, aimPitch = 0) {
   const P = GameState.P;
   const TUR = GameState.world.TUR;
   let any = false;
@@ -2436,7 +2570,8 @@ function turShot(fx, fz, maxR, sp) {
       const d = Math.hypot(dx, dz) || 1;
       const u = (dx * fx + dz * fz) / d;
       if (d < maxR && u > 0 && Math.sqrt(Math.max(0, 1 - u * u)) < Math.max(sp, 0.9 / d)) {
-        turHit(tr, g, fx * 14, fz * 14, { vy: 2.8 });
+        const hitZone = estimateBulletZone(g.position.x, g.position.z, d, aimPitch);
+        turHit(tr, g, fx * 14, fz * 14, { vy: 2.8, hitZone });
         spawnSparks(g.position.x, onSlab(g.position.x, g.position.z) + 1.1 * PERSON_SCALE, g.position.z, 7, 0xffcc44);
         any = true;
       }
@@ -2491,14 +2626,6 @@ function findAimTarget(range, coneCos = 0.95) {
     if (n.dn > 0 || n.arr > 0 || n.dead) continue;
     evalTarget(n.x, n.z, (n.th || n._mansionBoss) ? 14 : 0);
   }
-  /* Hinchas */
-  for (let i = 0; i < world.GS.length; i++) {
-    const grp = world.GS[i];
-    for (let j = 0; j < grp.f.length; j++) {
-      const f = grp.f[j];
-      if (!(f.dn > 0)) evalTarget(f.x, f.z, 2);
-    }
-  }
   /* Recepcionista de la Concesionaria (permitir apuntar por encima del mostrador bajo) */
   const rec = worldRefs.dealership && worldRefs.dealership.receptionist;
   if (rec && !rec.shot && GameState.G.inside < 0) {
@@ -2549,6 +2676,7 @@ export function shoot() {
   let hitAny = false;
   let hitCop = false;
 
+  const shotPitch = input.camPitch || 0;
   const npcs = world.npcs;
   for (let i = 0; i < npcs.length; i++) {
     const n = npcs[i];
@@ -2557,7 +2685,8 @@ export function shoot() {
     const d = Math.hypot(dx, dz) || 1;
     const dt_ = (dx * fx + dz * fz) / d;
     if (d < maxR && dt_ > 0 && Math.sqrt(Math.max(0, 1 - dt_ * dt_)) < Math.max(g.sp, 0.9 / d)) {
-      hurt(n, fx * 14, fz * 14, true, P.cur === 'esc' ? 100 : 50, { isShotgun: P.cur === 'esc' });
+      const hitZone = estimateBulletZone(n.x, n.z, d, shotPitch);
+      hurt(n, fx * 14, fz * 14, true, P.cur === 'esc' ? 100 : P.cur === 'ak' ? (hitZone === 'head' ? 100 : 72) : (hitZone === 'head' ? 85 : 50), { isShotgun: P.cur === 'esc', hitZone });
       spawnSparks(n.x, onSlab(n.x, n.z) + 1.15 * PERSON_SCALE, n.z, 7, 0xffaa44);
       hitAny = true;
       if (P.cur !== 'esc') b = Math.min(b, d);
@@ -2572,7 +2701,8 @@ export function shoot() {
     const d = Math.hypot(dx, dz) || 1;
     const u = (dx * fx + dz * fz) / d;
     if (d < maxR && u > 0 && Math.sqrt(Math.max(0, 1 - u * u)) < Math.max(g.sp, 0.95 / d)) {
-      hitOfficer(o, fx, fz, 14);
+      const hitZone = estimateBulletZone(o.x, o.z, d, shotPitch);
+      hitOfficer(o, fx, fz, 14, { hitZone });
       hitAny = true;
       hitCop = true;
       if (P.cur !== 'esc') b = Math.min(b, d);
@@ -2585,7 +2715,8 @@ export function shoot() {
     const d = Math.hypot(dx, dz) || 1;
     const u = (dx * fx + dz * fz) / d;
     if (d < maxR && u > 0 && Math.sqrt(Math.max(0, 1 - u * u)) < Math.max(g.sp, 0.95 / d)) {
-      hitOfficer(o, fx, fz, 14);
+      const hitZone = estimateBulletZone(o.x, o.z, d, shotPitch);
+      hitOfficer(o, fx, fz, 14, { hitZone });
       hitAny = true;
       hitCop = true;
       if (P.cur !== 'esc') b = Math.min(b, d);
@@ -2616,21 +2747,7 @@ export function shoot() {
     }
   }
 
-  /* Hinchas GS */
-  for (const grp of world.GS) {
-    for (const f of grp.f) {
-      if (f.dn > 0) continue;
-      const dx = f.x - P.x, dz = f.z - P.z;
-      const d = Math.hypot(dx, dz) || 1;
-      const u = (dx * fx + dz * fz) / d;
-      if (d < maxR && u > 0 && Math.sqrt(Math.max(0, 1 - u * u)) < Math.max(g.sp, 0.9 / d)) {
-        hitFan(f, fx * 13, fz * 13, P.cur === 'esc' ? 4.0 : 2.3, 2.5);
-        spawnSparks(f.x, onSlab(f.x, f.z) + 1.1 * PERSON_SCALE, f.z, 6, 0xffcc44);
-        hitAny = true;
-      }
-    }
-  }
-  if (turShot(fx, fz, maxR, g.sp)) hitAny = true;
+  if (turShot(fx, fz, maxR, g.sp, shotPitch)) hitAny = true;
 
   /* Chispas de impacto en muro */
   if (maxR < g.r && !hitAny) {
@@ -2648,9 +2765,9 @@ export function shoot() {
   const muzzleY = _muzzlePos.y;
   const muzzleZ = _muzzlePos.z;
   muzzleSprite.position.set(muzzleX, muzzleY, muzzleZ);
-  const flashScale = P.cur === 'esc' ? 1.55 : P.cur === 'smg' ? 0.34 : 0.92;
+  const flashScale = P.cur === 'esc' ? 1.55 : P.cur === 'smg' ? 0.34 : P.cur === 'ak' ? 0.42 : 0.92;
   muzzleSprite.scale.set(flashScale, flashScale, 1);
-  if (muzzleSprite.material) muzzleSprite.material.opacity = P.cur === 'smg' ? 0.45 : 1.0;
+  if (muzzleSprite.material) muzzleSprite.material.opacity = (P.cur === 'smg' || P.cur === 'ak') ? 0.45 : 1.0;
   muzzleSprite.visible = true;
   muzzleT = P.cur === 'esc' ? 0.065 : 0.04;
 
@@ -2667,7 +2784,7 @@ export function shoot() {
   } else {
     const tLen = Math.max(1.0, b - 0.35);
     spawnTracer(muzzleX + fx * (tLen * 0.5), muzzleY, muzzleZ + fz * (tLen * 0.5), aimYaw, tLen, 0.07);
-    GameState.fx.shake = Math.min(1, (GameState.fx.shake || 0) + (P.cur === 'smg' ? 0.08 : 0.13));
+    GameState.fx.shake = Math.min(1, (GameState.fx.shake || 0) + (P.cur === 'smg' ? 0.08 : P.cur === 'ak' ? 0.11 : 0.13));
   }
 
   /* Audio diferenciado por arma */
@@ -2684,95 +2801,317 @@ export function shoot() {
   return true;
 }
 
-/* Chequeo de impacto melee desacoplado: disparado desde punchAnim() al cruzar u >= k.s (ítem 3.2) */
-function applyMeleeHit(isBat) {
-  const { P, world } = GameState;
-  const fx = Math.sin(P.a), fz = Math.cos(P.a);
-  const rc = isBat ? 3.4 : 2.5;
-  const force = isBat ? 18 : 9;
-  let connected = false;
-  let hitX = P.x + fx * 1.4, hitZ = P.z + fz * 1.4;
+/* Evalúa intersección segmento->esfera para cajas empujables (devuelve s en [0,1] o -1) */
+function segmentSphereHitS(p0, p1, cx, cy, cz, radSum) {
+  const ux = p1.x - p0.x, uy = p1.y - p0.y, uz = p1.z - p0.z;
+  const wx = cx - p0.x, wy = cy - p0.y, wz = cz - p0.z;
+  const uLenSq = ux * ux + uy * uy + uz * uz;
+  const s = uLenSq > 1e-8 ? cl((wx * ux + wy * uy + wz * uz) / uLenSq, 0, 1) : 0;
+  const dx = cx - (p0.x + ux * s);
+  const dy = cy - (p0.y + uy * s);
+  const dz = cz - (p0.z + uz * s);
+  return (dx * dx + dy * dy + dz * dz <= radSum * radSum) ? s : -1;
+}
 
+/* Barrido físico continuo 3D de la cápsula del puño (o del bate) contra todas las entidades cercanas.
+   1 golpe = 1 impacto estricto en el primer hueso tocado a lo largo del recorrido del swing. */
+function testMeleeSegmentAllTargets(p0, p1, strikeRad) {
+  const { P, world, mansion } = GameState;
+  const maxD2 = 15.5; // ~3.9m radio de descarte grueso
+
+  const tryHumanoid = (kind, ref, trRef, mesh, tx, tz) => {
+    if (!mesh || !mesh.rig) return;
+    const dx = tx - P.x, dz = tz - P.z;
+    if (dx * dx + dz * dz > maxD2) return;
+    _meleeCandHit.hit = false;
+    if (testCapsuleVsHumanoid(p0, p1, strikeRad, mesh, _meleeCandHit)) {
+      if (_meleeCandHit.s < _meleeBestHit.s) {
+        _meleeBestHit.kind = kind;
+        _meleeBestHit.ref = ref;
+        _meleeBestHit.trRef = trRef;
+        _meleeBestHit.s = _meleeCandHit.s;
+        _meleeBestHit.zone = _meleeCandHit.zone;
+        _meleeBestHit.nodeA = _meleeCandHit.nodeA;
+        _meleeBestHit.nodeB = _meleeCandHit.nodeB;
+        _meleeBestHit.segT = _meleeCandHit.segT;
+        _meleeBestHit.pointX = _meleeCandHit.pointX;
+        _meleeBestHit.pointY = _meleeCandHit.pointY;
+        _meleeBestHit.pointZ = _meleeCandHit.pointZ;
+      }
+    }
+  };
+
+  /* 1. Peatones, ladrones y El Reja (incluyendo cuerpos ya en ragdoll/en el aire) */
   const npcs = world.npcs;
   for (let i = 0; i < npcs.length; i++) {
     const n = npcs[i];
-    if (n.dn > 0 || n.arr > 0) continue;
-    const dx = n.x - P.x, dz = n.z - P.z;
-    if (Math.hypot(dx, dz) < rc && dx * fx + dz * fz > 0) {
-      hurt(n, fx * force, fz * force, true, isBat ? 55 : 35, { isBat });
-      connected = true;
-      hitX = n.x; hitZ = n.z;
-    }
+    if (n.arr > 0 || (n._mansionBoss && n.dead && mansion.hasDoorKey)) continue;
+    tryHumanoid('npc', n, null, n.m, n.x, n.z);
   }
+
+  /* 2. Policías a pie (de patrulleros y sueltos) */
   for (let i = 0; i < world.cops.length; i++) {
     const o = world.cops[i].of;
-    if (!o || o.dn > 0) continue;
-    const dx = o.x - P.x, dz = o.z - P.z;
-    if (Math.hypot(dx, dz) < rc && dx * fx + dz * fz > 0) {
-      hitOfficer(o, fx, fz, force);
-      connected = true;
-      hitX = o.x; hitZ = o.z;
-    }
+    if (o) tryHumanoid('officer', o, null, o.m, o.x, o.z);
   }
   for (let i = 0; i < looseOfficers.length; i++) {
     const o = looseOfficers[i];
-    if (!o || o.dn > 0) continue;
-    const dx = o.x - P.x, dz = o.z - P.z;
-    if (Math.hypot(dx, dz) < rc && dx * fx + dz * fz > 0) {
-      hitOfficer(o, fx, fz, force);
-      connected = true;
-      hitX = o.x; hitZ = o.z;
-    }
+    if (o) tryHumanoid('officer', o, null, o.m, o.x, o.z);
   }
-  for (const c of world.crates) {
-    const dx = c.x - P.x, dz = c.z - P.z;
-    if (Math.hypot(dx, dz) < rc) {
-      c.vx = fx * (isBat ? 14 : 10);
-      c.vz = fz * (isBat ? 14 : 10);
-      connected = true;
-      hitX = c.x; hitZ = c.z;
-    }
-  }
-  for (const g of world.GS) {
-    for (const f of g.f) {
-      if (f.dn > 0) continue;
-      const dx = f.x - P.x, dz = f.z - P.z;
-      if (Math.hypot(dx, dz) < rc + 0.2 && dx * fx + dz * fz > 0) {
-        hitFan(f, fx * force, fz * force, isBat ? 4.4 : 2.3, 2.5);
-        connected = true;
-        hitX = f.x; hitZ = f.z;
-      }
-    }
-  }
-  if (turPunch(fx, fz)) connected = true;
 
-  if (connected) {
-    if (isBat) {
-      if (GameState.hooks?.onBatHit) GameState.hooks.onBatHit();
-      else _snd('punch');
-      GameState.fx.hitstop = Math.max(GameState.fx.hitstop || 0, 0.058);
-      GameState.fx.shake = Math.min(1, (GameState.fx.shake || 0) + 0.26);
-    } else {
-      _snd('punch');
-      GameState.fx.hitstop = Math.max(GameState.fx.hitstop || 0, 0.045);
-      GameState.fx.shake = Math.min(1, (GameState.fx.shake || 0) + 0.14);
+  /* 3. Turros */
+  const TUR = world.TUR;
+  for (let i = 0; i < TUR.length; i++) {
+    const tr = TUR[i];
+    for (let j = 0; j < tr.ps.length; j++) {
+      const g = tr.ps[j];
+      tryHumanoid('turro', g, tr, g, g.position.x, g.position.z);
     }
-    spawnSparks(hitX, onSlab(hitX, hitZ) + 1.15 * PERSON_SCALE, hitZ, isBat ? 10 : 6, isBat ? 0xffe066 : 0xffffff);
+  }
+
+  /* 4. Cajas empujables 3D */
+  const crates = world.crates;
+  for (let i = 0; i < crates.length; i++) {
+    const c = crates[i];
+    const dx = c.x - P.x, dz = c.z - P.z;
+    if (dx * dx + dz * dz > maxD2) continue;
+    const cy = onSlab(c.x, c.z) + 0.42;
+    const s = segmentSphereHitS(p0, p1, c.x, cy, c.z, strikeRad + 0.45);
+    if (s >= 0 && s < _meleeBestHit.s) {
+      _meleeBestHit.kind = 'crate';
+      _meleeBestHit.ref = c;
+      _meleeBestHit.trRef = null;
+      _meleeBestHit.s = s;
+      _meleeBestHit.pointX = p0.x + (p1.x - p0.x) * s;
+      _meleeBestHit.pointY = p0.y + (p1.y - p0.y) * s;
+      _meleeBestHit.pointZ = p0.z + (p1.z - p0.z) * s;
+    }
   }
 }
 
+function stepPlayerMeleeHitbox(pm, mode, side, u) {
+  const { P, runtime } = GameState;
+  if (!P._meleePending) return;
+
+  const isBat = mode === 'bat';
+  const isUppercut = mode === 'uppercut';
+  const winStart = isBat ? 0.26 : isUppercut ? 0.22 : 0.18;
+  const winEnd   = isBat ? 0.60 : isUppercut ? 0.60 : 0.50;
+  if (u < winStart || u > winEnd) return;
+
+  pm.updateMatrixWorld(true);
+  const scale = pm.rig.baseScale || PERSON_SCALE;
+  _meleeBestHit.kind = '';
+  _meleeBestHit.ref = null;
+  _meleeBestHit.trRef = null;
+  _meleeBestHit.s = 1e9;
+
+  let swX = 0, swY = 0, swZ = 0;
+
+  if (isBat && runtime.batM) {
+    /* Hitbox física a lo largo de la cápsula 3D del bate + barrido de la punta entre frames */
+    _batHandle.set(0, 0.36, 0).applyMatrix4(runtime.batM.matrixWorld);
+    _batTip.set(0, -0.50, 0).applyMatrix4(runtime.batM.matrixWorld);
+    const rBat = 0.068;
+    testMeleeSegmentAllTargets(_batHandle, _batTip, rBat);
+    if (P._meleePrevValid) {
+      swX = _batTip.x - _fistPrev.x;
+      swY = _batTip.y - _fistPrev.y;
+      swZ = _batTip.z - _fistPrev.z;
+      testMeleeSegmentAllTargets(_fistPrev, _batTip, rBat);
+    }
+    _fistPrev.copy(_batTip);
+    P._meleePrevValid = true;
+  } else {
+    /* Hitbox física estrictamente en el puño activo (nudillos de handL o handR) */
+    const handBone = side === 0 ? pm.rig.bones.handL : pm.rig.bones.handR;
+    _fistCur.set(0, -0.09, 0.015).applyMatrix4(handBone.matrixWorld);
+    if (!P._meleePrevValid) {
+      _fistPrev.set(0, 0.015, 0).applyMatrix4(handBone.matrixWorld);
+      P._meleePrevValid = true;
+    }
+    swX = _fistCur.x - _fistPrev.x;
+    swY = _fistCur.y - _fistPrev.y;
+    swZ = _fistCur.z - _fistPrev.z;
+    const rFist = 0.088 * scale;
+    testMeleeSegmentAllTargets(_fistPrev, _fistCur, rFist);
+    _fistPrev.copy(_fistCur);
+  }
+
+  if (!_meleeBestHit.kind) return;
+
+  /* Impacto confirmado -> consumir este swing (1 golpe = 1 impacto) */
+  P._meleePending = false;
+
+  const fx = Math.sin(P.a), fz = Math.cos(P.a);
+  const pitch = P._meleePitch || 0;
+
+  if (_meleeBestHit.kind === 'crate') {
+    const c = _meleeBestHit.ref;
+    const cForce = isBat ? 14 : isUppercut ? 12 : 10;
+    c.vx = fx * cForce;
+    c.vz = fz * cForce;
+    _snd('punch');
+    GameState.fx.hitstop = Math.max(GameState.fx.hitstop || 0, 0.04);
+    GameState.fx.shake = Math.min(1, (GameState.fx.shake || 0) + 0.12);
+    spawnSparks(_meleeBestHit.pointX, _meleeBestHit.pointY, _meleeBestHit.pointZ, 6, 0xffe082);
+    return;
+  }
+
+  /* Calcular vector de impulso 3D combinando dirección de ataque y trayectoria real del puño/bate */
+  const swHoriz = Math.hypot(swX, swZ);
+  const sdx = swHoriz > 1e-4 ? swX / swHoriz : fx;
+  const sdz = swHoriz > 1e-4 ? swZ / swHoriz : fz;
+  const zone = _meleeBestHit.zone;
+
+  let dirX, dirZ, horizForce, impVy, dmgAmt;
+  if (isBat) {
+    dirX = fx * 0.55 + sdx * 0.45;
+    dirZ = fz * 0.55 + sdz * 0.45;
+    horizForce = 16.0;
+    impVy = cl(3.8 + Math.sin(pitch) * 3.0, 0.8, 6.8);
+    dmgAmt = zone === 'head' ? 75 : 60;
+  } else if (isUppercut) {
+    dirX = fx * 0.82 + sdx * 0.18;
+    dirZ = fz * 0.82 + sdz * 0.18;
+    horizForce = 5.4;
+    impVy = (zone === 'head' || zone === 'chest')
+      ? (10.4 + Math.max(0, Math.sin(pitch)) * 1.6)
+      : (zone === 'abdomen' || zone === 'pelvis' ? 9.6 : 9.0);
+    dmgAmt = zone === 'head' ? 72 : 58;
+  } else {
+    dirX = fx * 0.76 + sdx * 0.24;
+    dirZ = fz * 0.76 + sdz * 0.24;
+    horizForce = zone === 'head' ? 10.4 : 9.6;
+    impVy = cl(1.55 + Math.sin(pitch) * 3.4 + (swY > 0.02 ? 0.65 : 0), -1.2, 4.6);
+    dmgAmt = zone === 'head' ? 45 : 35;
+  }
+
+  const dLen = Math.hypot(dirX, dirZ) || 1;
+  const impVx = (dirX / dLen) * horizForce;
+  const impVz = (dirZ / dLen) * horizForce;
+
+  const hitOpts = {
+    vy: impVy,
+    vx: impVx,
+    vz: impVz,
+    hitZone: zone,
+    nodeA: _meleeBestHit.nodeA,
+    nodeB: _meleeBestHit.nodeB,
+    segT: _meleeBestHit.segT,
+    pointX: _meleeBestHit.pointX,
+    pointY: _meleeBestHit.pointY,
+    pointZ: _meleeBestHit.pointZ,
+    isBat,
+    isUppercut,
+    silentPunchSnd: true
+  };
+
+  if (_meleeBestHit.kind === 'npc') {
+    hurt(_meleeBestHit.ref, impVx, impVz, true, dmgAmt, hitOpts);
+  } else if (_meleeBestHit.kind === 'officer') {
+    hitOfficer(_meleeBestHit.ref, dirX / dLen, dirZ / dLen, horizForce, hitOpts);
+  } else if (_meleeBestHit.kind === 'turro') {
+    turHit(_meleeBestHit.trRef, _meleeBestHit.ref, impVx, impVz, hitOpts);
+  }
+
+  /* Audio, hitstop, shake y chispas en el punto exacto 3D donde el puño/bate tocó el hueso */
+  if (isBat) {
+    if (GameState.hooks?.onBatHit) GameState.hooks.onBatHit();
+    else _snd('punch');
+    GameState.fx.hitstop = Math.max(GameState.fx.hitstop || 0, 0.060);
+    GameState.fx.shake = Math.min(1, (GameState.fx.shake || 0) + 0.26);
+    spawnSparks(_meleeBestHit.pointX, _meleeBestHit.pointY, _meleeBestHit.pointZ, 10, 0xffe066);
+  } else if (isUppercut) {
+    if (GameState.hooks?.onUppercutHit) GameState.hooks.onUppercutHit();
+    else _snd('punch');
+    GameState.fx.hitstop = Math.max(GameState.fx.hitstop || 0, 0.068);
+    GameState.fx.shake = Math.min(1, (GameState.fx.shake || 0) + 0.28);
+    spawnSparks(_meleeBestHit.pointX, _meleeBestHit.pointY, _meleeBestHit.pointZ, 12, 0xffca58);
+  } else {
+    _snd('punch');
+    GameState.fx.hitstop = Math.max(GameState.fx.hitstop || 0, 0.045);
+    GameState.fx.shake = Math.min(1, (GameState.fx.shake || 0) + 0.14);
+    spawnSparks(_meleeBestHit.pointX, _meleeBestHit.pointY, _meleeBestHit.pointZ, 6, 0xffffff);
+  }
+}
+
+/* Barrido físico 3D del puño de enemigos (Policías, Turros, El Reja) contra el esqueleto del jugador */
+function stepEnemyFistHit(stateObj, mesh, u, side, force, vy, dur, dmgAmt, sayMsg) {
+  const { G, P, SH, SEAT, runtime } = GameState;
+  const pm = runtime.pm;
+  if (!pm || !mesh || !mesh.rig || P.veh || G.busy || SH.open || SEAT.on) return false;
+
+  /* Avance esquelético local en hips.z durante el golpe (sin mutar coordenadas de colisión del enemigo) */
+  const lungeLocal = u < 0.38 ? 0.44 * es_(u / 0.38) : 0.44 * (1 - es_((u - 0.38) / 0.62));
+  mesh.rig.bones.hips.position.z += lungeLocal;
+
+  if (!stateObj._punchPending || u < 0.18 || u > 0.52) return false;
+
+  mesh.updateMatrixWorld(true);
+  const scale = mesh.rig.baseScale || PERSON_SCALE;
+  const handBone = side === 0 ? mesh.rig.bones.handL : mesh.rig.bones.handR;
+  _eFistCur.set(0, -0.09, 0.015).applyMatrix4(handBone.matrixWorld);
+  if (!stateObj._punchPrevValid) {
+    _eFistPrev.set(0, 0.015, 0).applyMatrix4(handBone.matrixWorld);
+    stateObj._punchPrevValid = true;
+  } else {
+    _eFistPrev.set(stateObj._pfX, stateObj._pfY, stateObj._pfZ);
+  }
+
+  _enemyHitRes.hit = false;
+  const hitPlayer = testCapsuleVsHumanoid(_eFistPrev, _eFistCur, 0.088 * scale, pm, _enemyHitRes);
+  stateObj._pfX = _eFistCur.x;
+  stateObj._pfY = _eFistCur.y;
+  stateObj._pfZ = _eFistCur.z;
+
+  if (!hitPlayer) return false;
+
+  stateObj._punchPending = false;
+  dmg(dmgAmt);
+
+  const yaw = mesh.rotation.y || 0;
+  const fx = Math.sin(yaw), fz = Math.cos(yaw);
+  ragdollPlayer(fx * force, vy, fz * force, _enemyHitRes.zone, dur, false, _enemyHitRes);
+  _snd('punch');
+  GameState.fx.hitstop = Math.max(GameState.fx.hitstop || 0, 0.042);
+  GameState.fx.shake = Math.min(1, (GameState.fx.shake || 0) + 0.16);
+  spawnSparks(_enemyHitRes.pointX, _enemyHitRes.pointY, _enemyHitRes.pointZ, 6, 0xffd54a);
+  if (sayMsg) _say(sayMsg);
+  return true;
+}
+
 export function punch() {
-  const { G, P, SH, runtime } = GameState;
+  const { G, P, SH, input, runtime } = GameState;
   if (G.paused || G.busy || runtime.mOpen || P.veh || SH.open) return;
   if (P.ragdollT > 0 || RagdollSystem.isActive(runtime.pm)) return;
   if (P.cur) { shoot(); return; }
   if (P.pc > 0) return;
-  const hb_ = P.hold === 'bate';
-  P.pc = P.pd = hb_ ? 0.44 : 0.34;
-  P.ps = -(P.ps || -1);
+
+  const isBat = P.hold === 'bate';
+  const isUppercut = !isBat && P.hold === 'fist' && !!input.aiming;
+  P._meleeType = isBat ? 'bat' : isUppercut ? 'uppercut' : 'punch';
+  P._meleeBat = isBat;
+  P.pd = isBat ? 0.44 : isUppercut ? 0.48 : 0.34;
+  P.pc = P.pd;
+
+  if (isBat) {
+    P._meleeSide = 1;
+  } else if (isUppercut) {
+    /* Mano derecha dominante (-X, handL) para el uppercut */
+    P._meleeSide = 0;
+  } else if (P.hold === 'cel' || runtime.phO) {
+    P._meleeSide = 0;
+  } else {
+    P.ps = -(P.ps || -1);
+    P._meleeSide = P.ps > 0 ? 1 : 0;
+  }
+
+  P._meleeYaw = input.camYaw;
+  P._meleePitch = cl(input.camPitch || 0, -0.65, 0.72);
   P._meleePending = true;
-  P._meleeBat = hb_;
-  GameState.hooks?.onSwing?.(hb_);
+  P._meleePrevValid = false;
+  GameState.hooks?.onSwing?.(isBat, isUppercut);
 }
 
 export function cycWeapon() {
@@ -2801,32 +3140,41 @@ function idle(g, dt, noArm, lockArmL = false, lockArmR = false) {
 }
 
 function punchAnim(dt) {
-  const { P, SEAT, runtime } = GameState;
+  const { P, SEAT, input, runtime } = GameState;
   const pm = runtime.pm;
   if (!pm || P.veh || SEAT.on || !(P.pc > 0) || RagdollSystem.isActive(pm)) {
     P._meleePending = false;
+    P._meleePrevValid = false;
     return;
   }
-  const bt = P.hold === 'bate';
+  const mode = P._meleeType || (P.hold === 'bate' ? 'bat' : 'punch');
   const D = P.pd || 0.34;
   const u = Math.min(1, Math.max(0, 1 - P.pc / D));
-  const hitU = bt ? 0.52 : 0.38;
-
-  /* Impacto sincronizado al cruzar u >= hitU (ítem 3.2) */
-  if (P._meleePending && u >= hitU) {
-    P._meleePending = false;
-    applyMeleeHit(!!P._meleeBat);
-  }
-
-  const ai = bt ? 1 : (P.hold === 'cel' || runtime.phO) ? 0 : (P.ps > 0 ? 1 : 0);
+  const side = P._meleeSide != null ? P._meleeSide : 0;
   const isMoving = Math.hypot(P.vx || 0, P.vz || 0) > 0.6;
-  animateHumanoid(pm, bt ? 'bat' : 'punch', { u, side: ai, isMoving }, dt);
 
-  const ln = bt
-    ? (u < 0.52 ? 0.50 * es_(u / 0.52) : 0.50 * (1 - es_((u - 0.52) / 0.48)))
-    : (u < 0.38 ? 0.38 * es_(u / 0.38) : 0.38 * (1 - es_((u - 0.38) / 0.62)));
+  /* Mantener apuntado vertical y horizontal fluido hacia la cámara durante la extensión del golpe */
+  if (u < 0.55) {
+    P._meleeYaw = input.camYaw;
+    P._meleePitch = cl(input.camPitch || 0, -0.65, 0.72);
+  }
+  const pitch = P._meleePitch || 0;
+
+  animateHumanoid(pm, mode, { u, side, isMoving, pitch }, dt);
+
+  let ln;
+  if (mode === 'bat') {
+    ln = u < 0.52 ? 0.50 * es_(u / 0.52) : 0.50 * (1 - es_((u - 0.52) / 0.48));
+  } else if (mode === 'uppercut') {
+    ln = u < 0.50 ? 0.46 * es_(u / 0.50) : 0.46 * (1 - es_((u - 0.50) / 0.50));
+  } else {
+    ln = u < 0.38 ? 0.40 * es_(u / 0.38) : 0.40 * (1 - es_((u - 0.38) / 0.62));
+  }
   pm.position.x += Math.sin(P.a) * ln;
   pm.position.z += Math.cos(P.a) * ln;
+
+  /* Evaluar barrido físico 3D del puño o bate ya con la pose y avance mundial actualizados */
+  stepPlayerMeleeHitbox(pm, mode, side, u);
 }
 
 /* ---------- AI Subsystems ---------- */
@@ -2927,8 +3275,8 @@ function offTick(o, dt) {
     o.shotCd = Math.max(0, (o.shotCd || 0) - dt);
     if (o.punchT > 0) o.punchT = Math.max(0, o.punchT - dt);
 
-    const stopRange = P.want >= 2 ? 12 : 1.45;
-    if (l > stopRange) {
+    const stopRange = P.want >= 2 ? 12 : 0.96;
+    if (l > stopRange && !(o.punchT > 0)) {
       const spd = P.want >= 3 ? 6.9 : 6.1;
       o.x += (dx / l) * spd * dt;
       o.z += (dz / l) * spd * dt;
@@ -2942,7 +3290,7 @@ function offTick(o, dt) {
         o.m.rig.bones.lowerArmR.rotation.x = -0.25;
       }
     } else if (o.punchT > 0) {
-      animateHumanoid(o.m, 'punch', { u: 1 - o.punchT / 0.42, side: o.punchSide || 1 }, dt);
+      animateHumanoid(o.m, 'punch', { u: 1 - o.punchT / 0.42, side: o.punchSide || 0 }, dt);
     } else {
       animateHumanoid(o.m, 'idle', { lockArmR: P.want >= 2 }, dt);
       if (P.want >= 2) {
@@ -2951,19 +3299,19 @@ function offTick(o, dt) {
       }
     }
 
+    o.m.position.set(o.x, onSlab(o.x, o.z), o.z);
+
     if (!G.busy && !SH.open) {
       if (P.want === 1) {
-        /* 1★: persecución / arresto cuerpo a cuerpo */
+        /* 1★: persecución / arresto cuerpo a cuerpo con hitbox física real en el puño del policía */
         if (l < (P.veh ? P.veh.r + 1.2 : 1.75) && (!P.veh || Math.abs(P.veh.v) < 3.5)) {
           o.arrestT = (o.arrestT || 0) + dt;
-          if (o.hitCd <= 0) {
+          if (!P.veh && l < 1.38 && o.hitCd <= 0 && !(o.punchT > 0)) {
             o.hitCd = 1.0;
             o.punchT = 0.42;
             o.punchSide = o.punchSide ? 0 : 1;
-            dmg(7);
-            ragdollPlayer((dx / l) * 7.5, 2.2, (dz / l) * 7.5, 'chest', 1.15);
-            _snd('punch');
-            _say('🚔 ¡Alto ahí! La policía intenta arrestarte');
+            o._punchPending = true;
+            o._punchPrevValid = false;
           }
           if (o.arrestT >= 1.6) {
             const fine = Math.min(P.money, 140);
@@ -2974,6 +3322,9 @@ function offTick(o, dt) {
           }
         } else {
           o.arrestT = Math.max(0, (o.arrestT || 0) - dt * 0.5);
+        }
+        if (o.punchT > 0) {
+          stepEnemyFistHit(o, o.m, 1 - o.punchT / 0.42, o.punchSide || 0, 7.8, 2.0, 1.15, 7, '🚔 ¡Alto ahí! La policía intenta arrestarte');
         }
       } else {
         /* 2–3★: tiroteo con chequeo de línea de visión contra HG */
@@ -2996,7 +3347,6 @@ function offTick(o, dt) {
       }
     }
 
-    o.m.position.set(o.x, onSlab(o.x, o.z), o.z);
     return;
   }
 
@@ -3197,24 +3547,10 @@ function stepPoliceVehiclePhysics(c, targetSteer, throttle, brake, maxV, accelRa
     }
   }
 
-  /* Separación entre patrullas (cops y GC) para que no se solapen */
+  /* Separación entre patrullas para que no se solapen */
   const cops = world.cops;
   for (let i = 0; i < cops.length; i++) {
     const o = cops[i];
-    if (o === c) continue;
-    const dx = c.x - o.x, dz = c.z - o.z;
-    const d = Math.hypot(dx, dz), minR = cr + (o.r || 1.9);
-    if (d < minR && d > 0.01) {
-      const nx = dx / d, nz = dz / d;
-      const push = (minR - d) * 0.5;
-      c.x += nx * push; c.z += nz * push;
-      o.x -= nx * push; o.z -= nz * push;
-      c.vx *= 0.85; c.vz *= 0.85;
-    }
-  }
-  const gc = world.GC;
-  for (let i = 0; i < gc.length; i++) {
-    const o = gc[i];
     if (o === c) continue;
     const dx = c.x - o.x, dz = c.z - o.z;
     const d = Math.hypot(dx, dz), minR = cr + (o.r || 1.9);
@@ -3321,10 +3657,6 @@ function computePoliceSteerAndThrottle(c, goalX, goalZ, desiredMaxV, isFinalStop
   }
   for (let i = 0; i < world.cops.length; i++) {
     const o = world.cops[i];
-    if (o !== c) avoidCheck(o.x, o.z, o.r || 1.9);
-  }
-  for (let i = 0; i < world.GC.length; i++) {
-    const o = world.GC[i];
     if (o !== c) avoidCheck(o.x, o.z, o.r || 1.9);
   }
 
@@ -3545,7 +3877,7 @@ function copTick(c, dt) {
   if (c.of) offTick(c.of, dt);
 }
 
-/* ---------- Robo de autos policiales (patrullas activas y de operativos) ---------- */
+/* ---------- Robo de autos policiales (patrullas activas) ---------- */
 export function patrolNear(maxDist = 4.8) {
   const { G, P, world } = GameState;
   if (G.inside >= 0 || P.veh) return null;
@@ -3556,12 +3888,6 @@ export function patrolNear(maxDist = 4.8) {
     if (Math.hypot(c.vx || 0, c.vz || 0) > 12.5) continue;
     const d = Math.hypot(c.x - P.x, c.z - P.z);
     if (d < bestD) { bestD = d; best = c; bestSource = 'cops'; }
-  }
-  for (let i = 0; i < world.GC.length; i++) {
-    const c = world.GC[i];
-    if (Math.hypot(c.vx || 0, c.vz || 0) > 12.5) continue;
-    const d = Math.hypot(c.x - P.x, c.z - P.z);
-    if (d < bestD) { bestD = d; best = c; bestSource = 'GC'; }
   }
   return best ? { cop: best, source: bestSource, dist: bestD } : null;
 }
@@ -3601,20 +3927,6 @@ export function stealPoliceCar(target) {
       hitOfficer(ejected, -sideX, -sideZ, 4.5);
       looseOfficers.push(ejected);
     }
-  } else if (source === 'GC') {
-    const idx = world.GC.indexOf(c);
-    if (idx < 0) return null;
-    world.GC.splice(idx, 1);
-    if (c.officers && c.officers.length) {
-      for (const o of c.officers) releaseOfficer(o.m);
-      c.officers.length = 0;
-    }
-    if (c.convoyGroup && c.convoyGroup.cops) {
-      const ci = c.convoyGroup.cops.indexOf(c);
-      if (ci >= 0) c.convoyGroup.cops.splice(ci, 1);
-    }
-    /* Asegurar que el mesh esté en WORLD_ROOT (los GC nacen en W2) */
-    if (c.m.parent !== WORLD_ROOT) WORLD_ROOT.add(c.m);
   }
 
   /* Convertir el móvil policial en un vehículo manejable dentro de world.vehs */
@@ -3777,13 +4089,6 @@ function crime(dt) {
     }
   }
 
-  for (let i = 0; i < world.GC.length; i++) {
-    const c = world.GC[i];
-    if (c.md === 3) continue;
-    const d = Math.hypot(c.x - P.x, c.z - P.z);
-    if (d < nearestSirenDist) { nearestSirenDist = d; nearestSiren = c; }
-  }
-
   /* Sirena policial espacial (dist, pan, active) */
   if (nearestSiren && G.inside < 0 && nearestSirenDist < 85) {
     const rx = -Math.cos(input.camYaw);
@@ -3795,20 +4100,6 @@ function crime(dt) {
     GameState.hooks?.onSiren?.(999, 0, false);
     _sirenWasActive = false;
   }
-}
-
-/* Hinchas (GS / PR_FIGHTS / GC) */
-let gid = 0;
-const STATION_CURB_Z = O + (STATION_BJ + 1) * P_ - 3.0;
-const STATION_SLOTS = [
-  { x: STATION_X - 13.5, z: STATION_CURB_Z, a: Math.PI / 2 },
-  { x: STATION_X - 4.5,  z: STATION_CURB_Z, a: Math.PI / 2 },
-  { x: STATION_X + 4.5,  z: STATION_CURB_Z, a: Math.PI / 2 },
-  { x: STATION_X + 13.5, z: STATION_CURB_Z, a: Math.PI / 2 }
-];
-
-function lerpAngle(a, b, t) {
-  return a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
 }
 
 function clampGridIdx(v) {
@@ -3871,604 +4162,6 @@ function buildStreetRoute(sx, sz, tx, tz, forcedDestAxis = null) {
   return pts;
 }
 
-function mkFan(t) {
-  const pe = t === 'pe';
-  const g = person(pe ? 0xffd600 : 0xffffff, pe ? 0x111111 : 0x1565c0, pick([0xf1c27d, 0xc68642, 0x8d5524]), W2);
-  const sash = new THREE.Mesh(UNIT_BOX, M(pe ? 0x111111 : 0xd32f2f));
-  sash.scale.set(0.56, 0.13, 0.32);
-  attachToBone(g, sash, 'chest', 0, -0.14, 0);
-
-  const handGroup = new THREE.Group();
-  const pole = new THREE.Mesh(UNIT_BOX, M(0x8d6e63));
-  pole.scale.set(0.045, 2.0, 0.045);
-  pole.position.set(0, 0.55, 0.05);
-  handGroup.add(pole);
-
-  const f = new THREE.Group();
-  f.position.set(0, 1.2, 0.05);
-  handGroup.add(f);
-  const cs = pe ? [0xffd600, 0x111111, 0xffd600, 0x111111] : [0x1565c0, 0xffffff, 0xd32f2f];
-  const H = 0.7 / cs.length;
-  cs.forEach((c, i) => bx(f, 0.7, H, 0.04, c, 0.35, -(i + 0.5) * H + 0.35, 0));
-  attachToBone(g, handGroup, 'handR', 0.04, -0.02, 0.04);
-  g.fl = f;
-  g._flagProp = handGroup;
-  return g;
-}
-
-function mkGrp(t, s) {
-  const f = [];
-  for (let i = 0; i < 4; i++) {
-    f.push({ m: mkFan(t), x: s.x + rnd(-2, 2), z: s.z + rnd(-2, 2), ph: rnd(0, 6), dn: 0, ox: rnd(-2.2, 2.2), oz: rnd(-2.2, 2.2), vis: 1, arrestSt: '' });
-  }
-  return { id: gid++, t, f, x: s.x, z: s.z, tx: s.x, tz: s.z, st: 0, tm: 0 };
-}
-
-function respawnGroup(g) {
-  const GS = GameState.world.GS;
-  const o = GS.find(h => h.t !== g.t && h.st === 0);
-  const s = o ? { x: o.x + pick([-40, 40]), z: o.z } : spot();
-  g.x = g.tx = s.x; g.z = g.tz = s.z; g.st = 0;
-  g.f.forEach(f => {
-    RagdollSystem.stop(f.m);
-    resetHumanoidPose(f.m);
-    if (f.m._flagProp) f.m._flagProp.visible = true;
-    f.x = s.x + rnd(-2, 2); f.z = s.z + rnd(-2, 2);
-    f.dn = 0; f.vis = 1; f.arrestSt = ''; f.patrolCar = null;
-    f.m.visible = true;
-    setF(f.m, 0);
-  });
-}
-
-function mkGangCop(x, z, tx, tz, opts = null) {
-  const o = opts || {};
-  const m = acquirePatrol(W2);
-  const destAxis = o.destAxis || null;
-  const route = buildStreetRoute(x, z, tx, tz, destAxis);
-  const initAng = Math.atan2((route[0].x - x) || 0.01, (route[0].z - z) || 0.01);
-  m.position.set(x, onSlab(x, z), z);
-  m.rotation.y = initAng;
-  const initV = o.initV != null ? o.initV : 10;
-  const c = {
-    m, x, z, tx, tz, a: initAng, parkA: o.parkA != null ? o.parkA : initAng,
-    finalA: o.finalA != null ? o.finalA : Math.PI / 2,
-    v: initV, vx: Math.sin(initAng) * initV, vz: Math.cos(initAng) * initV,
-    steerAngle: 0, yawVel: 0, roll: 0, rollVel: 0, pitch: 0, pitchVel: 0, r: 1.9,
-    maxV: o.maxV || 16.5, accel: o.accel || 16.0,
-    route, routeIdx: 0, md: 0, t: 0, fl: rnd(0, 6), stuckT: 0, revT: 0, revSteer: 0,
-    stationSlot: o.stationSlot || 0, convoyGroup: o.convoyGroup || null,
-    assignedFans: [], officers: [], deployed: false, boarded: 0
-  };
-  GameState.world.GC.push(c);
-  return c;
-}
-
-function deployPatrolOfficers(c) {
-  if (c.deployed || !c.assignedFans.length) return;
-  c.deployed = true;
-  for (let i = 0; i < c.assignedFans.length; i++) {
-    const f = c.assignedFans[i];
-    const side = f.seatSide || (i % 2 === 0 ? -1 : 1);
-    const sx = cl(c.x + side * Math.cos(c.a) * 1.45, -186, 186);
-    const sz = cl(c.z - side * Math.sin(c.a) * 1.45, -186, 186);
-    const om = acquireOfficer();
-    om.position.set(sx, onSlab(sx, sz), sz);
-    const ang = Math.atan2(f.x - sx, f.z - sz);
-    om.rotation.y = ang;
-    c.officers.push({
-      m: om, x: sx, z: sz, fan: f, car: c, side, st: 'approach', t: 0, ph: rnd(0, 6)
-    });
-  }
-}
-
-function startCarToStation(c) {
-  if (c.md >= 2) return;
-  const slot = STATION_SLOTS[c.stationSlot % STATION_SLOTS.length];
-  c.md = 2;
-  c.t = 0;
-  c.tx = slot.x;
-  c.tz = slot.z;
-  c.finalA = slot.a;
-  c.route = buildStreetRoute(c.x, c.z, slot.x, slot.z, 'z');
-  c.routeIdx = 0;
-  c.maxV = 27.0;
-  c.accel = 14.5;
-  c.v = Math.max(c.v, 3.5);
-}
-
-function stepPatrolCar(c, dt) {
-  const { G, P } = GameState;
-  const v = P.veh;
-
-  if (c.md === 0 || c.md === 2) {
-    c.t += dt;
-    const wp = c.route[c.routeIdx] || { x: c.tx, z: c.tz };
-    const dx = wp.x - c.x, dz = wp.z - c.z;
-    const d = Math.hypot(dx, dz);
-    const isLast = c.routeIdx >= c.route.length - 1;
-
-    if (d < (isLast ? 3.2 : 6.0)) {
-      if (!isLast) {
-        c.routeIdx++;
-      } else {
-        c.v = 0; c.vx = 0; c.vz = 0; c.yawVel = 0;
-        if (c.md === 0) {
-          c.md = 1; c.t = 0;
-          c.a = lerpAngle(c.a, c.parkA, 0.5);
-        } else {
-          c.md = 3; c.t = 0;
-          c.a = c.finalA;
-          if (c.convoyGroup && !c.convoyGroup.arrivedStationMsg) {
-            c.convoyGroup.arrivedStationMsg = 1;
-            _say('🚔 Las patrullas llegaron con los hinchas a la cuadra de la futura comisaría.');
-          }
-        }
-      }
-    } else if (c.t > (c.md === 0 ? 18 : 34)) {
-      if (c.md === 0) {
-        c.x = c.tx; c.z = c.tz; c.v = 0; c.vx = 0; c.vz = 0; c.md = 1; c.t = 0; c.a = c.parkA;
-      } else {
-        c.x = c.tx; c.z = c.tz; c.v = 0; c.vx = 0; c.vz = 0; c.md = 3; c.t = 0; c.a = c.finalA;
-      }
-    } else {
-      const ctrl = computePoliceSteerAndThrottle(c, wp.x, wp.z, c.maxV, isLast, false, dt);
-      stepPoliceVehiclePhysics(c, ctrl.steer, ctrl.throttle, ctrl.brake, c.maxV, c.accel || 16.0, dt);
-    }
-  } else {
-    stepPoliceVehiclePhysics(c, 0, 0, 1.0, c.maxV || 16, 14, dt);
-    c.t += dt;
-  }
-
-  /* Colisión con jugador a pie o vehículo */
-  if ((c.md === 0 || c.md === 2) && Math.hypot(c.vx || 0, c.vz || 0) > 3 && G.inside < 0) {
-    if (!v) {
-      const pdx = P.x - c.x, pdz = P.z - c.z, pd = Math.hypot(pdx, pdz);
-      if (pd < 2.4 && pd > 0.01 && !(c._hitPlayerCd > 0)) {
-        c._hitPlayerCd = 0.9;
-        const nx = pdx / pd, nz = pdz / pd;
-        const spd = Math.hypot(c.vx || 0, c.vz || 0);
-        dmg(12);
-        ragdollPlayer((c.vx || 0) + nx * 3, 4.4, (c.vz || 0) + nz * 3, 'pelvis', 1.9);
-        GameState.hooks?.onCrash?.(spd);
-      }
-    } else {
-      const dx = v.x - c.x, dz = v.z - c.z, d = Math.hypot(dx, dz), minR = 1.9 + v.r;
-      if (d < minR && d > 0.01) {
-        const nx = dx / d, nz = dz / d;
-        v.x = cl(v.x + nx * (minR - d), -190, 190);
-        v.z = cl(v.z + nz * (minR - d), -190, 190);
-        P.x = v.x; P.z = v.z;
-        c.vx = (c.vx || 0) * 0.55;
-        c.vz = (c.vz || 0) * 0.55;
-        c.v *= 0.55;
-      }
-    }
-  }
-  if (c._hitPlayerCd > 0) c._hitPlayerCd -= dt;
-
-  c.m.position.set(c.x, onSlab(c.x, c.z), c.z);
-  c.m.rotation.set(c.pitch || 0, c.a, c.roll || 0);
-  updateVehicleWheels(c, dt, true, false);
-}
-
-function stepArrestOfficer(o, dt) {
-  const c = o.car;
-  const f = o.fan;
-  o.t += dt;
-
-  if (o.st === 'approach') {
-    if (RagdollSystem.isActive(f.m)) {
-      RagdollSystem.stop(f.m);
-      resetHumanoidPose(f.m);
-      f.dn = 0;
-    }
-    const dx = f.x - o.x, dz = f.z - o.z;
-    const d = Math.hypot(dx, dz) || 1;
-    if (d < 1.15 || o.t > 7.5) {
-      if (f.m._flagProp) f.m._flagProp.visible = false;
-      f.arrestSt = 'escorted';
-      setF(f.m, 2);
-      o.st = 'escort';
-      o.t = 0;
-      return false;
-    }
-    const spd = 6.5;
-    o.x += (dx / d) * spd * dt;
-    o.z += (dz / d) * spd * dt;
-    hit(o, 0.4);
-    o.m.rotation.y = Math.atan2(dx, dz);
-    o.ph += dt * 11.5;
-    animateHumanoid(o.m, 'run', { ph: o.ph, speed: spd }, dt);
-    o.m.position.set(o.x, onSlab(o.x, o.z), o.z);
-    return false;
-  }
-
-  if (o.st === 'escort') {
-    const doorX = c.x + o.side * Math.cos(c.a) * 1.45 - Math.sin(c.a) * 0.55;
-    const doorZ = c.z - o.side * Math.sin(c.a) * 1.45 - Math.cos(c.a) * 0.55;
-    const dx = doorX - f.x, dz = doorZ - f.z;
-    const d = Math.hypot(dx, dz) || 1;
-    if (d < 1.15 || o.t > 12.5) {
-      f.arrestSt = 'in_car';
-      f.vis = 0;
-      f.m.visible = false;
-      c.boarded++;
-      o.st = 'board';
-      o.t = 0;
-      return false;
-    }
-    const spd = 2.65;
-    const ux = dx / d, uz = dz / d;
-    f.x += ux * spd * dt;
-    f.z += uz * spd * dt;
-    hit(f, 0.35);
-    f.m.rotation.y = Math.atan2(ux, uz);
-    f.ph += dt * 7.2;
-    animateHumanoid(f.m, 'cuffed', { moving: true, ph: f.ph, amp: 0.78 }, dt);
-
-    /* Oficial caminando pegado detrás/al costado escoltándolo con brazo extendido */
-    const rx = uz, rz = -ux;
-    const tx = f.x - ux * 0.62 + rx * (0.28 * o.side);
-    const tz = f.z - uz * 0.62 + rz * (0.28 * o.side);
-    o.x += (tx - o.x) * (1 - Math.exp(-10 * dt));
-    o.z += (tz - o.z) * (1 - Math.exp(-10 * dt));
-    o.m.rotation.y = Math.atan2(ux, uz);
-    o.ph += dt * 7.2;
-    animateHumanoid(o.m, 'walk', { ph: o.ph, speed: spd, lockArmR: true }, dt);
-    o.m.rig.bones.upperArmR.rotation.x = -0.82;
-    o.m.rig.bones.lowerArmR.rotation.x = -0.45;
-    o.m.position.set(o.x, onSlab(o.x, o.z), o.z);
-    return false;
-  }
-
-  /* o.st === 'board': oficial sube a la patrulla */
-  const seatX = c.x + o.side * Math.cos(c.a) * 1.25 + Math.sin(c.a) * 0.35;
-  const seatZ = c.z - o.side * Math.sin(c.a) * 1.25 + Math.cos(c.a) * 0.35;
-  const dx = seatX - o.x, dz = seatZ - o.z;
-  const d = Math.hypot(dx, dz) || 1;
-  if (d < 0.85 || o.t > 3.2) {
-    releaseOfficer(o.m);
-    return true;
-  }
-  const spd = 3.6;
-  o.x += (dx / d) * spd * dt;
-  o.z += (dz / d) * spd * dt;
-  o.m.rotation.y = Math.atan2(dx, dz);
-  o.ph += dt * 8.0;
-  animateHumanoid(o.m, 'walk', { ph: o.ph, speed: spd }, dt);
-  o.m.position.set(o.x, onSlab(o.x, o.z), o.z);
-  return false;
-}
-
-function setFan(f, dt, idx = 0) {
-  const P = GameState.P;
-  const m = f.m;
-  const perf = !!GameState.O.perf;
-  const maxFanD = perf ? 75 : 120;
-  const dx = f.x - P.x, dz = f.z - P.z;
-  const dSq = dx * dx + dz * dz;
-  if (f.dn > 0 || RagdollSystem.isActive(m)) {
-    if (RagdollSystem.isActive(m)) {
-      const pPos = RagdollSystem.getPelvisPos(m);
-      f.x = cl(pPos.x, -188, 188);
-      f.z = cl(pPos.z, -188, 188);
-    }
-    const vis = f.vis !== 0 && dSq < maxFanD * maxFanD && (dSq < 400 || FrustumCull.intersects(f.x, m.position.y + 1.0, f.z, 1.5));
-    if (m.visible !== vis) m.visible = vis;
-    return false;
-  }
-  const y = onSlab(f.x, f.z);
-  m.position.set(f.x, y, f.z);
-  const vis = f.vis !== 0 && dSq < maxFanD * maxFanD && (dSq < 400 || FrustumCull.intersects(f.x, y + 1.0, f.z, 1.5));
-  if (m.visible !== vis) m.visible = vis;
-  f.ph += dt * 7;
-  if (vis && m.fl) m.fl.rotation.y = 0.35 * Math.sin(f.ph * 0.8);
-  return vis ? animStep(idx, dSq, perf) : 0;
-}
-
-function gangTick(dt) {
-  const { G, P, world, time } = GameState;
-  const { GS, PR_FIGHTS, GC } = world;
-  const v = P.veh;
-  const vSpd = v ? Math.hypot(v.vx || 0, v.vz || 0) : 0;
-
-  for (const g of GS) {
-    if (g.st === 3) { g.tm -= dt; if (g.tm <= 0) respawnGroup(g); continue; }
-    if (g.st !== 0) continue;
-    g.tm -= dt;
-    if (g.tm <= 0 || Math.hypot(g.tx - g.x, g.tz - g.z) < 3) {
-      const s = spot(); g.tx = s.x; g.tz = s.z; g.tm = rnd(15, 30);
-    }
-    let rv = null, rd = 75;
-    for (const h of GS) {
-      if (h.t !== g.t && h.st === 0) {
-        const d = Math.hypot(h.x - g.x, h.z - g.z);
-        if (d < rd) { rd = d; rv = h; }
-      }
-    }
-    if (rv) {
-      g.tx = rv.x; g.tz = rv.z;
-      if (rd < 7 && g.id < rv.id) {
-        g.st = rv.st = 1;
-        PR_FIGHTS.push({ a: g, b: rv, ft: 0, cops: null, as: 0, at: 0, convoyMsg: 0, arrivedStationMsg: 0 });
-        _say('🔥 ¡Se cruzaron hinchas de Nacional y Peñarol!');
-      }
-    }
-    if (g.st !== 0) continue;
-    const dx = g.tx - g.x, dz = g.tz - g.z, d = Math.hypot(dx, dz) || 1;
-    g.x += (dx / d) * 2.6 * dt;
-    g.z += (dz / d) * 2.6 * dt;
-    hit(g, 0.6);
-    let fanIdx = 0;
-    for (const f of g.f) {
-      fanIdx++;
-      if (f.dn > 0) {
-        f.dn = Math.max(0, f.dn - dt);
-        setFan(f, dt, fanIdx);
-        continue;
-      }
-      if (v && vSpd > 4 && Math.hypot(f.x - v.x, f.z - v.z) < v.r + 0.65) {
-        hitFan(f, (v.vx || Math.sin(v.a) * v.v) * 0.9, (v.vz || Math.cos(v.a) * v.v) * 0.9, cl(vSpd * 0.34, 2.8, 9.0), 2.8, 'pelvis');
-        GameState.fx.hitstop = Math.max(GameState.fx.hitstop || 0, 0.05);
-        spawnSparks(f.x, onSlab(f.x, f.z) + 0.9 * PERSON_SCALE, f.z, 16, NPC_CRASH_SPARK_COL);
-        reportCrime(1, 1, 'Atropello');
-        setFan(f, dt, fanIdx);
-        continue;
-      }
-      const ex = g.x + f.ox - f.x, ez = g.z + f.oz - f.z, e = Math.hypot(ex, ez) || 1;
-      const step = setFan(f, dt, fanIdx);
-      if (e > 0.4) {
-        f.x += (ex / e) * 3.2 * dt; f.z += (ez / e) * 3.2 * dt;
-        if (step || Math.abs(f.x - P.x) < 90) hit(f, 0.4);
-        f.m.rotation.y = Math.atan2(ex, ez);
-        if (step) {
-          _walkParams.ph = f.ph;
-          _walkParams.speed = 3.2;
-          _walkParams.lockArmR = true;
-          animateHumanoid(f.m, 'walk', _walkParams, dt * step);
-          f.m.rig.bones.upperArmR.rotation.x = -0.62;
-          f.m.rig.bones.lowerArmR.rotation.x = -0.82;
-        }
-      } else if (step) {
-        _idleParams.noArm = false;
-        _idleParams.lockArmR = true;
-        _idleParams.onPuff = null;
-        animateHumanoid(f.m, 'idle', _idleParams, dt * step);
-        f.m.rig.bones.upperArmR.rotation.x = -0.52;
-        f.m.rig.bones.lowerArmR.rotation.x = -0.75;
-      }
-    }
-  }
-
-  for (let i = PR_FIGHTS.length - 1; i >= 0; i--) {
-    const p = PR_FIGHTS[i];
-    p.ft += dt;
-    const cx = (p.a.x + p.b.x) / 2, cz = (p.a.z + p.b.z) / 2;
-    if (p.as === 0) {
-      for (const [g, o] of [[p.a, p.b], [p.b, p.a]]) {
-        let sx = 0, sz = 0;
-        for (const f of g.f) {
-          if (f.dn > 0) {
-            f.dn = Math.max(0, f.dn - dt);
-          } else {
-            if (v && vSpd > 4 && Math.hypot(f.x - v.x, f.z - v.z) < v.r + 0.65) {
-              hitFan(f, (v.vx || Math.sin(v.a) * v.v) * 0.9, (v.vz || Math.cos(v.a) * v.v) * 0.9, cl(vSpd * 0.34, 2.8, 9.0), 2.8, 'pelvis');
-              GameState.fx.hitstop = Math.max(GameState.fx.hitstop || 0, 0.05);
-              spawnSparks(f.x, onSlab(f.x, f.z) + 0.9 * PERSON_SCALE, f.z, 16, NPC_CRASH_SPARK_COL);
-            } else {
-              let b = null, bd = 99;
-              for (const q of o.f) if (q.dn <= 0) {
-                const d = Math.hypot(q.x - f.x, q.z - f.z);
-                if (d < bd) { bd = d; b = q; }
-              }
-              if (b) {
-                const dx = b.x - f.x, dz = b.z - f.z;
-                f.m.rotation.y = Math.atan2(dx, dz);
-                if (bd > 1.2) {
-                  f.x += (dx / bd) * 3.4 * dt; f.z += (dz / bd) * 3.4 * dt; hit(f, 0.4);
-                  animateHumanoid(f.m, 'run', { ph: f.ph * 1.4, speed: 5.5 }, dt);
-                } else {
-                  animateHumanoid(f.m, 'brawl', { ph: f.ph * 1.45 }, dt);
-                  if (Math.random() < dt * 0.8) {
-                    hitFan(b, (dx / (bd || 1)) * 7.5, (dz / (bd || 1)) * 7.5, 2.0, 2.0);
-                  }
-                }
-              } else {
-                animateHumanoid(f.m, 'brawl', { ph: f.ph * 1.45 }, dt);
-              }
-              /* Si el jugador se mete en medio de la pelea a pie, puede recibir un golpe */
-              if (!v && !G.busy && G.inside < 0 && !(P.ragdollT > 0)) {
-                const dp = Math.hypot(P.x - f.x, P.z - f.z);
-                if (dp < 1.25 && Math.random() < dt * 1.6) {
-                  const ux = (P.x - f.x) / (dp || 1), uz = (P.z - f.z) / (dp || 1);
-                  dmg(5);
-                  ragdollPlayer(ux * 7.5, 2.2, uz * 7.5, 'chest', 1.15);
-                  _snd('punch');
-                }
-              }
-            }
-          }
-          setFan(f, dt);
-          sx += f.x; sz += f.z;
-        }
-        g.x = sx / 4; g.z = sz / 4;
-      }
-      if (Math.hypot(cx - P.x, cz - P.z) < 60 && Math.random() < dt * 3) _snd('punch');
-
-      /* Despachar varias patrullas (4 autos) desde calles cercanas */
-      if (p.ft > 5.5 && !p.cops) {
-        p.cops = [];
-        const nearX = O + clampGridIdx(cx) * P_;
-        const nearZ = O + clampGridIdx(cz) * P_;
-        const onXStreet = Math.abs(cx - nearX) <= Math.abs(cz - nearZ);
-        const alongOffsets = [-9.0, -3.0, 3.0, 9.0];
-        const spawnDirs = [0, Math.PI / 2, Math.PI, -Math.PI / 2];
-
-        for (let k = 0; k < 4; k++) {
-          const laneSign = (k % 2 === 0) ? -2.8 : 2.8;
-          const off = alongOffsets[k];
-          const px = onXStreet ? (nearX + laneSign) : cl(cx + off, -150, 92);
-          const pz = onXStreet ? cl(cz + off, -150, 92) : (nearZ + laneSign);
-
-          /* Spawnear cada patrulla sobre la avenida correspondiente a 55-82m */
-          const dirA = spawnDirs[k];
-          const spDist = rnd(54, 78);
-          let sx0, sz0;
-          if (Math.abs(Math.sin(dirA)) > 0.5) {
-            sz0 = nearZ + (Math.sin(dirA) > 0 ? 3.0 : -3.0);
-            sx0 = cl(nearX + Math.sign(Math.sin(dirA)) * spDist, -168, 92);
-          } else {
-            sx0 = nearX + (Math.cos(dirA) > 0 ? 3.0 : -3.0);
-            sz0 = cl(nearZ + Math.sign(Math.cos(dirA)) * spDist, -168, 92);
-          }
-          if (sx0 > 93 && sz0 > 93) { sx0 = 90; sz0 = nearZ - 3.0; }
-
-          const parkA = onXStreet
-            ? (k < 2 ? 0 : Math.PI)
-            : (k < 2 ? Math.PI / 2 : -Math.PI / 2);
-          const carObj = mkGangCop(sx0, sz0, px, pz, {
-            destAxis: onXStreet ? 'x' : 'z',
-            parkA,
-            stationSlot: k,
-            convoyGroup: p
-          });
-          p.cops.push(carObj);
-        }
-        _say('🚨 ¡Llegando refuerzos! Varias patrullas van hacia la pelea de hinchas.');
-      }
-
-      if ((p.cops && p.cops.some(c => c.md === 1)) || p.ft > 18) {
-        if (p.cops) {
-          for (const c of p.cops) {
-            if (c.md === 0 && p.ft > 18) {
-              c.x = c.tx; c.z = c.tz; c.v = 0; c.md = 1; c.t = 0; c.a = c.parkA;
-            }
-          }
-          const allFans = [...p.a.f, ...p.b.f];
-          for (let fi = 0; fi < allFans.length; fi++) {
-            const f = allFans[fi];
-            const carObj = p.cops[fi >> 1];
-            f.patrolCar = carObj;
-            f.seatSide = (fi & 1) ? 1 : -1;
-            f.arrestSt = 'handsup';
-            if (RagdollSystem.isActive(f.m)) {
-              RagdollSystem.stop(f.m);
-              resetHumanoidPose(f.m);
-            }
-            f.dn = 0;
-            carObj.assignedFans.push(f);
-          }
-          for (const c of p.cops) {
-            if (c.md === 1) deployPatrolOfficers(c);
-          }
-        }
-        p.as = 1; p.a.st = p.b.st = 2;
-        _say('🚔 ¡Arriba las manos! Los policías detienen a los hinchas.');
-      }
-    } else {
-      p.at += dt;
-      /* Desplegar oficiales de cualquier patrulla que recién termina de estacionar */
-      if (p.cops) {
-        for (const c of p.cops) {
-          if (c.md === 1 && !c.deployed) deployPatrolOfficers(c);
-        }
-      }
-
-      /* Actualizar pose de cada hincha según su estado de arresto */
-      let remaining = 0;
-      for (const g of [p.a, p.b]) {
-        for (const f of g.f) {
-          if (f.arrestSt === 'in_car') {
-            f.vis = 0;
-            f.m.visible = false;
-            continue;
-          }
-          remaining++;
-          if (RagdollSystem.isActive(f.m)) RagdollSystem.stop(f.m);
-          f.dn = 0;
-          if (f.arrestSt === 'handsup') {
-            animateHumanoid(f.m, 'handsup', {}, dt);
-          }
-          setFan(f, dt);
-        }
-      }
-
-      /* Mover oficiales + escolta con manos atrás hacia las patrullas */
-      let activeOfficers = 0;
-      if (p.cops) {
-        for (const c of p.cops) {
-          for (let oi = c.officers.length - 1; oi >= 0; oi--) {
-            const done = stepArrestOfficer(c.officers[oi], dt);
-            if (done) c.officers.splice(oi, 1);
-          }
-          activeOfficers += c.officers.length;
-          if (c.md === 1 && c.deployed && c.officers.length === 0) {
-            startCarToStation(c);
-            if (!p.convoyMsg) {
-              p.convoyMsg = 1;
-              _say('🚔 Los policías suben a los hinchas y aceleran hacia la cuadra de la comisaría.');
-            }
-          }
-        }
-      }
-
-      if ((remaining === 0 && activeOfficers === 0) || p.at > 26) {
-        for (const g of [p.a, p.b]) {
-          g.st = 3; g.tm = rnd(55, 90);
-          g.f.forEach(f => {
-            f.arrestSt = 'in_car';
-            f.vis = 0;
-            f.m.visible = false;
-            if (f.m._flagProp) f.m._flagProp.visible = false;
-          });
-        }
-        if (p.cops) {
-          for (const c of p.cops) {
-            for (const o of c.officers) releaseOfficer(o.m);
-            c.officers.length = 0;
-            startCarToStation(c);
-          }
-        }
-        PR_FIGHTS.splice(i, 1);
-      }
-    }
-  }
-
-  const perf = !!GameState.O.perf;
-  const maxGcD = perf ? 105 : 165;
-  const shDist = R.shadowMap.enabled ? (GameState.G.q <= 1 ? 26 : 36) : 0;
-  for (let i = GC.length - 1; i >= 0; i--) {
-    const c = GC[i];
-    stepPatrolCar(c, dt);
-    const fl = Math.sin(time.last / 90) > 0;
-    const dp = Math.hypot(c.x - P.x, c.z - P.z);
-    if (c.md === 3) {
-      /* Estacionadas en la cuadra de la futura comisaría: apagar sirena y esperar antes de liberar */
-      c.m.l1.color.setHex(0x330000);
-      c.m.l2.color.setHex(0x000033);
-      if ((c.t > 9 && dp > 45) || c.t > 24) {
-        for (const o of c.officers) releaseOfficer(o.m);
-        c.officers.length = 0;
-        releasePatrol(c.m);
-        GC.splice(i, 1);
-        continue;
-      }
-    } else {
-      c.m.l1.color.setHex(fl ? 0xff0000 : 0x330000);
-      c.m.l2.color.setHex(fl ? 0x000033 : 0x2255ff);
-    }
-    const cVis = dp < maxGcD && (dp < 25 || FrustumCull.intersects(c.x, c.m.position.y + 1.1, c.z, 3.6));
-    if (c.m.visible !== cVis) c.m.visible = cVis;
-    updateVehicleDetailHook(c, dp, false);
-    const wantSh = shDist > 0 && dp < shDist;
-    if (c._sh !== wantSh || c._shRev !== c.m._detailRev) {
-      c._sh = wantSh;
-      c._shRev = c.m._detailRev;
-      setVehicleShadowFlag(c, wantSh);
-    }
-  }
-}
-
 function turTick(tr, dt) {
   const { G, P, SH } = GameState;
   const v = P.veh;
@@ -4501,32 +4194,34 @@ function turTick(tr, dt) {
     if (tr.ang > 0 && pd < 70 && !SH.open && !G.busy && G.inside < 0) {
       g.rotation.y = Math.atan2(px, pz);
       g.cd -= dt;
-      if (pd > 1.3) {
+      if (pd > 0.96 && !(g.punchT > 0)) {
         g.position.x += (px / pd) * 5.4 * dt; g.position.z += (pz / pd) * 5.4 * dt;
         hit(g.position, 0.5);
+        g.position.y = onSlab(g.position.x, g.position.z);
         g.wp += dt * 10.2;
         if (step) {
           _runParams.ph = g.wp; _runParams.speed = 5.4; _runParams.lockArmR = false;
           animateHumanoid(g, 'run', _runParams, dt * step);
         }
       } else {
-        if (g.cd <= 0 && !v) {
-          g.cd = 1;
+        if (pd <= 1.38 && g.cd <= 0 && !v && !(g.punchT > 0)) {
+          g.cd = 0.95;
           g.punchT = 0.42;
           g.punchSide = g.punchSide ? 0 : 1;
-          dmg(6);
-          ragdollPlayer((px / pd) * 8.5, 2.6, (pz / pd) * 8.5, 'chest', 1.25);
-          _snd('punch');
-          _say('¡Los turros te están pegando!');
+          g._punchPending = true;
+          g._punchPrevValid = false;
         }
-        if (step) {
-          if (g.punchT > 0) {
-            _punchParams.u = 1 - g.punchT / 0.42; _punchParams.side = g.punchSide || 1; _punchParams.isMoving = false;
-            animateHumanoid(g, 'punch', _punchParams, dt * step);
-          } else {
-            _idleParams.noArm = false; _idleParams.lockArmR = false; _idleParams.onPuff = null;
-            animateHumanoid(g, 'idle', _idleParams, dt * step);
-          }
+        if (g.punchT > 0) {
+          const tu = 1 - g.punchT / 0.42;
+          _punchParams.u = tu;
+          _punchParams.side = g.punchSide || 0;
+          _punchParams.isMoving = false;
+          _punchParams.pitch = 0;
+          animateHumanoid(g, 'punch', _punchParams, dt);
+          stepEnemyFistHit(g, g, tu, g.punchSide || 0, 8.6, 2.2, 1.25, 6, '¡Los turros te están pegando!');
+        } else if (step) {
+          _idleParams.noArm = false; _idleParams.lockArmR = false; _idleParams.onPuff = null;
+          animateHumanoid(g, 'idle', _idleParams, dt * step);
         }
       }
     } else {
@@ -5399,18 +5094,20 @@ export function initEntities(deps) {
   pm.gunSlots = {
     pist: new THREE.Group(),
     esc: new THREE.Group(),
-    smg: new THREE.Group()
+    smg: new THREE.Group(),
+    ak: new THREE.Group()
   };
   const muzzleOffsets = {
     pist: [0, 0.103, 0.270],
     esc:  [0, 0.067, 0.885],
-    smg:  [0, 0.097, 0.538]
+    smg:  [0, 0.097, 0.538],
+    ak:   [0, 0.061, 0.949]
   };
-  for (const k of ['pist', 'esc', 'smg']) {
+  for (const k of ['pist', 'esc', 'smg', 'ak']) {
     const slot = pm.gunSlots[k];
     slot.visible = false;
-    if (k === 'esc') {
-      /* Escopeta: gatillo en la mano derecha, culata apoyada en el hombro derecho, cañón al frente */
+    if (k === 'esc' || k === 'ak') {
+      /* Escopeta / AK-47: gatillo en la mano derecha, culata apoyada en el hombro derecho, cañón al frente */
       slot.rotation.set(0, 0.16, 0);
       slot.position.set(0.01, 0.03, -0.02);
     }
@@ -5438,7 +5135,8 @@ export function initEntities(deps) {
     const specs = [
       { key: 'pist', url: 'assets/models/glock.glb', scale: 1.05, pos: [0, 0.0, 0.02] },
       { key: 'esc',  url: 'assets/models/escopeta.glb', scale: 1.05, pos: [0, 0.0, 0.05] },
-      { key: 'smg',  url: 'assets/models/uzi_silenciada.glb', scale: 1.05, pos: [0, 0.0, 0.03] }
+      { key: 'smg',  url: 'assets/models/uzi_silenciada.glb', scale: 1.05, pos: [0, 0.0, 0.03] },
+      { key: 'ak',   url: 'assets/models/ak47_silenciada.glb', scale: 1.05, pos: [0, 0.0, 0.05] }
     ];
     let loadedAny = false;
     for (const sp_ of specs) {
@@ -5705,12 +5403,6 @@ export function initEntities(deps) {
   /* Billetes iniciales */
   for (let n = 0; n < 10; n++) cash(rnd(-150, 150), O + (1 + n % 6) * P_ + 7.5, Math.ceil(rnd(5, 40)));
 
-  /* Bandas de hinchas */
-  const s = spot(), s2 = { x: s.x + (s.ax ? 0 : 44), z: s.z + (s.ax ? 44 : 0) };
-  world.GS.push(mkGrp('pe', s), mkGrp('na', s2));
-  const q = spot(), q2 = { x: q.x + (q.ax ? 0 : 44), z: q.z + (q.ax ? 44 : 0) };
-  world.GS.push(mkGrp('na', q), mkGrp('pe', q2));
-
   /* Turros + motos */
   for (let n = 0; n < 3; n++) {
     const sp_ = spot(), cols = [0x212121, 0x37474f, 0xb71c1c, 0x4e342e], ps = [];
@@ -5816,9 +5508,12 @@ export function initEntities(deps) {
   _recoilActive = false;
   _recoilWeapon = null;
   _recoilT = 0;
+  _aimPoseT = 0;
+  _guardPoseT = 0;
     GameState.P.want = 0;
     GameState.P.wantTimer = 0;
     GameState.P._meleePending = false;
+    GameState.P._meleePrevValid = false;
     _crimeScore = 0;
     _emptyGunCd = 0;
     _kickoffWhistled = -1;
@@ -5840,16 +5535,6 @@ export function initEntities(deps) {
         if (g.hx !== undefined) g.position.set(g.hx, onSlab(g.hx, g.hz), g.hz);
       });
     }
-    for (const c of world.GC) {
-      if (c.officers) {
-        for (const o of c.officers) releaseOfficer(o.m);
-        c.officers.length = 0;
-      }
-      releasePatrol(c.m);
-    }
-    world.GC.length = 0;
-    world.PR_FIGHTS.length = 0;
-    world.GS.forEach(g => respawnGroup(g));
     const dpR = world.dealershipPos;
     const mpR = world.mansionPos;
     if (runtime.ev) {
@@ -5923,15 +5608,6 @@ export function initEntities(deps) {
     }
     for (let i = 0; i < world.cops.length; i++) {
       const c = world.cops[i];
-      if (pf) {
-        setVehicleDetail(c.m, false);
-        setVehicleShadowFlag(c, false);
-      } else {
-        updateVehicleDetailHook(c, Math.hypot(c.x - P.x, c.z - P.z), false);
-      }
-    }
-    for (let i = 0; i < world.GC.length; i++) {
-      const c = world.GC[i];
       if (pf) {
         setVehicleDetail(c.m, false);
         setVehicleShadowFlag(c, false);
@@ -6435,18 +6111,17 @@ export function updateEntities(dt) {
       if (n.aggro && !P.veh && out2 && dp < 28) {
         const ang = Math.atan2(P.x - n.x, P.z - n.z);
         n.m.rotation.y = ang;
-        if (dp > 1.7) {
-          n.x = cl(n.x + Math.sin(ang) * 3.8 * dt, -135, -104);
-          n.z = cl(n.z + Math.cos(ang) * 3.8 * dt, 56, 87);
+        if (dp > 1.02 && !(n.punchT > 0)) {
+          n.x = cl(n.x + Math.sin(ang) * 3.95 * dt, -135, -104);
+          n.z = cl(n.z + Math.cos(ang) * 3.95 * dt, 56, 87);
           hit(n, 0.5);
           mv = true;
-        } else if (n.atkCd <= 0) {
-          n.atkCd = 1.1;
+        } else if (dp <= 1.45 && n.atkCd <= 0 && !(n.punchT > 0)) {
+          n.atkCd = 1.05;
           n.punchT = 0.46;
           n.punchSide = n.punchSide ? 0 : 1;
-          dmg(10);
-          ragdollPlayer(Math.sin(ang) * 11, 3.2, Math.cos(ang) * 11, 'chest', 1.45);
-          _snd('punch');
+          n._punchPending = true;
+          n._punchPrevValid = false;
         }
       } else {
         n.ang = (n.ang || 0) + dt * 0.45;
@@ -6462,11 +6137,18 @@ export function updateEntities(dt) {
         }
       }
       n.ph += dt * (mv ? (n.aggro ? 9.5 : 5.6) : 0);
-      if (step) {
-        if (n.punchT > 0) {
-          _punchParams.u = 1 - n.punchT / 0.46; _punchParams.side = n.punchSide || 1; _punchParams.isMoving = false;
-          animateHumanoid(n.m, 'punch', _punchParams, dt * step);
-        } else if (mv) {
+      const bg = onSlab(n.x, n.z);
+      n.m.position.set(n.x, bg, n.z);
+      if (n.punchT > 0) {
+        const bu = 1 - n.punchT / 0.46;
+        _punchParams.u = bu;
+        _punchParams.side = n.punchSide || 0;
+        _punchParams.isMoving = false;
+        _punchParams.pitch = 0;
+        animateHumanoid(n.m, 'punch', _punchParams, dt);
+        stepEnemyFistHit(n, n.m, bu, n.punchSide || 0, 11.2, 2.8, 1.45, 10, null);
+      } else if (step) {
+        if (mv) {
           _runParams.ph = n.ph; _runParams.speed = n.aggro ? 4.5 : 1.6; _runParams.lockArmR = false;
           animateHumanoid(n.m, n.aggro ? 'run' : 'walk', _runParams, dt * step);
         } else {
@@ -6474,8 +6156,6 @@ export function updateEntities(dt) {
           animateHumanoid(n.m, 'idle', _idleParams, dt * step);
         }
       }
-      const bg = onSlab(n.x, n.z);
-      n.m.position.set(n.x, bg, n.z);
       if (n.lb) {
         n.lb.position.set(n.x, bg + 3.0 * PERSON_SCALE, n.z);
         n.lb.visible = dSq < 4225;
@@ -6539,7 +6219,7 @@ export function updateEntities(dt) {
     pm.gun.visible = showGun;
     if (pm.gunSlots) {
       let activeLoaded = false;
-      for (const k of ['pist', 'esc', 'smg']) {
+      for (const k of ['pist', 'esc', 'smg', 'ak']) {
         const isCur = showGun && P.cur === k;
         pm.gunSlots[k].visible = isCur;
         if (isCur && pm.gunSlots[k].userData.loaded) activeLoaded = true;
@@ -6552,28 +6232,54 @@ export function updateEntities(dt) {
     if (!P.cur && GUN[P.hold]) P.hold = 'fist';
     if (!sit && !SEAT.on && !pRag && !P.enteringVeh) {
       const lockL = !!P.cur;
-      const lockR = !!(P.cur === 'esc' || runtime.eqT > 0 || runtime.phO || P.pc > 0);
+      const lockR = !!(P.cur === 'esc' || P.cur === 'ak' || runtime.eqT > 0 || runtime.phO || P.pc > 0);
       if (!mvg && P.pc <= 0 && !(P._landT > 0) && !(P._pivotT > 0) && Math.hypot(P.vx || 0, P.vz || 0) <= 0.25 && P.y <= onSlab(P.x, P.z) + 0.08) {
         idle(pm, dt, false, lockL, lockR);
       } else if (Math.abs(P._turnAnim || 0) < 0.05 && !(P._pivotT > 0)) {
         pm.hg.rotation.y *= Math.exp(-13 * dt);
       }
+      const wantAimPose = !!(P.cur && input.aiming && !SH.open && !G.busy && !runtime.mOpen && !runtime.phO);
+      _aimPoseT += ((wantAimPose ? 1 : 0) - _aimPoseT) * (1 - Math.exp(-14 * dt));
+      if (_aimPoseT < 1e-4) _aimPoseT = 0;
+      const b = pm.rig.bones;
       if (P.cur) {
-        const aimPitch = input.fp ? cl(input.camPitch || 0, -0.55, 0.72) : 0;
-        const b = pm.rig.bones;
-        if (P.cur === 'esc') {
-          /* Escopeta: culata apoyada en el hombro derecho, mano derecha (handL) en el gatillo, mano izquierda (handR) en la corredera */
-          b.upperArmL.rotation.set(-0.82 - aimPitch * 0.85, 0.14, -0.08);
-          b.lowerArmL.rotation.set(-0.76, 0, 0);
-          b.handL.rotation.set(0, 0, 0);
-          b.upperArmR.rotation.set(-1.18 - aimPitch * 0.85, -0.62, 0.16);
-          b.lowerArmR.rotation.set(-0.34, -0.28, 0);
+        const aT = _aimPoseT;
+        const aimPitch = (input.fp || aT > 0.01) ? cl(input.camPitch || 0, -0.55, 0.72) : 0;
+        const lr = (a, b_) => a + (b_ - a) * aT;
+        if (P.cur === 'esc' || P.cur === 'ak') {
+          /* Escopeta / AK-47: al apuntar, codo más flexionado para apoyar la culata en el hombro derecho y alinear la mira */
+          b.upperArmL.rotation.set(lr(-0.82, -0.62) - aimPitch * 0.85, lr(0.14, 0.0), lr(-0.08, 0.02));
+          b.lowerArmL.rotation.set(lr(-0.76, -1.76), 0, lr(0, 0.02));
+          b.handL.rotation.set(lr(0, 0.81), 0, lr(0, -0.16));
+          b.upperArmR.rotation.set(lr(-1.18, -1.38) - aimPitch * 0.85, lr(-0.62, 0.0), lr(0.16, -0.64));
+          b.lowerArmR.rotation.set(lr(-0.34, -0.26), lr(-0.28, 0), lr(0, -0.26));
           b.handR.rotation.set(0, 0, 0);
+        } else if (P.cur === 'smg') {
+          /* Uzi Silenciada: al apuntar, codo flexionado acercando la culata al hombro derecho */
+          const baseYaw = input.fp ? 0.14 : 0.04;
+          b.upperArmL.rotation.set(lr(-1.42, -0.58) - aimPitch * 0.90, lr(baseYaw, 0.0), lr(0, 0.04));
+          b.lowerArmL.rotation.set(lr(-0.18, -1.78), 0, lr(0, 0.04));
+          b.handL.rotation.set(lr(0, 0.79), 0, lr(0, -0.06));
         } else {
-          /* Glock / Uzi Silenciada: solo brazo derecho (upperArmL / handL); el brazo izquierdo queda libre */
-          b.upperArmL.rotation.set(-1.42 - aimPitch * 0.90, input.fp ? 0.14 : 0.04, 0);
-          b.lowerArmL.rotation.set(-0.18, 0, 0);
-          b.handL.rotation.set(0, 0, 0);
+          /* Glock: al apuntar, codo más flexionado acercando el arma a la línea de mira */
+          const baseYaw = input.fp ? 0.14 : 0.04;
+          b.upperArmL.rotation.set(lr(-1.42, -0.82) - aimPitch * 0.90, lr(baseYaw, 0.0), lr(0, 0.05));
+          b.lowerArmL.rotation.set(lr(-0.18, -1.32), 0, lr(0, 0.05));
+          b.handL.rotation.set(lr(0, 0.57), 0, lr(0, -0.08));
+        }
+        if (aT > 0) {
+          /* Inclinar cabeza y cuello hacia la derecha (+Z en rig orientado a +Z) para mirar por la mira */
+          const invA = 1 - aT;
+          b.neck.rotation.x = b.neck.rotation.x * invA + (0.07 - aimPitch * 0.35) * aT;
+          b.neck.rotation.y = b.neck.rotation.y * invA;
+          b.neck.rotation.z = b.neck.rotation.z * invA + 0.14 * aT;
+          b.head.rotation.x = b.head.rotation.x * invA + (0.06 - aimPitch * 0.45) * aT;
+          b.head.rotation.y = b.head.rotation.y * invA;
+          b.head.rotation.z = b.head.rotation.z * invA + 0.22 * aT;
+        } else {
+          const headResetK = Math.exp(-14 * dt);
+          if (Math.abs(b.neck.rotation.z) > 1e-4) b.neck.rotation.z *= headResetK;
+          if (Math.abs(b.head.rotation.z) > 1e-4) b.head.rotation.z *= headResetK;
         }
         if (_recoilActive && _recoilWeapon === P.cur) {
           _recoilT += dt;
@@ -6583,7 +6289,20 @@ export function updateEntities(dt) {
         }
       } else {
         _recoilActive = false;
+        const wantGuard = !!(P.hold === 'fist' && input.aiming && !(P.pc > 0) && !SH.open && !G.busy && !runtime.mOpen && !runtime.phO && !(runtime.eqT > 0));
+        _guardPoseT += ((wantGuard ? 1 : 0) - _guardPoseT) * (1 - Math.exp(-16 * dt));
+        if (_guardPoseT < 1e-4) _guardPoseT = 0;
+        if (_guardPoseT > 0 && !(P.pc > 0)) {
+          const movingNow = mvg || Math.hypot(P.vx || 0, P.vz || 0) > 0.35;
+          applyBoxingGuard(pm, _guardPoseT, input.camPitch || 0, time.elapsed || 0, movingNow);
+        }
+        const headResetK = Math.exp(-14 * dt);
+        if (Math.abs(b.neck.rotation.z) > 1e-4) b.neck.rotation.z *= headResetK;
+        if (Math.abs(b.head.rotation.z) > 1e-4) b.head.rotation.z *= headResetK;
       }
+    } else {
+      _aimPoseT = 0;
+      _guardPoseT = 0;
     }
     if (runtime.batM) runtime.batM.visible = P.hold === 'bate' && !sit && !pRag;
     if (runtime.phM) runtime.phM.visible = (P.hold === 'cel' || runtime.phO) && !sit && !pRag;
@@ -6637,9 +6356,8 @@ export function updateEntities(dt) {
   /* Peugeot deportivo de NPC recorriendo todo el mapa */
   if (runtime.npcPeugeot) stepNpcPeugeot(runtime.npcPeugeot, dt);
 
-  /* Exterior: bandas, gatos, turros, humo */
+  /* Exterior: gatos, turros, humo */
   if (out2) {
-    gangTick(dt);
     catTick(dt);
     for (let i = 0; i < world.TUR.length; i++) {
       const tr_ = world.TUR[i];
@@ -6744,31 +6462,12 @@ export function updateEntities(dt) {
       if (c.m.visible) BlobShadows.add(c.x, c._vy != null ? c._vy : onSlab(c.x, c.z), c.z, 2.4, 4.6, c.a);
       if (c.of && c.of.m.visible) BlobShadows.add(c.of.x, c.of.m.position.y, c.of.z, nShadow, nShadow);
     }
-    for (let i = 0; i < world.GC.length; i++) {
-      const c = world.GC[i];
-      if (c.m.visible) BlobShadows.add(c.x, c.m.position.y, c.z, 2.4, 4.6, c.m.rotation.y);
-      if (c.officers) {
-        for (let j = 0; j < c.officers.length; j++) {
-          const o = c.officers[j];
-          if (o.m.visible) BlobShadows.add(o.x, o.m.position.y, o.z, nShadow, nShadow);
-        }
-      }
-    }
     for (let i = 0; i < npcs.length; i++) {
       const n = npcs[i];
       if (!n.m.visible) continue;
       const dxB = n.x - P.x, dzB = n.z - P.z;
       if (dxB * dxB + dzB * dzB < maxBlobD2) {
         BlobShadows.add(n.x, n.m.position.y, n.z, nShadow, nShadow);
-      }
-    }
-    for (let i = 0; i < world.GS.length; i++) {
-      const g = world.GS[i];
-      for (let j = 0; j < g.f.length; j++) {
-        const f = g.f[j];
-        if (!f.m.visible) continue;
-        const dxB = f.x - P.x, dzB = f.z - P.z;
-        if (dxB * dxB + dzB * dzB < maxBlobD2) BlobShadows.add(f.x, f.m.position.y, f.z, nShadow, nShadow);
       }
     }
     for (let i = 0; i < world.TUR.length; i++) {

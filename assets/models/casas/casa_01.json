@@ -1,0 +1,24 @@
+{
+  "id": "casa_01",
+  "name": "Casita de Barrio",
+  "glb": "assets/models/casas/casa_01.glb",
+  "width": 8.52,
+  "depth": 7.51,
+  "height": 3.84,
+  "colliderHalfW": 4.0,
+  "colliderHalfD": 3.5,
+  "doorLocal": {
+    "x": -1.45,
+    "z": 2.405
+  },
+  "tintMaterial": "Wall_Main",
+  "palette": [
+    "#e8dcc4",
+    "#d9b49a",
+    "#c7d6dc",
+    "#e2ccb0",
+    "#d4dec8",
+    "#eddcc2"
+  ],
+  "hasInterior": false
+}

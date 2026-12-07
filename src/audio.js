@@ -247,6 +247,13 @@ export const SFX = {
     tn(190, 0.032, 'triangle', 0.10, 0, 75);
     tn(1100, 0.015, 'sine', 0.04, 0.012, 420);
   },
+  ak: () => {
+    /* Disparo silenciado grave y seco de AK-47 7.62mm con PBS-1 */
+    nz(0.068, 0.24, 1450, 0, 'bandpass', 1.8);
+    nz(0.052, 0.18, 620, 0, 'lowpass');
+    tn(145, 0.058, 'triangle', 0.20, 0, 46);
+    tn(920, 0.018, 'sine', 0.055, 0.022, 340);
+  },
   shotgun: () => {
     nz(0.38, 0.62, 680, 0, 'lowpass');
     nz(0.22, 0.45, 1650, 0, 'bandpass', 0.9);
@@ -264,6 +271,16 @@ export const SFX = {
   },
   swing: () => {
     nzSweep(0.12, 0.2, 720, 310, 'bandpass', 1.8);
+  },
+  uppercutSwing: () => {
+    nzSweep(0.18, 0.26, 260, 880, 'bandpass', 1.6, 0.04);
+    tn(125, 0.14, 'sine', 0.12, 0.02, 210);
+  },
+  uppercutHit: () => {
+    tn(135, 0.18, 'sine', 0.44, 0, 38);
+    tn(260, 0.09, 'triangle', 0.28, 0, 75);
+    nz(0.13, 0.46, 980, 0, 'bandpass', 1.3);
+    nz(0.05, 0.24, 2400, 0, 'highpass');
   },
   bat: () => {
     nzSweep(0.16, 0.28, 460, 190, 'bandpass', 1.5);
@@ -1096,7 +1113,6 @@ function engTick(dt) {
       want.set(o, { type: 'car', sp, thr, vol: volMul * Math.pow(1 - d / 95, 2), pan: Math.max(-1, Math.min(1, (dx * rx + dz * rz) / 30)) });
     };
     for (const c of world.cops) add(c, Math.abs(c.v || 0));
-    for (const c of world.GC) add(c, Math.abs(c.v || 0));
     const peu = GameState.runtime.npcPeugeot;
     if (peu) {
       const revSp = peu._revBoost || 0;
@@ -1270,11 +1286,18 @@ export function initAudio(deps = {}) {
     onShoot: (weaponId) => {
       if (!unl) return;
       if (weaponId === 'smg') SFX.smg();
+      else if (weaponId === 'ak') SFX.ak();
       else if (weaponId === 'esc') SFX.shotgun();
       else SFX.shot();
     },
     onEmptyGun: () => { if (unl) SFX.empty(); },
-    onSwing: (isBat) => { if (unl) (isBat ? SFX.bat() : SFX.swing()); },
+    onSwing: (isBat, isUppercut) => {
+      if (!unl) return;
+      if (isBat) SFX.bat();
+      else if (isUppercut) SFX.uppercutSwing();
+      else SFX.swing();
+    },
+    onUppercutHit: () => { if (unl) SFX.uppercutHit(); },
     onBatHit: () => { if (unl) SFX.batHit(); },
     onClick: () => { if (unl) SFX.click(); },
     onWhistle: () => { if (unl) SFX.whistle(); },
@@ -1489,12 +1512,6 @@ export function updateAudio(dt) {
         for (let i = 0; i < world.cops.length; i++) {
           const c = world.cops[i];
           if (c.mode === 0) continue;
-          const dx = c.x - P.x, dz = c.z - P.z, d2 = dx * dx + dz * dz;
-          if (d2 < bestD2) { bestD2 = d2; bestDx = dx; bestDz = dz; }
-        }
-        for (let i = 0; i < world.GC.length; i++) {
-          const c = world.GC[i];
-          if (c.md === 1 || c.md === 3) continue;
           const dx = c.x - P.x, dz = c.z - P.z, d2 = dx * dx + dz * dz;
           if (d2 < bestD2) { bestD2 = d2; bestDx = dx; bestDz = dz; }
         }

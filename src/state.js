@@ -18,10 +18,6 @@ export const MANSION_BI = 5;
 export const MANSION_BJ = 2;
 export const MX = O + MANSION_BI * P_ + 24;
 export const MZ = O + MANSION_BJ * P_ + 24;
-export const STATION_BI = 3;
-export const STATION_BJ = 3;
-export const STATION_X = O + STATION_BI * P_ + 24;
-export const STATION_Z = O + STATION_BJ * P_ + 24;
 export const EVX = MX + 8.7;
 export const EVZ = MZ + 10.2;
 export const SX0 = 2320;
@@ -52,6 +48,7 @@ export const ITEMS = {
   pist:    { e: '🔫', n: 'Glock', d: 'Pistola 9mm · incluye 30 balas', p: 400, gun: 'pist', eq: 1 },
   esc:     { e: '💥', n: 'Escopeta', d: 'Corredera cal. 12 · corto alcance', p: 900, gun: 'esc', eq: 1 },
   smg:     { e: '🔇', n: 'Uzi Silenciada', d: 'Subfusil con silenciador · cadencia alta', p: 1400, gun: 'smg', eq: 1 },
+  ak:      { e: '🔫', n: 'AK-47 Silenciada', d: 'Rifle de asalto con silenciador PBS-1 · alto daño y alcance', p: 2200, gun: 'ak', eq: 1 },
   muni:    { e: '📦', n: 'Munición', d: '+30 balas', p: 60, ammo: 30, eq: 1 },
   leche:   { e: '🥛', n: 'Leche', d: '+12 vida', p: 70, hp: 12 },
   pan:     { e: '🍞', n: 'Pan', d: '+14 vida', p: 50, hp: 14 },
@@ -83,7 +80,8 @@ export const ITEMS = {
   botF:    { e: '🩹', n: 'Botiquín', d: '+60 vida · feria', p: 65, hp: 60 },
   mateF:   { e: '🧉', n: 'Mate', d: '+8 vida · feria', p: 12, hp: 8 },
   buy_yk:    { e: '🚙', n: 'Black SUV Mercedes', d: 'Concesionaria · baja el cilindro y es tuya', p: 6000, dealershipCar: 'yk', eq: 1 },
-  buy_lambo: { e: '🏎️', n: 'Lamborghini Huracán', d: 'Concesionaria · baja el cilindro y es tuyo', p: 12000, dealershipCar: 'lambo', eq: 1 }
+  buy_lambo: { e: '🏎️', n: 'Lamborghini Huracán', d: 'Concesionaria · baja el cilindro y es tuyo', p: 12000, dealershipCar: 'lambo', eq: 1 },
+  cuotaPaper: { e: '📄', n: 'Boleta iPhone 19', d: 'Plan 12 cuotas de $7.000 · tocá para ver', p: 0, hp: 0, keep: 1, noSlot: 1, special: 'cuotaPaper' }
 };
 
 export const KIOSK = ['alf', 'mate', 'gas', 'bot', 'bate', 'chal'];
@@ -94,7 +92,8 @@ export const SUP = [
 export const GUN = {
   pist: { r: 45, cd: 0.35, sp: 0.05, n: 'Glock' },
   esc:  { r: 22, cd: 0.9,  sp: 0.35, n: 'Escopeta' },
-  smg:  { r: 38, cd: 0.11, sp: 0.08, n: 'Uzi Silenciada' }
+  smg:  { r: 38, cd: 0.11, sp: 0.08, n: 'Uzi Silenciada' },
+  ak:   { r: 60, cd: 0.14, sp: 0.045, n: 'AK-47 Silenciada' }
 };
 
 function makeEmptyInv() {
@@ -180,6 +179,9 @@ export const GameState = {
   MV: { g: [], nn: 0, np: 0, ann: 0, done: 0, lg: 0 },
   mansion: { hasDoorKey: 0, hasKey: 0 },
   dealership: { owned: { yk: 0, lambo: 0 }, robbed: 0, alarmT: 0 },
+  home: { assigned: 0, x: 0, z: 0, houseX: 0, houseZ: 0, outA: 0, modelId: 'casa_08', label: 'Mi Casa' },
+  debt: { active: 0, item: 'iPhone 19', totalCuotas: 12, cuotaAmount: 7000, paidCuotas: 0, paperGiven: 0 },
+  intro: { active: 0, phase: 'idle', t: 0, skipReq: 0 },
   time: {
     T: 9,
     dayN: 0,
@@ -199,6 +201,7 @@ export const GameState = {
     run: 0,
     camYaw: 0,
     camPitch: 0,
+    aiming: 0,
     firing: 0,
     handbrake: 0,
     wheelie: 0,
@@ -220,9 +223,6 @@ export const GameState = {
     GT: [],
     RADS: [],
     RDL: [],
-    GS: [],
-    PR_FIGHTS: [],
-    GC: [],
     TUR: [],
     CATS: [],
     PL: [],
@@ -307,7 +307,7 @@ export function usedSlots() {
   const inv = GameState.P.inv;
   let c = 0;
   for (const k in inv) {
-    if (inv[k] > 0 && ITEMS[k] && !ITEMS[k].eq) c++;
+    if (inv[k] > 0 && ITEMS[k] && !ITEMS[k].eq && !ITEMS[k].noSlot) c++;
   }
   return c;
 }
@@ -478,6 +478,20 @@ export function saveSlot(i, sayFn) {
         yk: GameState.dealership.owned.yk ? 1 : 0,
         lambo: GameState.dealership.owned.lambo ? 1 : 0
       },
+      home: GameState.home.assigned ? {
+        assigned: 1,
+        x: GameState.home.x,
+        z: GameState.home.z,
+        houseX: GameState.home.houseX,
+        houseZ: GameState.home.houseZ,
+        outA: GameState.home.outA || 0,
+        modelId: GameState.home.modelId || 'casa_08'
+      } : { assigned: 0 },
+      debt: {
+        active: GameState.debt.active ? 1 : 0,
+        paidCuotas: Math.max(0, GameState.debt.paidCuotas | 0),
+        paperGiven: GameState.debt.paperGiven ? 1 : 0
+      },
       t: Date.now()
     }));
     if (sayFn) sayFn('💾 Guardado en espacio ' + (i + 1));
@@ -501,10 +515,21 @@ export function newGame() {
   GameState.dealership.owned.lambo = 0;
   GameState.dealership.robbed = 0;
   GameState.dealership.alarmT = 0;
+  GameState.home.assigned = 0;
+  GameState.debt.active = 1;
+  GameState.debt.paidCuotas = 0;
+  GameState.debt.paperGiven = 0;
+  GameState.intro.active = 0;
+  GameState.intro.phase = 'idle';
+  GameState.intro.t = 0;
+  GameState.intro.skipReq = 0;
   time.dayN = 0;
   time.pT = 9;
   input.camYaw = 0;
   input.camPitch = 0;
+  input.aiming = 0;
+  input.firing = 0;
+  GameState.hooks?.assignRandomHome?.();
 }
 
 export function applySave(s, onSlabFn, validWeatherMap) {
@@ -525,6 +550,8 @@ export function applySave(s, onSlabFn, validWeatherMap) {
   });
   input.camYaw = P.a;
   input.camPitch = 0;
+  input.aiming = 0;
+  input.firing = 0;
   for (const k in P.inv) P.inv[k] = 0;
   if (s.inv && typeof s.inv === 'object') {
     for (const k in s.inv) {
@@ -549,9 +576,38 @@ export function applySave(s, onSlabFn, validWeatherMap) {
     GameState.dealership.owned.yk = s.dealership.yk ? 1 : 0;
     GameState.dealership.owned.lambo = s.dealership.lambo ? 1 : 0;
   }
+  if (s.home && typeof s.home === 'object' && s.home.assigned) {
+    Object.assign(GameState.home, {
+      assigned: 1,
+      x: s.home.x,
+      z: s.home.z,
+      houseX: s.home.houseX ?? s.home.x,
+      houseZ: s.home.houseZ ?? s.home.z,
+      outA: s.home.outA || 0,
+      modelId: s.home.modelId || 'casa_08',
+      label: 'Mi Casa'
+    });
+  } else {
+    GameState.home.assigned = 0;
+  }
+  if (s.debt && typeof s.debt === 'object') {
+    GameState.debt.active = s.debt.active ? 1 : 0;
+    GameState.debt.paidCuotas = Math.min(GameState.debt.totalCuotas, Math.max(0, s.debt.paidCuotas | 0));
+    GameState.debt.paperGiven = s.debt.paperGiven ? 1 : 0;
+    if (GameState.debt.paperGiven && !P.inv.cuotaPaper) P.inv.cuotaPaper = 1;
+  } else {
+    GameState.debt.active = 0;
+    GameState.debt.paidCuotas = 0;
+    GameState.debt.paperGiven = 0;
+  }
+  GameState.intro.active = 0;
+  GameState.intro.phase = 'idle';
+  GameState.intro.t = 0;
+  GameState.intro.skipReq = 0;
   GameState.hooks?.syncMansion?.();
   GameState.hooks?.syncMansionBoss?.();
   GameState.hooks?.syncDealership?.();
+  GameState.hooks?.syncHomeMarker?.();
 }
 
 newMatch();

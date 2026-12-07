@@ -1,6 +1,6 @@
 /* ===== src/world2.js — Mundo 2: Casabó en relieve, rutas sinuosas y Fortaleza en la cima del Cerro ===== */
 import {
-  GameState, SCRATCH, P_, N, O, LIM_EXT, DEALERSHIP_BI, DEALERSHIP_BJ, MANSION_BI, MANSION_BJ, MX, MZ, STATION_BI, STATION_BJ, SX0, SZ0, PERSON_SCALE, DX, DZ,
+  GameState, SCRATCH, P_, N, O, LIM_EXT, DEALERSHIP_BI, DEALERSHIP_BJ, MANSION_BI, MANSION_BJ, MX, MZ, SX0, SZ0, PERSON_SCALE, DX, DZ,
   rnd, pick, currentWeekday, ownsFlashlight, registerResetHandler
 } from './state.js';
 import {
@@ -9,6 +9,7 @@ import {
   UNIT_BOX, UNIT_BOX_GROUND, UNIT_CYL_6, UNIT_SPH, UNIT_CONE,
   GraphicsController, FrustumCull, onGraphicsApply
 } from './graphics.js';
+import { HOUSE_DEFS, HOUSE_BY_ID, HOUSE_INTERIOR_DEFS } from './housesData.js';
 
 let _curRoot = WORLD_ROOT;
 let _say = () => {};
@@ -43,6 +44,10 @@ export const worldRefs = {
   dealershipStar: null,
   dealershipLights: [],
   armoryLights: [],
+  houseInteriors: {},
+  houseInteriorLights: {},
+  houseGlassMats: [],
+  houseInstancedMeshes: [],
   cloudMat: null,
   graffitiMesh: null,
   clutterMesh: null,
@@ -619,12 +624,28 @@ function setMansionInteriorLights(on) {
   }
 }
 
+function setHouseInteriorActive(roomId) {
+  const groups = worldRefs.houseInteriors;
+  const lightsMap = worldRefs.houseInteriorLights;
+  for (const k in groups) {
+    const active = Number(k) === roomId;
+    if (groups[k]) groups[k].visible = active;
+    const list = lightsMap[k];
+    if (list) {
+      for (let i = 0; i < list.length; i++) {
+        list[i].visible = active;
+      }
+    }
+  }
+}
+
 export function exitNow() {
   GameState.G.inside = -1;
   GameState.G.lim = Math.max(LIM_EXT || 195, WORLD_BOUNDS.maxX, WORLD_BOUNDS.maxZ);
   setWorldVisible(true);
   setStadiumLights(false);
   setMansionInteriorLights(false);
+  setHouseInteriorActive(-1);
   if (worldRefs.mansion && worldRefs.mansion.keyLight) worldRefs.mansion.keyLight.visible = false;
   iL.intensity = 0;
   iL.visible = false;
@@ -635,12 +656,13 @@ export function inn(d) {
   const { G, P, input, world, mansion } = GameState;
   if (G.busy) return;
   _fade(() => {
-    G.out = { x: d.x, z: d.z, outA: d.outA, outZ: d.outZ };
+    G.out = { x: d.x, z: d.z, outA: d.outA, outX: d.outX, outZ: d.outZ };
     G.inside = d.i;
     G.lim = 1e5;
     setWorldVisible(false);
     setStadiumLights(d.i === 4);
     setMansionInteriorLights(d.i === 6);
+    setHouseInteriorActive(d.i === 8 || d.i === 9 ? d.i : -1);
     if (worldRefs.mansion && worldRefs.mansion.keyLight) {
       worldRefs.mansion.keyLight.visible = d.i === 6 && !mansion.hasKey;
     }
@@ -651,9 +673,10 @@ export function inn(d) {
     iL.visible = true;
     GraphicsController.syncSunShadowActive(false);
     const r = world.R_[d.i];
-    iL.position.set(r.x, d.i === 7 ? 14 : d.i === 6 ? 7.5 : 3, 2000);
-    iL.distance = d.i === 7 ? 120 : d.i === 4 ? 85 : d.i === 6 ? 95 : 40;
-    iL.intensity = d.i === 7 ? 1.25 : d.i === 4 ? 0.75 : d.i === 6 ? 0.85 : 1.1;
+    const isHouseInt = d.i === 8 || d.i === 9;
+    iL.position.set(r.x, d.i === 7 ? 14 : d.i === 6 ? 7.5 : isHouseInt ? (d.i === 9 ? 3.8 : 3.4) : 3, 2000);
+    iL.distance = d.i === 7 ? 120 : d.i === 4 ? 85 : d.i === 6 ? 95 : d.i === 9 ? 46 : d.i === 8 ? 38 : 40;
+    iL.intensity = d.i === 7 ? 1.25 : d.i === 4 ? 0.75 : d.i === 6 ? 0.85 : isHouseInt ? 0.55 : 1.1;
     P.x = r.x;
     P.z = 2000 - r.d / 2 + 3.6;
     P.a = 0;
@@ -664,12 +687,115 @@ export function inn(d) {
   });
 }
 
+export function enterRoomInstant(d, spawnOverride) {
+  const { G, P, input, world, mansion } = GameState;
+  if (!d) return;
+  G.out = { x: d.x, z: d.z, outA: d.outA, outX: d.outX, outZ: d.outZ };
+  G.inside = d.i;
+  G.lim = 1e5;
+  setWorldVisible(false);
+  setStadiumLights(d.i === 4);
+  setMansionInteriorLights(d.i === 6);
+  setHouseInteriorActive(d.i === 8 || d.i === 9 ? d.i : -1);
+  if (worldRefs.mansion && worldRefs.mansion.keyLight) {
+    worldRefs.mansion.keyLight.visible = d.i === 6 && !mansion.hasKey;
+  }
+  sun.intensity = 0;
+  hemi.intensity = 0;
+  plight.intensity = 0;
+  plight.visible = false;
+  iL.visible = true;
+  GraphicsController.syncSunShadowActive(false);
+  const r = world.R_[d.i];
+  const isHouseInt = d.i === 8 || d.i === 9;
+  iL.position.set(r.x, d.i === 7 ? 14 : d.i === 6 ? 7.5 : isHouseInt ? (d.i === 9 ? 3.8 : 3.4) : 3, 2000);
+  iL.distance = d.i === 7 ? 120 : d.i === 4 ? 85 : d.i === 6 ? 95 : d.i === 9 ? 46 : d.i === 8 ? 38 : 40;
+  iL.intensity = d.i === 7 ? 1.25 : d.i === 4 ? 0.75 : d.i === 6 ? 0.85 : isHouseInt ? 0.55 : 1.1;
+  P.x = spawnOverride && spawnOverride.x != null ? spawnOverride.x : r.x;
+  P.z = spawnOverride && spawnOverride.z != null ? spawnOverride.z : (2000 - r.d / 2 + 3.6);
+  P.a = spawnOverride && spawnOverride.a != null ? spawnOverride.a : 0;
+  input.camYaw = P.a;
+  input.camPitch = 0;
+  P.y = 0;
+  P.vy = 0;
+  GraphicsController.markDirty();
+}
+
+export function getHomeDoor() {
+  const { home, world } = GameState;
+  const doors = world.DOORS;
+  if (home && home.assigned) {
+    let best = null;
+    let bestD = 1e9;
+    for (let i = 0; i < doors.length; i++) {
+      const d = doors[i];
+      if (d.modelId !== 'casa_08') continue;
+      const dist = Math.hypot(d.x - home.x, d.z - home.z);
+      if (dist < bestD) { bestD = dist; best = d; }
+    }
+    if (best && bestD < 8) return best;
+  }
+  for (let i = 0; i < doors.length; i++) {
+    if (doors[i].modelId === 'casa_08') return doors[i];
+  }
+  return null;
+}
+
+export function syncHomeMarker() {
+  const { home, world } = GameState;
+  const doors = world.DOORS;
+  for (let i = 0; i < doors.length; i++) {
+    const d = doors[i];
+    if (d.modelId === 'casa_08') {
+      d.isPlayerHome = false;
+      d.n = 'Casona Quinta de Casabó';
+      d.shortLabel = 'Casona Quinta';
+    }
+  }
+  if (!home || !home.assigned) return null;
+  const hd = getHomeDoor();
+  if (hd) {
+    hd.isPlayerHome = true;
+    hd.n = '🏠 Mi Casa · Casona Quinta';
+    hd.shortLabel = '🏠 Mi Casa';
+    home.x = hd.x;
+    home.z = hd.z;
+    home.houseX = hd.houseX != null ? hd.houseX : hd.x;
+    home.houseZ = hd.houseZ != null ? hd.houseZ : hd.z;
+    home.outA = hd.outA || 0;
+  }
+  return hd;
+}
+
+export function assignRandomHome() {
+  const { home, world } = GameState;
+  const candidates = [];
+  for (let i = 0; i < world.DOORS.length; i++) {
+    if (world.DOORS[i].modelId === 'casa_08') candidates.push(world.DOORS[i]);
+  }
+  if (!candidates.length) {
+    home.assigned = 0;
+    return null;
+  }
+  const chosen = candidates[(Math.random() * candidates.length) | 0];
+  home.assigned = 1;
+  home.x = chosen.x;
+  home.z = chosen.z;
+  home.houseX = chosen.houseX != null ? chosen.houseX : chosen.x;
+  home.houseZ = chosen.houseZ != null ? chosen.houseZ : chosen.z;
+  home.outA = chosen.outA || 0;
+  home.modelId = 'casa_08';
+  home.label = 'Mi Casa';
+  syncHomeMarker();
+  return chosen;
+}
+
 export function out() {
   const { G, P, input } = GameState;
   if (G.busy || G.inside < 0) return;
   _fade(() => {
     exitNow();
-    P.x = G.out.x;
+    P.x = G.out.outX != null ? G.out.outX : G.out.x;
     P.z = G.out.outZ != null ? G.out.outZ : (G.out.z - 0.5);
     P.y = onSlab(P.x, P.z);
     P.vy = 0;
@@ -682,7 +808,17 @@ export function out() {
 export function dNear() {
   const { P, G, world } = GameState;
   if (P.veh || G.inside >= 0) return null;
-  return world.DOORS.find(d => Math.hypot(P.x - d.x, P.z - d.z) < 2.6) || null;
+  let best = null;
+  let bestD = 2.8;
+  for (let i = 0; i < world.DOORS.length; i++) {
+    const d = world.DOORS[i];
+    const dist = Math.hypot(P.x - d.x, P.z - d.z);
+    if (dist < bestD) {
+      bestD = dist;
+      best = d;
+    }
+  }
+  return best;
 }
 
 export function mansionKeyNear() {
@@ -804,6 +940,10 @@ export function skyU() {
   lampMat.emissive.setRGB(n, n * 0.9, n * 0.6);
   hl.emissive.setRGB(n * 0.95, n * 0.92, n * 0.65);
   peuGlow.emissive.setRGB(n * 0.95, n * 0.95, n * 0.95);
+  const hgm = worldRefs.houseGlassMats;
+  for (let i = 0; i < hgm.length; i++) {
+    hgm[i].emissive.setRGB(n * 0.72, n * 0.56, n * 0.28);
+  }
 }
 
 /* Texturas procedurales */
@@ -1761,7 +1901,6 @@ function buildCurvedRoadsAndTerrain(asTex, grTex) {
       GameState.world.lp.push({ x: fx, y: ry + 4.5, z: fz, sx: 0.36, sy: 0.36, sz: 0.36, c: 0xfff3c0 });
     }
   }
-  label('ROTONDA DE CASABÓ', ROTONDA_X, ry + 14.0, ROTONDA_Z, 0.95);
   GameState.world.LM.push({ n: 'Rotonda de Casabó', x: ROTONDA_X, z: ROTONDA_Z });
 
   /* Guardar trazas viales y límites en GameState.world para el minimapa y mapa HD */
@@ -1946,7 +2085,7 @@ function buildGraffitis() {
     n += 4;
   };
   for (const h of hb) {
-    if (rn() > 0.4) continue;
+    if (h.isGlb || rn() > 0.4) continue;
     const ax = h.ax != null ? !!h.ax : (rn() < 0.5);
     const sg = h.sg != null ? h.sg : pick([-1, 1]);
     const ww = ax ? h.sz : h.sx;
@@ -2017,7 +2156,6 @@ function buildFeria(feriaY) {
       }
       bx_(4.2, 0.14, 2.8, T_.c[0], x, 2.85, z, f * 0.12);
       bx_(4.2, 0.15, 0.5, T_.c[1], x, 2.9, z + f * 1.15, f * 0.12);
-      label(T_.n, x, fy + 4.3, z, 0.45, FER);
       const col = [x - 1.75, z - 0.6, x + 1.75, z + 0.6];
       world.colliders.push(col);
       world.fc.push({ c: col, v: col.slice() });
@@ -2039,7 +2177,6 @@ function buildFeria(feriaY) {
     world.shops.push(sh);
     world.fs.push(sh);
   });
-  label('🛍 FERIA DE CASABÓ · Sáb y Dom 8 a 14 hs', cx, fy + 10.5, cz, 1.7, FER);
   if (feriaBoxes.length) {
     const fm = new THREE.InstancedMesh(UNIT_BOX, markShared(new THREE.MeshLambertMaterial()), feriaBoxes.length);
     const fd = SCRATCH.dummy, fc = SCRATCH.col;
@@ -2347,28 +2484,66 @@ export function initWorld(deps) {
     colliders.push([x - 0.4, z - 0.4, x + 0.4, z + 0.4]);
   };
 
-  const house = (x, z, w, d, ax, sg) => {
-    const by = getTerrainHeight(x, z);
-    const h = rnd(4, 6.5);
-    DEC = Math.random() < 0.3;
-    foundation(x, z, w + 0.6, d + 0.6, by, 8.5, 0x8a867e);
-    hb.push({ x, y: by + 0.2, z, sx: w, sy: h, sz: d, ax, sg, c: DEC ? pick([0x8a8576, 0x7d7466, 0x6f7a6a, 0x877c70]) : pick(hc) });
-    hr.push({ x, y: by + 0.2 + h, z, sx: w + 0.8, sy: 1.8, sz: d + 0.8, c: DEC ? 0x4a3a33 : pick(rc) });
-    if (DEC) {
-      ex.push({ x: ax ? x + sg * (w / 2 + 0.1) : x, y: by + 1.2, z: ax ? z : z + sg * (d / 2 + 0.1), sx: ax ? 0.06 : 2.4, sy: 1.1, sz: ax ? 2.4 : 0.06, c: pick([0xe53935, 0x7e57c2, 0xfdd835, 0x29b6f6]) });
-      for (let q = 0; q < 3; q++) {
-        const bx_ = ax ? x + sg * (w / 2 + 1.2) : x + rnd(-4, 4);
-        const bz_ = ax ? z + rnd(-5, 5) : z + sg * (d / 2 + 1.2);
-        ex.push({ x: bx_, y: getTerrainHeight(bx_, bz_) + 0.1, z: bz_, sx: 0.7, sy: 0.5, sz: 0.7, c: pick([0x222222, 0x3e2723, 0x455a64]) });
-      }
+  /* Registro de casas GLB agrupadas por modelo para InstancedMesh (CERO LAG) */
+  const housePlacements = {};
+  for (const def of HOUSE_DEFS) housePlacements[def.id] = [];
+  const doorMats = [];
+  const houseRotY = (ax, sg) => {
+    if (ax) return sg > 0 ? Math.PI / 2 : -Math.PI / 2;
+    return sg > 0 ? 0 : Math.PI;
+  };
+
+  const placeHouse = (modelId, hx, hz, ax, sg, forcedColorHex = null) => {
+    const def = HOUSE_BY_ID[modelId] || HOUSE_DEFS[0];
+    const by = getTerrainHeight(hx, hz);
+    const rotY = houseRotY(ax, sg);
+    const worldW = ax ? def.depth : def.width;
+    const worldD = ax ? def.width : def.depth;
+    const colHW = ax ? def.colliderHalfD : def.colliderHalfW;
+    const colHD = ax ? def.colliderHalfW : def.colliderHalfD;
+    const colorHex = forcedColorHex || pick(def.palette);
+    const colorInt = parseInt(colorHex.slice(1), 16);
+
+    foundation(hx, hz, worldW + 0.4, worldD + 0.4, by, 8.5, 0x8a867e);
+    colliders.push([hx - colHW, hz - colHD, hx + colHW, hz + colHD]);
+
+    /* Huella 2D para minimapa y mapa HD (isGlb omite cajita 3D vieja y graffitis) */
+    hb.push({ x: hx, y: by + 0.2, z: hz, sx: worldW, sy: def.height, sz: worldD, ax, sg, c: colorInt, isGlb: true });
+    housePlacements[def.id].push({ x: hx, y: by + 0.2, z: hz, rotY, colorHex });
+
+    /* Puerta accesible con E para casa_04 (room 8) y casa_08 (room 9) */
+    if (def.hasInterior && def.interior) {
+      const cosR = Math.cos(rotY);
+      const sinR = Math.sin(rotY);
+      const lx = def.doorLocal.x;
+      const lzTrig = Math.max(def.doorLocal.z, def.colliderHalfD) + 1.1;
+      const trigX = hx + lx * cosR + lzTrig * sinR;
+      const trigZ = hz - lx * sinR + lzTrig * cosR;
+      DOORS.push({
+        x: trigX,
+        z: trigZ,
+        i: def.interior.roomId,
+        n: def.interior.label,
+        shortLabel: def.interior.shortLabel,
+        modelId: def.id,
+        houseX: hx,
+        houseZ: hz,
+        p: 0,
+        outX: trigX,
+        outZ: trigZ,
+        outA: rotY
+      });
+
+      const lzMat = Math.max(def.doorLocal.z, def.colliderHalfD) + 0.52;
+      const matX = hx + lx * cosR + lzMat * sinR;
+      const matZ = hz - lx * sinR + lzMat * cosR;
+      const matY = Math.max(by + 0.21, getTerrainHeight(matX, matZ) + 0.06);
+      doorMats.push({
+        x: matX, y: matY, z: matZ,
+        ry: rotY, sx: 1.55, sy: 0.06, sz: 0.85,
+        c: def.id === 'casa_08' ? 0xd9a84c : 0xc97b42
+      });
     }
-    colliders.push([x - w / 2, z - d / 2, x + w / 2, z + d / 2]);
-    for (const o of [-2.8, 0, 2.8]) {
-      for (const y of h > 5 ? [1.7, 3.8] : [1.7]) {
-        ax ? win(x + sg * (w / 2 + 0.05), by + y, z + o, 1) : win(x + o, by + y, z + sg * (d / 2 + 0.05), 0);
-      }
-    }
-    DEC = 0;
   };
 
   const pizza = (x, z, by) => {
@@ -2388,7 +2563,6 @@ export function initWorld(deps) {
     }
     for (const o of [-2.8, 2.8]) win(x + o, by + 1.7, z - 4.55, 0);
     cyl(1.4, 0.3, 0xffb74d, x, by + 5.6, z, false);
-    label('PIZZERÍA LELE', x, by + 8.8, z - 5, 1);
     LM.push({ n: 'Pizzería Lele', x, z });
     shops.push({ x, z: z - 7, t: 'lele' });
   };
@@ -2405,7 +2579,6 @@ export function initWorld(deps) {
     for (let s = -2; s <= 2; s++) {
       B(2.1, 0.22, 1.15, (s & 1) ? 0xffffff : 0xe53935, x + 4.0, by + 2.85, z + s * 1.15, false);
     }
-    label('KIOSCO', x + 2.4, by + 6.0, z, 0.62);
     B(1.0, 1.15, 5.0, 0x5d4037, x + 3.85, by + 0.2, z, true);
     B(1.08, 0.14, 5.1, 0xd7ccc8, x + 3.85, by + 1.32, z, false);
     B(0.95, 2.0, 1.0, 0x1e88e5, x + 3.45, by + 0.2, z - 2.95, true);
@@ -2456,7 +2629,6 @@ export function initWorld(deps) {
       const tx = cx + rnd(-14, 14), tz = cz + rnd(-14, 14);
       if (Math.hypot(tx - cx, tz - cz) > 6.5) tree(tx, tz, by + 0.2);
     }
-    label(n, cx, by + 9.2, cz, 1);
     LM.push({ n, x: cx, z: cz });
     sp.push([cx, cz, 0x4f9a45]);
   };
@@ -2471,7 +2643,6 @@ export function initWorld(deps) {
     /* Tótem LED exterior */
     B(0.9, 4.4, 0.45, 0x161d2b, x + 7.0, by + 0.2, z + 5.2, true);
     B(0.62, 3.2, 0.5, 0x00e5ff, x + 7.0, by + 0.9, z + 5.2, false);
-    label('TECNO CASABÓ ⚡', x, by + 8.4, z + 4.4, 1);
     LM.push({ n: 'Electrónica Tecno Casabó', x, z: z + 6 });
     B(7, 1.1, 0.8, 0x37474f, x, by + 0.2, z + 5.8, true);
     const k = _personFn(0xffffff, 0x263238, 0xc68642, WORLD_ROOT);
@@ -2509,7 +2680,6 @@ export function initWorld(deps) {
     cyl(0.15, 9, 0xdddddd, cx - 5, by + 0.2, cz + 5, false);
     BL(2.4, 1.4, 0.1, 0x6ab7ff, -3.9, by + 8, -5, false);
     BL(8, 3, 0.6, 0x2a5db0, 0, by + 2.2, -16.3, false);
-    label('LICEO', cx - 16, by + 12, cz, 1.3);
     LM.push({ n: 'Liceo', x: cx, z: cz });
     sp.push([cx, cz, 0xe6dcc3]);
   };
@@ -2543,7 +2713,6 @@ export function initWorld(deps) {
       B(0.26, 0.26, 0.9, 0xb0bec5, cx + tx, by + 1.62, cz - 14.3, false);
     }
     for (let i = 0; i < 5; i++) tree(cx + rnd(-13, 13), cz + rnd(2, 14), by + 0.2);
-    label('BALCÓN DEL CERRO', cx, by + 7.5, cz - 13, 1.2);
     LM.push({ n: 'Balcón del Cerro', x: cx, z: cz - 8 });
     sp.push([cx, cz, 0xc8b896]);
   };
@@ -2711,14 +2880,12 @@ export function initWorld(deps) {
 
     /* Puerta del Coliseo en el pabellón central */
     B(3.2, 4.4, 0.3, 0x4e342e, fx, fy + 0.2, fz - 9.1, false);
-    label('COLISEO', fx, fy + 5.4, fz - 9.6, 0.5);
     DOORS.push({ x: fx, z: fz - 10.8, i: 7, n: 'COLISEO DE LA FORTALEZA', p: 0, outZ: fz - 11.2, outA: Math.PI });
 
     /* Bandera de Uruguay */
     cyl(0.15, 9, 0xdddddd, fx - 7.5, fy + 8.4, fz - 7.5, false);
     B(2.8, 1.6, 0.1, 0x6ab7ff, fx - 6.0, fy + 15.7, fz - 7.5, false);
 
-    label('FORTALEZA DEL CERRO', fx, fy + 21.5, fz, 1.5);
     LM.push({ n: 'Fortaleza del Cerro', x: fx, z: fz });
     sp.push([fx, fz, 0x5c8f48, 1]);
 
@@ -2780,7 +2947,6 @@ export function initWorld(deps) {
         cr.push({ x: palmX + Math.cos(pa) * 1.6, y: palmY + 5.2, z: palmZ + Math.sin(pa) * 1.6, sx: 1.9, sy: 0.55, sz: 1.1, ry: -pa, c: 0x3b7a38 });
       }
       tree(lx + 4.5, lz - 6.8);
-      label('LETRAS DE MONTEVIDEO - CERRO', lx, ly + 5.6, lz, 0.9);
       LM.push({ n: 'Letras de Montevideo - Cerro', x: lx, z: lz });
     }
 
@@ -2797,9 +2963,6 @@ export function initWorld(deps) {
       [208, 236, 1.1], [206, 268, 1.15], [188, 294, 1.05],
       [76, 144, 1.1], [58, 228, 1.0]
     ]) eucTree(ex_, ez_, sc);
-
-    /* 10. Cartel de Av. José Batlle y Ordóñez */
-    label('AV. JOSÉ BATLLE Y ORDÓÑEZ', fx, getTerrainHeight(fx, fz - 62) + 7.2, fz - 62, 0.9);
   };
 
   /* Mansión Privada con rejas perimetrales, patio y portones sobre su terraza */
@@ -3108,7 +3271,6 @@ export function initWorld(deps) {
       mansionLock: true, outA: Math.PI, outZ: rz(cz + 4.35)
     });
 
-    label('MANSIÓN PRIVADA', rx(cx), by + 13.8, rz(cz + 2.5), 1.15);
     LM.push({ n: 'Mansión Privada', x: cx, z: cz });
     sp.push([cx, cz, 0x3b7a38]);
   };
@@ -3511,9 +3673,9 @@ export function initWorld(deps) {
     vn.rotation.y = Math.PI;
     shops.push({
       x: cx, z: cz + 0.7, t: 'gun', r: 3.4, npc: vn, always: 1,
-      items: ['pist', 'esc', 'smg', 'muni', 'chal'],
+      items: ['pist', 'esc', 'smg', 'ak', 'muni', 'chal'],
       cam: [cx + 3.8, by + 1.95, cz - 0.8], look: [cx, by + 1.55 * PERSON_SCALE, cz + 3.55],
-      hi: ['Bienvenido a la Armería. Todo legal... más o menos. ¿Qué te llevás?', 'Mirá nomás: pistola, escopeta, subfusil y munición.']
+      hi: ['Bienvenido a la Armería. Todo legal... más o menos. ¿Qué te llevás?', 'Mirá nomás: pistola, escopeta, subfusil, AK-47 silenciada y munición.']
     });
 
     LM.push({ n: 'Armería', x: cx, z: cz - 6 });
@@ -3538,7 +3700,6 @@ export function initWorld(deps) {
     B(w, hh, d, c, gx, by + 0.2, gz, true);
     B(w + 0.6, 0.5, d + 0.6, 0x333333, gx, by + hh + 0.2, gz, false);
     B(0.2, 3, 2.4, 0x4e342e, gx + w / 2 + 0.1, by + 0.2, gz, false);
-    label(name, gx, by + hh + 2.6, gz, 0.7);
     LM.push({ n: name, x: gx, z: gz });
     return { x: gx + w / 2 + 1.8, z: gz, k };
   };
@@ -3581,13 +3742,15 @@ export function initWorld(deps) {
       B(0.2, 0.2, 4.6, 0xffffff, cx + s * 15.5, by + 2.6, cz, false);
     }
     B(22, 1.3, 2.4, 0x9e9e9e, cx, by + 0.2, cz + 14.5, true);
-    label('CANCHA VILLA DEL CERRO', cx, by + 8.5, cz, 1.0);
     LM.push({ n: 'Cancha Villa del Cerro', x: cx, z: cz });
     sp.push([cx, cz, 0x2e7d32]);
   }
 
-  /* Manzanas cuadriculadas 5x11 de Villa del Cerro (centros x = 240,288,336,384,432; z = -144..336) */
+  /* Manzanas cuadriculadas 5x11 de Villa del Cerro (centros x = 240..432; z = -144..336, vereda 34.5x34.5m) */
   const vcKiosks = new Set(['0,2', '1,3', '2,1', '1,5', '3,4', '4,2', '4,5', '1,7', '3,8', '4,9']);
+  const vcSmallPool = ['casa_01', 'casa_02'];
+  const vcMedPool = ['casa_03', 'casa_04', 'casa_05', 'casa_06'];
+  const vcChaletPool = ['casa_04', 'casa_05', 'casa_06'];
   for (let vi = 0; vi < 5; vi++) {
     for (let vj = 0; vj < 11; vj++) {
       const cx = 216 + vi * 48 + 24;
@@ -3598,21 +3761,94 @@ export function initWorld(deps) {
       const by = getTerrainHeight(cx, cz);
       /* Vereda / base de manzana anclada al terreno inclinado */
       foundation(cx, cz, 34.5, 34.5, by, 9.5, 0xa9a8a2);
-      for (const s of [-1, 1]) {
-        for (const k of [-10.5, 0, 10.5]) {
-          const hx = cx + k, hz = cz + s * 11.0;
-          if (Math.random() < 0.1) tree(hx, hz);
-          else house(hx, hz, 9.6, 8.8, 0, s);
+
+      const hasKiosk = vcKiosks.has(vi + ',' + vj);
+      if (hasKiosk) {
+        kiosk(cx + 11.0, cz);
+        if (((vi + vj) & 1) === 0) {
+          /* Manzana con kiosco + 7 casas compactas (casa_01..casa_02) */
+          for (const s of [-1, 1]) {
+            placeHouse(pick(vcSmallPool), cx - 10.8, cz + s * 11.4, 0, s);
+            placeHouse('casa_01', cx, cz + s * 11.4, 0, s);
+            placeHouse(pick(vcSmallPool), cx + 10.8, cz + s * 11.4, 0, s);
+          }
+          placeHouse(pick(vcSmallPool), cx - 11.5, cz, 1, -1);
+          tree(cx - 2.4, cz - 2.0);
+          tree(cx - 2.4, cz + 2.0);
+        } else {
+          /* Manzana con kiosco + 4 casas medianas (casa_03..casa_04) + 1 casa chica oeste */
+          for (const s of [-1, 1]) {
+            placeHouse((s < 0 ? 'casa_03' : 'casa_04'), cx - 8.2, cz + s * 11.2, 0, s);
+            placeHouse((s < 0 ? 'casa_04' : 'casa_03'), cx + 8.2, cz + s * 11.2, 0, s);
+          }
+          placeHouse(pick(vcSmallPool), cx - 11.4, cz, 1, -1);
+          tree(cx - 2.0, cz);
         }
-        const hx = cx + s * 11.0;
-        if (s === 1 && vcKiosks.has(vi + ',' + vj)) kiosk(hx, cz);
-        else if (Math.random() < 0.1) tree(hx, cz);
-        else house(hx, cz, 8.8, 11.4, 1, s);
+        continue;
       }
-      for (let q = 0; q < 2; q++) tree(cx + rnd(-3.5, 3.5), cz + rnd(-3.5, 3.5));
+
+      const pat = (vi * 3 + vj * 5) % 6;
+      if (pat === 0) {
+        /* Manzana compacta de barrio: hasta 8 casas chicas (casa_01..casa_02) */
+        for (const s of [-1, 1]) {
+          placeHouse(pick(vcSmallPool), cx - 10.8, cz + s * 11.4, 0, s);
+          placeHouse('casa_01', cx, cz + s * 11.4, 0, s);
+          placeHouse(pick(vcSmallPool), cx + 10.8, cz + s * 11.4, 0, s);
+          placeHouse(pick(vcSmallPool), cx + s * 11.5, cz, 1, s);
+        }
+        tree(cx - 2.2, cz - 1.8);
+        tree(cx + 2.2, cz + 1.8);
+      } else if (pat === 1) {
+        /* Manzana residencial media N-S: 4 casas (casa_03..casa_06) */
+        for (const s of [-1, 1]) {
+          placeHouse(pick(vcMedPool), cx - 8.2, cz + s * 9.6, 0, s);
+          placeHouse(pick(vcMedPool), cx + 8.2, cz + s * 9.6, 0, s);
+        }
+        tree(cx - 3.0, cz);
+        tree(cx + 3.0, cz);
+      } else if (pat === 2) {
+        /* Manzana residencial media E-O: 4 casas (casa_03..casa_06) */
+        for (const s of [-1, 1]) {
+          placeHouse(pick(vcMedPool), cx + s * 9.6, cz - 8.2, 1, s);
+          placeHouse(pick(vcMedPool), cx + s * 9.6, cz + 8.2, 1, s);
+        }
+        tree(cx, cz - 3.0);
+        tree(cx, cz + 3.0);
+      } else if (pat === 3) {
+        /* Manzana chalets y dúplex: 2 casa_07 en diagonal + 2 casa_04..casa_06 */
+        placeHouse('casa_07', cx - 8.4, cz - 9.4, 0, -1);
+        placeHouse(pick(vcChaletPool), cx + 8.4, cz - 9.4, 0, -1);
+        placeHouse(pick(vcChaletPool), cx - 8.4, cz + 9.4, 0, 1);
+        placeHouse('casa_07', cx + 8.4, cz + 9.4, 0, 1);
+        tree(cx - 3.4, cz);
+        tree(cx + 3.4, cz);
+      } else if (pat === 4) {
+        /* Manzana quinta grande: 2 casonas (casa_08 + casa_07/casa_08) con jardines arbolados */
+        if (((vi + vj) & 1) === 0) {
+          placeHouse('casa_08', cx, cz - 8.6, 0, -1);
+          placeHouse(((vi + vj) % 4 === 0) ? 'casa_08' : 'casa_07', cx, cz + 8.6, 0, 1);
+          tree(cx - 12.6, cz - 10.2);
+          tree(cx + 12.6, cz - 10.2);
+          tree(cx - 12.6, cz + 10.2);
+          tree(cx + 12.6, cz + 10.2);
+        } else {
+          placeHouse('casa_08', cx - 8.6, cz, 1, -1);
+          placeHouse('casa_07', cx + 8.6, cz, 1, 1);
+          tree(cx - 10.2, cz - 12.6);
+          tree(cx + 10.2, cz - 12.6);
+          tree(cx - 10.2, cz + 12.6);
+          tree(cx + 10.2, cz + 12.6);
+        }
+      } else {
+        /* Manzana quinta mixta: 1 casa_08 al Norte + 2 casas medianas (casa_04..casa_06) al Sur */
+        placeHouse('casa_08', cx, cz - 8.6, 0, -1);
+        placeHouse(pick(vcChaletPool), cx - 8.2, cz + 9.8, 0, 1);
+        placeHouse(pick(vcChaletPool), cx + 8.2, cz + 9.8, 0, 1);
+        tree(cx - 12.8, cz - 8.6);
+        tree(cx + 12.8, cz - 8.6);
+      }
     }
   }
-  label('AV. CARLOS MARÍA RAMÍREZ', 264, getTerrainHeight(264, -24 + VC_DZ) + 8.5, -24 + VC_DZ, 1.0);
 
   /* ===== PLAYA DEL CERRO, RAMBLA DE LADRILLOS, PARQUE CON ÁRBOLES AÑOSOS Y CANCHA AZUL ===== */
   {
@@ -3868,7 +4104,6 @@ export function initWorld(deps) {
         hNet.position.set(rimX, cy + 2.98, cz);
         WORLD_ROOT.add(hNet);
       }
-      label('CANCHA PLAYA DEL CERRO', cx, cy + 7.2, cz, 0.85);
       LM.push({ n: 'Cancha Playa del Cerro', x: cx, z: cz });
     }
 
@@ -3923,7 +4158,6 @@ export function initWorld(deps) {
       B(3.4, 2.2, 2.8, 0xf5f5f5, gx, gy + 2.17, gz - 0.1, true);
       B(3.5, 0.45, 2.9, 0xd32f2f, gx, gy + 3.4, gz - 0.1, false);
       B(4.2, 0.24, 3.8, 0xb71c1c, gx, gy + 4.35, gz, false);
-      label('GUARDAVIDAS', gx, gy + 6.4, gz, 0.65);
     }
 
     /* Sombrillas coloridas y toallas sobre la arena */
@@ -3955,7 +4189,6 @@ export function initWorld(deps) {
     foamMesh.position.set(pCx, WATER_Y + 0.03, 272.5 + VC_DZ);
     WORLD_ROOT.add(foamMesh);
 
-    label('PLAYA DEL CERRO', pCx, 5.5, 254 + VC_DZ, 1.45);
     LM.push({ n: 'Playa del Cerro', x: pCx, z: 248 + VC_DZ });
   }
 
@@ -4305,8 +4538,6 @@ export function initWorld(deps) {
         bar.rotation.z = Math.atan2(dy, Math.hypot(dx, dz));
         WORLD_ROOT.add(bar);
       }
-
-      label('BOWL DE SKATE', bX, rimY + 5.6, bZ, 0.78);
     }
 
     /* 7. Explanada del Cerro + Pista de Skate (abajo a la izquierda en las explanadas) + Techito al borde Norte */
@@ -4349,7 +4580,6 @@ export function initWorld(deps) {
       B(5.2, 0.52, 1.2, 0xb6b1a6, skX, skY + 0.18, skZ - 3.9, true);
       B(5.26, 0.08, 0.12, 0x455a64, skX, skY + 0.71, skZ - 3.34, false);
 
-      label('PISTA DE SKATE', skX, skY + 5.6, skZ, 0.85);
       LM.push({ n: 'Pista de Skate', x: skX, z: skZ });
 
       /* Techito / pérgola larga justo sobre el borde Norte del piso de cemento (z = 97..101.8) */
@@ -4376,7 +4606,6 @@ export function initWorld(deps) {
         lp.push({ x: lx, y: ly + 6.6, z: 112.5, sx: 0.44, sy: 0.44, sz: 0.44, c: 0xfff3c0 });
       }
 
-      label('EXPLANADA DEL CERRO', 501, exY + 7.2, exZ + 2, 1.15);
       LM.push({ n: 'Explanada del Cerro', x: 501, z: exZ });
       LM.push({ n: 'Parque Débora Céspedes', x: 488, z: 46 });
     }
@@ -4538,8 +4767,12 @@ export function initWorld(deps) {
 
   /* ===== 5. DISTRIBUCIÓN ORGÁNICA DE CASAS Y KIOSCOS SIGUIENDO LAS RUTAS CURVAS ===== */
   const placedLots = [];
+  const spawnX0 = O + 4 * P_ + 6;
+  const spawnZ0 = O + 3 * P_ + 10;
   const canPlaceLot = (x, z, hw, hd) => {
     if (x < -180 || x > 192 || Math.abs(z) > 180) return false;
+    /* No invadir la zona de spawn del jugador */
+    if (Math.abs(x - spawnX0) < hw + 5.5 && Math.abs(z - spawnZ0) < hd + 5.5) return false;
     /* No invadir la cima ni el parque perimetral de la Fortaleza */
     if (Math.hypot(x - FORT_X, z - FORT_Z) < 76) return false;
     /* No superponerse con ningún complejo / plaza / rotonda */
@@ -4563,12 +4796,104 @@ export function initWorld(deps) {
     return true;
   };
 
+  /* Helper para orientar la fachada (+Z local) hacia la calle más cercana */
+  const nearestRoadFacing = (x, z) => {
+    let bestD2 = Infinity;
+    let bestPx = x;
+    let bestPz = z + 1;
+    for (let i = 0; i < _roadSegments.length; i++) {
+      const s = _roadSegments[i];
+      const dx = s.x1 - s.x0;
+      const dz = s.z1 - s.z0;
+      let t = s.lenSq > 1e-6 ? ((x - s.x0) * dx + (z - s.z0) * dz) / s.lenSq : 0;
+      if (t < 0) t = 0; else if (t > 1) t = 1;
+      const px = s.x0 + t * dx;
+      const pz = s.z0 + t * dz;
+      const d2 = (x - px) * (x - px) + (z - pz) * (z - pz);
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        bestPx = px;
+        bestPz = pz;
+      }
+    }
+    const vx = bestPx - x;
+    const vz = bestPz - z;
+    if (Math.abs(vx) > Math.abs(vz)) return { ax: 1, sg: vx >= 0 ? 1 : -1 };
+    return { ax: 0, sg: vz >= 0 ? 1 : -1 };
+  };
+
+  /* Garantizar al menos 1 casa_04 y 1 casa_08 accesibles y deterministas cerca del spawn (6, -38) */
+  const showcaseHouses = {};
+  const placeShowcaseNearSpawn = (modelId, minDist, maxDist) => {
+    const def = HOUSE_BY_ID[modelId];
+    const candidates = [];
+    for (let dx = -maxDist; dx <= maxDist; dx += 4) {
+      for (let dz = -maxDist; dz <= maxDist; dz += 4) {
+        const dist = Math.hypot(dx, dz);
+        if (dist < minDist || dist > maxDist) continue;
+        candidates.push({ x: spawnX0 + dx, z: spawnZ0 + dz, dist });
+      }
+    }
+    candidates.sort((a, b) => a.dist - b.dist);
+    for (let i = 0; i < candidates.length; i++) {
+      const c = candidates[i];
+      const rq = queryRoad(c.x, c.z);
+      if (rq.dist > 28) continue;
+      const { ax, sg } = nearestRoadFacing(c.x, c.z);
+      const hw = (ax ? def.depth : def.width) * 0.5;
+      const hd = (ax ? def.width : def.depth) * 0.5;
+      if (!canPlaceLot(c.x, c.z, hw, hd)) continue;
+      const rotY = houseRotY(ax, sg);
+      const lzTrig = Math.max(def.doorLocal.z, def.colliderHalfD) + 1.1;
+      const trigX = c.x + def.doorLocal.x * Math.cos(rotY) + lzTrig * Math.sin(rotY);
+      const trigZ = c.z - def.doorLocal.x * Math.sin(rotY) + lzTrig * Math.cos(rotY);
+      let doorBlocked = false;
+      for (let p = 0; p < _terrainPads.length; p++) {
+        const pad = _terrainPads[p];
+        if (Math.abs(trigX - pad.x) < pad.rx + 1.0 && Math.abs(trigZ - pad.z) < pad.rz + 1.0) {
+          doorBlocked = true;
+          break;
+        }
+      }
+      if (doorBlocked) continue;
+      placedLots.push({ x: c.x, z: c.z, hw, hd });
+      placeHouse(modelId, c.x, c.z, ax, sg, def.palette[0]);
+      showcaseHouses[modelId] = { x: c.x, z: c.z, doorX: +trigX.toFixed(2), doorZ: +trigZ.toFixed(2), ax, sg };
+      return;
+    }
+  };
+  placeShowcaseNearSpawn('casa_04', 14, 95);
+  placeShowcaseNearSpawn('casa_08', 18, 120);
+
+  const casaboModelBag = [
+    'casa_01', 'casa_01', 'casa_02', 'casa_02', 'casa_03', 'casa_03',
+    'casa_04', 'casa_04', 'casa_05', 'casa_05', 'casa_06', 'casa_06',
+    'casa_07', 'casa_08'
+  ];
+  const fallbackSmallIds = ['casa_04', 'casa_03', 'casa_02', 'casa_01'];
+
+  const pickFittingHouse = (hx, hz, ax) => {
+    const firstId = pick(casaboModelBag);
+    const tryOrder = [firstId];
+    for (let i = 0; i < fallbackSmallIds.length; i++) {
+      if (fallbackSmallIds[i] !== firstId) tryOrder.push(fallbackSmallIds[i]);
+    }
+    for (let i = 0; i < tryOrder.length; i++) {
+      const id = tryOrder[i];
+      const def = HOUSE_BY_ID[id];
+      const hw = (ax ? def.depth : def.width) * 0.5;
+      const hd = (ax ? def.width : def.depth) * 0.5;
+      if (canPlaceLot(hx, hz, hw, hd)) return { id, hw, hd };
+    }
+    return null;
+  };
+
   let kioskCount = 0;
   /* Primera pasada: hileras de casas y kioscos bordeando las calles curvas */
   for (const rt of sampledRoutes) {
     if (rt.name === 'rotonda' || rt.name.startsWith('vc_') || rt.name.startsWith('empalme_villa')) continue;
     const pts = rt.samples;
-    const hw = rt.width * 0.5;
+    const roadHW = rt.width * 0.5;
     let acc = 0;
     let nextTry = 10;
     for (let i = 1; i < pts.length; i++) {
@@ -4577,29 +4902,47 @@ export function initWorld(deps) {
       const segL = Math.hypot(dx, dz) || 1;
       acc += segL;
       if (acc < nextTry) continue;
-      nextTry = acc + 13.5;
+      nextTry = acc + 14.5;
 
       const nx = -dz / segL;
       const nz = dx / segL;
       for (const side of [-1, 1]) {
-        const off = hw + 8.2 + rnd(0, 2.2);
-        const hx = cur.x + nx * side * off;
-        const hz = cur.z + nz * side * off;
         const facingX = Math.abs(nx) > Math.abs(nz);
-        const w = facingX ? 9 : 10;
-        const d = facingX ? 12 : 9;
+        const ax = facingX ? 1 : 0;
         const sg = facingX ? (nx * side > 0 ? -1 : 1) : (nz * side > 0 ? -1 : 1);
 
-        if (!canPlaceLot(hx, hz, w / 2, d / 2)) continue;
-        placedLots.push({ x: hx, z: hz, hw: w / 2, hd: d / 2 });
+        if (kioskCount < 9 && Math.random() < 0.09) {
+          const kx = cur.x + nx * side * (roadHW + 7.4);
+          const kz = cur.z + nz * side * (roadHW + 7.4);
+          if (canPlaceLot(kx, kz, 4.5, 4.5) && canPlaceLot(kx + 2.5, kz, 4.5, 4.5)) {
+            placedLots.push({ x: kx, z: kz, hw: 4.5, hd: 4.5 });
+            kiosk(kx, kz);
+            kioskCount++;
+            continue;
+          }
+        }
 
-        if (kioskCount < 9 && Math.random() < 0.09 && canPlaceLot(hx + 2.5, hz, 4.5, 4.5)) {
-          kiosk(hx, hz);
-          kioskCount++;
-        } else if (Math.random() < 0.14) {
-          tree(hx, hz);
-        } else {
-          house(hx, hz, w, d, facingX ? 1 : 0, sg);
+        const firstId = pick(casaboModelBag);
+        const tryOrder = [firstId];
+        for (let t = 0; t < fallbackSmallIds.length; t++) {
+          if (fallbackSmallIds[t] !== firstId) tryOrder.push(fallbackSmallIds[t]);
+        }
+        for (let t = 0; t < tryOrder.length; t++) {
+          const id = tryOrder[t];
+          const def = HOUSE_BY_ID[id];
+          const hw = (ax ? def.depth : def.width) * 0.5;
+          const hd = (ax ? def.width : def.depth) * 0.5;
+          const off = roadHW + Math.max(hw, hd) + 2.3 + rnd(0, 1.4);
+          const hx = cur.x + nx * side * off;
+          const hz = cur.z + nz * side * off;
+          if (!canPlaceLot(hx, hz, hw, hd)) continue;
+          placedLots.push({ x: hx, z: hz, hw, hd });
+          if (Math.random() < 0.13) {
+            tree(hx, hz);
+          } else {
+            placeHouse(id, hx, hz, ax, sg);
+          }
+          break;
         }
       }
     }
@@ -4610,20 +4953,29 @@ export function initWorld(deps) {
     for (let gz = -162; gz <= 156; gz += 18) {
       const hx = gx + rnd(-4.5, 4.5);
       const hz = gz + rnd(-4.5, 4.5);
-      const ax = Math.random() < 0.5 ? 1 : 0;
-      const w = ax ? 9 : 10;
-      const d = ax ? 12 : 9;
-      if (!canPlaceLot(hx, hz, w / 2, d / 2)) continue;
       const rq = queryRoad(hx, hz);
       if (rq.dist > 44) continue; /* Mantener zonas naturales abiertas en laderas alejadas */
-      placedLots.push({ x: hx, z: hz, hw: w / 2, hd: d / 2 });
-      if (Math.random() < 0.25) {
+      const { ax, sg } = nearestRoadFacing(hx, hz);
+      const fit = pickFittingHouse(hx, hz, ax);
+      if (!fit) continue;
+      placedLots.push({ x: hx, z: hz, hw: fit.hw, hd: fit.hd });
+      if (Math.random() < 0.24) {
         tree(hx, hz);
       } else {
-        house(hx, hz, w, d, ax, pick([-1, 1]));
+        placeHouse(fit.id, hx, hz, ax, sg);
       }
     }
   }
+
+  /* Estadísticas de casas colocadas (útil para verificación) */
+  const houseCounts = {};
+  let houseTotal = 0;
+  for (const def of HOUSE_DEFS) {
+    const cnt = housePlacements[def.id].length;
+    houseCounts[def.id] = cnt;
+    houseTotal += cnt;
+  }
+  world.houseStats = { counts: houseCounts, total: houseTotal, showcase: showcaseHouses };
 
   /* Arboleda natural y peñascos rocosos en las laderas del Cerro (como en las fotos de referencia) */
   const rocks = [];
@@ -4725,7 +5077,8 @@ export function initWorld(deps) {
   const barkMat = markShared(new THREE.MeshLambertMaterial({ map: bark }));
   const foliageMat = markShared(new THREE.MeshLambertMaterial({ map: foliage }));
   inst(UNIT_BOX_GROUND, sl, wallTexMat, false);
-  inst(UNIT_BOX_GROUND, hb, wallTexMat);
+  inst(UNIT_BOX_GROUND, hb.filter(h => !h.isGlb), wallTexMat);
+  inst(UNIT_BOX_GROUND, doorMats, null, false);
   inst(UNIT_CONE, hr);
   inst(UNIT_BOX_GROUND, wn, winMat, false);
   inst(UNIT_BOX_GROUND, dw, null, false);
@@ -4735,6 +5088,100 @@ export function initWorld(deps) {
   inst(UNIT_CYL_6, pl, null, false);
   inst(UNIT_SPH, lp, lampMat, false);
   inst(UNIT_SPH, rocks, markShared(new THREE.MeshLambertMaterial({ flatShading: true })), true);
+
+  /* Carga asíncrona única por modelo GLB -> InstancedMesh para las 8 casas exteriores */
+  worldRefs.houseGlassMats.length = 0;
+  worldRefs.houseInstancedMeshes.length = 0;
+  const loadHouseModels = (tries = 0) => {
+    if (typeof THREE.GLTFLoader === 'undefined') {
+      if (tries < 60) setTimeout(() => loadHouseModels(tries + 1), 150);
+      else console.warn('GLTFLoader no disponible para assets/models/casas/*.glb');
+      return;
+    }
+    const loader = new THREE.GLTFLoader();
+    const dummy = new THREE.Object3D();
+    const tmpCol = new THREE.Color();
+    const identityMat = new THREE.Matrix4();
+
+    for (const def of HOUSE_DEFS) {
+      const list = housePlacements[def.id];
+      if (!list || !list.length) continue;
+
+      loader.load(
+        def.glb,
+        gl => {
+          const root = gl.scene;
+          root.updateMatrixWorld(true);
+          const meshes = [];
+          root.traverse(o => {
+            if (o.isMesh && o.geometry) meshes.push(o);
+          });
+
+          for (let mi = 0; mi < meshes.length; mi++) {
+            const src = meshes[mi];
+            const sm = Array.isArray(src.material) ? src.material[0] : src.material;
+            const matName = (sm && sm.name) || '';
+            const isTintWall = matName === (def.tintMaterial || 'Wall_Main');
+            const isEmissive = !!(sm && (
+              /Lamp_Emissive|Light_Warm|Lantern_Glow|Emissive/i.test(matName) ||
+              (sm.emissive && (sm.emissive.r + sm.emissive.g + sm.emissive.b > 0.05))
+            ));
+            const isGlass = /Glass_Window/i.test(matName);
+
+            const geom = src.geometry.clone();
+            if (!src.matrixWorld.equals(identityMat)) {
+              geom.applyMatrix4(src.matrixWorld);
+            }
+            markShared(geom);
+
+            let mat;
+            if (isEmissive) {
+              const emCol = (sm && sm.emissive && (sm.emissive.r + sm.emissive.g + sm.emissive.b > 0.05))
+                ? sm.emissive.clone()
+                : (sm && sm.color ? sm.color.clone() : new THREE.Color(0xffe0a0));
+              mat = markShared(new THREE.MeshBasicMaterial({ color: emCol }));
+            } else if (isTintWall) {
+              mat = markShared(new THREE.MeshLambertMaterial({ color: 0xffffff }));
+            } else {
+              mat = markShared(new THREE.MeshLambertMaterial({
+                color: sm && sm.color ? sm.color.clone() : new THREE.Color(0xcccccc),
+                side: (sm && sm.side) || THREE.FrontSide
+              }));
+              if (isGlass) worldRefs.houseGlassMats.push(mat);
+            }
+
+            const instMesh = new THREE.InstancedMesh(geom, mat, list.length);
+            for (let i = 0; i < list.length; i++) {
+              const p = list[i];
+              dummy.position.set(p.x, p.y, p.z);
+              dummy.rotation.set(0, p.rotY, 0);
+              dummy.scale.set(1, 1, 1);
+              dummy.updateMatrix();
+              instMesh.setMatrixAt(i, dummy.matrix);
+              if (isTintWall) {
+                tmpCol.set(p.colorHex).convertSRGBToLinear();
+                instMesh.setColorAt(i, tmpCol);
+              }
+            }
+            instMesh.instanceMatrix.needsUpdate = true;
+            if (isTintWall && instMesh.instanceColor) {
+              instMesh.instanceColor.needsUpdate = true;
+            }
+            instMesh.castShadow = !isEmissive;
+            instMesh.receiveShadow = !isEmissive;
+            instMesh.frustumCulled = false;
+            WORLD_ROOT.add(instMesh);
+            worldRefs.houseInstancedMeshes.push(instMesh);
+          }
+          skyU();
+          GraphicsController.markDirty();
+        },
+        undefined,
+        err => console.warn('Error cargando ' + def.glb + ':', err)
+      );
+    }
+  };
+  loadHouseModels();
 
   /* ===== 6. INTERIORES BAJO INTERIORS_ROOT (IDÉNTICOS AL MUNDO ORIGINAL) ===== */
   const room = (i, w, d, fc, wc) => {
@@ -5206,20 +5653,105 @@ export function initWorld(deps) {
         mansionStateRefs.interiorLights.push(ml);
       }
 
-      label('🎬 SALÓN Y CINE', mx - 22, 5.2, mz - 16, 0.5, INTERIORS_ROOT);
-      label('🏊 PISCINA Y SPA', mx - 22, 5.2, mz + 7, 0.5, INTERIORS_ROOT);
-      label('🍸 BAR Y BANQUETES', mx + 22, 5.2, mz - 16, 0.5, INTERIORS_ROOT);
-      label('📚 BIBLIOTECA Y GALERÍA', mx + 22, 5.2, mz + 4, 0.5, INTERIORS_ROOT);
-
       mansionStateRefs.keyMesh = keyGroup;
       mansionStateRefs.keyLabel = keyLabel;
       mansionStateRefs.keyLight = keyLight;
       mansionStateRefs.keyPos = { x: kx, z: kz };
     }
+
+    /* Interiores aislados de casas accesibles (room 8: casa_04, room 9: casa_08) */
+    {
+      worldRefs.houseInteriors = {};
+      worldRefs.houseInteriorLights = {};
+      for (const cfg of HOUSE_INTERIOR_DEFS) {
+        const rx = cfg.worldX;
+        const rz = cfg.worldZ;
+        R_[cfg.roomId] = { x: rx, w: cfg.width, d: cfg.depth };
+
+        /* Colliders interiores síncronos desplazados al cuarto aislado */
+        for (let ci = 0; ci < cfg.colliders.length; ci++) {
+          const c = cfg.colliders[ci];
+          colliders.push([rx + c[0], rz + c[1], rx + c[2], rz + c[3]]);
+        }
+
+        const grp = new THREE.Group();
+        grp.visible = false;
+        INTERIORS_ROOT.add(grp);
+        worldRefs.houseInteriors[cfg.roomId] = grp;
+
+        label('SALIDA', rx, cfg.signY, rz + cfg.signZOff, 0.35, grp, false);
+
+        const lights = [];
+        for (let li = 0; li < cfg.lights.length; li++) {
+          const l = cfg.lights[li];
+          const pl_ = new THREE.PointLight(l.color, l.intensity * 0.85, l.distance);
+          pl_.position.set(rx + l.x, l.y, rz + l.z);
+          pl_.castShadow = false;
+          pl_.visible = false;
+          grp.add(pl_);
+          lights.push(pl_);
+        }
+        worldRefs.houseInteriorLights[cfg.roomId] = lights;
+      }
+
+      const loadHouseInteriors = (tries = 0) => {
+        if (typeof THREE.GLTFLoader === 'undefined') {
+          if (tries < 60) setTimeout(() => loadHouseInteriors(tries + 1), 150);
+          else console.warn('GLTFLoader no disponible para interiores de casas');
+          return;
+        }
+        const loader = new THREE.GLTFLoader();
+        for (const cfg of HOUSE_INTERIOR_DEFS) {
+          const grp = worldRefs.houseInteriors[cfg.roomId];
+          if (!grp) continue;
+          loader.load(
+            cfg.glb,
+            gl => {
+              const root = gl.scene;
+              root.position.set(cfg.worldX, 0, cfg.worldZ);
+              root.traverse(o => {
+                if (!o.isMesh) return;
+                markShared(o.geometry);
+                const mats = Array.isArray(o.material) ? o.material : [o.material];
+                const conv = mats.map(sm => {
+                  if (!sm) return M(0xcccccc);
+                  const nm = sm.name || '';
+                  const hasEm = (sm.emissive && (sm.emissive.r + sm.emissive.g + sm.emissive.b > 0.05)) ||
+                                /Emissive|Glow/i.test(nm);
+                  if (hasEm) {
+                    const emCol = (sm.emissive && (sm.emissive.r + sm.emissive.g + sm.emissive.b > 0.05))
+                      ? sm.emissive.clone()
+                      : (sm.color ? sm.color.clone() : new THREE.Color(0xffe8c2));
+                    return markShared(new THREE.MeshBasicMaterial({ color: emCol }));
+                  }
+                  const isTransGlass = sm.transparent || (sm.opacity != null && sm.opacity < 0.95);
+                  return markShared(new THREE.MeshLambertMaterial({
+                    color: sm.color ? sm.color.clone() : new THREE.Color(0xffffff),
+                    transparent: isTransGlass,
+                    opacity: isTransGlass ? sm.opacity : 1.0,
+                    depthWrite: !isTransGlass,
+                    side: isTransGlass ? THREE.DoubleSide : (sm.side || THREE.FrontSide)
+                  }));
+                });
+                o.material = Array.isArray(o.material) ? conv : conv[0];
+                o.castShadow = false;
+                o.receiveShadow = false;
+              });
+              grp.add(root);
+              GraphicsController.markDirty();
+            },
+            undefined,
+            err => console.warn('Error cargando ' + cfg.glb + ':', err)
+          );
+        }
+      };
+      loadHouseInteriors();
+    }
   }
   _curRoot = WORLD_ROOT;
   _batching = false;
   flushBoxBatches();
+  _invalidateHG();
 
   const applyPadVisual = pad => {
     const h = Math.max(0, pad.lift);
@@ -5302,6 +5834,10 @@ export function initWorld(deps) {
   GameState.hooks.syncDealership = syncDealership;
   GameState.hooks.lowerDealershipPad = lowerDealershipPad;
   GameState.hooks.applyDealershipPadVisual = applyPadVisual;
+  GameState.hooks.assignRandomHome = assignRandomHome;
+  GameState.hooks.syncHomeMarker = syncHomeMarker;
+  GameState.hooks.getHomeDoor = getHomeDoor;
+  GameState.hooks.enterRoomInstant = enterRoomInstant;
 
   /* Linterna SpotLight */
   const lintLight = new THREE.SpotLight(0xfff3d0, 2.6, 36, Math.PI / 6, 0.45);
@@ -5314,6 +5850,7 @@ export function initWorld(deps) {
     if (worldRefs.lintLight) worldRefs.lintLight.visible = false;
     setStadiumLights(false);
     setMansionInteriorLights(false);
+    setHouseInteriorActive(-1);
     const gates = GameState.world.gates;
     for (let i = 0; i < gates.length; i++) {
       const g = gates[i];

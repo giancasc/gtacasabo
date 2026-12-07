@@ -8,6 +8,7 @@ import { initPhysics, invalidateHG, updatePhysics } from './physics.js';
 import { initEntities, person, dmg, updateEntities } from './entities.js';
 import { RagdollSystem } from './ragdoll.js';
 import { initActivities, updateActivities } from './activities.js';
+import { initIntro, startNewGameIntro, skipIntro, updateIntro } from './intro.js';
 import { initWeather, updateWeather } from './weather.js';
 import { initAudio, snd, playThunder, updateAudio, updateAudioAlways } from './audio.js';
 import {
@@ -45,7 +46,11 @@ initAudio({ isMenuVisible });
 initPhysics({ dmg, say });
 initWorld({ person, say, sms, fade, invalidateHG });
 initEntities({ say, snd, sms, onPlayerFaint: handlePlayerFaint });
-initActivities({ say, snd, sms, fade });
+initActivities({ person, say, snd, sms, fade });
+initIntro({ person, say, sms, snd });
+GameState.hooks = GameState.hooks || {};
+GameState.hooks.startNewGameIntro = startNewGameIntro;
+GameState.hooks.skipIntro = skipIntro;
 initWeather({ say, onThunder: playThunder });
 initUI();
 
@@ -81,6 +86,7 @@ const clockSystem = {
 export const systems = [
   clockSystem,
   { name: 'physics',  update: updatePhysics },
+  { name: 'intro',    update: updateIntro },
   { name: 'frustum',  update: () => FrustumCull.update(Cam) },
   { name: 'entities',   update: updateEntities },
   { name: 'activities', update: updateActivities },

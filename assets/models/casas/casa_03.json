@@ -1,0 +1,24 @@
+{
+  "id": "casa_03",
+  "name": "Casa de Ladrillo y Tejas",
+  "glb": "assets/models/casas/casa_03.glb",
+  "width": 11.0,
+  "depth": 9.52,
+  "height": 5.4,
+  "colliderHalfW": 4.95,
+  "colliderHalfD": 4.25,
+  "doorLocal": {
+    "x": -0.65,
+    "z": 2.539
+  },
+  "tintMaterial": "Wall_Main",
+  "palette": [
+    "#c46d4e",
+    "#b86045",
+    "#cc7d59",
+    "#b56a52",
+    "#c88665",
+    "#a95c47"
+  ],
+  "hasInterior": false
+}

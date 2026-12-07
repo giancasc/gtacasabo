@@ -1,0 +1,24 @@
+{
+  "id": "casa_05",
+  "name": "Casa con Terraza y Escalera",
+  "glb": "assets/models/casas/casa_05.glb",
+  "width": 12.46,
+  "depth": 10.44,
+  "height": 6.82,
+  "colliderHalfW": 5.95,
+  "colliderHalfD": 4.55,
+  "doorLocal": {
+    "x": -1.69,
+    "z": 4.3
+  },
+  "tintMaterial": "Wall_Main",
+  "palette": [
+    "#e6d8be",
+    "#d8c4b0",
+    "#c8d7dc",
+    "#dfd5c3",
+    "#d3dec6",
+    "#e8ccb5"
+  ],
+  "hasInterior": false
+}

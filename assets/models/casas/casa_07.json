@@ -1,0 +1,24 @@
+{
+  "id": "casa_07",
+  "name": "Chalet Grande de Tejas",
+  "glb": "assets/models/casas/casa_07.glb",
+  "width": 15.05,
+  "depth": 12.04,
+  "height": 8.2,
+  "colliderHalfW": 7.12,
+  "colliderHalfD": 5.46,
+  "doorLocal": {
+    "x": -0.44,
+    "z": 3.0
+  },
+  "tintMaterial": "Wall_Main",
+  "palette": [
+    "#f2e6cf",
+    "#e8d6b8",
+    "#e6c7ae",
+    "#dde3d5",
+    "#f0dec4",
+    "#d8dfe4"
+  ],
+  "hasInterior": false
+}

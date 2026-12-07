@@ -27,7 +27,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font:600 14px var
 .t{text-shadow:0 1px 3px rgba(0,0,0,.95)}
 
 /* ===== Retícula central (estilo GTA 5: punto discreto) ===== */
-#reticle{position:fixed;left:50%;top:50%;width:24px;height:24px;transform:translate(-50%,-50%);pointer-events:none;z-index:9;display:none}
+#reticle{position:fixed;left:50%;top:50%;width:24px;height:24px;transform:translate(-50%,-50%);pointer-events:none;z-index:9;display:none;transition:width .1s ease,height .1s ease}
 #reticle i{position:absolute;background:rgba(255,255,255,.85);box-shadow:0 0 2px #000}
 #reticle i:nth-child(1){left:50%;top:0;width:1.5px;height:5px;transform:translateX(-50%)}
 #reticle i:nth-child(2){left:50%;bottom:0;width:1.5px;height:5px;transform:translateX(-50%)}
@@ -37,6 +37,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font:600 14px var
 #reticle.dot-only i{display:none}
 #reticle.dot-only span{width:5px;height:5px;background:#fff;box-shadow:0 0 3px rgba(0,0,0,.95),0 0 1px #000}
 #reticle.lock{width:20px;height:20px}
+#reticle.aim{width:16px;height:16px}
 #reticle.lock i{background:var(--gta-red);box-shadow:0 0 5px var(--gta-red)}
 #reticle.lock span{background:var(--gta-red);width:5px;height:5px}
 
@@ -363,6 +364,46 @@ input[type=range]{width:100%;touch-action:pan-x;accent-color:var(--gta-green)}
 .ph-ico.c-gps{background:linear-gradient(135deg,#ec4899,#9d174d)}
 .ph-ico.c-rad{background:linear-gradient(135deg,#8b5cf6,#5b21b6)}
 .ph-ico.c-info{background:linear-gradient(135deg,#64748b,#334155)}
+.ph-ico.c-buber{background:linear-gradient(135deg,#111827,#065f46);border:1px solid rgba(16,185,129,.55)}
+.ph-badge.green{background:#10b981}
+.buber-hero{background:linear-gradient(135deg,#0d131a 0%,#0b2e23 100%);border:1px solid rgba(16,185,129,.4);border-radius:14px;padding:11px 12px;color:#fff;box-shadow:0 6px 18px rgba(0,0,0,.45)}
+.buber-hero-top{display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:800;letter-spacing:.5px}
+.buber-pill{padding:2px 8px;border-radius:999px;font-size:10px;font-weight:800;background:rgba(255,255,255,.12);color:#cbd5e1}
+.buber-pill.on{background:#10b981;color:#052016}
+.buber-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:9px}
+.buber-stat{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08);border-radius:9px;padding:6px 4px;text-align:center}
+.buber-stat b{display:block;font-size:13.5px;color:#fff}
+.buber-stat small{font-size:9.5px;color:#9eb0c7;text-transform:uppercase}
+.buber-toggle{width:100%;padding:10px 12px;border-radius:11px;border:0;font-size:13px;font-weight:800;cursor:pointer;transition:transform .1s,filter .12s}
+.buber-toggle.go{background:linear-gradient(135deg,#10b981,#059669);color:#042016;box-shadow:0 4px 14px rgba(16,185,129,.35)}
+.buber-toggle.stop{background:rgba(239,68,68,.2);border:1px solid rgba(239,68,68,.55);color:#fecaca}
+.buber-toggle:active{transform:scale(.97)}
+
+/* ===== Notificación Buber abajo a la derecha ===== */
+#buber-toast{
+  position:fixed;right:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 214px);z-index:26;
+  width:276px;max-width:calc(100vw - 24px);display:none;flex-direction:column;gap:7px;
+  background:rgba(10,14,19,.95);backdrop-filter:blur(8px);
+  border:1px solid rgba(16,185,129,.65);border-right:4px solid #10b981;border-radius:8px;
+  padding:10px 12px;color:#f1f5f9;box-shadow:0 10px 28px rgba(0,0,0,.78);
+  animation:pop .22s ease-out both;pointer-events:auto
+}
+body.is-desktop #buber-toast{bottom:124px}
+body.shopping #buber-toast{display:none !important}
+#buber-toast .bt-head{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11px;font-weight:800;letter-spacing:.5px;color:#34d399;text-transform:uppercase}
+#buber-toast .bt-pay{background:rgba(16,185,129,.22);border:1px solid rgba(16,185,129,.55);color:#a7f3d0;padding:2px 7px;border-radius:999px;font-size:11.5px;font-weight:800}
+#buber-toast .bt-body{font-size:12.5px;line-height:1.35;color:#e2e8f0}
+#buber-toast .bt-body b{color:#fff}
+#buber-toast .bt-meta{font-size:11px;color:#94a3b8;margin-top:2px}
+#buber-toast .bt-bar{height:4px;width:100%;background:rgba(255,255,255,.12);border-radius:999px;overflow:hidden}
+#buber-toast .bt-bar i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#10b981,#34d399);transition:width .1s linear}
+#buber-toast .bt-acts{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:2px}
+#buber-toast .bt-btn{border:0;border-radius:6px;padding:7px 8px;font-size:12px;font-weight:800;cursor:pointer;transition:filter .12s,transform .08s}
+#buber-toast .bt-btn:active{transform:scale(.96)}
+#buber-toast .bt-acc{background:#10b981;color:#042016}
+#buber-toast .bt-acc:hover{filter:brightness(1.1)}
+#buber-toast .bt-rej{background:rgba(255,255,255,.1);color:#e2e8f0;border:1px solid rgba(255,255,255,.18)}
+#buber-toast .bt-rej:hover{background:rgba(239,68,68,.28);color:#fff}
 .ph-tile-lbl{font-size:10.5px;font-weight:700;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.95),0 0 6px rgba(0,0,0,.9);text-align:center;line-height:1.15;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ph-badge{position:absolute;top:-4px;right:-4px;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:#ef4444;color:#fff;font-size:10px;font-weight:800;display:flex;align-items:center;justify-content:center;border:2px solid #0c121c}
 .ph-list-btn{display:flex;align-items:center;justify-content:space-between;width:100%;margin:0;padding:9px 10px;font-size:12.5px;font-weight:700;border:1px solid rgba(255,255,255,.12);border-radius:10px;background:rgba(255,255,255,.07);color:#f2f6fc;text-align:left;cursor:pointer;transition:background .12s,border-color .12s}
@@ -434,6 +475,102 @@ body.is-touch:not(.touch-hide) #ph{bottom:calc(env(safe-area-inset-bottom,0px) +
 #pdlg button{margin:12px 6px 0;padding:9px 18px;font:700 14px var(--ui-font);text-transform:uppercase;border:1px solid var(--gta-green);border-radius:2px;background:var(--gta-green);color:#081206;touch-action:auto;cursor:pointer}
 #pdlg button.n{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.22);color:#fff}
 @keyframes bl{50%{opacity:0}}
+
+/* ===== Cinemática Intro + Subtítulos estilo GTA abajo ===== */
+#gta-intro-overlay{
+  position:fixed;inset:0;z-index:12000;pointer-events:none;
+  opacity:0;transition:opacity .35s ease;
+}
+#gta-intro-overlay.on{opacity:1}
+#gta-intro-overlay .gta-bar{
+  position:absolute;left:0;right:0;height:clamp(42px,8.5vh,76px);
+  background:#000;transform:scaleY(0);transition:transform .45s cubic-bezier(.22,1,.36,1);
+}
+#gta-intro-overlay .gta-bar.top{top:0;transform-origin:top}
+#gta-intro-overlay .gta-bar.bot{bottom:0;transform-origin:bottom}
+#gta-intro-overlay.on .gta-bar{transform:scaleY(1)}
+#gta-sub-wrap{
+  position:absolute;left:50%;bottom:clamp(54px,10.5vh,96px);
+  transform:translateX(-50%);width:min(760px,92vw);
+  text-align:center;pointer-events:none;
+}
+#gta-sub{
+  display:inline-block;padding:6px 14px;border-radius:3px;
+  font:600 clamp(16px,2.2vw,23px)/1.35 'Segoe UI',Roboto,Arial,sans-serif;
+  color:#f5f6f8;letter-spacing:.2px;
+  text-shadow:
+    -2px -2px 0 #000, 2px -2px 0 #000,
+    -2px  2px 0 #000, 2px  2px 0 #000,
+     0    3px 6px rgba(0,0,0,.95);
+  background:rgba(0,0,0,.38);
+  opacity:0;transform:translateY(6px);transition:opacity .22s ease,transform .22s ease;
+}
+#gta-sub.on{opacity:1;transform:translateY(0)}
+.gta-sub-gold{color:#f5c542;font-weight:700}
+.gta-sub-green{color:#4ade80;font-weight:700}
+.gta-sub-blue{color:#60a5fa;font-weight:700}
+.gta-sub-red{color:#f87171;font-weight:700}
+#gta-intro-skip{
+  position:absolute;right:18px;bottom:clamp(12px,2.2vh,22px);
+  pointer-events:auto;cursor:pointer;touch-action:manipulation;
+  padding:6px 12px;border-radius:3px;
+  border:1px solid rgba(255,255,255,.28);background:rgba(16,18,24,.78);
+  color:#e5e7eb;font:700 12px var(--ui-font);letter-spacing:.6px;text-transform:uppercase;
+}
+#gta-intro-skip:hover{background:rgba(240,200,80,.2);border-color:var(--gta-gold);color:#fff}
+body.intro-active #hud-bottom-left,
+body.intro-active #hud-top-right,
+body.intro-active #top-ctrl,
+body.intro-active #inv,
+body.intro-active #ctx-prompt,
+body.intro-active #js,
+body.intro-active #bt{opacity:0!important;pointer-events:none!important}
+
+/* ===== Modal de Boleta de Pago iPhone 19 ===== */
+#cuota-modal{
+  position:fixed;inset:0;z-index:13000;background:rgba(0,0,0,.76);
+  display:none;align-items:center;justify-content:center;padding:16px;touch-action:auto;
+}
+#cuota-modal.on{display:flex}
+.cuota-paper{
+  width:min(380px,92vw);background:#f6f1e3;color:#171717;
+  border-radius:4px;border:2px solid #2b2924;padding:18px 20px;
+  box-shadow:0 18px 46px rgba(0,0,0,.85);position:relative;
+  font:500 13.5px/1.45 'Segoe UI',Roboto,sans-serif;
+}
+.cuota-paper-hdr{
+  display:flex;justify-content:space-between;align-items:flex-start;
+  border-bottom:2px dashed #8a8272;padding-bottom:10px;margin-bottom:12px;
+}
+.cuota-paper-hdr h3{margin:0;font:800 18px/1.1 var(--ui-font);letter-spacing:.5px;color:#111}
+.cuota-paper-hdr small{display:block;color:#555;font-size:11.5px;margin-top:2px}
+.cuota-stamp{
+  border:2px solid #b91c1c;color:#b91c1c;font:800 11px var(--ui-font);
+  padding:2px 7px;border-radius:2px;transform:rotate(-7deg);text-transform:uppercase;
+}
+.cuota-stamp.paid{border-color:#15803d;color:#15803d}
+.cuota-row{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px dotted #ccc2ad}
+.cuota-row b{font-weight:700}
+.cuota-amt{
+  margin:12px 0;padding:10px;background:#ebe3cf;border:1px solid #c5b99e;border-radius:3px;
+  text-align:center;
+}
+.cuota-amt .big{font:800 26px var(--ui-font);color:#b91c1c}
+.cuota-amt.paid .big{color:#15803d}
+.cuota-prog{height:8px;background:#d6ccb5;border-radius:4px;overflow:hidden;margin:8px 0 4px}
+.cuota-prog i{display:block;height:100%;background:#15803d;transition:width .25s ease}
+.cuota-actions{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+.cuota-actions button{
+  flex:1;min-width:120px;padding:9px 10px;border-radius:3px;border:none;cursor:pointer;
+  font:700 12.5px var(--ui-font);text-transform:uppercase;letter-spacing:.4px;
+}
+.cuota-actions .pay-cash{background:#16a34a;color:#fff}
+.cuota-actions .pay-bank{background:#2563eb;color:#fff}
+.cuota-actions .close-btn{background:#27272a;color:#f4f4f5;flex-basis:100%}
+.cuota-actions button:disabled{opacity:.45;cursor:not-allowed}
+
+/* Icono app Cuotas iPhone 19 en el celular */
+.ph-ico.c-iphone{background:linear-gradient(135deg,#f59e0b,#dc2626)}
 
 /* ===== Aviso file:// ===== */
 #file-warn{position:fixed;inset:0;z-index:100000;background:rgba(10,14,20,.94);display:none;align-items:center;justify-content:center;padding:20px;touch-action:auto}
@@ -690,6 +827,15 @@ body.perf-mode *{box-shadow:none!important}
 </div>
 
 <div id="spd"><div id="gear">N</div><div id="spd-row"><strong id="spd-v">0</strong><small>km/h</small></div></div>
+<div id="buber-toast" role="alert">
+  <div class="bt-head"><span>🚗 BUBER · NUEVO VIAJE</span><span class="bt-pay" id="bt-pay">~$0</span></div>
+  <div class="bt-body"><b id="bt-pass">Pasajero</b> necesita viaje<div class="bt-meta" id="bt-route"></div></div>
+  <div class="bt-bar"><i id="bt-bar-fill"></i></div>
+  <div class="bt-acts">
+    <button type="button" class="bt-btn bt-acc" id="bt-acc">[Y] Aceptar</button>
+    <button type="button" class="bt-btn bt-rej" id="bt-rej">[N] Rechazar</button>
+  </div>
+</div>
 <div id="fx"></div>
 <div id="dmg-fx"></div>
 <div id="lt"></div>

@@ -10,7 +10,11 @@ import { R, plight, GraphicsController, onResize, onGraphicsApply } from './grap
 import { onSlab, exitNow, inn, out, dNear, xNear, gateNear, mansionKeyNear, syncMansionVisuals, worldRefs } from './world.js';
 import { enterVehicle, exitVehicle, jump, toggleNearbyCarDoor } from './physics.js';
 import { punch, cycWeapon, spawnCop, shirt, patrolNear, stealPoliceCar } from './entities.js';
-import { startJ, endJ, setWP, routeUpd, activityHudState } from './activities.js';
+import {
+  startJ, endJ, setWP, routeUpd, activityHudState,
+  getBuberState, toggleBuberActive, acceptBuberOffer, rejectBuberOffer, cancelBuberRide,
+  buberHasOffer, isValidBuberVeh
+} from './activities.js';
 import { TG } from './weather.js';
 import { ST, snd, tn, isAudioUnlocked, getMasterGain, setMasterVolume, suspendAudio, resumeAudio } from './audio.js';
 
@@ -183,7 +187,7 @@ let lastVehMode = null;
 const MSG_RANDOM = [
   ['Mamá', '¿Comiste hoy, hijo? Vení a casa.'],
   ['Vendedor', 'Llegó mercadería nueva: coca y heroína. Pasá por acá.'],
-  ['Central', 'Hay laburo: taxista, recolector o guardia. Mirá Trabajos en el celular.'],
+  ['Central', 'Hay laburo: recolector, guardia o probá la app Buber en el celular.'],
   ['Mamá', 'Cuidate, que hay mucha policía por el barrio.']
 ];
 
@@ -360,6 +364,16 @@ body #fm{border:2px solid #000!important;box-shadow:0 0 0 1px rgba(255,255,255,.
 /* Desmayo: texto estilo "WASTED" */
 body #faint-banner{font-family:var(--g5-pd)!important;color:#c0392b!important;text-transform:uppercase;letter-spacing:.08em;text-shadow:-3px -3px 0 #000,3px -3px 0 #000,-3px 3px 0 #000,3px 3px 0 #000,0 6px 16px rgba(0,0,0,.8)!important}
 
+/* Prompt contextual en escritorio ([E] ENTRAR · Casa Familiar / SALIR) */
+#ctx-hint{
+  display:none; position:fixed; left:50%; bottom:26px; transform:translateX(-50%); z-index:14;
+  pointer-events:none; padding:6px 14px; border-radius:3px;
+  background:rgba(10,12,16,.84); border:1px solid rgba(255,255,255,.28); border-left:3px solid var(--g5-yellow);
+  color:var(--g5-white); font-size:15px; letter-spacing:.05em; text-transform:uppercase;
+  text-shadow:0 1px 3px #000; box-shadow:0 4px 14px rgba(0,0,0,.65); white-space:nowrap;
+}
+body.shopping #ctx-hint, body.is-touch:not(.touch-hide) #ctx-hint{display:none!important}
+
 @media (prefers-reduced-motion:reduce){ body #want span.on, body #hpb.g5-low{animation:none} }
 `;
 
@@ -521,6 +535,7 @@ export function clearInputs() {
   inp.jy = 0;
   inp.did = null;
   inp.jid = null;
+  inp.aiming = 0;
   inp.firing = 0;
   inp.handbrake = 0;
   inp.wheelie = 0;
@@ -777,10 +792,122 @@ function useItem(k) {
     shirt(0xffffff);
   } else if (t.special === 'remP') {
     shirt(0xffd600);
+  } else if (t.special === 'cuotaPaper') {
+    openCuotaModal();
+    playClick();
+    return;
   }
   if (t.m) say(t.m);
   else if (!t.special) say('+Vida');
   playClick();
+}
+
+/* ---------- Plan de Cuotas iPhone 19 + Modal Boleta de Pago ---------- */
+let _cuotaModalEl = null;
+
+function payNextCuota(source) {
+  const { P, G, debt } = GameState;
+  if (!debt || !debt.active) {
+    say('No tenés cuotas pendientes.');
+    return false;
+  }
+  if (debt.paidCuotas >= debt.totalCuotas) {
+    say('¡Ya pagaste las 12 cuotas del iPhone 19!');
+    return false;
+  }
+  const amt = debt.cuotaAmount || 7000;
+  if (source === 'bank') {
+    if ((P.bank | 0) < amt) {
+      say('Saldo insuficiente en MyMoney (necesitás ' + fmtMoney(amt) + ')');
+      return false;
+    }
+    P.bank = (P.bank | 0) - amt;
+    pushBankTx('out', 'Cuota ' + (debt.paidCuotas + 1) + '/' + debt.totalCuotas + ' iPhone 19', amt);
+  } else {
+    if ((P.money | 0) < amt) {
+      say('No tenés suficiente efectivo (necesitás ' + fmtMoney(amt) + ')');
+      return false;
+    }
+    P.money = (P.money | 0) - amt;
+  }
+  debt.paidCuotas++;
+  try { snd('cash'); } catch (_) {}
+  if (G.slot != null) saveSlot(G.slot);
+  if (debt.paidCuotas >= debt.totalCuotas) {
+    say('🎉 ¡Pagaste las 12 cuotas del iPhone 19! Ya sos libre de deuda.');
+    sms('Financiera Casabó', '✅ Plan iPhone 19 cancelado (12/12 cuotas). El cobrador ya no te va a buscar. ¡Disfrutalo!');
+  } else {
+    say('✅ Cuota ' + debt.paidCuotas + '/' + debt.totalCuotas + ' pagada (' + fmtMoney(amt) + ')');
+  }
+  if (_cuotaModalEl && _cuotaModalEl.classList.contains('on')) renderCuotaModal();
+  if (GameState.runtime.phO) phDraw();
+  return true;
+}
+
+function renderCuotaModal() {
+  if (!_cuotaModalEl) return;
+  const { P, debt } = GameState;
+  const paid = Math.max(0, debt.paidCuotas | 0);
+  const total = debt.totalCuotas || 12;
+  const amt = debt.cuotaAmount || 7000;
+  const rem = Math.max(0, total - paid);
+  const done = rem === 0;
+  const nextNum = Math.min(total, paid + 1);
+  const pct = Math.round((paid / total) * 100);
+  const canCash = !done && (P.money | 0) >= amt;
+  const canBank = !done && (P.bank | 0) >= amt;
+
+  _cuotaModalEl.innerHTML =
+    '<div class="cuota-paper">' +
+      '<div class="cuota-paper-hdr">' +
+        '<div><h3>BOLETA DE PAGO</h3><small>FINANCIERA CASABÓ S.A. · PLAN CUOTAS</small></div>' +
+        '<span class="cuota-stamp' + (done ? ' paid' : '') + '">' + (done ? 'PAGADO' : 'PENDIENTE') + '</span>' +
+      '</div>' +
+      '<div class="cuota-row"><span>Producto</span><b>📱 ' + (debt.item || 'iPhone 19') + '</b></div>' +
+      '<div class="cuota-row"><span>Plan</span><b>' + total + ' cuotas de ' + fmtMoney(amt) + '</b></div>' +
+      '<div class="cuota-row"><span>Cuota actual</span><b>' + (done ? 'Todas pagas (12/12)' : 'Cuota ' + nextNum + ' de ' + total) + '</b></div>' +
+      '<div class="cuota-row"><span>Restante total</span><b>' + fmtMoney(rem * amt) + '</b></div>' +
+      '<div class="cuota-amt' + (done ? ' paid' : '') + '">' +
+        '<div style="font-size:11.5px;text-transform:uppercase;color:#555">' + (done ? 'Deuda saldada' : 'Monto de cuota ' + nextNum) + '</div>' +
+        '<div class="big">' + (done ? '¡LIBRE!' : fmtMoney(amt)) + '</div>' +
+        '<div class="cuota-prog"><i style="width:' + pct + '%"></i></div>' +
+        '<small style="color:#444">' + paid + ' / ' + total + ' cuotas pagadas (' + pct + '%)</small>' +
+      '</div>' +
+      '<div class="cuota-actions">' +
+        (done ? '' :
+          '<button type="button" class="pay-cash" data-cuota="cash"' + (canCash ? '' : ' disabled') + '>💵 Pagar Efectivo</button>' +
+          '<button type="button" class="pay-bank" data-cuota="bank"' + (canBank ? '' : ' disabled') + '>🏦 Pagar MyMoney</button>'
+        ) +
+        '<button type="button" class="close-btn" data-cuota="close">Guardar papel</button>' +
+      '</div>' +
+    '</div>';
+}
+
+function closeCuotaModal() {
+  if (!_cuotaModalEl) return;
+  _cuotaModalEl.classList.remove('on');
+}
+
+function openCuotaModal() {
+  if (!_cuotaModalEl) {
+    const el = document.createElement('div');
+    el.id = 'cuota-modal';
+    el.addEventListener('click', e => {
+      if (e.target === el) { closeCuotaModal(); return; }
+      const btn = e.target && e.target.closest ? e.target.closest('[data-cuota]') : null;
+      if (!btn) return;
+      const act = btn.dataset.cuota;
+      playClick();
+      if (act === 'close') closeCuotaModal();
+      else if (act === 'cash') payNextCuota('cash');
+      else if (act === 'bank') payNextCuota('bank');
+    });
+    document.body.appendChild(el);
+    _cuotaModalEl = el;
+  }
+  unlockPointer();
+  renderCuotaModal();
+  _cuotaModalEl.classList.add('on');
 }
 
 /* ---------- Celular ---------- */
@@ -853,8 +980,12 @@ function nextMatchStr() {
 }
 
 function getQuickGpsPlaces() {
-  const list = dedupeLandmarks(GameState.world.LM || []);
-  return list.slice(0, 10);
+  const base = dedupeLandmarks(GameState.world.LM || []);
+  const home = GameState.home;
+  if (home && home.assigned) {
+    return [{ x: home.x, z: home.z, n: '🏠 Mi Casa' }].concat(base);
+  }
+  return base;
 }
 
 function phDraw() {
@@ -867,7 +998,11 @@ function phDraw() {
 
   const body = [];
   if (phv === 'home') {
-    body.push(
+      const bb = getBuberState();
+      const debtRem = (GameState.debt && GameState.debt.active)
+        ? Math.max(0, (GameState.debt.totalCuotas || 12) - (GameState.debt.paidCuotas | 0))
+        : 0;
+      body.push(
       '<div class="ph-hero">' +
         '<div class="ph-hero-meta">' +
           '<div class="ph-hero-time">' + clk + '</div>' +
@@ -879,8 +1014,10 @@ function phDraw() {
         '</div>' +
       '</div>',
       '<div class="ph-grid">' +
+        '<button type="button" class="ph-tile" data-a="buber"><span class="ph-ico c-buber">🚗' + (bb.active ? '<i class="ph-badge green">●</i>' : '') + '</span><span class="ph-tile-lbl">Buber</span></button>' +
         '<button type="button" class="ph-tile" data-a="m"><span class="ph-ico c-msg">📨' + (unr ? '<i class="ph-badge">' + unr + '</i>' : '') + '</span><span class="ph-tile-lbl">Mensajes</span></button>' +
         '<button type="button" class="ph-tile" data-a="b"><span class="ph-ico c-bank">🏦</span><span class="ph-tile-lbl">MyMoney</span></button>' +
+        '<button type="button" class="ph-tile" data-a="iphone"><span class="ph-ico c-iphone">📱' + (debtRem > 0 ? '<i class="ph-badge">' + debtRem + '</i>' : '') + '</span><span class="ph-tile-lbl">iPhone 19</span></button>' +
         '<button type="button" class="ph-tile" data-a="contacts"><span class="ph-ico c-call">📞</span><span class="ph-tile-lbl">Contactos</span></button>' +
         '<button type="button" class="ph-tile" data-a="j"><span class="ph-ico c-job">💼' + (JB ? '<i class="ph-badge">!</i>' : '') + '</span><span class="ph-tile-lbl">Trabajos</span></button>' +
         '<button type="button" class="ph-tile" data-a="gps"><span class="ph-ico c-gps">🗺️</span><span class="ph-tile-lbl">GPS</span></button>' +
@@ -889,6 +1026,46 @@ function phDraw() {
         '<button type="button" class="ph-tile" data-a="info"><span class="ph-ico c-info">📊</span><span class="ph-tile-lbl">Estado</span></button>' +
       '</div>'
     );
+  } else if (phv === 'buber') {
+    const bb = getBuberState();
+    const ratingStr = bb.ratingCount > 0 ? (bb.ratingSum / bb.ratingCount).toFixed(1) : '5.0';
+    const validCar = isValidBuberVeh(P.veh);
+    body.push(
+      '<div class="ph-appbar"><b>🚗 Buber Driver</b><button type="button" class="ph-back" data-a="h">← Inicio</button></div>',
+      '<div class="buber-hero">' +
+        '<div class="buber-hero-top"><span>MODO CONDUCTOR</span><span class="buber-pill' + (bb.active ? ' on' : '') + '">' + (bb.active ? '● ACTIVO' : '○ INACTIVO') + '</span></div>' +
+        '<div class="buber-stats">' +
+          '<div class="buber-stat"><b>★ ' + ratingStr + '</b><small>Rating</small></div>' +
+          '<div class="buber-stat"><b>' + bb.trips + '</b><small>Viajes</small></div>' +
+          '<div class="buber-stat"><b>' + fmtMoney(bb.earnings) + '</b><small>Ganado</small></div>' +
+        '</div>' +
+      '</div>',
+      '<button type="button" class="buber-toggle ' + (bb.active ? 'stop' : 'go') + '" data-a="buber:toggle">' +
+        (bb.active ? '⏹ Desconectarse de Buber' : '▶ Ponerse Activo en Buber') +
+      '</button>'
+    );
+    if (bb.ride) {
+      const stTxt = bb.phase === 'pickup' ? 'Yendo a buscar al pasajero'
+        : bb.phase === 'boarding' ? 'Pasajero subiendo al auto'
+        : bb.phase === 'dropoff' ? 'En viaje hacia el destino'
+        : 'Pasajero bajando';
+      body.push(
+        '<div class="ph-card"><b>Viaje en curso</b><br>👤 ' + bb.ride.name + '<br>📍 ' + bb.ride.fromName + ' → ' + bb.ride.toName + '<br><small style="color:#34d399">' + stTxt + '</small></div>',
+        '<button type="button" class="ph-list-btn danger" data-a="buber:cancel"><span>✖ Cancelar viaje actual</span></button>'
+      );
+    } else if (bb.offer) {
+      body.push(
+        '<div class="ph-card"><b>Nuevo pedido de ' + bb.offer.name + '</b><br>📍 ' + bb.offer.fromName + ' → ' + bb.offer.toName + '<br>💵 Est. ~' + fmtMoney(bb.offer.estPay) + ' (' + bb.offer.distM + 'm)</div>',
+        '<button type="button" class="ph-list-btn" data-a="buber:accept"><span>✔ Aceptar viaje</span><small>[Y]</small></button>',
+        '<button type="button" class="ph-list-btn danger" data-a="buber:reject"><span>✖ Rechazar</span><small>[N]</small></button>'
+      );
+    } else if (!bb.active) {
+      body.push('<div class="ph-card">Ponete <b>Activo</b> y manejá cualquier auto para recibir pedidos de pasajeros en la esquina inferior derecha.</div>');
+    } else if (!validCar) {
+      body.push('<div class="ph-card">⚠️ <b>Subite a un auto</b> (sin motos, bicis, patrulla ni ómnibus) para empezar a recibir pedidos.</div>');
+    } else {
+      body.push('<div class="ph-card">🟢 <b>Buscando pasajeros...</b><br>Cuando entre un pedido te aparece abajo a la derecha (aceptás con <b>Y</b> o clic).</div>');
+    }
   } else if (phv === 'b') {
     const isDep = mmTab === 'dep';
     const isWd = mmTab === 'wd';
@@ -971,7 +1148,6 @@ function phDraw() {
   } else if (phv === 'j') {
     body.push(
       '<div class="ph-appbar"><b>💼 Trabajos</b><button type="button" class="ph-back" data-a="h">← Inicio</button></div>',
-      '<button type="button" class="ph-list-btn" data-a="k:taxi"><span>🚕 Taxista</span><small>Auto</small></button>',
       '<button type="button" class="ph-list-btn" data-a="k:trash"><span>🗑 Recolector</span><small>Camión</small></button>',
       '<button type="button" class="ph-list-btn" data-a="k:guard"><span>💂 Guardia de plaza</span><small>A pie</small></button>',
       '<button type="button" class="ph-list-btn" data-a="k:pizza"><span>🍕 Repartidor pizzas</span><small>Rápido</small></button>',
@@ -1003,6 +1179,33 @@ function phDraw() {
         const active = idx === curIdx;
         body.push('<button type="button" class="ph-list-btn" data-a="rad:' + idx + '" style="' + (active ? 'border-color:#10b981;background:rgba(16,185,129,.22)' : '') + '"><span>' + (active ? '▶ ' : '🎵 ') + st.n + '</span><small>' + (active ? 'ON' : '') + '</small></button>');
       });
+    }
+  } else if (phv === 'iphone') {
+    const d = GameState.debt;
+    const paid = d ? (d.paidCuotas | 0) : 0;
+    const total = (d && d.totalCuotas) || 12;
+    const amt = (d && d.cuotaAmount) || 7000;
+    const rem = Math.max(0, total - paid);
+    const done = !d || !d.active || rem === 0;
+    body.push(
+      '<div class="ph-appbar"><b>📱 Cuotas iPhone 19</b><button type="button" class="ph-back" data-a="h">← Inicio</button></div>',
+      '<div class="ph-card">' +
+        '<b>Financiera Casabó · Plan ' + total + ' cuotas</b><br>' +
+        'Cuotas pagas: <b>' + paid + ' / ' + total + '</b><br>' +
+        'Valor de cuota: <b>' + fmtMoney(amt) + '</b><br>' +
+        'Saldo restante: <b style="color:' + (done ? '#34d399' : '#f87171') + '">' + fmtMoney(rem * amt) + '</b>' +
+      '</div>'
+    );
+    if (!done) {
+      body.push(
+        '<button type="button" class="ph-list-btn" data-a="iphone:cash"><span>💵 Pagar cuota ' + (paid + 1) + '/' + total + ' (Efectivo)</span><small>' + fmtMoney(amt) + '</small></button>',
+        '<button type="button" class="ph-list-btn" data-a="iphone:bank"><span>🏦 Pagar cuota ' + (paid + 1) + '/' + total + ' (MyMoney)</span><small>' + fmtMoney(amt) + '</small></button>'
+      );
+    } else {
+      body.push('<div class="ph-card" style="color:#34d399">✅ ¡Deuda saldada! Tu iPhone 19 ya está 100% pago.</div>');
+    }
+    if (P.inv.cuotaPaper > 0) {
+      body.push('<button type="button" class="ph-list-btn" data-a="iphone:paper"><span>📄 Ver boleta de pago</span><small>Papel</small></button>');
     }
   } else if (phv === 'info') {
     body.push(
@@ -1048,6 +1251,8 @@ export function phToggle(o) {
   D.ph.style.display = o ? 'flex' : 'none';
   if (o) {
     unlockPointer();
+    GameState.input.aiming = 0;
+    GameState.input.firing = 0;
     phv = 'home';
     unr = 0;
     D.nt.style.display = 'none';
@@ -1188,9 +1393,10 @@ export function getContextAction() {
           }
         };
       }
-      return { type: 'enterDoor', label: 'ENTRAR', run: () => inn(d) };
+      return { type: 'enterDoor', label: 'ENTRAR · Mansión', run: () => inn(d) };
     }
-    return { type: 'enterDoor', label: 'ENTRAR', run: () => inn(d) };
+    const doorLbl = d.shortLabel ? ('ENTRAR · ' + d.shortLabel) : (d.n ? ('ENTRAR · ' + d.n) : 'ENTRAR');
+    return { type: 'enterDoor', label: doorLbl, run: () => inn(d) };
   }
   const g = gateNear();
   if (g) {
@@ -1381,7 +1587,7 @@ export function view(v, a) {
         newGame();
         G.slot = idx;
         saveSlot(idx, say);
-        start();
+        start({ isNewGame: true });
       } else {
         saveSlot(idx, say);
         view('slots', 'save');
@@ -1401,7 +1607,7 @@ export function view(v, a) {
           newGame();
           G.slot = i;
           saveSlot(i, say);
-          start();
+          start({ isNewGame: true });
         } else if (a === 'save') {
           if (s) { view('confirmSlot', { mode: 'save', idx: i, slot: s }); return; }
           saveSlot(i, say);
@@ -1506,7 +1712,7 @@ export function view(v, a) {
   }
 }
 
-export function start() {
+export function start(opts) {
   const { G, P, time } = GameState;
   hideMenuEl();
   G.paused = 0;
@@ -1516,8 +1722,12 @@ export function start() {
   pH = P.hp;
   time.last = performance.now();
   GraphicsController.markDirty();
-  lockPointer();
-  say('¡Bienvenido a Casabó!');
+  if (opts && opts.isNewGame && GameState.hooks?.startNewGameIntro) {
+    GameState.hooks.startNewGameIntro();
+  } else {
+    lockPointer();
+    say('¡Bienvenido a Casabó!');
+  }
 }
 
 export function pause() {
@@ -1928,12 +2138,40 @@ export function drawMM() {
     c.strokeStyle = '#b565f0';
     c.lineWidth = 3;
     c.stroke();
+  }
+  if (WP) {
     let dx = (WP.x - po.x) * k, dz = (WP.z - po.z) * k;
     const sEdge = Math.max(Math.abs(dx) / padX, Math.abs(dz) / padY, 1);
     dx /= sEdge; dz /= sEdge;
     c.beginPath(); c.arc(cx + dx, cy + dz, 5, 0, 7);
     c.fillStyle = '#b565f0'; c.fill();
     c.strokeStyle = '#fff'; c.lineWidth = 2; c.stroke();
+  }
+
+  /* Marcador de Mi Casa en el minimapa (clamped al borde si está lejos) */
+  const home = GameState.home;
+  if (home && home.assigned) {
+    let hdx = (home.x - po.x) * k, hdz = (home.z - po.z) * k;
+    const hEdge = Math.max(Math.abs(hdx) / padX, Math.abs(hdz) / padY, 1);
+    hdx /= hEdge; hdz /= hEdge;
+    const hx = cx + hdx, hz = cy + hdz;
+    c.save();
+    c.translate(hx, hz);
+    c.fillStyle = '#22c55e';
+    c.strokeStyle = '#09120b';
+    c.lineWidth = 1.6;
+    c.beginPath();
+    c.moveTo(0, -6);
+    c.lineTo(6, -1);
+    c.lineTo(4.2, -1);
+    c.lineTo(4.2, 5);
+    c.lineTo(-4.2, 5);
+    c.lineTo(-4.2, -1);
+    c.lineTo(-6, -1);
+    c.closePath();
+    c.fill();
+    c.stroke();
+    c.restore();
   }
 
   /* Objetivo activo (misión o trabajo) */
@@ -2103,6 +2341,36 @@ export function drawMap() {
     g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke();
     g.beginPath(); g.arc(X(WP.x), Z(WP.z), 3, 0, 7); g.fillStyle = '#fff'; g.fill();
   }
+  /* Marcador de Mi Casa en el mapa completo HD */
+  const home = GameState.home;
+  if (home && home.assigned) {
+    const hx = X(home.x), hz = Z(home.z);
+    g.save();
+    g.translate(hx, hz);
+    g.fillStyle = '#22c55e';
+    g.strokeStyle = '#09120b';
+    g.lineWidth = 2.4;
+    g.beginPath();
+    g.moveTo(0, -10);
+    g.lineTo(10, -2);
+    g.lineTo(7, -2);
+    g.lineTo(7, 8);
+    g.lineTo(-7, 8);
+    g.lineTo(-7, -2);
+    g.lineTo(-10, -2);
+    g.closePath();
+    g.fill();
+    g.stroke();
+    g.font = 'bold 13px sans-serif';
+    g.textAlign = 'center';
+    g.lineWidth = 3.5;
+    g.strokeStyle = '#000';
+    g.strokeText('MI CASA', 0, -14);
+    g.fillStyle = '#4ade80';
+    g.fillText('MI CASA', 0, -14);
+    g.restore();
+  }
+
   const obj = getActiveObjectiveSafe();
   if (obj) {
     g.save();
@@ -2201,8 +2469,22 @@ export function initUI() {
     mapx: $('mapx'), mapLegend: $('map-legend'),
     job: $('job'), jobL1: $('job-l1'), jobL2: $('job-l2'), jobArw: $('job-arw'),
     sc: $('sc'), wpt: $('wpt'), fpsd: $('fpsd'),
-    spd: $('spd'), spdV: $('spd-v'), gear: $('gear'), reticle: $('reticle')
+    spd: $('spd'), spdV: $('spd-v'), gear: $('gear'), reticle: $('reticle'),
+    buberToast: $('buber-toast'), btPay: $('bt-pay'), btPass: $('bt-pass'),
+    btRoute: $('bt-route'), btBarFill: $('bt-bar-fill'), btAcc: $('bt-acc'), btRej: $('bt-rej')
   });
+
+  if (D.btAcc) D.btAcc.onclick = e => { e.stopPropagation(); acceptBuberOffer(); if (runtime.phO) phDraw(); };
+  if (D.btRej) D.btRej.onclick = e => { e.stopPropagation(); rejectBuberOffer(false); if (runtime.phO) phDraw(); };
+
+  /* Prompt contextual desktop ([E] ENTRAR / SALIR) */
+  let ctxHintEl = $('ctx-hint');
+  if (!ctxHintEl && document.body) {
+    ctxHintEl = document.createElement('div');
+    ctxHintEl.id = 'ctx-hint';
+    document.body.appendChild(ctxHintEl);
+  }
+  D.ctxHint = ctxHintEl;
 
   wantStars = D.want ? Array.from(D.want.querySelectorAll('span')) : [];
   mmCtx = D.mm ? D.mm.getContext('2d') : null;
@@ -2315,9 +2597,17 @@ export function initUI() {
       }
       return;
     }
+    if (GameState.intro && GameState.intro.active) {
+      if (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape') {
+        e.preventDefault();
+        if (!e.repeat) GameState.hooks?.skipIntro?.();
+      }
+      return;
+    }
     if (e.code === 'Escape') {
       e.preventDefault();
       if (e.repeat) return;
+      if (_cuotaModalEl && _cuotaModalEl.classList.contains('on')) { closeCuotaModal(); return; }
       if (runtime.mOpen) { closeMap(); return; }
       if (SH.open) { closeShop(); return; }
       if (runtime.phO) { phToggle(0); return; }
@@ -2331,8 +2621,21 @@ export function initUI() {
       else if (!G.paused && !SH.open && !G.busy) openMap();
       return;
     }
+    if (e.code === 'KeyY') {
+      if (e.repeat) return;
+      if (!G.paused && !SH.open && !G.busy && buberHasOffer()) {
+        acceptBuberOffer();
+        if (runtime.phO) phDraw();
+        return;
+      }
+    }
     if (e.code === 'KeyN') {
       if (e.repeat) return;
+      if (!G.paused && !SH.open && !G.busy && buberHasOffer()) {
+        rejectBuberOffer(false);
+        if (runtime.phO) phDraw();
+        return;
+      }
       toggleMuteAction();
       return;
     }
@@ -2352,12 +2655,7 @@ export function initUI() {
     }
     if (G.paused || G.busy || runtime.mOpen || SH.open) return;
 
-    if (e.code === 'KeyF') {
-      if (!P.veh) {
-        input.firing = 1;
-        if (!e.repeat) punch();
-      }
-    } else if (e.code === 'KeyE') {
+    if (e.code === 'KeyE') {
       if (!e.repeat) executeContextAction();
     } else if (e.code === 'KeyG') {
       if (!e.repeat) {
@@ -2394,7 +2692,6 @@ export function initUI() {
   addEventListener('keyup', e => {
     input.keys[e.code] = 0;
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') input.run = 0;
-    else if (e.code === 'KeyF') input.firing = 0;
     else if (e.code === 'Space') input.handbrake = 0;
     else if (e.code === 'KeyH') input.horn = 0;
   });
@@ -2414,24 +2711,94 @@ export function initUI() {
   D.js.onpointermove = e => { if (e.pointerId === input.jid) mvJoy(e); };
   D.js.onpointerup = D.js.onpointercancel = () => { input.jid = null; input.jx = 0; input.jy = 0; D.kn.style.transform = ''; };
 
-  /* Cámara: Pointer Lock en desktop (sin mantener clic) + drag táctil en canvas */
-  D.c.onpointerdown = e => {
-    if (e.pointerType === 'mouse' && canLockPointer()) {
-      lockPointer();
+  /* Cámara: Pointer Lock en desktop + disparar/pegar (clic izq) y apuntar (clic der) + drag táctil */
+  let _mouseCanvasDown = false;
+  let _lastTouchAt = 0;
+  const syncMouseButtons = buttons => {
+    if (!G.started || G.paused || G.busy || runtime.mOpen || SH.open || runtime.phO || P.veh) {
+      input.aiming = 0;
+      input.firing = 0;
       return;
     }
+    input.aiming = (buttons & 2) ? 1 : 0;
+    const wantFire = (buttons & 1) ? 1 : 0;
+    if (wantFire && !input.firing) {
+      input.firing = 1;
+      punch();
+    } else if (!wantFire) {
+      input.firing = 0;
+    }
+  };
+
+  D.c.oncontextmenu = e => e.preventDefault();
+  addEventListener('contextmenu', e => {
+    if (document.pointerLockElement === D.c || input.aiming) e.preventDefault();
+  });
+
+  D.c.onpointerdown = e => {
+    if (e.pointerType === 'mouse') {
+      if (canLockPointer()) lockPointer();
+      _mouseCanvasDown = true;
+      syncMouseButtons(e.buttons);
+      return;
+    }
+    _lastTouchAt = performance.now();
     input.did = e.pointerId;
     input.lx = e.clientX;
     try { D.c.setPointerCapture(input.did); } catch (_) {}
   };
   D.c.onpointermove = e => {
+    if (e.pointerType === 'mouse') {
+      if (_mouseCanvasDown || document.pointerLockElement === D.c) syncMouseButtons(e.buttons);
+      return;
+    }
     if (e.pointerId === input.did) {
       input.camYaw -= (e.clientX - input.lx) * 0.006;
       input.lx = e.clientX;
       input.dragCooldown = 1.5;
     }
   };
-  D.c.onpointerup = D.c.onpointercancel = () => { input.did = null; };
+  D.c.onpointerup = D.c.onpointercancel = e => {
+    if (e.pointerType === 'mouse') {
+      if ((e.buttons & 3) === 0) _mouseCanvasDown = false;
+      syncMouseButtons(e.buttons);
+      return;
+    }
+    input.did = null;
+  };
+  addEventListener('pointerup', e => {
+    if (e.pointerType !== 'mouse') return;
+    if ((e.buttons & 3) === 0) _mouseCanvasDown = false;
+    if (document.pointerLockElement === D.c || input.aiming || input.firing) {
+      syncMouseButtons(e.buttons);
+    }
+  });
+  addEventListener('pointercancel', e => {
+    if (e.pointerType !== 'mouse') return;
+    _mouseCanvasDown = false;
+    input.aiming = 0;
+    input.firing = 0;
+  });
+  D.c.addEventListener('mousedown', e => {
+    if (isTouchUIActive() || performance.now() - _lastTouchAt < 800) return;
+    if (e.button === 2) e.preventDefault();
+    if (canLockPointer()) lockPointer();
+    _mouseCanvasDown = true;
+    syncMouseButtons(e.buttons);
+  });
+  addEventListener('mouseup', e => {
+    if (isTouchUIActive() || performance.now() - _lastTouchAt < 800) return;
+    if ((e.buttons & 3) === 0) _mouseCanvasDown = false;
+    if (_mouseCanvasDown || document.pointerLockElement === D.c || input.aiming || input.firing) {
+      syncMouseButtons(e.buttons);
+    }
+  });
+  document.addEventListener('pointerlockchange', () => {
+    if (document.pointerLockElement !== D.c && !_mouseCanvasDown) {
+      input.aiming = 0;
+      input.firing = 0;
+    }
+  });
 
   document.addEventListener('mousemove', e => {
     if (document.pointerLockElement !== D.c) return;
@@ -2439,8 +2806,9 @@ export function initUI() {
     const dx = cl(e.movementX || 0, -120, 120);
     const dy = cl(e.movementY || 0, -120, 120);
     if (dx === 0 && dy === 0) return;
-    input.camYaw -= dx * 0.0028;
-    input.camPitch = cl((input.camPitch || 0) - dy * 0.0022, -0.55, 0.75);
+    const sensMul = (input.aiming && !P.veh) ? 0.65 : 1.0;
+    input.camYaw -= dx * 0.0028 * sensMul;
+    input.camPitch = cl((input.camPitch || 0) - dy * 0.0022 * sensMul, -0.55, 0.75);
     input.dragCooldown = 1.5;
   });
 
@@ -2548,6 +2916,15 @@ export function initUI() {
     else if (a === 'gps') phv = 'gps';
     else if (a === 'rad') phv = 'rad';
     else if (a === 'info') phv = 'info';
+    else if (a === 'iphone') phv = 'iphone';
+    else if (a === 'iphone:cash') { payNextCuota('cash'); }
+    else if (a === 'iphone:bank') { payNextCuota('bank'); }
+    else if (a === 'iphone:paper') { openCuotaModal(); }
+    else if (a === 'buber') phv = 'buber';
+    else if (a === 'buber:toggle') { toggleBuberActive(); }
+    else if (a === 'buber:cancel') { cancelBuberRide(false); }
+    else if (a === 'buber:accept') { if (acceptBuberOffer()) { phToggle(0); return; } }
+    else if (a === 'buber:reject') { rejectBuberOffer(false); }
     else if (a.startsWith('btab:')) {
       mmTab = a.slice(5);
     } else if (a.startsWith('bdep:')) {
@@ -2687,6 +3064,7 @@ export function initUI() {
     setDisplay(D.sc, 'none');
     setDisplay(D.spd, 'none');
     setDisplay(D.reticle, 'none');
+    setDisplay(D.ctxHint, 'none');
     if (runtime.mOpen) closeMap();
   });
 
@@ -2868,22 +3246,35 @@ export function updateUI(dt) {
   }
 
   /* Retícula central: punto blanco siempre visible al jugar, cruz completa al equipar arma */
-  const playing = G.started && !G.paused && !G.busy && !SH.open && !runtime.mOpen;
+  const inIntro = !!(GameState.intro && GameState.intro.active);
+  setClass(document.body, 'intro-active', inIntro);
+  const playing = G.started && !G.paused && !G.busy && !SH.open && !runtime.mOpen && !inIntro;
   const armedReticle = (typeof fx.reticle === 'boolean' ? fx.reticle : !!P.cur) && !P.veh;
   setDisplay(D.reticle, playing ? 'block' : 'none');
   setClass(D.reticle, 'dot-only', !armedReticle);
   setClass(D.reticle, 'lock', armedReticle && !!fx.reticleLock);
+  setClass(D.reticle, 'aim', armedReticle && !!GameState.input.aiming);
 
   /* Botones contextuales + modo vehículo (freno mano, bocina, willy, velocímetro) */
   if (slowUiTick) {
     const act = getContextAction();
     setText(D.bB, act.label);
+    const showHint = playing && !runtime.phO && !isTouchUIActive() && (
+      act.type === 'enterDoor' || act.type === 'exitInterior' ||
+      act.type === 'mansionLocked' || act.type === 'mansionKey' ||
+      act.type === 'enterGate' || act.type === 'shop'
+    );
+    setDisplay(D.ctxHint, showHint ? 'block' : 'none');
+    if (showHint) setText(D.ctxHint, '[E] ' + act.label);
+  } else if (!playing || runtime.phO) {
+    setDisplay(D.ctxHint, 'none');
   }
 
   const inVeh = !!P.veh;
   if (lastVehMode !== inVeh) {
     lastVehMode = inVeh;
     if (inVeh) {
+      GameState.input.aiming = 0;
       GameState.input.firing = 0;
       GameState.input.run = 0;
     } else {
@@ -2946,6 +3337,20 @@ export function updateUI(dt) {
     setText(D.wpt, activityHudState.wpText);
   } else {
     setDisplay(D.wpt, 'none');
+  }
+
+  /* Notificación Buber abajo a la derecha */
+  const buber = getBuberState();
+  if (buber.phase === 'offer' && buber.offer && G.inside < 0 && !SH.open && !G.paused) {
+    const off = buber.offer;
+    setDisplay(D.buberToast, 'flex');
+    setText(D.btPay, '~' + fmtMoney(off.estPay));
+    setText(D.btPass, off.name);
+    setText(D.btRoute, off.fromName + ' → ' + off.toName + ' · ' + off.distM + ' m');
+    const pct = cl((off.timeLeft / (off.maxTime || 15)) * 100, 0, 100);
+    setWidth(D.btBarFill, pct.toFixed(1) + '%');
+  } else {
+    setDisplay(D.buberToast, 'none');
   }
 
   /* Minimapa cada 3 frames (5 en Modo Rendimiento) o al moverse/girar rápido */

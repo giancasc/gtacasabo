@@ -313,7 +313,7 @@ function rawTerrainHeight(x, z) {
 }
 
 /* Consulta suave a la red vial: promedia cotas en cruces para evitar escalones y huecos */
-function queryRoad(x, z) {
+export function queryRoad(x, z) {
   let bestD2 = Infinity;
   let bestHalfW = 0;
   let bestY = 0;

@@ -2789,7 +2789,7 @@ export function shoot() {
 
   /* Audio diferenciado por arma */
   if (GameState.hooks?.onShoot) GameState.hooks.onShoot(P.cur);
-  else _snd(P.cur === 'esc' ? 'boom' : 'shot');
+  else _snd(P.cur === 'esc' ? 'boom' : P.cur === 'ak' ? 'ak' : P.cur === 'smg' ? 'smg' : 'shot');
 
   /* Disparar en vía pública sube nivel de búsqueda */
   if (G.inside < 0) {

@@ -248,11 +248,15 @@ export const SFX = {
     tn(1100, 0.015, 'sine', 0.04, 0.012, 420);
   },
   ak: () => {
-    /* Disparo silenciado grave y seco de AK-47 7.62mm con PBS-1 */
-    nz(0.068, 0.24, 1450, 0, 'bandpass', 1.8);
-    nz(0.052, 0.18, 620, 0, 'lowpass');
-    tn(145, 0.058, 'triangle', 0.20, 0, 46);
-    tn(920, 0.018, 'sine', 0.055, 0.022, 340);
+    /* Disparo silenciado nítido y con cuerpo de AK-47 7.62mm con PBS-1 ("PFFW-TCHK") */
+    nzSweep(0.11, 0.65, 3200, 900, 'bandpass', 1.1, 0);
+    nz(0.085, 0.34, 2800, 0, 'highpass');
+    nz(0.095, 0.36, 950, 0, 'lowpass');
+    tn(210, 0.085, 'triangle', 0.38, 0, 56);
+    tn(125, 0.095, 'sine', 0.32, 0, 44);
+    /* Golpe mecánico metálico del cerrojo AK */
+    nz(0.032, 0.24, 3800, 0.022, 'bandpass', 2.2);
+    tn(1350, 0.022, 'triangle', 0.14, 0.022, 520);
   },
   shotgun: () => {
     nz(0.38, 0.62, 680, 0, 'lowpass');

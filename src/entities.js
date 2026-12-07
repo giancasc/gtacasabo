@@ -9,7 +9,7 @@ import {
   UNIT_BOX, UNIT_CYL, UNIT_SPH, UNIT_SPH_HI, UNIT_HAIR_HI, UNIT_CRATE, UNIT_TRACER,
   BlobShadows, disposeObj, markShared, FrustumCull, onGraphicsApply
 } from './graphics.js';
-import { onSlab, spot, label, out, worldRefs } from './world.js';
+import { onSlab, spot, label, out, worldRefs, explanadaEastX } from './world.js';
 import { hit, rayWall, updateVehicleWheels } from './physics.js';
 import {
   createHumanoid, setShirtColor, resetShirtColor, setHumanoidSkin, attachToBone, attachAuto,
@@ -5390,6 +5390,286 @@ function stepNpcPeugeot(v, dt) {
   }
 }
 
+/* ---------- BMX única de NPC recorriendo la Explanada del Cerro y Parque Débora Céspedes ---------- */
+const EXPLANADA_BMX_SPAWN = { x: 502, z: 107.5, a: Math.PI / 2 };
+
+/* Circuito cerrado que recorre la Explanada del Cerro y toda la plaza (Parque Débora Céspedes) sin salir de la zona */
+const EXPLANADA_BMX_ROUTE = [
+  /* Explanada del Cerro (sur del techito, de Oeste a Este) */
+  [489.5, 107.5],
+  [502.0, 108.2],
+  [516.8, 107.2],
+  /* Rodeo por el extremo Este del techito hacia la rambla costera */
+  [517.8, 97.0],
+  [508.5, 88.5],
+  [506.0, 77.0],
+  [498.5, 65.0],
+  [500.0, 50.0],
+  [497.5, 36.0],
+  [490.5, 24.0],
+  [486.0, 10.0],
+  [477.5, -3.5],
+  /* Extremo Norte de Parque Débora Céspedes */
+  [466.5, -13.0],
+  /* Vuelta por el lado Oeste y senderos interiores de la plaza */
+  [463.8, -2.0],
+  [463.8, 26.8],
+  [463.8, 49.0],
+  [476.0, 49.5],
+  /* Frente al salón comunal y junto a la plaza circular de juegos */
+  [478.0, 62.0],
+  [481.0, 74.0],
+  /* Borde Noreste del bowl de skate de regreso hacia el Este del techito */
+  [492.0, 83.0],
+  [495.5, 92.5],
+  [506.0, 93.5],
+  [517.2, 96.5],
+  /* Pasada de regreso por la Explanada (franja norte-sur frente al techito) */
+  [516.8, 104.6],
+  [503.0, 104.6],
+  [489.5, 105.0]
+];
+
+function getExplanadaZoneMaxX(z) {
+  const zRef = cl(z, -20, 114);
+  const coastMax = explanadaEastX(zRef) - 5.5;
+  return z >= 96 ? Math.min(coastMax, 519.2) : Math.min(coastMax, 520.0);
+}
+
+function clampToExplanadaZone(v) {
+  const minX = 462.4;
+  const minZ = -17.0;
+  const maxZ = 112.0;
+  let clamped = false;
+  if (v.z < minZ) { v.z = minZ; if (v.vz < 0) v.vz *= -0.25; clamped = true; }
+  else if (v.z > maxZ) { v.z = maxZ; if (v.vz > 0) v.vz *= -0.25; clamped = true; }
+  const maxX = getExplanadaZoneMaxX(v.z);
+  if (v.x < minX) { v.x = minX; if (v.vx < 0) v.vx *= -0.25; clamped = true; }
+  else if (v.x > maxX) { v.x = maxX; if (v.vx > 0) v.vx *= -0.25; clamped = true; }
+  return clamped;
+}
+
+function initNpcBmxAI(v) {
+  v._bmxAi = {
+    ptIdx: 2,
+    dir: 1,
+    targetV: rnd(6.8, 8.6),
+    speedT: rnd(3.0, 6.5),
+    stuckT: 0,
+    hardStuckT: 0,
+    revT: 0,
+    revSteer: 0.45
+  };
+}
+
+function resetNpcBmx(v) {
+  if (!v) return;
+  v.x = EXPLANADA_BMX_SPAWN.x;
+  v.z = EXPLANADA_BMX_SPAWN.z;
+  v.a = EXPLANADA_BMX_SPAWN.a;
+  v.v = 0; v.vx = 0; v.vz = 0;
+  v.roll = 0; v.rollVel = 0;
+  v.pitch = 0; v.pitchVel = 0;
+  v.yawVel = 0; v.steerAngle = 0;
+  v.airborne = false; v.vy = 0;
+  v._placed = false;
+  initNpcBmxAI(v);
+}
+
+function stepNpcBmx(v, dt) {
+  if (!v || !v.npcDriven) return;
+  if (!v._bmxAi) initNpcBmxAI(v);
+  const ai = v._bmxAi;
+  const pts = EXPLANADA_BMX_ROUTE;
+  const len = pts.length;
+  const { P, world } = GameState;
+  const simDt = Math.min(dt, 0.05);
+
+  /* Avanzar waypoints del circuito cerrado */
+  for (let steps = 0; steps < 3; steps++) {
+    const wp = pts[ai.ptIdx];
+    if (Math.hypot(wp[0] - v.x, wp[1] - v.z) >= 3.2) break;
+    ai.ptIdx = (ai.ptIdx + ai.dir + len) % len;
+    /* Ocasionalmente invertir sentido al volver a la Explanada para variar el recorrido */
+    if (ai.ptIdx === 1 && Math.random() < 0.25) {
+      ai.dir = -ai.dir;
+    }
+  }
+
+  const goal = pts[ai.ptIdx];
+  const distP = Math.hypot(v.x - P.x, v.z - P.z);
+
+  /* Variación natural de ritmo de pedaleo */
+  ai.speedT -= simDt;
+  if (ai.speedT <= 0) {
+    ai.speedT = rnd(3.2, 6.8);
+    ai.targetV = rnd(6.0, 9.2);
+  }
+
+  /* Lejos del jugador (>95m): avance cinemático liviano dentro de la zona */
+  if (distP > 95) {
+    const dx = goal[0] - v.x, dz = goal[1] - v.z;
+    const targetAng = Math.atan2(dx, dz);
+    const angErr = Math.atan2(Math.sin(targetAng - v.a), Math.cos(targetAng - v.a));
+    const maxTurn = 2.8 * simDt;
+    v.a += cl(angErr, -maxTurn, maxTurn);
+    const cruiseSpd = ai.targetV * cl(1 - Math.abs(angErr) * 0.45, 0.45, 1.0);
+    v.v = cruiseSpd;
+    v.vx = Math.sin(v.a) * cruiseSpd;
+    v.vz = Math.cos(v.a) * cruiseSpd;
+    v.x += v.vx * simDt;
+    v.z += v.vz * simDt;
+    clampToExplanadaZone(v);
+    v.steerAngle = cl(angErr * 0.7, -0.5, 0.5);
+    v.roll = cl(-v.steerAngle * 0.35, -0.25, 0.25);
+    v.pitch = 0; v.yawVel = 0;
+    ai.stuckT = 0; ai.hardStuckT = 0; ai.revT = 0;
+    return;
+  }
+
+  /* Conducción física suave cuando el jugador está cerca */
+  if (v.vx == null) { v.vx = Math.sin(v.a) * (v.v || 0); v.vz = Math.cos(v.a) * (v.v || 0); }
+  if (v.steerAngle == null) v.steerAngle = 0;
+  if (v.yawVel == null) v.yawVel = 0;
+  if (v.roll == null) { v.roll = 0; v.rollVel = 0; v.pitch = 0; v.pitchVel = 0; }
+
+  const fwdX = Math.sin(v.a), fwdZ = Math.cos(v.a);
+  const rightX = Math.cos(v.a), rightZ = -Math.sin(v.a);
+  const dxG = goal[0] - v.x, dzG = goal[1] - v.z;
+  const distG = Math.hypot(dxG, dzG);
+  const goalAng = Math.atan2(dxG, dzG);
+  const angErr = Math.atan2(Math.sin(goalAng - v.a), Math.cos(goalAng - v.a));
+  const spd = Math.hypot(v.vx, v.vz);
+
+  let steer = 0, desiredV = ai.targetV;
+
+  if (ai.revT > 0) {
+    ai.revT -= simDt;
+    steer = ai.revSteer;
+    desiredV = -2.8;
+  } else {
+    if (distG > 1.8 && spd < 0.8) {
+      ai.stuckT += simDt;
+      ai.hardStuckT += simDt;
+      if (ai.hardStuckT > 3.8) {
+        v.x = goal[0];
+        v.z = goal[1];
+        const nextWp = pts[(ai.ptIdx + ai.dir + len) % len];
+        v.a = Math.atan2(nextWp[0] - goal[0], nextWp[1] - goal[1]);
+        v.vx = 0; v.vz = 0; v.v = 0;
+        ai.stuckT = 0; ai.hardStuckT = 0; ai.revT = 0;
+        clampToExplanadaZone(v);
+        return;
+      }
+      if (ai.stuckT > 1.0) {
+        ai.stuckT = 0;
+        ai.revT = 0.7;
+        const rL = rayWall(v.x, v.z, Math.sin(v.a + 0.65), Math.cos(v.a + 0.65), 6, 0.55);
+        const rR = rayWall(v.x, v.z, Math.sin(v.a - 0.65), Math.cos(v.a - 0.65), 6, 0.55);
+        ai.revSteer = rL < rR ? -0.55 : 0.55;
+        steer = ai.revSteer;
+        desiredV = -2.8;
+      }
+    } else {
+      ai.stuckT = Math.max(0, ai.stuckT - simDt * 2.0);
+      ai.hardStuckT = Math.max(0, ai.hardStuckT - simDt * 1.5);
+    }
+
+    if (ai.revT <= 0) {
+      steer = cl(angErr * 1.55, -0.62, 0.62);
+
+      /* Evasión de obstáculos y muros */
+      const probeLen = cl(3.8 + Math.abs(v.v || 0) * 0.35, 4.2, 8.0);
+      const dC = rayWall(v.x + fwdX * 0.7, v.z + fwdZ * 0.7, fwdX, fwdZ, probeLen, 0.58);
+      const aL = v.a + 0.48, aR = v.a - 0.48;
+      const dL = rayWall(v.x + fwdX * 0.6, v.z + fwdZ * 0.6, Math.sin(aL), Math.cos(aL), probeLen * 0.85, 0.58);
+      const dR = rayWall(v.x + fwdX * 0.6, v.z + fwdZ * 0.6, Math.sin(aR), Math.cos(aR), probeLen * 0.85, 0.58);
+      if (dL < probeLen * 0.78 || dR < probeLen * 0.78) {
+        steer = cl(steer + ((dL - dR) / probeLen) * 1.0, -0.62, 0.62);
+      }
+      if (dC < probeLen * 0.65) {
+        steer = cl(steer + (dL >= dR ? 0.42 : -0.42), -0.62, 0.62);
+        desiredV = Math.min(desiredV, Math.max(2.4, (dC / probeLen) * ai.targetV));
+      }
+
+      /* Esquivar suavemente al jugador y otros vehículos */
+      const avoidObj = (ox, oz, orad) => {
+        const rx = ox - v.x, rz = oz - v.z;
+        const fwdDist = rx * fwdX + rz * fwdZ;
+        if (fwdDist < 0.6 || fwdDist > 8.5) return;
+        const latDist = rx * rightX + rz * rightZ;
+        if (Math.abs(latDist) < orad + 1.5) {
+          const urgency = 1 - fwdDist / 8.5;
+          steer = cl(steer + (latDist >= 0 ? 1 : -1) * urgency * 0.75, -0.62, 0.62);
+          if (fwdDist < 3.6 && Math.abs(latDist) < orad + 0.75) desiredV = Math.min(desiredV, 2.5);
+        }
+      };
+      avoidObj(P.x, P.z, P.veh ? (P.veh.r || 1.7) : 0.7);
+      for (let i = 0; i < world.vehs.length; i++) {
+        const w = world.vehs[i];
+        if (w !== v) avoidObj(w.x, w.z, w.r || 1.5);
+      }
+
+      /* Frenar un poco en curvas cerradas */
+      const turnFactor = cl(1 - Math.abs(angErr) * 0.5, 0.38, 1.0);
+      desiredV *= turnFactor;
+    }
+  }
+
+  /* Dinámica ágil de bicicleta BMX */
+  v.steerAngle += (cl(steer, -0.62, 0.62) - v.steerAngle) * (1 - Math.exp(-8.5 * simDt));
+  const curLong = v.vx * fwdX + v.vz * fwdZ;
+  const accelK = desiredV < curLong ? 7.0 : 4.5;
+  const newLong = curLong + (desiredV - curLong) * (1 - Math.exp(-accelK * simDt));
+
+  const yawRate = (newLong / 1.35) * Math.tan(v.steerAngle);
+  v.yawVel += (cl(yawRate, -2.9, 2.9) - v.yawVel) * (1 - Math.exp(-9.0 * simDt));
+  v.a += v.yawVel * simDt;
+
+  const nFwdX = Math.sin(v.a), nFwdZ = Math.cos(v.a);
+  v.v = newLong;
+  v.vx = nFwdX * newLong;
+  v.vz = nFwdZ * newLong;
+
+  /* Inclinación lateral natural de BMX en curvas */
+  const targetRoll = cl(-v.yawVel * Math.abs(newLong) * 0.022, -0.34, 0.34);
+  v.rollVel = (v.rollVel || 0) + ((targetRoll - v.roll) * 28 - (v.rollVel || 0) * 7.5) * simDt;
+  v.roll += v.rollVel * simDt;
+  v.pitch = 0;
+  v.pitchVel = 0;
+
+  /* Integración + colisión + límite estricto a la zona Plaza/Explanada */
+  const preX = v.x, preZ = v.z;
+  v.x += v.vx * simDt;
+  v.z += v.vz * simDt;
+  const postX = v.x, postZ = v.z;
+  if (hit(v, v.r)) {
+    const pushX = v.x - postX, pushZ = v.z - postZ;
+    const pushL = Math.hypot(pushX, pushZ);
+    if (pushL > 1e-5) {
+      const nx = pushX / pushL, nz = pushZ / pushL;
+      const vn = v.vx * nx + v.vz * nz;
+      if (vn < 0) {
+        v.vx = (v.vx - vn * nx * 1.1) * 0.65;
+        v.vz = (v.vz - vn * nz * 1.1) * 0.65;
+      }
+    } else {
+      v.x = preX; v.z = preZ;
+      v.vx *= 0.25; v.vz *= 0.25;
+    }
+    v.v = v.vx * nFwdX + v.vz * nFwdZ;
+  }
+
+  if (clampToExplanadaZone(v)) {
+    v.v = v.vx * nFwdX + v.vz * nFwdZ;
+  }
+
+  /* Animar al ciclista NPC sobre la BMX */
+  if (v.driverMesh && v.m.visible && distP < 55) {
+    animateHumanoid(v.driverMesh, 'sit_moto', { steer: v.steerAngle || 0 }, simDt);
+  }
+}
+
 /* ---------- Inicialización de entidades ---------- */
 export function initEntities(deps) {
   _say = deps.say || (() => {});
@@ -5719,22 +5999,32 @@ export function initEntities(deps) {
     };
   }
 
-  /* Bicicletas en plazas y algunas cuadras residenciales (solo casas) */
-  const bikeSpots = [
-    /* Plaza (3, 2) -> (12, -70) */
-    { x: 18, z: -59 }, { x: 6, z: -81 },
-    /* Plaza (1, 5) -> (-120, 72) */
-    { x: -114, z: 83 }, { x: -126, z: 61 },
-    /* Cuadras residenciales (solo casas) */
-    { x: O + 1 * P_ + 40.5, z: O + 1 * P_ + 28 },
-    { x: O + 1 * P_ + 7.5,  z: O + 3 * P_ + 18 },
-    { x: O + 3 * P_ + 28,   z: O + 1 * P_ + 40.5 },
-    { x: O + 4 * P_ + 40.5, z: O + 2 * P_ + 20 },
-    { x: O + 5 * P_ + 18,   z: O + 3 * P_ + 7.5 }
-  ];
-  for (let i = 0; i < bikeSpots.length; i++) {
-    const s = bikeSpots[i];
-    world.vehs.push({ m: bike(), x: s.x, z: s.z, a: rnd(0, 6.28), v: 0, vx: 0, vz: 0, roll: 0, pitch: 0, type: 'moto', bike: 1, r: 0.6 });
+  /* Única BMX del mapa: en la Explanada del Cerro con un NPC recorriendo toda la plaza y la explanada */
+  {
+    const bmxMesh = bike();
+    const npcBmx = {
+      m: bmxMesh,
+      x: EXPLANADA_BMX_SPAWN.x,
+      z: EXPLANADA_BMX_SPAWN.z,
+      a: EXPLANADA_BMX_SPAWN.a,
+      v: 0, vx: 0, vz: 0,
+      roll: 0, pitch: 0,
+      type: 'moto', bike: 1, r: 0.6,
+      npcDriven: true
+    };
+    const bmxRider = person(0xe53935, 0x263238, 0xd9a066, bmxMesh, { style: 'casual', hair: 1, hairCol: 0x1b1512 });
+    const bmxCap = new THREE.Mesh(UNIT_BOX, M(0x1565c0));
+    bmxCap.scale.set(0.42, 0.08, 0.52);
+    attachAuto(bmxRider, bmxCap, 0, 1.88, 0.05);
+    const riderScale = 0.9 * PERSON_SCALE;
+    bmxRider.scale.setScalar(riderScale);
+    bmxRider.position.set(0, -0.02 + 0.78 * 0.9 * (1 - PERSON_SCALE), -0.12);
+    bmxRider.rotation.set(0, 0, 0);
+    animateHumanoid(bmxRider, 'sit_moto', { steer: 0 }, 0.016);
+    npcBmx.driverMesh = bmxRider;
+    initNpcBmxAI(npcBmx);
+    world.vehs.push(npcBmx);
+    runtime.npcBmx = npcBmx;
   }
 
   /* Peatones */
@@ -5955,6 +6245,9 @@ export function initEntities(deps) {
     }
     if (runtime.npcPeugeot) {
       resetNpcPeugeot(runtime.npcPeugeot);
+    }
+    if (runtime.npcBmx) {
+      resetNpcBmx(runtime.npcBmx);
     }
     syncMansionBossState();
   });
@@ -6741,8 +7034,9 @@ export function updateEntities(dt) {
     }
   }
 
-  /* Peugeot deportivo de NPC recorriendo todo el mapa */
+  /* Peugeot deportivo de NPC recorriendo todo el mapa + BMX NPC en Explanada/Plaza */
   if (runtime.npcPeugeot) stepNpcPeugeot(runtime.npcPeugeot, dt);
+  if (runtime.npcBmx) stepNpcBmx(runtime.npcBmx, dt);
 
   /* Exterior: gatos, turros, humo */
   if (out2) {

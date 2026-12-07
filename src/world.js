@@ -129,7 +129,7 @@ function smin(a, b, k) {
 }
 
 /* Borde Este orgánico de la zona de Las Explanadas / Parque Débora Céspedes (z = -24..120) */
-function explanadaEastX(z) {
+export function explanadaEastX(z) {
   const t = Math.max(0, Math.min(1, (z + 24) / 144));
   return 472 + 64 * Math.pow(t, 0.72) + 4.5 * Math.sin(z * 0.055 + 0.4) + 2.2 * Math.cos(z * 0.11);
 }

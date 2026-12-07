@@ -568,7 +568,7 @@ function peuAdd(g, variant = 'sport', sportColor = null) {
   return g;
 }
 
-const mazda = { tpl: null, list: [], clips: null };
+const mazda = { tpl: null, list: [], clips: null, pending: null };
 
 function useMazda(g) {
   if (!mazda.tpl || g.userData.mazda) return;
@@ -1293,6 +1293,73 @@ export function loadVehicleModels() {
     };
     loadRaceBike('assets/models/bmx.glb', bmx, 'bmx', 1.29);
 
+    /* Montaje final del Mazda RX-7 reutilizando las 4 ruedas 3D funcionales del Peugeot */
+    const finalizeMazdaModel = () => {
+      if (mazda.tpl || !mazda.pending || !peu.tpl) return;
+      const { w, slots, clips } = mazda.pending;
+
+      peu.tpl.updateMatrixWorld(true);
+      const donorByQuad = {};
+      peu.tpl.traverse(o => {
+        if (!o.userData || !o.userData.wheelRig) return;
+        const spin = o.getObjectByName('__wSpin');
+        if (!spin || !spin.children.length) return;
+        const key = (o.position.z >= 0 ? 'F' : 'R') + (o.position.x >= 0 ? 'L' : 'R');
+        donorByQuad[key] = spin;
+      });
+
+      const donorEntries = [];
+      const srcBb = new THREE.Box3();
+      const srcCenter = new THREE.Vector3();
+      const srcSize = new THREE.Vector3();
+
+      for (const key of ['FL', 'FR', 'RL', 'RR']) {
+        const slot = slots[key];
+        if (!slot) continue;
+        const sideFallback = (key[0] === 'F' ? 'R' : 'F') + key[1];
+        const donorSpin = donorByQuad[key] || donorByQuad[sideFallback];
+        if (!donorSpin) continue;
+
+        const wheelInner = donorSpin.clone(true);
+        wheelInner.name = 'MazdaWheelInner_' + key;
+        wheelInner.position.set(0, 0, 0);
+        wheelInner.rotation.set(0, 0, 0);
+        wheelInner.scale.set(1, 1, 1);
+        wheelInner.updateMatrixWorld(true);
+
+        srcBb.setFromObject(wheelInner);
+        if (srcBb.isEmpty()) continue;
+        srcBb.getCenter(srcCenter);
+        srcBb.getSize(srcSize);
+
+        const srcDiam = Math.max(srcSize.y, srcSize.z, 0.01);
+        const srcWidth = Math.max(srcSize.x, 0.01);
+        const scaleDiam = slot.diameter / srcDiam;
+        const scaleWidth = slot.width / srcWidth;
+
+        const wheelHolder = new THREE.Group();
+        wheelHolder.name = 'MazdaWheel_' + key;
+        wheelInner.position.set(-srcCenter.x, -srcCenter.y, -srcCenter.z);
+        wheelHolder.add(wheelInner);
+        wheelHolder.scale.set(scaleWidth, scaleDiam, scaleDiam);
+        wheelHolder.position.set(slot.center.x, slot.radius, slot.center.z);
+        w.add(wheelHolder);
+
+        donorEntries.push({
+          spin: [wheelHolder],
+          isFront: slot.isFront,
+          radius: slot.radius
+        });
+      }
+
+      if (donorEntries.length) rigWheelObjects(w, donorEntries);
+      mazda.clips = clips;
+      mazda.tpl = w;
+      mazda.pending = null;
+      mazda.list.forEach(useMazda);
+      mazda.list.length = 0;
+    };
+
     /* Mazda RX-7 1993 (autos civiles sin modelo) */
     loader.load('assets/models/1993_mazda_rx-7.glb', gl => {
       const root = gl.scene;
@@ -1326,15 +1393,52 @@ export function loadVehicleModels() {
       root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
       const w = new THREE.Group();
       w.add(root);
-      const mazdaWheels = [];
+      w.updateMatrixWorld(true);
+
+      /* Medir posiciones y tamaños exactos de las 4 ruedas originales del Mazda y borrarlas */
+      const oldArm = root.getObjectByName('wheelfr_ARM.005_8') || root.getObjectByName('GLTF_created_0');
+      const slotBoxes = {};
+      const tmpBb = new THREE.Box3();
+      const tmpCenter = new THREE.Vector3();
+      if (oldArm) {
+        oldArm.traverse(o => {
+          if (!o.isMesh) return;
+          tmpBb.setFromObject(o);
+          if (tmpBb.isEmpty()) return;
+          tmpBb.getCenter(tmpCenter);
+          const key = (tmpCenter.z >= 0 ? 'F' : 'R') + (tmpCenter.x >= 0 ? 'L' : 'R');
+          if (!slotBoxes[key]) slotBoxes[key] = tmpBb.clone();
+          else slotBoxes[key].union(tmpBb);
+        });
+        if (oldArm.parent) oldArm.parent.remove(oldArm);
+      }
+      const staleWheelNodes = [];
       root.traverse(o => {
-        if (/^wheelfr\.smd\./i.test(o.name || '')) mazdaWheels.push({ spin: [o] });
+        if (/^wheelfr/i.test(o.name || '') || o.isSkinnedMesh) staleWheelNodes.push(o);
       });
-      rigWheelObjects(w, mazdaWheels);
-      mazda.clips = gl.animations || [];
-      mazda.tpl = w;
-      mazda.list.forEach(useMazda);
-      mazda.list.length = 0;
+      for (let i = 0; i < staleWheelNodes.length; i++) {
+        const n = staleWheelNodes[i];
+        if (n.parent) n.parent.remove(n);
+      }
+
+      const slots = {};
+      for (const key of ['FL', 'FR', 'RL', 'RR']) {
+        const sb = slotBoxes[key];
+        if (!sb || sb.isEmpty()) continue;
+        const c = sb.getCenter(new THREE.Vector3());
+        const s = sb.getSize(new THREE.Vector3());
+        const diam = Math.max(s.y, s.z);
+        slots[key] = {
+          center: c,
+          width: s.x,
+          diameter: diam,
+          radius: diam * 0.5,
+          isFront: key[0] === 'F'
+        };
+      }
+
+      mazda.pending = { w, slots, clips: gl.animations || [] };
+      finalizeMazdaModel();
     }, undefined, e => console.warn('Mazda RX-7 GLB load error:', e));
 
     /* Pickup Truck (camiones) */
@@ -1444,6 +1548,7 @@ export function loadVehicleModels() {
       peu.tpl = w;
       peu.list.forEach(usePeu);
       peu.list.length = 0;
+      finalizeMazdaModel();
     }, undefined, e => console.warn('Peugeot GLB load error:', e));
 
     /* Black SUV (Brabus G 800 Widestar — negro azabache profundo + 4 ruedas independientes) */

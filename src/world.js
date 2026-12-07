@@ -93,6 +93,17 @@ const _terrainPads = [];
 /* Segmentos muestreados de la red vial sinuosa (para nivelado transversal, spawn y veredas) */
 const _roadSegments = [];
 const _roadSpots = [];
+/* Grilla espacial 2D sobre _roadSegments para consultas O(1) en queryRoad / onSlab */
+const ROAD_GRID_CELL = 16;
+const ROAD_GRID_INV = 1 / ROAD_GRID_CELL;
+let _rgCells = null;
+let _rgMinX = 0;
+let _rgMinZ = 0;
+let _rgCols = 0;
+let _rgRows = 0;
+let _fortStairBotY = NaN;
+const _rqScratch = { dist: Infinity, halfW: 0, roadY: 0, blend: 0 };
+const _rqExport = { dist: Infinity, halfW: 0, roadY: 0, blend: 0 };
 /* Cota base de la Mansión Privada (para escalinata en onSlab) */
 let _mansionBaseY = 0;
 /* Parámetros del Bowl de Skate (hueco + relieve/rampa curva elevada al Norte) */
@@ -312,8 +323,73 @@ function rawTerrainHeight(x, z) {
   return h;
 }
 
-/* Consulta suave a la red vial: promedia cotas en cruces para evitar escalones y huecos */
-export function queryRoad(x, z) {
+function buildRoadSegmentGrid() {
+  const n = _roadSegments.length;
+  if (!n) {
+    _rgCells = null;
+    _rgCols = 0;
+    _rgRows = 0;
+    _fortStairBotY = NaN;
+    return;
+  }
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const s = _roadSegments[i];
+    if (s.minX < minX) minX = s.minX;
+    if (s.maxX > maxX) maxX = s.maxX;
+    if (s.minZ < minZ) minZ = s.minZ;
+    if (s.maxZ > maxZ) maxZ = s.maxZ;
+  }
+  _rgMinX = Math.floor(minX * ROAD_GRID_INV);
+  _rgMinZ = Math.floor(minZ * ROAD_GRID_INV);
+  const maxCX = Math.floor(maxX * ROAD_GRID_INV);
+  const maxCZ = Math.floor(maxZ * ROAD_GRID_INV);
+  _rgCols = maxCX - _rgMinX + 1;
+  _rgRows = maxCZ - _rgMinZ + 1;
+  const cells = new Array(_rgCols * _rgRows);
+  for (let i = 0; i < n; i++) {
+    const s = _roadSegments[i];
+    const x0 = Math.floor(s.minX * ROAD_GRID_INV) - _rgMinX;
+    const x1 = Math.floor(s.maxX * ROAD_GRID_INV) - _rgMinX;
+    const z0 = Math.floor(s.minZ * ROAD_GRID_INV) - _rgMinZ;
+    const z1 = Math.floor(s.maxZ * ROAD_GRID_INV) - _rgMinZ;
+    for (let cz = z0; cz <= z1; cz++) {
+      const rowOff = cz * _rgCols;
+      for (let cx = x0; cx <= x1; cx++) {
+        const idx = rowOff + cx;
+        let bucket = cells[idx];
+        if (!bucket) {
+          bucket = [];
+          cells[idx] = bucket;
+        }
+        bucket.push(s);
+      }
+    }
+  }
+  _rgCells = cells;
+  _fortStairBotY = getTerrainHeight(FORT_X + 52.5, FORT_STAIR_Z) + 0.14;
+}
+
+function getRoadCell(x, z) {
+  if (!_rgCells) return null;
+  const cx = Math.floor(x * ROAD_GRID_INV) - _rgMinX;
+  if (cx < 0 || cx >= _rgCols) return null;
+  const cz = Math.floor(z * ROAD_GRID_INV) - _rgMinZ;
+  if (cz < 0 || cz >= _rgRows) return null;
+  return _rgCells[cz * _rgCols + cx] || null;
+}
+
+/* Consulta suave a la red vial: O(1) vía grilla espacial y cero alocaciones por llamada */
+function queryRoadInto(x, z, out) {
+  const list = _rgCells ? getRoadCell(x, z) : _roadSegments;
+  if (!list || !list.length) {
+    out.dist = Infinity;
+    out.halfW = 0;
+    out.roadY = 0;
+    out.blend = 0;
+    return out;
+  }
+
   let bestD2 = Infinity;
   let bestHalfW = 0;
   let bestY = 0;
@@ -321,11 +397,11 @@ export function queryRoad(x, z) {
   let sumY = 0;
   let maxBlend = 0;
 
-  for (let i = 0; i < _roadSegments.length; i++) {
-    const s = _roadSegments[i];
+  for (let i = 0; i < list.length; i++) {
+    const s = list[i];
     if (x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
-    const dx = s.x1 - s.x0;
-    const dz = s.z1 - s.z0;
+    const dx = s.dx;
+    const dz = s.dz;
     const l2 = s.lenSq;
     let t = l2 > 1e-6 ? ((x - s.x0) * dx + (z - s.z0) * dz) / l2 : 0;
     if (t < 0) t = 0;
@@ -333,7 +409,7 @@ export function queryRoad(x, z) {
     const px = s.x0 + t * dx;
     const pz = s.z0 + t * dz;
     const d2 = (x - px) * (x - px) + (z - pz) * (z - pz);
-    const segY = s.y0 + t * (s.y1 - s.y0);
+    const segY = s.y0 + t * s.dy;
 
     if (d2 < bestD2) {
       bestD2 = d2;
@@ -341,10 +417,9 @@ export function queryRoad(x, z) {
       bestY = segY;
     }
 
-    const outer = s.hw + 6.5;
-    if (d2 < outer * outer) {
+    if (d2 < s.outerSq) {
       const d = Math.sqrt(d2);
-      const b = 1 - smoothstep(s.hw + 1.2, outer, d);
+      const b = 1 - smoothstep(s.hw + 1.2, s.outer, d);
       if (b > maxBlend) maxBlend = b;
       const w = (b * b) / (d2 + 1.0);
       sumW += w;
@@ -352,37 +427,55 @@ export function queryRoad(x, z) {
     }
   }
 
-  return {
-    dist: Math.sqrt(bestD2),
-    halfW: bestHalfW,
-    roadY: sumW > 1e-6 ? sumY / sumW : bestY,
-    blend: maxBlend
-  };
+  out.dist = bestD2 === Infinity ? Infinity : Math.sqrt(bestD2);
+  out.halfW = bestHalfW;
+  out.roadY = sumW > 1e-6 ? sumY / sumW : bestY;
+  out.blend = maxBlend;
+  return out;
+}
+
+export function queryRoad(x, z) {
+  return queryRoadInto(x, z, _rqExport);
 }
 
 /* Altura final del terreno en (x, z): nivela al 100% la calzada transversalmente para que nada se atraviese */
 export function getTerrainHeight(x, z) {
   if (x > 1500) return 0;
+
+  let rqBlend = 0;
+  let rqRoadY = 0;
+  if (_roadSegments.length) {
+    const rq = queryRoadInto(x, z, _rqScratch);
+    rqBlend = rq.blend;
+    rqRoadY = rq.roadY;
+    if (rqBlend >= 1) return rqRoadY;
+  }
+
   let h = rawTerrainHeight(x, z);
 
   /* Nivelado suave en las terrazas de complejos/edificios principales */
   for (let i = 0; i < _terrainPads.length; i++) {
     const p = _terrainPads[i];
-    const ex = Math.max(0, Math.abs(x - p.x) - p.rx);
-    const ez = Math.max(0, Math.abs(z - p.z) - p.rz);
-    const d = Math.hypot(ex, ez);
-    if (d < p.blend) {
-      const w = 1 - smoothstep(0, p.blend, d);
-      h = h * (1 - w) + p.y * w;
+    const ax = Math.abs(x - p.x);
+    const az = Math.abs(z - p.z);
+    if (ax <= p.rx && az <= p.rz) {
+      if (p.blend > 0) h = p.y;
+    } else {
+      const ex = ax > p.rx ? ax - p.rx : 0;
+      const ez = az > p.rz ? az - p.rz : 0;
+      if (ex < p.blend && ez < p.blend) {
+        const d = Math.hypot(ex, ez);
+        if (d < p.blend) {
+          const w = 1 - smoothstep(0, p.blend, d);
+          h = h * (1 - w) + p.y * w;
+        }
+      }
     }
   }
 
   /* Calzada 100% nivelada transversalmente sobre toda la calle y transición suave al entorno */
-  if (_roadSegments.length) {
-    const rq = queryRoad(x, z);
-    if (rq.blend > 0.0001) {
-      h = h * (1 - rq.blend) + rq.roadY * rq.blend;
-    }
+  if (rqBlend > 0.0001) {
+    h = h * (1 - rqBlend) + rqRoadY * rqBlend;
   }
 
   return h;
@@ -415,7 +508,7 @@ function flushBoxBatches() {
   flush(_boxBatches.intNo, INTERIORS_ROOT, false, false);
 }
 
-/* Altura de piso para jugador, vehículos y física (compatible con el motor original) */
+/* Altura de piso para jugador, vehículos y física (pasada única sin duplicar queryRoad ni _terrainPads) */
 export function onSlab(x, z) {
   if (x > 1500) return 0;
 
@@ -425,8 +518,6 @@ export function onSlab(x, z) {
   if (mdx <= 4.2 && mlz >= 0 && mlz <= 3.6) return _mansionBaseY + 0.75;
   if (mdx <= 2.8 && mlz >= 3.525 && mlz <= 4.275) return _mansionBaseY + 0.56;
   if (mdx <= 3.1 && mlz >= 4.175 && mlz <= 4.925) return _mansionBaseY + 0.38;
-
-  const ty = getTerrainHeight(x, z);
 
   /* Escaleras suaves de bajada desde la Rambla de ladrillos al parque verde de la Playa del Cerro */
   if (z >= 181.0 + VC_DZ && z <= 192.8 + VC_DZ) {
@@ -449,7 +540,9 @@ export function onSlab(x, z) {
   /* Escalinata de piedra Este de la Fortaleza (desde Av. José Batlle y Ordóñez hasta el bastión) */
   if (x >= FORT_X + 31.5 && x <= FORT_X + 52.5 && Math.abs(z - FORT_STAIR_Z) <= 2.9) {
     const t = Math.max(0, Math.min(1, (x - (FORT_X + 32.0)) / 20.0));
-    const botY = getTerrainHeight(FORT_X + 52.5, FORT_STAIR_Z) + 0.14;
+    const botY = Number.isNaN(_fortStairBotY)
+      ? (getTerrainHeight(FORT_X + 52.5, FORT_STAIR_Z) + 0.14)
+      : _fortStairBotY;
     return (FORT_Y + 0.2) * (1 - t) + botY * t;
   }
 
@@ -481,23 +574,61 @@ export function onSlab(x, z) {
     return FORT_Y + 0.2;
   }
 
-  /* Si está sobre una calzada asfaltada, devuelve exactamente la misma cota que la malla del asfalto */
-  const rq = queryRoad(x, z);
-  if (rq.dist <= rq.halfW + 0.2) {
-    return ty + 0.14;
-  }
-
-  /* Banquinas y veredas junto a calles */
-  if (rq.dist <= rq.halfW + 3.2) {
-    return ty + 0.2;
-  }
-  for (let i = 0; i < _terrainPads.length; i++) {
-    const p = _terrainPads[i];
-    if (Math.abs(x - p.x) <= p.rx && Math.abs(z - p.z) <= p.rz) {
-      return p.y + 0.2;
+  /* Consulta vial única: sobre calzada (blend === 1) evita rawTerrainHeight y _terrainPads */
+  let rqDist = Infinity;
+  let rqHalfW = 0;
+  let rqBlend = 0;
+  let rqRoadY = 0;
+  if (_roadSegments.length) {
+    const rq = queryRoadInto(x, z, _rqScratch);
+    rqDist = rq.dist;
+    rqHalfW = rq.halfW;
+    rqBlend = rq.blend;
+    rqRoadY = rq.roadY;
+    if (rqBlend >= 1) {
+      if (rqDist <= rqHalfW + 0.2) return rqRoadY + 0.14;
+      if (rqDist <= rqHalfW + 3.2) return rqRoadY + 0.2;
     }
   }
-  return ty;
+
+  let h = rqBlend >= 1 ? rqRoadY : rawTerrainHeight(x, z);
+  let insidePadY = NaN;
+  for (let i = 0; i < _terrainPads.length; i++) {
+    const p = _terrainPads[i];
+    const ax = Math.abs(x - p.x);
+    const az = Math.abs(z - p.z);
+    if (ax <= p.rx && az <= p.rz) {
+      if (Number.isNaN(insidePadY)) insidePadY = p.y;
+      if (rqBlend < 1 && p.blend > 0) h = p.y;
+    } else if (rqBlend < 1) {
+      const ex = ax > p.rx ? ax - p.rx : 0;
+      const ez = az > p.rz ? az - p.rz : 0;
+      if (ex < p.blend && ez < p.blend) {
+        const d = Math.hypot(ex, ez);
+        if (d < p.blend) {
+          const w = 1 - smoothstep(0, p.blend, d);
+          h = h * (1 - w) + p.y * w;
+        }
+      }
+    }
+  }
+
+  if (rqBlend > 0.0001 && rqBlend < 1) {
+    h = h * (1 - rqBlend) + rqRoadY * rqBlend;
+  }
+
+  /* Si está sobre una calzada asfaltada, devuelve exactamente la misma cota que la malla del asfalto */
+  if (rqDist <= rqHalfW + 0.2) {
+    return h + 0.14;
+  }
+  /* Banquinas y veredas junto a calles */
+  if (rqDist <= rqHalfW + 3.2) {
+    return h + 0.2;
+  }
+  if (!Number.isNaN(insidePadY)) {
+    return insidePadY + 0.2;
+  }
+  return h;
 }
 
 export function B(w, h, d, c, x, y, z, col, cast = true) {
@@ -1149,6 +1280,10 @@ function push3DBeam(posArr, idxArr, vBase, x0, y0, z0, x1, y1, z1, halfW, halfH)
 
 function buildCurvedRoadsAndTerrain(asTex, grTex) {
   _roadSegments.length = 0;
+  _rgCells = null;
+  _rgCols = 0;
+  _rgRows = 0;
+  _fortStairBotY = NaN;
   _roadSpots.length = 0;
 
   /* 1. Red vial orgánica sin cortes sobre la rotonda y con subidas continuas al Cerro */
@@ -1473,10 +1608,12 @@ function buildCurvedRoadsAndTerrain(asTex, grTex) {
       const lenSq = dx * dx + dz * dz;
       if (lenSq < 0.01) continue;
       const padMargin = hw + 7.0;
+      const outer = hw + 6.5;
       _roadSegments.push({
         x0: a.x, z0: a.z, y0: a.y,
         x1: b.x, z1: b.z, y1: b.y,
-        hw, lenSq,
+        dx, dz, dy: b.y - a.y,
+        hw, outer, outerSq: outer * outer, lenSq,
         rtName: rt.name,
         segIdx: i,
         minX: Math.min(a.x, b.x) - padMargin,
@@ -1486,6 +1623,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex) {
       });
     }
   }
+  buildRoadSegmentGrid();
 
   /* 3. Malla 3D de Terreno ampliada (Casabó + Cerro + Villa del Cerro + Explanadas + Península Este + Costa Rocosa) */
   const TERRAIN_W = 1280;
@@ -1731,12 +1869,14 @@ function buildCurvedRoadsAndTerrain(asTex, grTex) {
       /* Recolectar tramos continuos de guardarraíles sin invadir jamás otra calle ni cruces */
       if (rt.guardrails) {
         const hitsRoad = (qx, qz, ownSeg, extraOther = 1.8) => {
-          for (let si = 0; si < _roadSegments.length; si++) {
-            const s = _roadSegments[si];
+          const list = _rgCells ? getRoadCell(qx, qz) : _roadSegments;
+          if (!list || !list.length) return false;
+          for (let si = 0; si < list.length; si++) {
+            const s = list[si];
             if (qx < s.minX || qx > s.maxX || qz < s.minZ || qz > s.maxZ) continue;
             const sameRt = s.rtName === rt.name;
             if (sameRt && Math.abs(s.segIdx - ownSeg) <= 5) continue;
-            const dx = s.x1 - s.x0, dz = s.z1 - s.z0;
+            const dx = s.dx, dz = s.dz;
             let t = s.lenSq > 1e-6 ? ((qx - s.x0) * dx + (qz - s.z0) * dz) / s.lenSq : 0;
             if (t < 0) t = 0; else if (t > 1) t = 1;
             const px_ = s.x0 + t * dx, pz_ = s.z0 + t * dz;
@@ -1776,12 +1916,14 @@ function buildCurvedRoadsAndTerrain(asTex, grTex) {
     /* Construir guardarraíles 3D continuos e inclinados para cada tramo recolectado */
     const emitGuardrailRuns = (runs) => {
       const midHitsAnyRoad = (mx, mz, segA, segB) => {
-        for (let si = 0; si < _roadSegments.length; si++) {
-          const s = _roadSegments[si];
+        const list = _rgCells ? getRoadCell(mx, mz) : _roadSegments;
+        if (!list || !list.length) return false;
+        for (let si = 0; si < list.length; si++) {
+          const s = list[si];
           if (mx < s.minX || mx > s.maxX || mz < s.minZ || mz > s.maxZ) continue;
           const sameRt = s.rtName === rt.name;
           if (sameRt && (Math.abs(s.segIdx - segA) <= 5 || Math.abs(s.segIdx - segB) <= 5)) continue;
-          const dx = s.x1 - s.x0, dz = s.z1 - s.z0;
+          const dx = s.dx, dz = s.dz;
           let t = s.lenSq > 1e-6 ? ((mx - s.x0) * dx + (mz - s.z0) * dz) / s.lenSq : 0;
           if (t < 0) t = 0; else if (t > 1) t = 1;
           const px_ = s.x0 + t * dx, pz_ = s.z0 + t * dz;
@@ -4796,25 +4938,52 @@ export function initWorld(deps) {
     return true;
   };
 
-  /* Helper para orientar la fachada (+Z local) hacia la calle más cercana */
+  /* Helper para orientar la fachada (+Z local) hacia la calle más cercana (acelerado con grilla espacial) */
   const nearestRoadFacing = (x, z) => {
     let bestD2 = Infinity;
     let bestPx = x;
     let bestPz = z + 1;
-    for (let i = 0; i < _roadSegments.length; i++) {
-      const s = _roadSegments[i];
-      const dx = s.x1 - s.x0;
-      const dz = s.z1 - s.z0;
-      let t = s.lenSq > 1e-6 ? ((x - s.x0) * dx + (z - s.z0) * dz) / s.lenSq : 0;
-      if (t < 0) t = 0; else if (t > 1) t = 1;
-      const px = s.x0 + t * dx;
-      const pz = s.z0 + t * dz;
-      const d2 = (x - px) * (x - px) + (z - pz) * (z - pz);
-      if (d2 < bestD2) {
-        bestD2 = d2;
-        bestPx = px;
-        bestPz = pz;
+    const testList = (list) => {
+      for (let i = 0; i < list.length; i++) {
+        const s = list[i];
+        const dx = s.dx;
+        const dz = s.dz;
+        let t = s.lenSq > 1e-6 ? ((x - s.x0) * dx + (z - s.z0) * dz) / s.lenSq : 0;
+        if (t < 0) t = 0; else if (t > 1) t = 1;
+        const px = s.x0 + t * dx;
+        const pz = s.z0 + t * dz;
+        const d2 = (x - px) * (x - px) + (z - pz) * (z - pz);
+        if (d2 < bestD2) {
+          bestD2 = d2;
+          bestPx = px;
+          bestPz = pz;
+        }
       }
+    };
+    if (_rgCells) {
+      const cx0 = Math.floor(x * ROAD_GRID_INV) - _rgMinX;
+      const cz0 = Math.floor(z * ROAD_GRID_INV) - _rgMinZ;
+      let foundRing = -1;
+      for (let rad = 0; rad <= 4; rad++) {
+        const minCX = Math.max(0, cx0 - rad);
+        const maxCX = Math.min(_rgCols - 1, cx0 + rad);
+        const minCZ = Math.max(0, cz0 - rad);
+        const maxCZ = Math.min(_rgRows - 1, cz0 + rad);
+        for (let cz = minCZ; cz <= maxCZ; cz++) {
+          const rowOff = cz * _rgCols;
+          for (let cx = minCX; cx <= maxCX; cx++) {
+            if (rad > 0 && cx > cx0 - rad && cx < cx0 + rad && cz > cz0 - rad && cz < cz0 + rad) continue;
+            const bucket = _rgCells[rowOff + cx];
+            if (bucket) testList(bucket);
+          }
+        }
+        if (bestD2 < Infinity && foundRing < 0) foundRing = rad;
+        /* Un anillo adicional tras encontrar el primero garantiza que ningún segmento vecino quede más cerca */
+        if (foundRing >= 0 && rad >= foundRing + 1) break;
+      }
+    }
+    if (bestD2 === Infinity) {
+      testList(_roadSegments);
     }
     const vx = bestPx - x;
     const vz = bestPz - z;

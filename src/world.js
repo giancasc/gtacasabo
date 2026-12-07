@@ -63,7 +63,7 @@ let _batching = false;
 const _boxBatches = { extCast: [], extNo: [], intNo: [] };
 
 /* Registro de chunks espaciales para frustum/distance/shadow culling de InstancedMeshes */
-const WORLD_CHUNK_SIZE = 144;
+const WORLD_CHUNK_SIZE = 96;
 const WORLD_CHUNK_INV = 1 / WORLD_CHUNK_SIZE;
 const _worldChunks = [];
 const _worldChunkMap = new Map();
@@ -78,6 +78,8 @@ function registerWorldChunkMesh(gx, gz, mesh, minX, minY, minZ, maxX, maxY, maxZ
       cx: 0, cy: 0, cz: 0, radius: 1,
       meshes: [],
       castMeshes: [],
+      nonCastMeshes: [],
+      lastMain: null,
       lastVis: null,
       lastCast: null,
       lastPerf: null
@@ -99,6 +101,8 @@ function registerWorldChunkMesh(gx, gz, mesh, minX, minY, minZ, maxX, maxY, maxZ
   if (isClutter) mesh.userData.isClutter = true;
   ch.meshes.push(mesh);
   if (baseCastShadow) ch.castMeshes.push(mesh);
+  else ch.nonCastMeshes.push(mesh);
+  ch.lastMain = null;
   ch.lastVis = null;
   ch.lastCast = null;
   ch.lastPerf = null;
@@ -116,7 +120,7 @@ function updateWorldChunks(px, pz, perfOn, refreshFrustum = false) {
   const maxViewDist = Math.min(camFar, fogFar + 22);
   const maxViewD2 = maxViewDist * maxViewDist;
   const wantShadow = !!(R.shadowMap.enabled && sun.castShadow);
-  const shRange = ((sun.shadow && sun.shadow.camera) ? Math.abs(sun.shadow.camera.right) : 50) + 20;
+  const shRange = ((sun.shadow && sun.shadow.camera) ? Math.abs(sun.shadow.camera.right) : 50) + 8;
 
   for (let i = 0; i < n; i++) {
     const ch = _worldChunks[i];
@@ -131,16 +135,27 @@ function updateWorldChunks(px, pz, perfOn, refreshFrustum = false) {
       inShadow = sdx <= shRange && sdz <= shRange;
     }
 
-    const vis = inMain || inShadow;
-    if (vis !== ch.lastVis || perfOn !== ch.lastPerf) {
-      ch.lastVis = vis;
-      ch.lastPerf = perfOn;
-      const ms = ch.meshes;
-      for (let j = 0; j < ms.length; j++) {
-        const m = ms[j];
-        m.visible = vis && !(perfOn && m.userData.isClutter);
+    const perfChanged = perfOn !== ch.lastPerf;
+    if (inMain !== ch.lastMain || perfChanged) {
+      ch.lastMain = inMain;
+      const ncs = ch.nonCastMeshes;
+      for (let j = 0; j < ncs.length; j++) {
+        const m = ncs[j];
+        m.visible = inMain && !(perfOn && m.userData.isClutter);
       }
     }
+
+    const castVis = inMain || inShadow;
+    if (castVis !== ch.lastVis || perfChanged) {
+      ch.lastVis = castVis;
+      const cs = ch.castMeshes;
+      for (let j = 0; j < cs.length; j++) {
+        const m = cs[j];
+        m.visible = castVis && !(perfOn && m.userData.isClutter);
+      }
+    }
+    if (perfChanged) ch.lastPerf = perfOn;
+
     if (inShadow !== ch.lastCast) {
       ch.lastCast = inShadow;
       const cs = ch.castMeshes;
@@ -1416,7 +1431,6 @@ export function skyU() {
     sun.position.set(sx + Math.cos(a) * 90, sy + s * 100 + 8, sz + 35);
     sun.target.position.set(sx, sy, sz);
     plight.intensity = 0;
-    plight.visible = false;
     GraphicsController.syncSunShadowActive(!ind && sun.intensity > 0.02);
   }
   winMat.emissive.setRGB(n, n * 0.78, n * 0.4);
@@ -2192,11 +2206,78 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
   }
   tGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
-  const terrainMat = new THREE.MeshLambertMaterial({ map: grTex, vertexColors: true });
-  const terrainMesh = new THREE.Mesh(tGeo, terrainMat);
-  terrainMesh.receiveShadow = true;
-  WORLD_ROOT.add(terrainMesh);
-  worldRefs.terrain = terrainMesh;
+  /* Dividir el terreno (260x250 quads) en 5x5=25 tiles con frustum culling individual y normales sin costuras */
+  const terrainMat = markShared(new THREE.MeshLambertMaterial({ map: grTex, vertexColors: true }));
+  const terrainGroup = new THREE.Group();
+  terrainGroup.userData.ignoreBullets = true;
+  const uvAttr = tGeo.attributes.uv;
+  const SEG_X = 260, SEG_Z = 250;
+  const COLS = SEG_X + 1;
+  const TILES_X = 5, TILES_Z = 5;
+  const TILE_SX = SEG_X / TILES_X;
+  const TILE_SZ = SEG_Z / TILES_Z;
+
+  for (let tz = 0; tz < TILES_Z; tz++) {
+    const z0 = tz * TILE_SZ;
+    for (let tx = 0; tx < TILES_X; tx++) {
+      const x0 = tx * TILE_SX;
+      const vw = TILE_SX + 1;
+      const vh = TILE_SZ + 1;
+      const vTotal = vw * vh;
+      const tPos = new Float32Array(vTotal * 3);
+      const tNrm = new Float32Array(vTotal * 3);
+      const tUv = new Float32Array(vTotal * 2);
+      const tCol = new Float32Array(vTotal * 3);
+      for (let iz = 0; iz <= TILE_SZ; iz++) {
+        const gz = z0 + iz;
+        for (let ix = 0; ix <= TILE_SX; ix++) {
+          const gx = x0 + ix;
+          const srcIdx = gz * COLS + gx;
+          const dstIdx = iz * vw + ix;
+          const d3 = dstIdx * 3;
+          const s3 = srcIdx * 3;
+          tPos[d3]     = posAttr.getX(srcIdx);
+          tPos[d3 + 1] = posAttr.getY(srcIdx);
+          tPos[d3 + 2] = posAttr.getZ(srcIdx);
+          tNrm[d3]     = normAttr.getX(srcIdx);
+          tNrm[d3 + 1] = normAttr.getY(srcIdx);
+          tNrm[d3 + 2] = normAttr.getZ(srcIdx);
+          tUv[dstIdx * 2]     = uvAttr.getX(srcIdx);
+          tUv[dstIdx * 2 + 1] = uvAttr.getY(srcIdx);
+          tCol[d3]     = colors[s3];
+          tCol[d3 + 1] = colors[s3 + 1];
+          tCol[d3 + 2] = colors[s3 + 2];
+        }
+      }
+      const tIndices = new Uint16Array(TILE_SX * TILE_SZ * 6);
+      let idxOff = 0;
+      for (let iz = 0; iz < TILE_SZ; iz++) {
+        for (let ix = 0; ix < TILE_SX; ix++) {
+          const a = iz * vw + ix;
+          const b = a + vw;
+          const c = b + 1;
+          const d = a + 1;
+          tIndices[idxOff++] = a; tIndices[idxOff++] = b; tIndices[idxOff++] = d;
+          tIndices[idxOff++] = b; tIndices[idxOff++] = c; tIndices[idxOff++] = d;
+        }
+      }
+      const tileGeo = new THREE.BufferGeometry();
+      tileGeo.setAttribute('position', new THREE.BufferAttribute(tPos, 3));
+      tileGeo.setAttribute('normal', new THREE.BufferAttribute(tNrm, 3));
+      tileGeo.setAttribute('uv', new THREE.BufferAttribute(tUv, 2));
+      tileGeo.setAttribute('color', new THREE.BufferAttribute(tCol, 3));
+      tileGeo.setIndex(new THREE.BufferAttribute(tIndices, 1));
+      tileGeo.computeBoundingBox();
+      tileGeo.computeBoundingSphere();
+      const tileMesh = new THREE.Mesh(tileGeo, terrainMat);
+      tileMesh.receiveShadow = true;
+      tileMesh.frustumCulled = true;
+      terrainGroup.add(tileMesh);
+    }
+  }
+  tGeo.dispose();
+  WORLD_ROOT.add(terrainGroup);
+  worldRefs.terrain = terrainGroup;
 
   /* Fondo marino exterior + gran lámina de agua rodeando todo el mapa (Río de la Plata y Bahía) */
   const outerPlane = new THREE.Mesh(
@@ -3873,16 +3954,15 @@ function buildSkyAndHills() {
   WORLD_ROOT.add(st);
   worldRefs.st = st;
 
-  /* Lomas lejanas en el horizonte (siempre más bajas que la Fortaleza del Cerro) */
+  /* Lomas lejanas en el horizonte (fusionadas en 1 solo mesh en vez de 33 cilindros) */
   const hills = new THREE.Group();
-  const hmCache = {};
-  const hm = c => hmCache[c] || (hmCache[c] = new THREE.MeshLambertMaterial({ color: c, flatShading: true }));
+  const hillCylItems = [];
   const hillBoxes = [];
   const hill = (x, z, r, h, c) => {
     for (let k = 0; k < 3; k++) {
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(r * (0.5 - 0.15 * k), r * (1 - 0.28 * k), h / 3, 9), hm(k ? c : 0x6d5a3a));
-      m.position.set(x, h / 6 + k * h / 3 * 0.92, z);
-      hills.add(m);
+      const g = new THREE.CylinderGeometry(r * (0.5 - 0.15 * k), r * (1 - 0.28 * k), h / 3, 9);
+      g.translate(x, h / 6 + k * h / 3 * 0.92, z);
+      hillCylItems.push({ geom: g, color: new THREE.Color(k ? c : 0x6d5a3a) });
     }
     for (let k = 0; k < 4; k++) {
       const a = Math.random() * 6.28, d = r * (0.45 + Math.random() * 0.3);
@@ -3898,6 +3978,13 @@ function buildSkyAndHills() {
     [-520, -70, 56, 17, 0x558b2f], [80, -510, 58, 18, 0x4f8a3c],
     [-250, -480, 56, 16, 0x5c8f48]
   ].forEach(a => hill(...a));
+  if (hillCylItems.length) {
+    const mergedHillsGeo = markShared(mergeColoredGeometries(hillCylItems));
+    const mergedHillsMat = markShared(new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, flatShading: true }));
+    const mergedHillsMesh = new THREE.Mesh(mergedHillsGeo, mergedHillsMat);
+    mergedHillsMesh.frustumCulled = false;
+    hills.add(mergedHillsMesh);
+  }
   {
     const hbm = new THREE.InstancedMesh(UNIT_BOX, new THREE.MeshLambertMaterial({ flatShading: true }), hillBoxes.length);
     const hd = SCRATCH.dummy, hc = SCRATCH.col;
@@ -4889,20 +4976,33 @@ export function initWorld(deps) {
     const flushBm = () => {
       const dd = SCRATCH.dummy;
       dd.rotation.set(0, 0, 0);
+      const dGx = Math.floor(cx * WORLD_CHUNK_INV);
+      const dGz = Math.floor(cz * WORLD_CHUNK_INV);
       for (const [mat, list] of bmBatches) {
         if (!list.length) continue;
         const m = new THREE.InstancedMesh(UNIT_BOX, mat, list.length);
+        let minX = Infinity, minY = Infinity, minZ = Infinity;
+        let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
         for (let i = 0; i < list.length; i++) {
           const o = list[i];
           dd.position.set(o.x, o.y, o.z);
           dd.scale.set(o.w, o.h, o.d);
           dd.updateMatrix();
           m.setMatrixAt(i, dd.matrix);
+          const hw = o.w * 0.5, hh = o.h * 0.5, hd = o.d * 0.5;
+          if (o.x - hw < minX) minX = o.x - hw;
+          if (o.x + hw > maxX) maxX = o.x + hw;
+          if (o.y - hh < minY) minY = o.y - hh;
+          if (o.y + hh > maxY) maxY = o.y + hh;
+          if (o.z - hd < minZ) minZ = o.z - hd;
+          if (o.z + hd > maxZ) maxZ = o.z + hd;
         }
+        m.instanceMatrix.needsUpdate = true;
         m.castShadow = false;
         m.receiveShadow = !mat.transparent;
         m.frustumCulled = false;
         WORLD_ROOT.add(m);
+        registerWorldChunkMesh(dGx, dGz, m, minX, minY, minZ, maxX, maxY, maxZ, false, false);
       }
       bmBatches.clear();
     };
@@ -5155,9 +5255,10 @@ export function initWorld(deps) {
       Bm(0.32, 0.12, 18.0, ledMat, cx + lx, by + 9.75, bcz + 0.5, false, false);
     }
     for (const [lx, lz] of [[cx - 7.8, cz + 2.8], [cx + 7.8, cz + 2.8]]) {
-      const pl_ = new THREE.PointLight(0xf2f7ff, 1.25, 34);
+      const pl_ = new THREE.PointLight(0xf2f7ff, 0, 34);
       pl_.position.set(dxR(lx, lz), by + 5.6, dzR(lx, lz));
       pl_.castShadow = false;
+      pl_.userData.baseIntensity = 1.25;
       WORLD_ROOT.add(pl_);
       worldRefs.dealershipLights.push(pl_);
     }
@@ -5199,34 +5300,74 @@ export function initWorld(deps) {
         'assets/models/armeria.glb',
         gl => {
           const root = gl.scene;
+          root.updateMatrixWorld(true);
+          const identityMat = new THREE.Matrix4();
+          const opaqueItems = [];
+          const glassItems = [];
+          const emissiveItems = [];
+          const origMats = new Set();
+
           root.traverse(o => {
-            if (!o.isMesh) return;
-            markShared(o.geometry);
-            const mats = Array.isArray(o.material) ? o.material : [o.material];
-            const conv = mats.map(sm => {
-              if (!sm) return M(0x37474f);
-              const isGlass = sm.transparent || (sm.opacity != null && sm.opacity < 0.95) || /glass/i.test(sm.name || '');
-              const hasEmissive = sm.emissive && (sm.emissive.r + sm.emissive.g + sm.emissive.b > 0.05);
-              if (hasEmissive) {
-                const em = new THREE.MeshBasicMaterial({ color: sm.emissive.clone() });
-                markShared(em);
-                return em;
-              }
-              const m = new THREE.MeshLambertMaterial({
-                color: sm.color ? sm.color.clone() : new THREE.Color(0xffffff),
-                transparent: isGlass,
-                opacity: isGlass ? Math.min(0.32, sm.opacity ?? 0.25) : 1.0,
-                depthWrite: !isGlass,
-                side: isGlass ? THREE.DoubleSide : (sm.side || THREE.FrontSide)
-              });
-              markShared(m);
-              return m;
-            });
-            o.material = Array.isArray(o.material) ? conv : conv[0];
-            o.castShadow = !o.material.transparent;
-            o.receiveShadow = true;
+            if (!o.isMesh || !o.geometry) return;
+            const sm = Array.isArray(o.material) ? o.material[0] : o.material;
+            if (Array.isArray(o.material)) {
+              for (let k = 0; k < o.material.length; k++) if (o.material[k]) origMats.add(o.material[k]);
+            } else if (sm) {
+              origMats.add(sm);
+            }
+            const geom = o.geometry.clone();
+            if (!o.matrixWorld.equals(identityMat)) {
+              geom.applyMatrix4(o.matrixWorld);
+            }
+            o.geometry.dispose();
+
+            const isGlass = !!(sm && (sm.transparent || (sm.opacity != null && sm.opacity < 0.95) || /glass/i.test(sm.name || '')));
+            const hasEmissive = !!(sm && sm.emissive && (sm.emissive.r + sm.emissive.g + sm.emissive.b > 0.05));
+            if (hasEmissive) {
+              emissiveItems.push({ geom, color: sm.emissive.clone() });
+            } else if (isGlass) {
+              glassItems.push({ geom, color: sm && sm.color ? sm.color.clone() : new THREE.Color(0x9ec8eb) });
+            } else {
+              opaqueItems.push({ geom, color: sm && sm.color ? sm.color.clone() : new THREE.Color(0xffffff) });
+            }
           });
-          holder.add(root);
+          for (const om of origMats) om.dispose();
+
+          const aGx = Math.floor(cx * WORLD_CHUNK_INV);
+          const aGz = Math.floor(cz * WORLD_CHUNK_INV);
+          const minX = cx - 9, maxX = cx + 9, minY = by - 1, maxY = by + 8, minZ = cz - 8, maxZ = cz + 8;
+
+          if (opaqueItems.length) {
+            const g = markShared(mergeColoredGeometries(opaqueItems));
+            const mat = markShared(new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: THREE.FrontSide }));
+            const m = new THREE.Mesh(g, mat);
+            m.castShadow = true;
+            m.receiveShadow = true;
+            holder.add(m);
+            registerWorldChunkMesh(aGx, aGz, m, minX, minY, minZ, maxX, maxY, maxZ, true, false);
+          }
+          if (glassItems.length) {
+            const g = markShared(mergeColoredGeometries(glassItems));
+            const mat = markShared(new THREE.MeshLambertMaterial({
+              color: 0xffffff, vertexColors: true, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide
+            }));
+            const m = new THREE.Mesh(g, mat);
+            m.castShadow = false;
+            m.receiveShadow = true;
+            holder.add(m);
+            registerWorldChunkMesh(aGx, aGz, m, minX, minY, minZ, maxX, maxY, maxZ, false, false);
+          }
+          if (emissiveItems.length) {
+            const g = markShared(mergeColoredGeometries(emissiveItems));
+            const mat = markShared(new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true }));
+            const m = new THREE.Mesh(g, mat);
+            m.castShadow = false;
+            m.receiveShadow = false;
+            holder.add(m);
+            registerWorldChunkMesh(aGx, aGz, m, minX, minY, minZ, maxX, maxY, maxZ, false, false);
+          }
+          updateWorldChunks(GameState.P.x, GameState.P.z, !!GameState.O.perf, true);
+          GraphicsController.markDirty();
         },
         undefined,
         err => console.warn('Error cargando assets/models/armeria.glb:', err)
@@ -5234,15 +5375,15 @@ export function initWorld(deps) {
     };
     loadArmoryGlb();
 
-    /* Iluminación cálida interior (visible al acercarse cuando no está Modo Rendimiento) */
+    /* Iluminación cálida interior (controlada por intensity para evitar recompilación de shaders en Three.js r128) */
     worldRefs.armoryLights.length = 0;
     for (const [lx, ly, lz, col, inten, dist] of [
       [cx, by + 3.6, cz - 0.5, 0xfff2dc, 1.05, 16],
       [cx, by + 3.5, cz + 4.2, 0xffd78a, 1.15, 14]
     ]) {
-      const pl_ = new THREE.PointLight(col, inten, dist);
+      const pl_ = new THREE.PointLight(col, 0, dist);
       pl_.position.set(lx, ly, lz);
-      pl_.visible = false;
+      pl_.userData.baseIntensity = inten;
       WORLD_ROOT.add(pl_);
       worldRefs.armoryLights.push(pl_);
     }
@@ -6254,8 +6395,12 @@ export function initWorld(deps) {
         WORLD_ROOT.add(rampWallMesh);
       }
 
-      /* Coping metálico continuo siguiendo toda la altura del borde (incluida la subida del relieve Norte) */
+      /* Coping metálico continuo instanciado en 1 solo draw call (en vez de 44 meshes) */
       const copMat = markShared(new THREE.MeshLambertMaterial({ color: 0xdce3e8 }));
+      const copInst = new THREE.InstancedMesh(UNIT_BOX, copMat, radSegs);
+      const cd = SCRATCH.dummy;
+      const prevOrder = cd.rotation.order;
+      cd.rotation.order = 'YXZ';
       for (let si = 0; si < radSegs; si++) {
         const a0 = (si / radSegs) * Math.PI * 2;
         const a1 = ((si + 1) / radSegs) * Math.PI * 2;
@@ -6265,14 +6410,21 @@ export function initWorld(deps) {
         const y1 = rimY + 0.16 + bowlRimLift(a1);
         const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
         const len = Math.hypot(dx, dy, dz);
-        const bar = new THREE.Mesh(UNIT_BOX, copMat);
-        bar.scale.set(len + 0.08, 0.14, 0.14);
-        bar.position.set((x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5);
-        bar.rotation.order = 'YXZ';
-        bar.rotation.y = -Math.atan2(dz, dx);
-        bar.rotation.z = Math.atan2(dy, Math.hypot(dx, dz));
-        WORLD_ROOT.add(bar);
+        cd.scale.set(len + 0.08, 0.14, 0.14);
+        cd.position.set((x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5);
+        cd.rotation.set(0, -Math.atan2(dz, dx), Math.atan2(dy, Math.hypot(dx, dz)));
+        cd.updateMatrix();
+        copInst.setMatrixAt(si, cd.matrix);
       }
+      cd.rotation.order = prevOrder;
+      cd.rotation.set(0, 0, 0);
+      copInst.instanceMatrix.needsUpdate = true;
+      copInst.frustumCulled = false;
+      WORLD_ROOT.add(copInst);
+      registerWorldChunkMesh(
+        Math.floor(bX * WORLD_CHUNK_INV), Math.floor(bZ * WORLD_CHUNK_INV),
+        copInst, bX - rx - 1, rimY - 1, bZ - rz - 1, bX + rx + 1, rimY + 4, bZ + rz + 1, false, false
+      );
     }
 
     /* 7. Explanada del Cerro + Pista de Skate (abajo a la izquierda en las explanadas) + Techito al borde Norte */
@@ -6977,7 +7129,7 @@ export function initWorld(deps) {
             const g = mergeColoredGeometries(opaqueItems);
             parts.push({
               geom: markShared(g),
-              mat: opaqueDoubleSide ? houseOpaqueDoubleMat : houseOpaqueFrontMat,
+              mat: houseOpaqueFrontMat,
               isTint: false, cast: true, receive: true
             });
           }
@@ -7696,14 +7848,13 @@ export function initWorld(deps) {
   GameState.hooks.enterRoomInstant = enterRoomInstant;
 
   /* Linterna SpotLight */
-  const lintLight = new THREE.SpotLight(0xfff3d0, 2.6, 36, Math.PI / 6, 0.45);
+  const lintLight = new THREE.SpotLight(0xfff3d0, 0, 36, Math.PI / 6, 0.45);
   lintLight.castShadow = false;
-  lintLight.visible = false;
   S.add(lintLight, lintLight.target);
   worldRefs.lintLight = lintLight;
 
   registerResetHandler(() => {
-    if (worldRefs.lintLight) worldRefs.lintLight.visible = false;
+    if (worldRefs.lintLight) worldRefs.lintLight.intensity = 0;
     setStadiumLights(false);
     setMansionInteriorLights(false);
     setHouseInteriorActive(-1);
@@ -7776,18 +7927,23 @@ export function updateWorld(dt) {
   const plVis = isOut && lintOn_;
   plight.intensity = plVis ? 1.7 : 0;
   if (plVis) plight.position.set(P.x, P.y + 4, P.z);
-  if (plight.visible !== plVis) plight.visible = plVis;
   {
     const dl = worldRefs.dealershipLights;
     const dxD = P.x - DEAL_X, dzD = P.z - DEAL_Z;
     const showDeal = isOut && !perfOn && (dxD * dxD + dzD * dzD < 68 * 68);
-    for (let i = 0; i < dl.length; i++) if (dl[i].visible !== showDeal) dl[i].visible = showDeal;
+    for (let i = 0; i < dl.length; i++) {
+      const targetI = showDeal ? (dl[i].userData.baseIntensity || 1.25) : 0;
+      if (dl[i].intensity !== targetI) dl[i].intensity = targetI;
+    }
   }
   const al = worldRefs.armoryLights;
   if (al && al.length) {
     const dxA = P.x - ARM_X, dzA = P.z - ARM_Z;
     const showArm = isOut && !perfOn && (dxA * dxA + dzA * dzA < 48 * 48);
-    for (let i = 0; i < al.length; i++) if (al[i].visible !== showArm) al[i].visible = showArm;
+    for (let i = 0; i < al.length; i++) {
+      const targetI = showArm ? (al[i].userData.baseIntensity || 1.05) : 0;
+      if (al[i].intensity !== targetI) al[i].intensity = targetI;
+    }
   }
 
   if ((_worldFrame++ & 3) === 0 && isOut) {
@@ -7837,7 +7993,8 @@ export function updateWorld(dt) {
 
   if (worldRefs.lintLight) {
     const lintOn = !!(LIGHT.on && ownsFlashlight());
-    worldRefs.lintLight.visible = lintOn;
+    const targetI = lintOn ? 2.6 : 0;
+    if (worldRefs.lintLight.intensity !== targetI) worldRefs.lintLight.intensity = targetI;
     if (lintOn) {
       const ang = P.veh ? P.veh.a : P.a;
       const fx = Math.sin(ang);

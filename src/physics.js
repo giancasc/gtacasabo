@@ -2282,16 +2282,17 @@ export function updatePhysics(dt) {
         P.z += P.vz * dt;
 
         /* Bloquear escalones/pórticos demasiado altos (>0.32m) sin impedir subir escaleras normales */
-        if (onSlab(P.x, P.z) > prevPy + 0.32) {
+        let g = onSlab(P.x, P.z);
+        if (g > prevPy + 0.32) {
           const canX = onSlab(P.x, prevPz) <= prevPy + 0.32;
           const canZ = onSlab(prevPx, P.z) <= prevPy + 0.32;
           if (!canX) { P.x = prevPx; P.vx = 0; }
           if (!canZ) { P.z = prevPz; P.vz = 0; }
           if (canX && canZ) { P.x = prevPx; P.z = prevPz; P.vx = 0; P.vz = 0; }
+          g = onSlab(P.x, P.z);
         }
 
         const moveSpd = Math.hypot(P.vx, P.vz);
-        const g = onSlab(P.x, P.z);
         const preGround = P.y <= g + 0.04 && P.vy <= 0.1;
         if (preGround) _coyoteT = 0.11;
         else _coyoteT = Math.max(0, _coyoteT - dt);

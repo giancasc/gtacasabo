@@ -213,6 +213,7 @@ const _axisY = new THREE.Vector3(0, 1, 0);
 const _axisNegY = new THREE.Vector3(0, -1, 0);
 const _probe = { x: 0, z: 0 };
 const _nodeWeights = new Float32Array(NODE_COUNT);
+const _nodeFloorY = new Float32Array(NODE_COUNT);
 
 /* Scratch para detección de cápsulas óseas 3D */
 const _capA = new THREE.Vector3();
@@ -1076,7 +1077,7 @@ export const RagdollSystem = {
       for (let step = 0; step < substeps; step++) {
         const useRatio = step === 0 ? ratio : 1;
 
-        /* 1. Integración Verlet */
+        /* 1. Integración Verlet + muestreo único de piso por substep (evita 8x onSlab en el solver) */
         for (let i = 0; i < NODE_COUNT; i++) {
           const o = i * 3;
           const vx = (pos[o]     - prev[o])     * useRatio * 0.992;
@@ -1088,6 +1089,7 @@ export const RagdollSystem = {
           pos[o]     += vx;
           pos[o + 1] += vy + grav;
           pos[o + 2] += vz;
+          _nodeFloorY[i] = onSlab(pos[o], pos[o + 2]) + rad[i];
         }
 
         /* 2. Solver articulado de restricciones exactas, elásticas y angulares */
@@ -1117,7 +1119,7 @@ export const RagdollSystem = {
           for (let i = 0; i < NODE_COUNT; i++) {
             const o = i * 3;
             const pr = rad[i];
-            const floorY = onSlab(pos[o], pos[o + 2]) + pr;
+            const floorY = _nodeFloorY[i];
             if (pos[o + 1] < floorY) {
               const vy = pos[o + 1] - prev[o + 1];
               pos[o + 1] = floorY;

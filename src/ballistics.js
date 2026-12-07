@@ -364,7 +364,7 @@ function rebuildSpatialIndex(index, root, isInterior) {
   const tmpScale = new THREE.Vector3();
 
   const walk = (obj) => {
-    if (!obj || !obj.visible || dynamicRoots.has(obj) || isIgnoredStaticObject(obj)) return;
+    if (!obj || (!obj.visible && !(obj.userData && obj.userData.isSpatialChunk)) || dynamicRoots.has(obj) || isIgnoredStaticObject(obj)) return;
     if (obj.userData && (obj.userData.isDecal || obj.userData.isBallisticFx || obj.userData.ignoreBullets)) return;
 
     if (obj.isInstancedMesh && obj.geometry && obj.count > 0) {
@@ -549,7 +549,7 @@ function raycastStaticWorld(ox, oy, oz, dx, dy, dz, maxD, isInterior, outHit) {
           }
         }
       } else if (e.kind === 'instMesh') {
-        if (!e.mesh.visible) continue;
+        if (!e.mesh.visible && !(e.mesh.userData && e.mesh.userData.isSpatialChunk)) continue;
         _locP0.set(ox, oy, oz).applyMatrix4(e.invMat);
         _locP1.set(ox + dx * bestT, oy + dy * bestT, oz + dz * bestT).applyMatrix4(e.invMat);
         _locDir.subVectors(_locP1, _locP0);

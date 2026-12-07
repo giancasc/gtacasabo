@@ -2362,19 +2362,65 @@ export function hurt(n, vx, vz, fromPlayer = true, dmgAmt = 100, hitOpts = null)
 }
 
 function dropMansionDoorKey(x, z) {
-  const { runtime } = GameState;
+  const { P, runtime } = GameState;
   const kd = runtime.mansionKeyDrop;
   if (!kd || GameState.mansion.hasDoorKey) return;
+  const baseY = onSlab(x, z);
+  let dx = x - P.x;
+  let dz = z - P.z;
+  const len = Math.hypot(dx, dz);
+  if (len > 0.05) {
+    dx /= len;
+    dz /= len;
+  } else {
+    const ang = rnd(0, Math.PI * 2);
+    dx = Math.cos(ang);
+    dz = Math.sin(ang);
+  }
   kd.x = x;
   kd.z = z;
+  kd.y = baseY + 1.25;
+  kd.vx = dx * 3.8;
+  kd.vz = dz * 3.8;
+  kd.vy = 4.6;
+  kd.spin = 0;
+  kd.landed = 0;
+  kd.pickupCd = 1.0;
   kd.active = 1;
-  kd.m.position.set(x, onSlab(x, z) + 0.75, z);
+  kd.m.position.set(kd.x, kd.y, kd.z);
   kd.m.visible = true;
   if (kd.lb) {
-    kd.lb.position.set(x, onSlab(x, z) + 1.85, z);
+    kd.lb.position.set(kd.x, kd.y + 1.15, kd.z);
     kd.lb.visible = true;
   }
-  spawnSparks(x, onSlab(x, z) + 0.85, z, 16, 0xffd54a);
+  spawnSparks(x, baseY + 1.1, z, 16, 0xffd54a);
+}
+
+export function mansionDoorKeyNear() {
+  const { P, G, runtime, mansion } = GameState;
+  const kd = runtime.mansionKeyDrop;
+  if (G.inside || P.veh || mansion.hasDoorKey || !kd || !kd.active || !kd.landed || kd.pickupCd > 0) return null;
+  return Math.hypot(kd.x - P.x, kd.z - P.z) < 2.8 ? kd : null;
+}
+
+export function pickupMansionDoorKey() {
+  const { runtime, mansion } = GameState;
+  const kd = runtime.mansionKeyDrop;
+  if (!kd || !kd.active || mansion.hasDoorKey) return false;
+  kd.active = 0;
+  kd.landed = 0;
+  kd.pickupCd = 0;
+  kd.vx = 0;
+  kd.vy = 0;
+  kd.vz = 0;
+  kd.m.visible = false;
+  if (kd.lb) kd.lb.visible = false;
+  mansion.hasDoorKey = 1;
+  GameState.hooks?.syncMansion?.();
+  _snd('keyPickup');
+  spawnSparks(kd.x, onSlab(kd.x, kd.z) + 0.9, kd.z, 18, 0xffd54a);
+  _say('🗝️ ¡Agarraste la llave de la Mansión Privada!');
+  return true;
 }
 
 function syncMansionBossState() {
@@ -2384,6 +2430,11 @@ function syncMansionBossState() {
   const hasDoorKey = !!mansion.hasDoorKey;
   if (kd) {
     kd.active = 0;
+    kd.landed = 0;
+    kd.pickupCd = 0;
+    kd.vx = 0;
+    kd.vy = 0;
+    kd.vz = 0;
     kd.m.visible = false;
     if (kd.lb) kd.lb.visible = false;
   }
@@ -5325,25 +5376,29 @@ export function initEntities(deps) {
 
     /* Objeto 3D de la llave dorada que suelta al morir */
     const kg = new THREE.Group();
+    const kInner = new THREE.Group();
+    kInner.rotation.x = -0.35;
+    kInner.scale.setScalar(1.25);
     const kGold = markShared(new THREE.MeshBasicMaterial({ color: 0xffd54f }));
     const kHead = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.06, 8, 18), kGold);
     kHead.position.z = -0.22;
-    kg.add(kHead);
+    kInner.add(kHead);
     const kStem = new THREE.Mesh(UNIT_BOX, kGold);
     kStem.scale.set(0.09, 0.07, 0.52);
     kStem.position.z = 0.16;
-    kg.add(kStem);
+    kInner.add(kStem);
     const kTooth1 = new THREE.Mesh(UNIT_BOX, kGold);
     kTooth1.scale.set(0.08, 0.14, 0.08);
     kTooth1.position.set(0, -0.09, 0.26);
-    kg.add(kTooth1);
+    kInner.add(kTooth1);
     const kTooth2 = new THREE.Mesh(UNIT_BOX, kGold);
     kTooth2.scale.set(0.08, 0.18, 0.08);
     kTooth2.position.set(0, -0.11, 0.38);
-    kg.add(kTooth2);
+    kInner.add(kTooth2);
+    kg.add(kInner);
     const kHalo = new THREE.Mesh(
-      new THREE.TorusGeometry(0.55, 0.035, 8, 24),
-      markShared(new THREE.MeshBasicMaterial({ color: 0xffe082, transparent: true, opacity: 0.78 }))
+      new THREE.TorusGeometry(0.62, 0.04, 8, 24),
+      markShared(new THREE.MeshBasicMaterial({ color: 0xffe082, transparent: true, opacity: 0.82 }))
     );
     kHalo.rotation.x = Math.PI / 2;
     kg.add(kHalo);
@@ -5351,7 +5406,9 @@ export function initEntities(deps) {
     WORLD_ROOT.add(kg);
     const klb = label('🗝️ LLAVE DE LA MANSIÓN', bx0, 1.85, bz0, 0.45, WORLD_ROOT);
     klb.visible = false;
-    runtime.mansionKeyDrop = { m: kg, lb: klb, x: bx0, z: bz0, active: 0 };
+    runtime.mansionKeyDrop = {
+      m: kg, lb: klb, x: bx0, y: 0, z: bz0, vx: 0, vy: 0, vz: 0, spin: 0, landed: 0, pickupCd: 0, active: 0
+    };
   }
 
   /* Bicicletas en plazas y algunas cuadras residenciales (solo casas) */
@@ -6322,21 +6379,43 @@ export function updateEntities(dt) {
     punchAnim(dt);
   }
 
-  /* Llave dorada de la Mansión soltada por el Dueño en la plaza */
+  /* Llave dorada de la Mansión soltada por El Reja en la plaza */
   const kd = runtime.mansionKeyDrop;
   if (kd && kd.active && out2) {
-    const t = time.last * 0.003;
-    kd.m.rotation.y = t;
-    kd.m.position.y = onSlab(kd.x, kd.z) + 0.78 + Math.sin(t * 1.6) * 0.14;
-    if (Math.hypot(kd.x - P.x, kd.z - P.z) < (v ? v.r + 2.2 : 2.6)) {
-      kd.active = 0;
-      kd.m.visible = false;
-      if (kd.lb) kd.lb.visible = false;
-      GameState.mansion.hasDoorKey = 1;
-      GameState.hooks?.syncMansion?.();
-      _snd('keyPickup');
-      spawnSparks(kd.x, onSlab(kd.x, kd.z) + 0.9, kd.z, 18, 0xffd54a);
-      _say('🗝️ ¡Agarraste la llave de la Mansión Privada!');
+    kd.spin = (kd.spin || 0) + dt * 3.0;
+    kd.m.rotation.y = kd.spin;
+    if (kd.pickupCd > 0) kd.pickupCd = Math.max(0, kd.pickupCd - dt);
+    if (!kd.landed) {
+      kd.vy -= 15 * dt;
+      kd.x += kd.vx * dt;
+      kd.z += kd.vz * dt;
+      kd.y += kd.vy * dt;
+      hit(kd, 0.35);
+      const gy = onSlab(kd.x, kd.z) + 0.55;
+      if (kd.y <= gy) {
+        kd.y = gy;
+        if (Math.abs(kd.vy) > 1.5) {
+          kd.vy = -kd.vy * 0.42;
+          kd.vx *= 0.45;
+          kd.vz *= 0.45;
+          spawnSparks(kd.x, gy, kd.z, 6, 0xffd54a);
+        } else {
+          kd.vy = 0;
+          kd.vx = 0;
+          kd.vz = 0;
+          kd.landed = 1;
+        }
+      }
+      kd.m.position.set(kd.x, kd.y, kd.z);
+      if (kd.lb) kd.lb.position.set(kd.x, kd.y + 1.15, kd.z);
+    } else {
+      const groundY = onSlab(kd.x, kd.z) + 0.55;
+      const bob = Math.sin(time.last * 0.004) * 0.14;
+      kd.m.position.set(kd.x, groundY + 0.22 + bob, kd.z);
+      if (kd.lb) kd.lb.position.set(kd.x, groundY + 1.35 + bob * 0.5, kd.z);
+      if (!v && kd.pickupCd <= 0 && Math.hypot(kd.x - P.x, kd.z - P.z) < 1.15) {
+        pickupMansionDoorKey();
+      }
     }
   }
 

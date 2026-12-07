@@ -553,12 +553,25 @@ function queryRoadInto(x, z, out) {
     out.halfW = 0;
     out.roadY = 0;
     out.blend = 0;
+    out.hasSidewalk = false;
+    out.inCornerSpandrel = false;
     return out;
   }
 
-  let bestD2 = Infinity;
+  const inMansionInner =
+    Math.abs(x - MANSION_X) < MANSION_FENCE_R - 0.1 &&
+    Math.abs(z - MANSION_Z) < MANSION_FENCE_R - 0.1;
+
+  let bestEdge = Infinity;
+  let bestDist = Infinity;
   let bestHalfW = 0;
   let bestY = 0;
+  let bestHasSw = false;
+  let bestIsVc = false;
+  let bestRt = '';
+  let bestUx = 0;
+  let bestUz = 0;
+  let crossEdge = Infinity;
   let sumW = 0;
   let sumY = 0;
   let maxBlend = 0;
@@ -575,17 +588,55 @@ function queryRoadInto(x, z, out) {
     const px = s.x0 + t * dx;
     const pz = s.z0 + t * dz;
     const d2 = (x - px) * (x - px) + (z - pz) * (z - pz);
+    const d = Math.sqrt(d2);
+    const edge = d - s.hw;
     const segY = s.y0 + t * s.dy;
 
-    if (d2 < bestD2) {
-      bestD2 = d2;
+    let segSw = s.hasSidewalk && !inMansionInner;
+    if (segSw && s.isRotonda) {
+      const rdx = x - ROTONDA_X;
+      const rdz = z - ROTONDA_Z;
+      if (rdx * rdx + rdz * rdz < ROTONDA_R * ROTONDA_R) segSw = false;
+    } else if (segSw && s.isRambla && z >= RAMBLA_SOUTH_Z) {
+      segSw = false;
+    }
+
+    if (edge < bestEdge) {
+      if (
+        bestRt &&
+        bestRt !== s.rtName &&
+        bestHasSw &&
+        bestIsVc &&
+        s.isVcGrid &&
+        Math.abs(bestUx * s.ux + bestUz * s.uz) < 0.25 &&
+        bestEdge < crossEdge
+      ) {
+        crossEdge = bestEdge;
+      }
+      bestEdge = edge;
+      bestDist = d;
       bestHalfW = s.hw;
       bestY = segY;
+      bestHasSw = segSw;
+      bestIsVc = s.isVcGrid;
+      bestRt = s.rtName;
+      bestUx = s.ux;
+      bestUz = s.uz;
+    } else if (
+      bestRt &&
+      bestRt !== s.rtName &&
+      segSw &&
+      bestIsVc &&
+      s.isVcGrid &&
+      Math.abs(bestUx * s.ux + bestUz * s.uz) < 0.25 &&
+      edge < crossEdge
+    ) {
+      crossEdge = edge;
     }
 
     if (d2 < s.outerSq) {
-      const d = Math.sqrt(d2);
-      const b = 1 - smoothstep(s.hw + 1.2, s.outer, d);
+      const flatHalf = segSw ? s.flatHalf : (s.hw + 1.2);
+      const b = 1 - smoothstep(flatHalf, s.outer, d);
       if (b > maxBlend) maxBlend = b;
       const w = (b * b) / (d2 + 1.0);
       sumW += w;
@@ -593,10 +644,29 @@ function queryRoadInto(x, z, out) {
     }
   }
 
-  out.dist = bestD2 === Infinity ? Infinity : Math.sqrt(bestD2);
+  let inCornerSpandrel = false;
+  if (
+    bestHasSw &&
+    bestIsVc &&
+    bestEdge > 0.2 &&
+    bestEdge < SIDEWALK_CORNER_R &&
+    crossEdge > 0 &&
+    crossEdge < SIDEWALK_CORNER_R &&
+    (Math.abs(x - MANSION_X) > 20.5 || Math.abs(z - MANSION_Z) > 20.5)
+  ) {
+    const dr1 = SIDEWALK_CORNER_R - bestEdge;
+    const dr2 = SIDEWALK_CORNER_R - crossEdge;
+    if (dr1 * dr1 + dr2 * dr2 > SIDEWALK_CORNER_R * SIDEWALK_CORNER_R) {
+      inCornerSpandrel = true;
+    }
+  }
+
+  out.dist = bestDist;
   out.halfW = bestHalfW;
   out.roadY = sumW > 1e-6 ? sumY / sumW : bestY;
   out.blend = maxBlend;
+  out.hasSidewalk = bestHasSw;
+  out.inCornerSpandrel = inCornerSpandrel;
   return out;
 }
 
@@ -786,20 +856,28 @@ export function onSlab(x, z) {
     return FORT_Y + 0.2;
   }
 
-  /* Consulta vial única: sobre calzada (blend === 1) evita rawTerrainHeight y _terrainPads */
+  /* Consulta vial única: sobre calzada/vereda (blend === 1) evita rawTerrainHeight y _terrainPads */
+  const inMansionFence =
+    Math.abs(x - MANSION_X) <= MANSION_FENCE_R &&
+    Math.abs(z - MANSION_Z) <= MANSION_FENCE_R;
   let rqDist = Infinity;
   let rqHalfW = 0;
   let rqBlend = 0;
   let rqRoadY = 0;
+  let rqHasSidewalk = false;
+  let rqInCornerSpandrel = false;
   if (_roadSegments.length) {
     const rq = queryRoadInto(x, z, _rqScratch);
     rqDist = rq.dist;
     rqHalfW = rq.halfW;
     rqBlend = rq.blend;
     rqRoadY = rq.roadY;
+    rqHasSidewalk = rq.hasSidewalk;
+    rqInCornerSpandrel = rq.inCornerSpandrel;
     if (rqBlend >= 1) {
-      if (rqDist <= rqHalfW + 0.2) return rqRoadY + 0.14;
-      if (rqDist <= rqHalfW + 3.2) return rqRoadY + 0.2;
+      if (rqDist <= rqHalfW + 0.2 || rqInCornerSpandrel) return rqRoadY + 0.14;
+      if (rqHasSidewalk && !inMansionFence && rqDist <= rqHalfW + 2.55) return rqRoadY + 0.30;
+      if (!rqHasSidewalk && !inMansionFence && rqDist <= rqHalfW + 3.2) return rqRoadY + 0.2;
     }
   }
 
@@ -829,12 +907,16 @@ export function onSlab(x, z) {
     h = h * (1 - rqBlend) + rqRoadY * rqBlend;
   }
 
-  /* Si está sobre una calzada asfaltada, devuelve exactamente la misma cota que la malla del asfalto */
-  if (rqDist <= rqHalfW + 0.2) {
+  /* Si está sobre una calzada asfaltada (o esquina curva de asfalto), devuelve la cota del asfalto */
+  if (rqDist <= rqHalfW + 0.2 || rqInCornerSpandrel) {
     return h + 0.14;
   }
-  /* Banquinas y veredas junto a calles */
-  if (rqDist <= rqHalfW + 3.2) {
+  /* Vereda elevada 3D (+0.16 m sobre asfalto = +0.30 m) en rutas con vereda */
+  if (rqHasSidewalk && !inMansionFence && rqDist <= rqHalfW + 2.55) {
+    return h + 0.30;
+  }
+  /* Banquinas clásicas (+0.20 m) solo en las 4 rutas excluidas de la Fortaleza */
+  if (!rqHasSidewalk && !inMansionFence && rqDist <= rqHalfW + 3.2) {
     return h + 0.2;
   }
   if (!Number.isNaN(insidePadY)) {
@@ -1972,19 +2054,35 @@ function buildCurvedRoadsAndTerrain(asTex, grTex) {
       }
     }
     const hw = rt.width * 0.5;
+    const hasSidewalk = !SIDEWALK_EXCLUDED_ROUTES.has(rt.name);
+    const isVcGrid =
+      rt.name.startsWith('vc_ns_') ||
+      rt.name.startsWith('vc_ew_') ||
+      rt.name.startsWith('vc_u_');
+    const isRotonda = rt.name === 'rotonda';
+    const isRambla = rt.name === 'vc_ew_11';
+    rt.hasSidewalk = hasSidewalk;
+    rt.isVcGrid = isVcGrid;
     for (let i = 0; i < pts.length; i++) pts[i].y = ys[i];
     for (let i = 0; i < pts.length - 1; i++) {
       const a = pts[i], b = pts[i + 1];
       const dx = b.x - a.x, dz = b.z - a.z;
       const lenSq = dx * dx + dz * dz;
       if (lenSq < 0.01) continue;
-      const padMargin = hw + 7.0;
-      const outer = hw + 6.5;
+      const len = Math.sqrt(lenSq);
+      const flatHalf = hasSidewalk ? (hw + 2.55) : (hw + 1.2);
+      const outer = hasSidewalk ? (hw + 7.5) : (hw + 6.5);
+      const padMargin = outer + 0.5;
       _roadSegments.push({
         x0: a.x, z0: a.z, y0: a.y,
         x1: b.x, z1: b.z, y1: b.y,
         dx, dz, dy: b.y - a.y,
-        hw, outer, outerSq: outer * outer, lenSq,
+        ux: dx / len, uz: dz / len,
+        hw, flatHalf, outer, outerSq: outer * outer, lenSq,
+        hasSidewalk,
+        isVcGrid,
+        isRotonda,
+        isRambla,
         rtName: rt.name,
         segIdx: i,
         minX: Math.min(a.x, b.x) - padMargin,

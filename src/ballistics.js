@@ -1574,7 +1574,7 @@ function explodeVehicle(v) {
   /* Oscurecer/carbonizar visualmente el vehículo */
   if (v.m) {
     v.m.traverse(o => {
-      if (!o.isMesh || !o.material || o.userData?.isDecal) return;
+      if (!o.isMesh || !o.material || o.userData?.isDecal || o.userData?.isShadowProxy) return;
       if (!o.userData._clonedForBurn) {
         o.material = Array.isArray(o.material) ? o.material.map(m => m.clone()) : o.material.clone();
         o.userData._clonedForBurn = true;

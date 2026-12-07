@@ -26,27 +26,18 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font:600 14px var
 #vignette{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 58%,rgba(0,0,0,.46))}
 .t{text-shadow:0 1px 3px rgba(0,0,0,.95)}
 
-/* ===== Retícula central (estilo GTA 5: punto discreto) ===== */
-#reticle{position:fixed;left:50%;top:50%;width:24px;height:24px;transform:translate(-50%,-50%);pointer-events:none;z-index:9;display:none;transition:width .1s ease,height .1s ease}
-#reticle i{position:absolute;background:rgba(255,255,255,.85);box-shadow:0 0 2px #000}
-#reticle i:nth-child(1){left:50%;top:0;width:1.5px;height:5px;transform:translateX(-50%)}
-#reticle i:nth-child(2){left:50%;bottom:0;width:1.5px;height:5px;transform:translateX(-50%)}
-#reticle i:nth-child(3){top:50%;left:0;width:5px;height:1.5px;transform:translateY(-50%)}
-#reticle i:nth-child(4){top:50%;right:0;width:5px;height:1.5px;transform:translateY(-50%)}
-#reticle span{position:absolute;left:50%;top:50%;width:4px;height:4px;border-radius:50%;background:#fff;transform:translate(-50%,-50%);box-shadow:0 0 3px #000}
-#reticle.dot-only i{display:none}
-#reticle.dot-only span{width:5px;height:5px;background:#fff;box-shadow:0 0 3px rgba(0,0,0,.95),0 0 1px #000}
-#reticle.lock{width:20px;height:20px}
-#reticle.aim{width:16px;height:16px}
-#reticle.lock i{background:var(--gta-red);box-shadow:0 0 5px var(--gta-red)}
-#reticle.lock span{background:var(--gta-red);width:5px;height:5px}
+/* ===== Retícula central (estilo GTA 5: punto discreto + hitmarker + rojo al apuntar objetivo) ===== */
+#reticle{position:fixed;left:50%;top:50%;width:24px;height:24px;transform:translate(-50%,-50%);pointer-events:none;z-index:9;display:none}
+#reticle i{display:none}
+#reticle span{position:absolute;left:50%;top:50%;width:5px;height:5px;border-radius:50%;background:#fff;transform:translate(-50%,-50%);box-shadow:0 0 3px rgba(0,0,0,.95),0 0 1px #000;transition:background-color .08s ease,box-shadow .08s ease}
+#reticle.lock span{background:#ff2d20;box-shadow:0 0 5px rgba(255,45,32,.85),0 0 2px #000}
 #reticle em{position:absolute;left:50%;top:50%;width:18px;height:18px;transform:translate(-50%,-50%) scale(.75);opacity:0;pointer-events:none;transition:opacity .06s linear,transform .08s ease}
 #reticle em::before,#reticle em::after{content:"";position:absolute;left:50%;top:50%;width:16px;height:2px;background:#fff;box-shadow:0 0 3px #000}
 #reticle em::before{transform:translate(-50%,-50%) rotate(45deg)}
 #reticle em::after{transform:translate(-50%,-50%) rotate(-45deg)}
 #reticle.hit em{opacity:.95;transform:translate(-50%,-50%) scale(1)}
 #reticle.hit-head em{opacity:1;transform:translate(-50%,-50%) scale(1.22)}
-#reticle.hit-head em::before,#reticle.hit-head em::after{background:#ff3b30;box-shadow:0 0 6px #ff3b30}
+#reticle.hit-head em::before,#reticle.hit-head em::after{background:#ff2d20;box-shadow:0 0 6px #ff2d20}
 
 /* ===== Controles superiores izquierdos (Pausa + Audio + FPS) ===== */
 #top-ctrl{position:fixed;left:14px;top:calc(env(safe-area-inset-top,0px) + 12px);display:flex;align-items:center;gap:6px;z-index:12}

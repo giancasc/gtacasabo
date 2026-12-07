@@ -282,7 +282,7 @@ body #sc{font-family:var(--g5-pd)!important;color:#fff!important;background:var(
 
 /* Retícula */
 body #reticle{scale:.6!important;transform-origin:center center;filter:drop-shadow(0 0 1.5px #000) drop-shadow(0 0 1px #000)}
-body #reticle.lock{filter:drop-shadow(0 0 2px #000) hue-rotate(-40deg) saturate(3)}
+body #reticle.lock{filter:drop-shadow(0 0 2px #000)}
 
 /* Botones táctiles y joystick: vidrio oscuro con aro blanco fino */
 body #bA, body #bB, body #bC, body #bD, body #bW, body #bP, body #bWl, body #bRd, body #bMap, body #pz, body #bMute{
@@ -3263,32 +3263,18 @@ export function updateUI(dt) {
     }
   }
 
-  /* Retícula central: punto blanco siempre visible al jugar, cruz completa al equipar arma */
+  /* Retícula central: punto normal siempre visible (rojo al apuntar un objetivo + hitmarker al impactar) */
   const inIntro = !!(GameState.intro && GameState.intro.active);
   setClass(document.body, 'intro-active', inIntro);
   const playing = G.started && !G.paused && !G.busy && !SH.open && !runtime.mOpen && !inIntro;
   const armedReticle = (typeof fx.reticle === 'boolean' ? fx.reticle : !!P.cur) && !P.veh;
   setDisplay(D.reticle, playing ? 'block' : 'none');
-  setClass(D.reticle, 'dot-only', !armedReticle);
+  setClass(D.reticle, 'dot-only', true);
   setClass(D.reticle, 'lock', armedReticle && !!fx.reticleLock);
   setClass(D.reticle, 'aim', armedReticle && !!GameState.input.aiming);
   const hitActive = armedReticle && (fx.hitmarkerT || 0) > 0;
   setClass(D.reticle, 'hit', hitActive && !fx.hitmarkerHead);
   setClass(D.reticle, 'hit-head', hitActive && !!fx.hitmarkerHead);
-  if (D.reticle && armedReticle) {
-    const basePx = GameState.input.aiming ? 15 : (fx.reticleLock ? 19 : 23);
-    const spreadPx = Math.round((fx.crosshairSpread || 0) * 18);
-    const sz = (basePx + spreadPx) + 'px';
-    if (D.reticle._sz !== sz) {
-      D.reticle._sz = sz;
-      D.reticle.style.width = sz;
-      D.reticle.style.height = sz;
-    }
-  } else if (D.reticle && D.reticle._sz) {
-    D.reticle._sz = '';
-    D.reticle.style.width = '';
-    D.reticle.style.height = '';
-  }
 
   /* Botones contextuales + modo vehículo (freno mano, bocina, willy, velocímetro) */
   if (slowUiTick) {

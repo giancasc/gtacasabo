@@ -549,6 +549,14 @@ function cycleWeaponSafe() {
   const list = ['fist'];
   if (P.bat) list.push('bate');
   for (const k in P.guns) if (P.guns[k]) list.push(k);
+  if (list.length <= 1) {
+    if (P.hold !== 'fist' || P.cur) {
+      P.hold = 'fist';
+      P.cur = null;
+    }
+    say('🎒 Sin armas');
+    return;
+  }
   const idx = list.indexOf(P.hold);
   const next = list[(idx + 1) % list.length];
   P.hold = next;

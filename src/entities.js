@@ -3454,6 +3454,14 @@ export function cycWeapon() {
   const l = ['fist'];
   if (P.bat) l.push('bate');
   for (const k in P.guns) if (P.guns[k]) l.push(k);
+  if (l.length <= 1) {
+    if (P.hold !== 'fist' || P.cur) {
+      P.hold = 'fist';
+      P.cur = null;
+    }
+    _say('🎒 Sin armas');
+    return;
+  }
   const idx = l.indexOf(P.hold);
   const n = l[(idx + 1) % l.length];
   P.hold = n;

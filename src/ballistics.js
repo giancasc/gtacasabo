@@ -796,44 +796,42 @@ function testRayVsVehicle(ox, oy, oz, dx, dy, dz, maxD, v, outHit) {
   if (locLen < 1e-6) return false;
   _locDir.multiplyScalar(1 / locLen);
 
-  let bestLocT = locLen;
+  /* 1. Probar neumáticos individuales en espacio mundial (compatible con modelos GLB y procedurales) */
+  const wheels = v.m.wheels;
+  let bestWorldT = maxD;
   let hitZone = null;
   let hitWheelIdx = -1;
-  _locNrm.set(0, 1, 0);
+  _nrm.set(0, 1, 0);
 
-  /* 1. Probar neumáticos individuales primero (para poder pinchar ruedas con precisión) */
-  const wheels = v.m.wheels;
   if (wheels && wheels.length) {
     for (let wi = 0; wi < wheels.length; wi++) {
       const wh = wheels[wi];
       if (!wh) continue;
-      let wx, wy, wz, wr;
-      if (wh.baseX != null) {
-        wx = wh.baseX;
-        wy = (wh.baseY || 0.36) + (wh.suspY || 0);
-        wz = wh.baseZ;
-        wr = (wh.radius || 0.38) * 1.08;
-      } else if (wh.position) {
-        wx = wh.position.x;
-        wy = wh.position.y;
-        wz = wh.position.z;
-        wr = (wh.userData?.radius || 0.38) * 1.08;
+      let wr = (wh.radius || wh.userData?.radius || 0.38) * 1.08;
+      if (wh.susp && wh.susp.getWorldPosition) {
+        wh.susp.getWorldPosition(_v3);
+      } else if (wh.getWorldPosition) {
+        wh.getWorldPosition(_v3);
       } else {
         continue;
       }
-      const tw = raySphere(_locP0.x, _locP0.y, _locP0.z, _locDir.x, _locDir.y, _locDir.z, wx, wy, wz, wr, bestLocT);
-      if (tw >= 0 && tw < bestLocT) {
-        bestLocT = tw;
+      const tw = raySphere(ox, oy, oz, dx, dy, dz, _v3.x, _v3.y, _v3.z, wr, bestWorldT);
+      if (tw >= 0 && tw < bestWorldT) {
+        bestWorldT = tw;
         hitZone = 'tire';
         hitWheelIdx = wi;
-        _locNrm.set(
-          (_locP0.x + _locDir.x * tw) - wx,
-          (_locP0.y + _locDir.y * tw) - wy,
-          (_locP0.z + _locDir.z * tw) - wz
+        _nrm.set(
+          (ox + dx * tw) - _v3.x,
+          (oy + dy * tw) - _v3.y,
+          (oz + dz * tw) - _v3.z
         ).normalize();
       }
     }
   }
+
+  let bestLocT = (bestWorldT / maxD) * locLen;
+  let localHit = false;
+  _locNrm.set(0, 1, 0);
 
   /* 2. Carrocería inferior (metal / motor) */
   const tBody = rayAABB(
@@ -845,6 +843,7 @@ function testRayVsVehicle(ox, oy, oz, dx, dy, dz, maxD, v, outHit) {
     bestLocT = tBody;
     hitZone = 'metal';
     hitWheelIdx = -1;
+    localHit = true;
     _locNrm.copy(_v2);
   }
 
@@ -860,17 +859,19 @@ function testRayVsVehicle(ox, oy, oz, dx, dy, dz, maxD, v, outHit) {
       /* Techo = metal; parabrisas / luneta / ventanillas laterales = vidrio */
       hitZone = (_v2.y > 0.7) ? 'metal' : 'glass';
       hitWheelIdx = -1;
+      localHit = true;
       _locNrm.copy(_v2);
     }
   }
 
   if (!hitZone) return false;
-  const tWorld = (bestLocT / locLen) * maxD;
+  const tWorld = localHit ? (bestLocT / locLen) * maxD : bestWorldT;
   if (tWorld >= maxD) return false;
 
-  /* Convertir normal local a mundial */
-  _m3.getNormalMatrix(v.m.matrixWorld);
-  _nrm.copy(_locNrm).applyMatrix3(_m3).normalize();
+  if (localHit) {
+    _m3.getNormalMatrix(v.m.matrixWorld);
+    _nrm.copy(_locNrm).applyMatrix3(_m3).normalize();
+  }
 
   /* Verificar si impactó la zona del motor */
   const hitLocZ = _locP0.z + _locDir.z * bestLocT;
@@ -1616,11 +1617,18 @@ export function firePlayerWeapon(weaponKey, muzzlePos) {
   updateCrosshairAim(Math.max(spec.maxRange + 25, 110));
   const aimPt = _recoilState.aimPoint;
 
-  /* Vector exacto desde la punta del cañón al punto del crosshair */
-  _dir.subVectors(aimPt, muzzlePos);
+  /* Vector exacto desde la punta del cañón al punto del crosshair (con resguardo a quemarropa) */
+  _v3.copy(muzzlePos);
+  _dir.subVectors(aimPt, _v3);
+  const fwdDot = _dir.dot(_camDir);
+  if (fwdDot < 0.15) {
+    /* Objetivo a quemarropa muy cerca de la boca del cañón: retroceder origen a la recámara para no disparar hacia atrás */
+    _v3.addScaledVector(_camDir, -0.55);
+    _dir.subVectors(aimPt, _v3);
+  }
   const aimLen = _dir.length();
-  if (aimLen < 0.25) {
-    Cam.getWorldDirection(_dir);
+  if (aimLen < 0.2 || _dir.dot(_camDir) < 0.05) {
+    _dir.copy(_camDir);
   } else {
     _dir.multiplyScalar(1 / aimLen);
   }
@@ -1669,9 +1677,9 @@ export function firePlayerWeapon(weaponKey, muzzlePos) {
 
     const proj = acquireProjectile();
     proj.active = true;
-    proj.x = muzzlePos.x;
-    proj.y = muzzlePos.y;
-    proj.z = muzzlePos.z;
+    proj.x = _v3.x;
+    proj.y = _v3.y;
+    proj.z = _v3.z;
     proj.vx = _v2.x * spec.speed;
     proj.vy = _v2.y * spec.speed;
     proj.vz = _v2.z * spec.speed;

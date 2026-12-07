@@ -1146,8 +1146,8 @@ export function exitNow() {
   setHouseInteriorActive(-1);
   if (worldRefs.mansion && worldRefs.mansion.keyLight) worldRefs.mansion.keyLight.visible = false;
   iL.intensity = 0;
-  iL.visible = false;
   skyU();
+  GraphicsController.requestShadowUpdate();
 }
 
 export function inn(d) {
@@ -1167,8 +1167,6 @@ export function inn(d) {
     sun.intensity = 0;
     hemi.intensity = 0;
     plight.intensity = 0;
-    plight.visible = false;
-    iL.visible = true;
     GraphicsController.syncSunShadowActive(false);
     const r = world.R_[d.i];
     const isHouseInt = d.i === 8 || d.i === 9;
@@ -1201,8 +1199,6 @@ export function enterRoomInstant(d, spawnOverride) {
   sun.intensity = 0;
   hemi.intensity = 0;
   plight.intensity = 0;
-  plight.visible = false;
-  iL.visible = true;
   GraphicsController.syncSunShadowActive(false);
   const r = world.R_[d.i];
   const isHouseInt = d.i === 8 || d.i === 9;

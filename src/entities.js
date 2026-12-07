@@ -6704,7 +6704,6 @@ const CAR_SPOT_POOL = [];
 for (let i = 0; i < 4; i++) {
   const sl = new THREE.SpotLight(0xfff3d4, 0, 44, Math.PI / 4.2, 0.58, 1.4);
   sl.castShadow = false;
-  sl.visible = false;
   S.add(sl, sl.target);
   CAR_SPOT_POOL.push(sl);
 }
@@ -6804,7 +6803,6 @@ function aimCarSpot(sl, w, spec, lx, dist, intensity, angle) {
   sl.position.set(wx, wy, wz);
   sl.target.position.set(wx + fx * 22, wy0 + 0.15, wz + fz * 22);
   sl.target.updateMatrixWorld();
-  sl.visible = true;
 }
 
 function updateVehicleLights() {
@@ -6834,7 +6832,7 @@ function updateVehicleLights() {
 
   if (!active) {
     for (let i = 0; i < CAR_SPOT_POOL.length; i++) {
-      if (CAR_SPOT_POOL[i].visible) CAR_SPOT_POOL[i].visible = false;
+      if (CAR_SPOT_POOL[i].intensity !== 0) CAR_SPOT_POOL[i].intensity = 0;
     }
     for (let i = 0; i < vehs.length; i++) {
       const rig = vehs[i].m && vehs[i].m._carLightRig;
@@ -6907,7 +6905,7 @@ function updateVehicleLights() {
   }
 
   for (let i = used; i < CAR_SPOT_POOL.length; i++) {
-    if (CAR_SPOT_POOL[i].visible) CAR_SPOT_POOL[i].visible = false;
+    if (CAR_SPOT_POOL[i].intensity !== 0) CAR_SPOT_POOL[i].intensity = 0;
   }
 }
 

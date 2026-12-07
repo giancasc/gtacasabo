@@ -767,15 +767,22 @@ function raycastStaticWorld(ox, oy, oz, dx, dy, dz, maxD, isInterior, outHit) {
 }
 
 /* ---------- Dimensiones de vehículos para hitboxes 3D orientadas (chasis, cabina/vidrios, motor) ---------- */
+const _VEH_HIT_SPECS = {
+  bus:      { hw: 1.25, hLow: 0.35, hBody: 1.55, hTop: 2.95, hl: 4.9,  cabZ0: -4.4,  cabZ1: 4.5,  engZ: -3.6, maxHp: 210 },
+  truck:    { hw: 1.05, hLow: 0.35, hBody: 1.25, hTop: 2.05, hl: 2.65, cabZ0: -0.7,  cabZ1: 1.05, engZ: 1.8,  maxHp: 145 },
+  yukon:    { hw: 1.04, hLow: 0.35, hBody: 1.28, hTop: 1.98, hl: 2.55, cabZ0: -1.8,  cabZ1: 0.85, engZ: 1.65, maxHp: 145 },
+  lambo:    { hw: 0.98, hLow: 0.22, hBody: 0.84, hTop: 1.32, hl: 2.32, cabZ0: -1.05, cabZ1: 0.72, engZ: -1.4, maxHp: 105 },
+  electric: { hw: 0.98, hLow: 0.22, hBody: 0.84, hTop: 1.32, hl: 2.32, cabZ0: -1.05, cabZ1: 0.72, engZ: 1.4,  maxHp: 105 },
+  rolls:    { hw: 1.02, hLow: 0.26, hBody: 1.02, hTop: 1.56, hl: 2.62, cabZ0: -1.25, cabZ1: 0.85, engZ: 1.75, maxHp: 130 },
+  bentley:  { hw: 1.02, hLow: 0.26, hBody: 1.02, hTop: 1.56, hl: 2.62, cabZ0: -1.25, cabZ1: 0.85, engZ: 1.75, maxHp: 130 },
+  moto:     { hw: 0.44, hLow: 0.22, hBody: 0.98, hTop: 1.08, hl: 1.05, cabZ0: 0,     cabZ1: 0,    engZ: 0.1,  maxHp: 55  },
+  default:  { hw: 0.95, hLow: 0.26, hBody: 0.96, hTop: 1.50, hl: 2.25, cabZ0: -1.15, cabZ1: 0.75, engZ: 1.45, maxHp: 105 }
+};
 function getVehHitSpec(v) {
   const t = v.type;
-  if (t === 'bus') return { hw: 1.25, hLow: 0.35, hBody: 1.55, hTop: 2.95, hl: 4.9, cabZ0: -4.4, cabZ1: 4.5, engZ: -3.6, maxHp: 210 };
-  if (t === 'truck') return { hw: 1.05, hLow: 0.35, hBody: 1.25, hTop: 2.05, hl: 2.65, cabZ0: -0.7, cabZ1: 1.05, engZ: 1.8, maxHp: 145 };
-  if (t === 'yukon') return { hw: 1.04, hLow: 0.35, hBody: 1.28, hTop: 1.98, hl: 2.55, cabZ0: -1.8, cabZ1: 0.85, engZ: 1.65, maxHp: 145 };
-  if (t === 'lambo' || t === 'electric') return { hw: 0.98, hLow: 0.22, hBody: 0.84, hTop: 1.32, hl: 2.32, cabZ0: -1.05, cabZ1: 0.72, engZ: t === 'lambo' ? -1.4 : 1.4, maxHp: 105 };
-  if (t === 'rolls' || t === 'bentley') return { hw: 1.02, hLow: 0.26, hBody: 1.02, hTop: 1.56, hl: 2.62, cabZ0: -1.25, cabZ1: 0.85, engZ: 1.75, maxHp: 130 };
-  if (t === 'moto' || v.bike) return { hw: 0.44, hLow: 0.22, hBody: 0.98, hTop: 1.08, hl: 1.05, cabZ0: 0, cabZ1: 0, engZ: 0.1, maxHp: 55 };
-  return { hw: 0.95, hLow: 0.26, hBody: 0.96, hTop: 1.50, hl: 2.25, cabZ0: -1.15, cabZ1: 0.75, engZ: 1.45, maxHp: 105 };
+  if (t && _VEH_HIT_SPECS[t]) return _VEH_HIT_SPECS[t];
+  if (v.bike) return _VEH_HIT_SPECS.moto;
+  return _VEH_HIT_SPECS.default;
 }
 
 function testRayVsVehicle(ox, oy, oz, dx, dy, dz, maxD, v, outHit) {
@@ -1034,6 +1041,16 @@ function testSegmentAllTargets(p0, p1, opts, outHit) {
   };
 
   if (!isInterior) {
+    /* Pre-filtro 2D en XZ para evitar decenas de consultas onSlab() por rayo sobre NPCs lejos del segmento */
+    const xzNearRay = (x, z) => {
+      const rx = x - p0.x, rz = z - p0.z;
+      const proj = rx * dx + rz * dz;
+      const tClamped = proj < 0 ? 0 : (proj > bestT ? bestT : proj);
+      const ex = rx - dx * tClamped;
+      const ez = rz - dz * tClamped;
+      return ex * ex + ez * ez <= 4.0;
+    };
+
     /* Peatones / ladrones / El Reja */
     const npcs = world.npcs;
     for (let i = 0; i < npcs.length; i++) {
@@ -1042,10 +1059,17 @@ function testSegmentAllTargets(p0, p1, opts, outHit) {
       if (n._mansionBoss && n.dead && mansion.hasDoorKey) continue;
       const isRag = RagdollSystem.isActive(n.m);
       if (!includeRagdoll && (n.dn > 0 || isRag || n.dead)) continue;
-      let cx = n.x, cy = onSlab(n.x, n.z) + 0.95 * PERSON_SCALE, cz = n.z;
+      let cx = n.x, cy = 0, cz = n.z;
       if (isRag) {
         const pp = RagdollSystem.getPelvisPos(n.m);
         if (pp) { cx = pp.x; cy = pp.y; cz = pp.z; }
+        else {
+          if (!xzNearRay(cx, cz)) continue;
+          cy = onSlab(cx, cz) + 0.95 * PERSON_SCALE;
+        }
+      } else {
+        if (!xzNearRay(cx, cz)) continue;
+        cy = onSlab(cx, cz) + 0.95 * PERSON_SCALE;
       }
       tryHumanoid('npc', n, null, n.m, cx, cy, cz);
     }
@@ -1057,10 +1081,17 @@ function testSegmentAllTargets(p0, p1, opts, outHit) {
       if (!o || !o.m || !o.m.visible) continue;
       const isRag = RagdollSystem.isActive(o.m);
       if (!includeRagdoll && (o.dn > 0 || isRag)) continue;
-      let cx = o.x, cy = onSlab(o.x, o.z) + 0.95 * PERSON_SCALE, cz = o.z;
+      let cx = o.x, cy = 0, cz = o.z;
       if (isRag) {
         const pp = RagdollSystem.getPelvisPos(o.m);
         if (pp) { cx = pp.x; cy = pp.y; cz = pp.z; }
+        else {
+          if (!xzNearRay(cx, cz)) continue;
+          cy = onSlab(cx, cz) + 0.95 * PERSON_SCALE;
+        }
+      } else {
+        if (!xzNearRay(cx, cz)) continue;
+        cy = onSlab(cx, cz) + 0.95 * PERSON_SCALE;
       }
       tryHumanoid('officer', o, cops[i], o.m, cx, cy, cz);
     }
@@ -1070,10 +1101,17 @@ function testSegmentAllTargets(p0, p1, opts, outHit) {
       if (!o || !o.m || !o.m.visible) continue;
       const isRag = RagdollSystem.isActive(o.m);
       if (!includeRagdoll && (o.dn > 0 || isRag)) continue;
-      let cx = o.x, cy = onSlab(o.x, o.z) + 0.95 * PERSON_SCALE, cz = o.z;
+      let cx = o.x, cy = 0, cz = o.z;
       if (isRag) {
         const pp = RagdollSystem.getPelvisPos(o.m);
         if (pp) { cx = pp.x; cy = pp.y; cz = pp.z; }
+        else {
+          if (!xzNearRay(cx, cz)) continue;
+          cy = onSlab(cx, cz) + 0.95 * PERSON_SCALE;
+        }
+      } else {
+        if (!xzNearRay(cx, cz)) continue;
+        cy = onSlab(cx, cz) + 0.95 * PERSON_SCALE;
       }
       tryHumanoid('officer', o, null, o.m, cx, cy, cz);
     }
@@ -1119,9 +1157,19 @@ function testSegmentAllTargets(p0, p1, opts, outHit) {
 
 /* ---------- Cálculo del punto 3D exacto del Crosshair ---------- */
 const _aimHit = { kind: null, t: 0, px: 0, py: 0, pz: 0, nx: 0, ny: 1, nz: 0, matType: '', ref: null, extraRef: null, zone: 'chest' };
+let _lastAimElapsed = -1;
+let _lastAimRange = 0;
 
 export function updateCrosshairAim(maxRange = 130) {
-  const { P, input, G, world } = GameState;
+  const { P, input, G, world, time } = GameState;
+  /* Deduplicar llamadas repetidas en el mismo frame (updateEntities + shoot + firePlayerWeapon) */
+  if (time && time.elapsed === _lastAimElapsed && maxRange <= _lastAimRange) {
+    return _recoilState;
+  }
+  if (time) {
+    _lastAimElapsed = time.elapsed;
+    _lastAimRange = maxRange;
+  }
   Cam.updateMatrixWorld();
   _camPos.setFromMatrixPosition(Cam.matrixWorld);
   Cam.getWorldDirection(_camDir).normalize();
@@ -1269,6 +1317,13 @@ const DECAL_MATS = {
 const MAX_DECALS = 72;
 const _decals = [];
 let _decalHead = 0;
+/* Contenedores dedicados para decals: evita alterar WORLD_ROOT/INTERIORS_ROOT.children.length y reconstruir el índice espacial */
+const _extDecalRoot = new THREE.Group();
+_extDecalRoot.userData.ignoreBullets = true;
+const _intDecalRoot = new THREE.Group();
+_intDecalRoot.userData.ignoreBullets = true;
+WORLD_ROOT.add(_extDecalRoot);
+INTERIORS_ROOT.add(_intDecalRoot);
 
 function spawnBulletDecal(px, py, pz, nx, ny, nz, matType, parentObj = null) {
   if (matType === 'flesh' || matType === 'dirt' || matType === 'tire') return;
@@ -1289,7 +1344,7 @@ function spawnBulletDecal(px, py, pz, nx, ny, nz, matType, parentObj = null) {
   }
 
   const size = matType === 'glass' ? rnd(0.24, 0.36) : matType === 'metal' ? rnd(0.11, 0.16) : rnd(0.13, 0.21);
-  const targetParent = parentObj || (GameState.G.inside >= 0 ? INTERIORS_ROOT : WORLD_ROOT);
+  const targetParent = parentObj || (GameState.G.inside >= 0 ? _intDecalRoot : _extDecalRoot);
   d.parent = targetParent;
   targetParent.add(d.m);
 

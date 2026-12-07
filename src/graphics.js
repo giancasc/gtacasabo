@@ -4,6 +4,8 @@ import { GameState, SCRATCH, $, cl } from './state.js';
 export const R = new THREE.WebGLRenderer({ canvas: $('c'), antialias: true, powerPreference: 'high-performance' });
 R.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
 R.shadowMap.enabled = true;
+R.shadowMap.autoUpdate = false;
+R.shadowMap.needsUpdate = true;
 R.toneMapping = THREE.ACESFilmicToneMapping;
 R.toneMappingExposure = 1.15;
 R.outputEncoding = THREE.sRGBEncoding;
@@ -23,7 +25,6 @@ export const hemi = new THREE.HemisphereLight(0xcfe3ff, 0x556644, 0.7);
 export const sun = new THREE.DirectionalLight(0xfff2d8, 1.1);
 export const plight = new THREE.PointLight(0xffd9a0, 0, 45);
 export const iL = new THREE.PointLight(0xfff0d8, 0, 40);
-iL.visible = false;
 
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
@@ -236,11 +237,16 @@ export const GraphicsController = {
     this.needsRedraw = true;
   },
 
+  requestShadowUpdate() {
+    if (R.shadowMap.enabled) R.shadowMap.needsUpdate = true;
+  },
+
   syncSunShadowActive(active) {
     const next = !!(this._wantShadow && active);
     if (this._sunShadowActive !== next) {
       this._sunShadowActive = next;
       sun.castShadow = next;
+      if (next) R.shadowMap.needsUpdate = true;
     }
   },
 
@@ -346,6 +352,7 @@ export const GraphicsController = {
     Cam.aspect = innerWidth / innerHeight;
     Cam.updateProjectionMatrix();
     this.markDirty();
+    if (wantShadow) R.shadowMap.needsUpdate = true;
     for (let i = 0; i < _applyListeners.length; i++) _applyListeners[i](pf);
   },
 

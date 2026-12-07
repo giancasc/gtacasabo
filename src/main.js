@@ -2,7 +2,7 @@
 import {
   GameState, P_, O, loadOptions, saveSlot, newMatch, tickTimers
 } from './state.js';
-import { R, S, Cam, GraphicsController, FrustumCull } from './graphics.js';
+import { R, S, Cam, sun, GraphicsController, FrustumCull } from './graphics.js';
 import { initWorld, exitNow, skyU, updateWorld } from './world.js';
 import { initPhysics, invalidateHG, updatePhysics } from './physics.js';
 import { initEntities, person, dmg, updateEntities } from './entities.js';
@@ -98,6 +98,7 @@ export const systems = [
 
 /* 5. Game loop único con skip de render en pausa, FPS integrado y autosave cada 90s */
 let autosaveAcc = 0;
+let _shadowFrame = 0;
 let prevFrameNow = performance.now();
 
 function loop(now) {
@@ -132,6 +133,9 @@ function loop(now) {
       }
     }
 
+    if (R.shadowMap.enabled && sun.castShadow && G.inside < 0 && (_shadowFrame++ & 1) === 0) {
+      R.shadowMap.needsUpdate = true;
+    }
     R.render(S, Cam);
     GraphicsController.needsRedraw = false;
   } else if (GraphicsController.needsRedraw) {

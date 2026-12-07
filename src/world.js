@@ -3040,7 +3040,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
         const ix = x0 + (x1 - x0) * frac;
         const iz = z0 + (z1 - z0) * frac;
         const w = clampWidthForMansion(ix, iz, ox, oz, SIDEWALK_TOTAL_W);
-        return { ix, iz, ox, oz, w, len: frac * totalL, baseY: getTerrainHeight(ix, iz) };
+        return { ix, iz, ox, oz, w, len: Math.abs(tx) > 0.5 ? ix : iz, baseY: getTerrainHeight(ix, iz) };
       };
       const runs = [];
       let curRun = null;
@@ -4177,11 +4177,17 @@ export function initWorld(deps) {
     });
   };
 
-  const plaza = (cx, cz, n, by) => {
-    foundation(cx, cz, 36, 36, by, 3.6, 0xa9a8a2);
-    B(32, 0.12, 32, 0x4f9a45, cx, by + 0.2, cz, false);
-    B(32, 0.14, 3.4, 0xcfc7b0, cx, by + 0.2, cz, false);
-    B(3.4, 0.14, 32, 0xcfc7b0, cx, by + 0.2, cz, false);
+  const plaza = (cx, cz, n, by, bounds = null) => {
+    const fCx = bounds ? (bounds.x0 + bounds.x1) * 0.5 : cx;
+    const fCz = bounds ? (bounds.z0 + bounds.z1) * 0.5 : cz;
+    const fW = bounds ? (bounds.x1 - bounds.x0 + 0.08) : 36;
+    const fD = bounds ? (bounds.z1 - bounds.z0 + 0.08) : 36;
+    const gW = bounds ? Math.min(32, fW - 2.0) : 32;
+    const gD = bounds ? Math.min(32, fD - 2.0) : 32;
+    foundation(fCx, fCz, fW, fD, by, 3.6, 0xa9a8a2);
+    B(gW, 0.12, gD, 0x4f9a45, fCx, by + 0.2, fCz, false);
+    B(gW, 0.14, 3.4, 0xcfc7b0, fCx, by + 0.2, cz, false);
+    B(3.4, 0.14, gD, 0xcfc7b0, cx, by + 0.2, fCz, false);
     /* Plazoleta central circular + fuente de dos niveles + canteros */
     cyl(5.8, 0.16, 0xd8d1c2, cx, by + 0.2, cz, false, 20);
     cyl(3.0, 0.8, 0xbbbbbb, cx, by + 0.25, cz, true, 16);
@@ -4564,7 +4570,7 @@ export function initWorld(deps) {
     const cylM = (r_, h, col, x, y, z, colF, seg = 12) => cyl(r_, h, col, rx(x), y, rz(z), colF, seg);
     const treeM = (x, z, fy) => tree(rx(x), rz(z), fy);
 
-    foundation(cx, cz, 37, 37, by, 4.8, 0xb8ae9c);
+    foundation(cx, cz, 35, 35, by, 4.8, 0xb8ae9c);
     const extWinMat = markShared(new THREE.MeshLambertMaterial({ color: 0xffe8b0, emissive: 0x664c1f }));
     const extLampMat = markShared(new THREE.MeshLambertMaterial({ color: 0xfff4cc, emissive: 0xd9a74a }));
     const evChargerGlow = markShared(new THREE.MeshLambertMaterial({ color: 0x00e5ff, emissive: 0x00b8d4 }));
@@ -5289,9 +5295,9 @@ export function initWorld(deps) {
   B(2.0, 0.22, 6.2, 0x43a047, SUP_X + 4.8, SUP_Y + 3.2, SUP_Z, false);
   B(1.6, 1.1, 3.2, 0xb0bec5, SUP_X + 4.5, SUP_Y + 0.2, SUP_Z - 4.8, true);
 
-  /* Paradas de ómnibus panorámicas (Casabó y Villa del Cerro) */
+  /* Paradas de ómnibus panorámicas (Casabó y Villa del Cerro), apoyadas limpiamente sobre onSlab */
   const busStop = (bx, bz, rotZ = 0) => {
-    const by = getTerrainHeight(bx, bz);
+    const by = Math.max(getTerrainHeight(bx, bz), onSlab(bx, bz) - 0.10);
     B(rotZ ? 1.8 : 4.2, 0.14, rotZ ? 4.2 : 1.8, 0xb0bec5, bx, by + 0.1, bz, false);
     B(rotZ ? 0.18 : 3.8, 2.4, rotZ ? 3.8 : 0.18, 0x1565c0, bx + (rotZ ? -0.75 : 0), by + 0.2, bz + (rotZ ? 0 : -0.75), true);
     B(rotZ ? 2.0 : 4.4, 0.18, rotZ ? 4.4 : 2.0, 0x1976d2, bx, by + 2.6, bz, false);
@@ -5303,11 +5309,19 @@ export function initWorld(deps) {
   busStop(273, 56 + VC_DZ, 1);
 
   /* ===== VILLA DEL CERRO (ZONA ESTE CUADRICULADA, ESTILO CLÁSICO DE MANZANAS) ===== */
-  plaza(VC_PLAZA_X, VC_PLAZA_Z, 'PLAZA VILLA DEL CERRO', VC_PLAZA_Y);
-  /* Cancha barrial del Cerro (336, 96) */
+  const vcGrid = sampledRoutes.vcGrid;
+  const getVcBlockInnerBounds = (vi, vj) => ({
+    x0: vcGrid.nsX[vi] + vcGrid.nsHw[vi] + SIDEWALK_TOTAL_W,
+    x1: vcGrid.nsX[vi + 1] - vcGrid.nsHw[vi + 1] - SIDEWALK_TOTAL_W,
+    z0: vcGrid.ewZ[vj] + vcGrid.ewHw[vj] + SIDEWALK_TOTAL_W,
+    z1: vcGrid.ewZ[vj + 1] - vcGrid.ewHw[vj + 1] - SIDEWALK_TOTAL_W
+  });
+  plaza(VC_PLAZA_X, VC_PLAZA_Z, 'PLAZA VILLA DEL CERRO', VC_PLAZA_Y, getVcBlockInnerBounds(1, 6));
+  /* Cancha barrial del Cerro (336, 96 + VC_DZ) encajada dentro de sus 4 veredas perimetrales */
   {
     const cx = VC_CANCHA_X, cz = VC_CANCHA_Z, by = VC_CANCHA_Y;
-    foundation(cx, cz, 36, 36, by, 3.4, 0xa9a8a2);
+    const cb = getVcBlockInnerBounds(2, 9);
+    foundation((cb.x0 + cb.x1) * 0.5, (cb.z0 + cb.z1) * 0.5, (cb.x1 - cb.x0) + 0.08, (cb.z1 - cb.z0) + 0.08, by, 3.4, 0xa9a8a2);
     B(32, 0.14, 24, 0x2e7d32, cx, by + 0.2, cz, false);
     B(0.18, 0.16, 24, 0xffffff, cx, by + 0.22, cz, false);
     for (const s of [-1, 1]) {
@@ -5320,7 +5334,7 @@ export function initWorld(deps) {
     sp.push([cx, cz, 0x2e7d32]);
   }
 
-  /* Manzanas cuadriculadas 5x11 de Villa del Cerro (centros x = 240..432; z = -144..336, vereda 34.5x34.5m) */
+  /* Manzanas cuadriculadas 5x11 de Villa del Cerro (encajadas exactamente en sus 4 veredas perimetrales) */
   const vcKiosks = new Set(['0,2', '1,3', '2,1', '1,5', '3,4', '4,2', '4,5', '1,7', '3,8', '4,9']);
   const vcSmallPool = ['casa_01', 'casa_02'];
   const vcMedPool = ['casa_03', 'casa_04', 'casa_05', 'casa_06'];
@@ -5333,31 +5347,48 @@ export function initWorld(deps) {
       if (cx === VC_PLAZA_X && cz === VC_PLAZA_Z) continue;
       if (cx === VC_CANCHA_X && cz === VC_CANCHA_Z) continue;
       if (cx === MANSION_X && cz === MANSION_Z) continue;
+      const bb = getVcBlockInnerBounds(vi, vj);
       /* Recolectar huellas de casas/kioscos para construir el cemento base siguiendo el relieve sin tapar casas */
       const blockFootprints = [];
-      vcSlopedBlocks.push({ cx, cz, footprints: blockFootprints });
+      vcSlopedBlocks.push({
+        cx, cz,
+        x0: bb.x0 - 0.04, x1: bb.x1 + 0.04,
+        z0: bb.z0 - 0.04, z1: bb.z1 + 0.04,
+        footprints: blockFootprints
+      });
       _vcBlockFootprints = blockFootprints;
+
+      /* Asegurar que ninguna casa ni kiosco sobresalga sobre las veredas en avenidas anchas */
+      const placeVcHouse = (modelId, hx, hz, ax, sg) => {
+        const def = HOUSE_BY_ID[modelId] || HOUSE_DEFS[0];
+        const halfW = (ax ? def.depth : def.width) * 0.5 + 0.12;
+        const halfD = (ax ? def.width : def.depth) * 0.5 + 0.12;
+        const clampedX = Math.max(bb.x0 + halfW, Math.min(bb.x1 - halfW, hx));
+        const clampedZ = Math.max(bb.z0 + halfD, Math.min(bb.z1 - halfD, hz));
+        placeHouse(modelId, clampedX, clampedZ, ax, sg);
+      };
 
       const hasKiosk = vcKiosks.has(vi + ',' + vj);
       if (hasKiosk) {
-        kiosk(cx + 11.0, cz);
+        const kx = Math.min(bb.x1 - 4.55, cx + 11.0);
+        kiosk(kx, cz);
         if (((vi + vj) & 1) === 0) {
           /* Manzana con kiosco + 7 casas compactas (casa_01..casa_02) */
           for (const s of [-1, 1]) {
-            placeHouse(pick(vcSmallPool), cx - 10.8, cz + s * 11.4, 0, s);
-            placeHouse('casa_01', cx, cz + s * 11.4, 0, s);
-            placeHouse(pick(vcSmallPool), cx + 10.8, cz + s * 11.4, 0, s);
+            placeVcHouse(pick(vcSmallPool), cx - 10.8, cz + s * 11.4, 0, s);
+            placeVcHouse('casa_01', cx, cz + s * 11.4, 0, s);
+            placeVcHouse(pick(vcSmallPool), cx + 10.8, cz + s * 11.4, 0, s);
           }
-          placeHouse(pick(vcSmallPool), cx - 11.5, cz, 1, -1);
+          placeVcHouse(pick(vcSmallPool), cx - 11.5, cz, 1, -1);
           tree(cx - 2.4, cz - 2.0);
           tree(cx - 2.4, cz + 2.0);
         } else {
           /* Manzana con kiosco + 4 casas medianas (casa_03..casa_04) + 1 casa chica oeste */
           for (const s of [-1, 1]) {
-            placeHouse((s < 0 ? 'casa_03' : 'casa_04'), cx - 8.2, cz + s * 11.2, 0, s);
-            placeHouse((s < 0 ? 'casa_04' : 'casa_03'), cx + 8.2, cz + s * 11.2, 0, s);
+            placeVcHouse((s < 0 ? 'casa_03' : 'casa_04'), cx - 8.2, cz + s * 11.2, 0, s);
+            placeVcHouse((s < 0 ? 'casa_04' : 'casa_03'), cx + 8.2, cz + s * 11.2, 0, s);
           }
-          placeHouse(pick(vcSmallPool), cx - 11.4, cz, 1, -1);
+          placeVcHouse(pick(vcSmallPool), cx - 11.4, cz, 1, -1);
           tree(cx - 2.0, cz);
         }
         continue;
@@ -5367,49 +5398,49 @@ export function initWorld(deps) {
       if (pat === 0) {
         /* Manzana compacta de barrio: hasta 8 casas chicas (casa_01..casa_02) */
         for (const s of [-1, 1]) {
-          placeHouse(pick(vcSmallPool), cx - 10.8, cz + s * 11.4, 0, s);
-          placeHouse('casa_01', cx, cz + s * 11.4, 0, s);
-          placeHouse(pick(vcSmallPool), cx + 10.8, cz + s * 11.4, 0, s);
-          placeHouse(pick(vcSmallPool), cx + s * 11.5, cz, 1, s);
+          placeVcHouse(pick(vcSmallPool), cx - 10.8, cz + s * 11.4, 0, s);
+          placeVcHouse('casa_01', cx, cz + s * 11.4, 0, s);
+          placeVcHouse(pick(vcSmallPool), cx + 10.8, cz + s * 11.4, 0, s);
+          placeVcHouse(pick(vcSmallPool), cx + s * 11.5, cz, 1, s);
         }
         tree(cx - 2.2, cz - 1.8);
         tree(cx + 2.2, cz + 1.8);
       } else if (pat === 1) {
         /* Manzana residencial media N-S: 4 casas (casa_03..casa_06) */
         for (const s of [-1, 1]) {
-          placeHouse(pick(vcMedPool), cx - 8.2, cz + s * 9.6, 0, s);
-          placeHouse(pick(vcMedPool), cx + 8.2, cz + s * 9.6, 0, s);
+          placeVcHouse(pick(vcMedPool), cx - 8.2, cz + s * 9.6, 0, s);
+          placeVcHouse(pick(vcMedPool), cx + 8.2, cz + s * 9.6, 0, s);
         }
         tree(cx - 3.0, cz);
         tree(cx + 3.0, cz);
       } else if (pat === 2) {
         /* Manzana residencial media E-O: 4 casas (casa_03..casa_06) */
         for (const s of [-1, 1]) {
-          placeHouse(pick(vcMedPool), cx + s * 9.6, cz - 8.2, 1, s);
-          placeHouse(pick(vcMedPool), cx + s * 9.6, cz + 8.2, 1, s);
+          placeVcHouse(pick(vcMedPool), cx + s * 9.6, cz - 8.2, 1, s);
+          placeVcHouse(pick(vcMedPool), cx + s * 9.6, cz + 8.2, 1, s);
         }
         tree(cx, cz - 3.0);
         tree(cx, cz + 3.0);
       } else if (pat === 3) {
         /* Manzana chalets y dúplex: 2 casa_07 en diagonal + 2 casa_04..casa_06 */
-        placeHouse('casa_07', cx - 8.4, cz - 9.4, 0, -1);
-        placeHouse(pick(vcChaletPool), cx + 8.4, cz - 9.4, 0, -1);
-        placeHouse(pick(vcChaletPool), cx - 8.4, cz + 9.4, 0, 1);
-        placeHouse('casa_07', cx + 8.4, cz + 9.4, 0, 1);
+        placeVcHouse('casa_07', cx - 8.4, cz - 9.4, 0, -1);
+        placeVcHouse(pick(vcChaletPool), cx + 8.4, cz - 9.4, 0, -1);
+        placeVcHouse(pick(vcChaletPool), cx - 8.4, cz + 9.4, 0, 1);
+        placeVcHouse('casa_07', cx + 8.4, cz + 9.4, 0, 1);
         tree(cx - 3.4, cz);
         tree(cx + 3.4, cz);
       } else if (pat === 4) {
         /* Manzana quinta grande: 2 casonas (casa_08 + casa_07/casa_08) con jardines arbolados */
         if (((vi + vj) & 1) === 0) {
-          placeHouse('casa_08', cx, cz - 8.6, 0, -1);
-          placeHouse(((vi + vj) % 4 === 0) ? 'casa_08' : 'casa_07', cx, cz + 8.6, 0, 1);
+          placeVcHouse('casa_08', cx, cz - 8.6, 0, -1);
+          placeVcHouse(((vi + vj) % 4 === 0) ? 'casa_08' : 'casa_07', cx, cz + 8.6, 0, 1);
           tree(cx - 12.6, cz - 10.2);
           tree(cx + 12.6, cz - 10.2);
           tree(cx - 12.6, cz + 10.2);
           tree(cx + 12.6, cz + 10.2);
         } else {
-          placeHouse('casa_08', cx - 8.6, cz, 1, -1);
-          placeHouse('casa_07', cx + 8.6, cz, 1, 1);
+          placeVcHouse('casa_08', cx - 8.6, cz, 1, -1);
+          placeVcHouse('casa_07', cx + 8.6, cz, 1, 1);
           tree(cx - 10.2, cz - 12.6);
           tree(cx + 10.2, cz - 12.6);
           tree(cx - 10.2, cz + 12.6);
@@ -5417,9 +5448,9 @@ export function initWorld(deps) {
         }
       } else {
         /* Manzana quinta mixta: 1 casa_08 al Norte + 2 casas medianas (casa_04..casa_06) al Sur */
-        placeHouse('casa_08', cx, cz - 8.6, 0, -1);
-        placeHouse(pick(vcChaletPool), cx - 8.2, cz + 9.8, 0, 1);
-        placeHouse(pick(vcChaletPool), cx + 8.2, cz + 9.8, 0, 1);
+        placeVcHouse('casa_08', cx, cz - 8.6, 0, -1);
+        placeVcHouse(pick(vcChaletPool), cx - 8.2, cz + 9.8, 0, 1);
+        placeVcHouse(pick(vcChaletPool), cx + 8.2, cz + 9.8, 0, 1);
         tree(cx - 12.8, cz - 8.6);
         tree(cx + 12.8, cz - 8.6);
       }
@@ -5427,13 +5458,10 @@ export function initWorld(deps) {
   }
   _vcBlockFootprints = null;
 
-  /* Bases de cemento inclinadas para las manzanas de Villa del Cerro: acompañan el relieve y respetan cada casa */
+  /* Bases de cemento inclinadas para las manzanas de Villa del Cerro: ajustadas al borde interno exacto de las 4 veredas */
   {
-    const SLAB_SIZE = 34.5;
-    const SLAB_HALF = SLAB_SIZE * 0.5;
     const SEG = 20;
     const STRIDE = SEG + 1;
-    const STEP = SLAB_SIZE / SEG;
     const CONCRETE_OFF = 0.05;
     const CLAMP_MARGIN = 1.6;
     const SKIRT_DROP = 0.65;
@@ -5444,7 +5472,11 @@ export function initWorld(deps) {
 
     for (let bi = 0; bi < vcSlopedBlocks.length; bi++) {
       const blk = vcSlopedBlocks[bi];
-      const { cx, cz, footprints: fps } = blk;
+      const { cx, cz, x0, x1, z0, z1, footprints: fps } = blk;
+      const slabW = x1 - x0;
+      const slabD = z1 - z0;
+      const stepX = slabW / SEG;
+      const stepZ = slabD / SEG;
       const gx = Math.floor(cx * WORLD_CHUNK_INV);
       const gz = Math.floor(cz * WORLD_CHUNK_INV);
       const key = gx + ',' + gz;
@@ -5459,14 +5491,12 @@ export function initWorld(deps) {
         slabChunks.set(key, ch);
       }
 
-      const x0 = cx - SLAB_HALF;
-      const z0 = cz - SLAB_HALF;
       const topBaseVert = ch.pos.length / 3;
 
       for (let iz = 0; iz <= SEG; iz++) {
-        const vz = z0 + iz * STEP;
+        const vz = z0 + iz * stepZ;
         for (let ix = 0; ix <= SEG; ix++) {
-          const vx = x0 + ix * STEP;
+          const vx = x0 + ix * stepX;
           const baseY = getTerrainHeight(vx, vz) + CONCRETE_OFF;
           let vy = baseY;
           for (let fi = 0; fi < fps.length; fi++) {
@@ -5484,7 +5514,7 @@ export function initWorld(deps) {
           }
           gridY[iz * STRIDE + ix] = vy;
           ch.pos.push(vx, vy, vz);
-          ch.uv.push(ix * STEP * UV_SCALE, iz * STEP * UV_SCALE);
+          ch.uv.push(ix * stepX * UV_SCALE, iz * stepZ * UV_SCALE);
           if (vx < ch.minX) ch.minX = vx;
           if (vx > ch.maxX) ch.maxX = vx;
           if (vy - SKIRT_DROP < ch.minY) ch.minY = vy - SKIRT_DROP;
@@ -5508,12 +5538,12 @@ export function initWorld(deps) {
       }
 
       /* Falda perimetral vertical corta para evitar huecos en los 4 bordes */
-      const addSkirtSide = (getCoord, flip) => {
+      const addSkirtSide = (getCoord, stepLen, flip) => {
         const baseV = ch.pos.length / 3;
         for (let i = 0; i <= SEG; i++) {
           const { x, z, y } = getCoord(i);
           ch.pos.push(x, y, z, x, y - SKIRT_DROP, z);
-          ch.uv.push(i * STEP * UV_SCALE, 0, i * STEP * UV_SCALE, SKIRT_DROP * UV_SCALE);
+          ch.uv.push(i * stepLen * UV_SCALE, 0, i * stepLen * UV_SCALE, SKIRT_DROP * UV_SCALE);
         }
         for (let i = 0; i < SEG; i++) {
           const t0 = baseV + i * 2;
@@ -5525,10 +5555,10 @@ export function initWorld(deps) {
         }
       };
       /* Norte (-Z), Sur (+Z), Oeste (-X), Este (+X) */
-      addSkirtSide(i => ({ x: x0 + i * STEP, z: z0, y: gridY[i] }), false);
-      addSkirtSide(i => ({ x: x0 + i * STEP, z: z0 + SLAB_SIZE, y: gridY[SEG * STRIDE + i] }), true);
-      addSkirtSide(i => ({ x: x0, z: z0 + i * STEP, y: gridY[i * STRIDE] }), true);
-      addSkirtSide(i => ({ x: x0 + SLAB_SIZE, z: z0 + i * STEP, y: gridY[i * STRIDE + SEG] }), false);
+      addSkirtSide(i => ({ x: x0 + i * stepX, z: z0, y: gridY[i] }), stepX, false);
+      addSkirtSide(i => ({ x: x0 + i * stepX, z: z1, y: gridY[SEG * STRIDE + i] }), stepX, true);
+      addSkirtSide(i => ({ x: x0, z: z0 + i * stepZ, y: gridY[i * STRIDE] }), stepZ, true);
+      addSkirtSide(i => ({ x: x1, z: z0 + i * stepZ, y: gridY[i * STRIDE + SEG] }), stepZ, false);
     }
 
     const vcSlabMat = markShared(new THREE.MeshLambertMaterial({
@@ -6485,9 +6515,10 @@ export function initWorld(deps) {
       const p = _terrainPads[i];
       if (Math.abs(x - p.x) < p.rx + hw + 2.5 && Math.abs(z - p.z) < p.rz + hd + 2.5) return false;
     }
-    /* No invadir la calzada de ninguna calle curva */
+    /* No invadir la calzada ni las veredas 3D de ninguna calle curva */
     const rq = queryRoad(x, z);
-    if (rq.dist < rq.halfW + Math.max(hw, hd) + 1.8) return false;
+    const roadClear = rq.hasSidewalk ? 2.7 : 1.8;
+    if (rq.dist < rq.halfW + Math.max(hw, hd) + roadClear) return false;
     /* Evitar pendientes excesivas en barrancos del Cerro */
     const h0 = getTerrainHeight(x, z);
     const sx = Math.abs(getTerrainHeight(x + 4, z) - h0) / 4;
@@ -6664,7 +6695,7 @@ export function initWorld(deps) {
           const def = HOUSE_BY_ID[id];
           const hw = (ax ? def.depth : def.width) * 0.5;
           const hd = (ax ? def.width : def.depth) * 0.5;
-          const off = roadHW + Math.max(hw, hd) + 2.3 + rnd(0, 1.4);
+          const off = roadHW + Math.max(hw, hd) + (rt.hasSidewalk ? 2.9 : 2.3) + rnd(0, 1.4);
           const hx = cur.x + nx * side * off;
           const hz = cur.z + nz * side * off;
           if (!canPlaceLot(hx, hz, hw, hd)) continue;

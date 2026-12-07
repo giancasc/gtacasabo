@@ -160,6 +160,27 @@ function resetVehState(v) {
   v.wl = 0;
   v.wp = 0;
   v.wpVel = 0;
+  v.hp = undefined;
+  v.burning = false;
+  v._burnT = 0;
+  v.destroyed = false;
+  v._flatCount = 0;
+  v._flatPull = 0;
+  v._glassBroken = false;
+  v._glassHits = 0;
+  if (v.m && v.m.wheels) {
+    for (let i = 0; i < v.m.wheels.length; i++) {
+      const wh = v.m.wheels[i];
+      if (!wh) continue;
+      wh.flat = false;
+      if (wh.susp) {
+        wh.susp.scale.y = 1;
+        wh.susp.rotation.z = 0;
+      } else if (wh.scale) {
+        wh.scale.y = 1;
+      }
+    }
+  }
 }
 
 function wrapAngle(a) {
@@ -945,6 +966,10 @@ export function toggleNearbyCarDoor() {
 export function enterVehicle(v) {
   const { G, P, SH, SEAT, runtime } = GameState;
   if (!v || v.npcDriven || P.veh || G.inside >= 0 || G.paused || G.busy || SH.open || SEAT.on) return;
+  if (v.destroyed) {
+    _sayFn('💥 Este vehículo está destruido');
+    return;
+  }
   if (P.ragdollT > 0 || (runtime.pm && RagdollSystem.isActive(runtime.pm))) return;
   P.doorAction = null;
 
@@ -1410,18 +1435,22 @@ export function updatePhysics(dt) {
       } else if (v.overdrive && vLong < st.mxs * 0.60) {
         v.overdrive = false;
       }
-      const effectiveMxs = v.overdrive ? st.mxs * 1.32 : st.mxs;
+      const flatCnt = v._flatCount || 0;
+      const flatSpdMul = v.destroyed ? 0.05 : Math.max(0.45, 1 - flatCnt * 0.16);
+      const effectiveMxs = (v.overdrive && flatCnt === 0 ? st.mxs * 1.32 : st.mxs) * flatSpdMul;
 
-      /* 1. Dirección progresiva sensible a la velocidad (reducida si la rueda delantera está en el aire) */
+      /* 1. Dirección progresiva sensible a la velocidad (tira hacia el lado de la goma pinchada) */
       const speedSteerScale = 1 / (1 + spd * 0.029);
       const wheelieSteerScale = st.motoLean && (v.wp || 0) > 0.12 ? cl(1 - (v.wp / 0.85) * 0.82, 0.14, 1.0) : 1.0;
-      const targetSteer = -ix * st.steerMax * speedSteerScale * wheelieSteerScale;
+      const flatBias = flatCnt > 0 ? (v._flatPull || 0) * 0.11 * cl(spd / 8, 0, 1) : 0;
+      const targetSteer = (-ix * st.steerMax * speedSteerScale * wheelieSteerScale) + flatBias;
       const steerK = 1 - Math.exp(-(Math.abs(ix) > 0.05 ? st.steerRate : st.steerReturn) * simDt);
       v.steerAngle += (targetSteer - v.steerAngle) * steerK;
 
-      /* 2. Fuerzas longitudinales (solo si hay contacto con el piso y no está volcado) */
+      /* 2. Fuerzas longitudinales (solo si hay contacto con el piso y no está volcado ni destruido) */
       let longForce = 0;
-      const isBraking = !v.airborne && !isFlipped && ((throttle < -0.1 && vLong > 0.6) || (throttle > 0.1 && vLong < -0.6));
+      const effThrottle = v.destroyed ? 0 : throttle;
+      const isBraking = !v.airborne && !isFlipped && ((effThrottle < -0.1 && vLong > 0.6) || (effThrottle > 0.1 && vLong < -0.6));
 
       if (!v.airborne && !isFlipped) {
         if (hb) {
@@ -1429,22 +1458,23 @@ export function updatePhysics(dt) {
           if (Math.abs(vLong) > 0.1) longForce -= Math.sign(vLong) * hbBrake;
           else vLong = 0;
         } else if (isBraking) {
-          longForce += Math.sign(throttle) * st.brake;
-        } else if (Math.abs(throttle) > 0.08) {
-          const maxRef = throttle > 0 ? effectiveMxs : Math.abs(st.rev);
-          const speedRatio = cl(Math.abs(vLong) / maxRef, 0, 1);
+          longForce += Math.sign(effThrottle) * st.brake;
+        } else if (Math.abs(effThrottle) > 0.08) {
+          const maxRef = effThrottle > 0 ? effectiveMxs : Math.abs(st.rev);
+          const speedRatio = cl(Math.abs(vLong) / Math.max(maxRef, 1), 0, 1);
           const torqueCurve = st.instantTorque
             ? 1.0 - 0.38 * speedRatio * speedRatio
             : 1.0 - 0.62 * speedRatio * speedRatio;
-          const accelMul = (v.overdrive && throttle > 0) ? 1.18 : 1.0;
-          longForce += throttle * st.ac * accelMul * Math.max(st.instantTorque ? 0.32 : 0.18, torqueCurve);
+          const accelMul = ((v.overdrive && effThrottle > 0 && flatCnt === 0) ? 1.18 : 1.0) * Math.max(0.55, 1 - flatCnt * 0.14);
+          longForce += effThrottle * st.ac * accelMul * Math.max(st.instantTorque ? 0.32 : 0.18, torqueCurve);
         }
         const aeroDrag = -st.drag * vLong * Math.abs(vLong);
+        const flatDrag = flatCnt > 0 && Math.abs(vLong) > 0.1 ? -Math.sign(vLong) * (flatCnt * 1.4) : 0;
         const rollingDrag = Math.abs(vLong) > 0.05 ? -Math.sign(vLong) * st.rollRes : 0;
-        longForce += aeroDrag + rollingDrag;
+        longForce += aeroDrag + rollingDrag + flatDrag;
         vLong += longForce * simDt;
-        if (!isBraking && Math.abs(throttle) <= 0.08 && Math.abs(vLong) < 0.08) vLong = 0;
-        vLong = cl(vLong, st.rev, effectiveMxs);
+        if (!isBraking && Math.abs(effThrottle) <= 0.08 && Math.abs(vLong) < 0.08) vLong = 0;
+        vLong = cl(vLong, st.rev * flatSpdMul, effectiveMxs);
       } else if (isFlipped) {
         /* Fricción fuerte raspando el techo contra el piso */
         vLong *= Math.exp(-3.4 * simDt);
@@ -1500,7 +1530,8 @@ export function updatePhysics(dt) {
       const absLat = Math.abs(newLat);
       if (!v.airborne && !isFlipped) {
         const isDrifting = shiftDrift || hb;
-        let baseGrip = shiftDrift ? st.driftGrip * 0.92 : hb ? st.driftGrip : st.latGrip * cl(rearLoad, 0.80, 1.25);
+        const flatGripMul = flatCnt > 0 ? Math.max(0.45, 1 - flatCnt * 0.22) : 1.0;
+        let baseGrip = (shiftDrift ? st.driftGrip * 0.92 : hb ? st.driftGrip : st.latGrip * cl(rearLoad, 0.80, 1.25)) * flatGripMul;
         const saturation = 1 / (1 + Math.pow(absLat / st.gripPeak, 1.55));
         const effectiveGrip = isDrifting
           ? baseGrip * (0.48 + 0.52 * saturation)

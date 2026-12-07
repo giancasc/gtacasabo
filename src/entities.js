@@ -16,6 +16,10 @@ import {
   resetHumanoidPose, animateHumanoid, applyBoxingGuard, applyWeaponRecoil, disposeHumanoid, setF, bubble
 } from './humanoid.js';
 import { RagdollSystem, testCapsuleVsHumanoid } from './ragdoll.js';
+import {
+  initBallistics, firePlayerWeapon, fireEnemyBullet,
+  updateCrosshairAim, updateBallistics
+} from './ballistics.js';
 
 export { setF, bubble, attachAuto, animateHumanoid };
 
@@ -1920,6 +1924,33 @@ function spawnRedImpact(x, y, z, count = 16) {
   redPts.visible = true;
 }
 
+function spawnDirectionalBlood(x, y, z, count = 14, fx = 0, fy = 0, fz = 1) {
+  const raw = GameState.O.perf ? Math.max(4, count >> 1) : count;
+  const n = cl(raw | 0, 4, 32);
+  for (let k = 0; k < n; k++) {
+    const i = redHead++ % MAX_RED_FX;
+    const o = i * 3;
+    RED_POS[o] = x + rnd(-0.08, 0.08);
+    RED_POS[o + 1] = y + rnd(-0.08, 0.08);
+    RED_POS[o + 2] = z + rnd(-0.08, 0.08);
+    /* Mezcla de spray de salida a favor de la bala y salpicadura de entrada */
+    const exitSplash = k < (n * 0.65);
+    const dirSign = exitSplash ? 1 : -0.45;
+    const spd = exitSplash ? rnd(2.8, 7.6) : rnd(1.2, 3.6);
+    RED_VEL[o] = fx * spd * dirSign + rnd(-1.8, 1.8);
+    RED_VEL[o + 1] = fy * spd * dirSign + rnd(1.2, 4.4);
+    RED_VEL[o + 2] = fz * spd * dirSign + rnd(-1.8, 1.8);
+    SCRATCH.col.setHex(pick([0xd50000, 0xb00000, 0xff0808, 0x8a0000])).convertSRGBToLinear();
+    RED_COL[o] = SCRATCH.col.r;
+    RED_COL[o + 1] = SCRATCH.col.g;
+    RED_COL[o + 2] = SCRATCH.col.b;
+    RED_LIFE[i] = rnd(0.32, 0.68);
+  }
+  redGeo.attributes.color.needsUpdate = true;
+  redHadActive = true;
+  redPts.visible = true;
+}
+
 export function spawnSparks(x, y, z, count = 8, colorHex = 0xffcc44) {
   if (colorHex === NPC_CRASH_SPARK_COL) {
     spawnRedImpact(x, y + 0.2, z, Math.max(16, count | 0));
@@ -2697,16 +2728,239 @@ function findAimTarget(range, coneCos = 0.95) {
   return best;
 }
 
+/* ---------- Resolución de impactos balísticos en personajes, recepcionista, jugador y explosiones ---------- */
+function handleBulletHitHumanoid(kind, ref, extraRef, info) {
+  const { P, G } = GameState;
+  const hitZone = info.hitZone || 'chest';
+  const isHead = hitZone === 'head';
+  const isLeg = hitZone === 'legL' || hitZone === 'legR';
+  const isShotgun = info.weaponKey === 'esc';
+  const imp = info.impulse || 12;
+  const vx = info.fx * imp;
+  const vz = info.fz * imp;
+  const vy = cl(info.fy * imp * 0.45 + (isHead ? 2.4 : isShotgun ? 3.2 : 1.5), 0.8, 5.5);
+
+  const hitOpts = {
+    isShotgun,
+    hitZone,
+    nodeA: info.nodeA,
+    nodeB: info.nodeB,
+    segT: info.segT,
+    vy,
+    pointX: info.pointX,
+    pointY: info.pointY,
+    pointZ: info.pointZ,
+    silentPunchSnd: true
+  };
+
+  if (kind === 'npc') {
+    const n = ref;
+    if (!n || n.arr > 0) return;
+    if (n._mansionBoss) {
+      hurt(n, vx, vz, info.fromPlayer, info.dmgAmt, hitOpts);
+      return;
+    }
+    if (n.dn > 0 || RagdollSystem.isActive(n.m)) {
+      if (RagdollSystem.isActive(n.m)) {
+        n.dn = Math.max(n.dn || 0, isHead ? 4.5 : 2.6);
+        RagdollSystem.impulse(n.m, vx * 0.85, vy * 0.75, vz * 0.85, hitZone, hitOpts);
+      }
+      return;
+    }
+    if (n.hp == null) n.hp = 80;
+    n.hp = info.headKill ? 0 : Math.max(0, n.hp - info.dmgAmt);
+    const shouldKnockdown = info.headKill || n.hp <= 0 || isLeg || (isShotgun && info.dmgAmt >= 22);
+    if (shouldKnockdown) {
+      hitOpts.duration = info.headKill ? 6.2 : n.hp <= 0 ? 5.0 : 3.2;
+      hurt(n, vx, vz, info.fromPlayer, info.dmgAmt, hitOpts);
+      if (n.hp <= 0) n.hp = 80;
+    } else {
+      /* Stagger realista sin derribar todavía + reacción de pánico */
+      n.x += info.fx * 0.28;
+      n.z += info.fz * 0.28;
+      hit(n, 0.45);
+      setF(n.m, 2);
+      bubble(n.m, 2);
+      if (info.fromPlayer && !n.th && G.inside < 0) reportCrime(2, 2, 'Disparos');
+    }
+    return;
+  }
+
+  if (kind === 'officer') {
+    const o = ref;
+    if (!o) return;
+    if (o.dn > 0 || RagdollSystem.isActive(o.m)) {
+      if (RagdollSystem.isActive(o.m)) {
+        o.dn = Math.max(o.dn || 0, isHead ? 4.8 : 2.5);
+        RagdollSystem.impulse(o.m, vx * 0.85, vy * 0.75, vz * 0.85, hitZone, hitOpts);
+      }
+      return;
+    }
+    if (o.hp == null) o.hp = 92;
+    o.hp = info.headKill ? 0 : Math.max(0, o.hp - info.dmgAmt);
+    const shouldKnockdown = info.headKill || o.hp <= 0 || isLeg || (isShotgun && info.dmgAmt >= 22);
+    if (shouldKnockdown) {
+      hitOpts.duration = info.headKill ? 6.5 : o.hp <= 0 ? 5.2 : 3.3;
+      hitOfficer(o, info.fx, info.fz, imp, hitOpts);
+      if (o.hp <= 0) o.hp = 92;
+    } else {
+      o.x += info.fx * 0.24;
+      o.z += info.fz * 0.24;
+      hit(o, 0.45);
+      setF(o.m, 3);
+      if (info.fromPlayer && G.inside < 0) reportCrime(3, 3, 'Tiroteo');
+    }
+    return;
+  }
+
+  if (kind === 'turro') {
+    const g = ref;
+    const tr = extraRef;
+    if (!g || !tr) return;
+    if (g.dn > 0 || RagdollSystem.isActive(g)) {
+      if (RagdollSystem.isActive(g)) {
+        g.dn = Math.max(g.dn || 0, isHead ? 4.5 : 2.4);
+        RagdollSystem.impulse(g, vx * 0.85, vy * 0.75, vz * 0.85, hitZone, hitOpts);
+      }
+      return;
+    }
+    if (g.hp == null) g.hp = 85;
+    g.hp = info.headKill ? 0 : Math.max(0, g.hp - info.dmgAmt);
+    const shouldKnockdown = info.headKill || g.hp <= 0 || isLeg || (isShotgun && info.dmgAmt >= 22);
+    if (shouldKnockdown) {
+      hitOpts.duration = info.headKill ? 5.8 : g.hp <= 0 ? 4.6 : 3.0;
+      turHit(tr, g, vx, vz, hitOpts);
+      if (g.hp <= 0) g.hp = 85;
+    } else {
+      g.position.x += info.fx * 0.24;
+      g.position.z += info.fz * 0.24;
+      setF(g, 3);
+      bubble(g, 3);
+      if (!(tr.ang > 0)) _say('🛵 Turros: ¡Ahora vas a ver, gil!');
+      tr.ang = 14;
+      if (info.fromPlayer && G.inside < 0) reportCrime(2, 2, 'Disparos');
+    }
+  }
+}
+
+function handleBulletHitReceptionist(rec, px, py, pz) {
+  if (!rec || rec.shot) return;
+  rec.shot = true;
+  rec.handsUp = true;
+  if (!GameState.dealership.robbed) {
+    GameState.dealership.robbed = 1;
+    GameState.dealership.alarmT = 12;
+    GameState.hooks?.lowerDealershipPad?.('all');
+    _snd('alarm');
+    _snd('hydraulic');
+  }
+  _say('🚨 ¡Le disparaste a la recepcionista! (3★)');
+  reportCrime(3, 3, 'Disparo en la concesionaria');
+}
+
+function handleBulletHitPlayer(dmgAmt, fx, fy, fz, zone) {
+  const { P } = GameState;
+  if (P.hp <= 0) return;
+  dmg(dmgAmt);
+  GameState.fx.shake = Math.min(1, (GameState.fx.shake || 0) + 0.22);
+}
+
+function handleVehicleExplosion(v, ex, ey, ez, radius = 11.5) {
+  const { P, world, runtime } = GameState;
+
+  /* Si el jugador estaba dentro del vehículo que explotó, expulsarlo en ragdoll */
+  if (P.veh === v) {
+    P.veh = null;
+    if (runtime.pm) runtime.pm.visible = true;
+    P.x = ex + 1.8;
+    P.z = ez + 1.8;
+    P.y = onSlab(P.x, P.z) + 0.5;
+    ragdollPlayer(9, 6.2, 9, 'chest', 2.2);
+    dmg(55);
+  } else {
+    const dp = Math.hypot(P.x - ex, P.z - ez);
+    if (dp < radius) {
+      const k = 1 - dp / radius;
+      const ux = dp > 0.1 ? (P.x - ex) / dp : 1;
+      const uz = dp > 0.1 ? (P.z - ez) / dp : 0;
+      if (!P.veh && k > 0.25) {
+        ragdollPlayer(ux * 15 * k, 4.5 + 4 * k, uz * 15 * k, 'chest', 1.8);
+      }
+      dmg(Math.round(48 * k));
+    }
+  }
+
+  /* Onda expansiva a NPCs */
+  for (let i = 0; i < world.npcs.length; i++) {
+    const n = world.npcs[i];
+    if (!n || n.arr > 0) continue;
+    const dx = n.x - ex, dz = n.z - ez;
+    const d = Math.hypot(dx, dz);
+    if (d < radius) {
+      const k = 1 - d / radius;
+      const ux = d > 0.1 ? dx / d : 1, uz = d > 0.1 ? dz / d : 0;
+      hurt(n, ux * (18 * k + 6), uz * (18 * k + 6), true, Math.round(120 * k), { vy: 4.5 + 4.5 * k, hitZone: 'chest', duration: 5.5 });
+    }
+  }
+
+  /* Onda expansiva a policías */
+  for (let i = 0; i < world.cops.length; i++) {
+    const o = world.cops[i].of;
+    if (!o) continue;
+    const dx = o.x - ex, dz = o.z - ez;
+    const d = Math.hypot(dx, dz);
+    if (d < radius) {
+      const k = 1 - d / radius;
+      const ux = d > 0.1 ? dx / d : 1, uz = d > 0.1 ? dz / d : 0;
+      hitOfficer(o, ux, uz, 18 * k + 6, { vy: 4.5 + 4 * k, hitZone: 'chest', duration: 5.5 });
+    }
+  }
+  for (let i = 0; i < looseOfficers.length; i++) {
+    const o = looseOfficers[i];
+    if (!o) continue;
+    const dx = o.x - ex, dz = o.z - ez;
+    const d = Math.hypot(dx, dz);
+    if (d < radius) {
+      const k = 1 - d / radius;
+      const ux = d > 0.1 ? dx / d : 1, uz = d > 0.1 ? dz / d : 0;
+      hitOfficer(o, ux, uz, 18 * k + 6, { vy: 4.5 + 4 * k, hitZone: 'chest', duration: 5.5 });
+    }
+  }
+
+  /* Onda expansiva a turros */
+  for (let i = 0; i < world.TUR.length; i++) {
+    const tr = world.TUR[i];
+    for (let j = 0; j < tr.ps.length; j++) {
+      const g = tr.ps[j];
+      const dx = g.position.x - ex, dz = g.position.z - ez;
+      const d = Math.hypot(dx, dz);
+      if (d < radius) {
+        const k = 1 - d / radius;
+        const ux = d > 0.1 ? dx / d : 1, uz = d > 0.1 ? dz / d : 0;
+        turHit(tr, g, ux * (18 * k + 6), uz * (18 * k + 6), { vy: 4.5 + 4 * k, hitZone: 'chest', duration: 5.0 });
+      }
+    }
+  }
+
+  /* Onda expansiva a cajas empujables */
+  for (let i = 0; i < world.crates.length; i++) {
+    const c = world.crates[i];
+    const dx = c.x - ex, dz = c.z - ez;
+    const d = Math.hypot(dx, dz);
+    if (d < radius) {
+      const k = 1 - d / radius;
+      const ux = d > 0.1 ? dx / d : 1, uz = d > 0.1 ? dz / d : 0;
+      c.vx = (c.vx || 0) + ux * (22 * k);
+      c.vz = (c.vz || 0) + uz * (22 * k);
+      c._placed = false;
+    }
+  }
+}
+
 export function shoot() {
-  const { G, P, input, runtime, world } = GameState;
+  const { G, P, input, runtime } = GameState;
   const g = GUN[P.cur];
   if (!g || runtime.gcd > 0 || P.ragdollT > 0 || RagdollSystem.isActive(runtime.pm)) return false;
-
-  /* Orientar jugador hacia la cámara + soft lock-on ~18° */
-  let aimYaw = input.camYaw;
-  const lock = findAimTarget(g.r, 0.95);
-  if (lock) aimYaw = lock.yaw;
-  P.a = aimYaw;
 
   if (P.ammo < 1) {
     if (_emptyGunCd <= 0) {
@@ -2717,136 +2971,61 @@ export function shoot() {
     return false;
   }
 
+  /* Calcular el punto 3D exacto del crosshair y orientar cuerpo/cañón hacia ese objetivo */
+  const aimState = updateCrosshairAim(Math.max(g.r + 35, 110));
+  const aimPt = aimState.aimPoint;
+  const dxAim = aimPt.x - P.x;
+  const dzAim = aimPt.z - P.z;
+  const horizDist = Math.hypot(dxAim, dzAim);
+  const aimYaw = horizDist > 0.65 ? Math.atan2(dxAim, dzAim) : input.camYaw;
+  P.a = aimYaw;
+
+  /* Sincronizar rotación del personaje antes de leer la posición mundial exacta del cañón */
+  const pm = runtime.pm;
+  if (pm) {
+    pm.rotation.y = P.a;
+    pm.updateMatrixWorld(true);
+  }
+
   runtime.gcd = g.cd;
   P.ammo--;
-  P.pc = 0.12;
+  P.pc = 0.16;
 
   const fx = Math.sin(aimYaw), fz = Math.cos(aimYaw);
-  const maxR = rayWall(P.x, P.z, fx, fz, g.r);
-  let b = maxR;
-  let hitAny = false;
-  let hitCop = false;
 
-  const shotPitch = input.camPitch || 0;
-  const npcs = world.npcs;
-  for (let i = 0; i < npcs.length; i++) {
-    const n = npcs[i];
-    if (n.dn > 0 || n.arr > 0) continue;
-    const dx = n.x - P.x, dz = n.z - P.z;
-    const d = Math.hypot(dx, dz) || 1;
-    const dt_ = (dx * fx + dz * fz) / d;
-    if (d < maxR && dt_ > 0 && Math.sqrt(Math.max(0, 1 - dt_ * dt_)) < Math.max(g.sp, 0.9 / d)) {
-      const hitZone = estimateBulletZone(n.x, n.z, d, shotPitch);
-      hurt(n, fx * 14, fz * 14, true, P.cur === 'esc' ? 100 : P.cur === 'ak' ? (hitZone === 'head' ? 100 : 72) : (hitZone === 'head' ? 85 : 50), { isShotgun: P.cur === 'esc', hitZone });
-      spawnSparks(n.x, onSlab(n.x, n.z) + 1.15 * PERSON_SCALE, n.z, 7, 0xffaa44);
-      hitAny = true;
-      if (P.cur !== 'esc') b = Math.min(b, d);
-    }
-  }
+  /* Leer punta exacta del cañón y lanzar proyectil(es) físicos 3D hacia el crosshair */
+  getWeaponMuzzleWorldPos(_muzzlePos, fx, fz);
+  const muzzleX = _muzzlePos.x;
+  const muzzleY = _muzzlePos.y;
+  const muzzleZ = _muzzlePos.z;
 
-  /* Policías a pie */
-  for (let i = 0; i < world.cops.length; i++) {
-    const o = world.cops[i].of;
-    if (!o || o.dn > 0) continue;
-    const dx = o.x - P.x, dz = o.z - P.z;
-    const d = Math.hypot(dx, dz) || 1;
-    const u = (dx * fx + dz * fz) / d;
-    if (d < maxR && u > 0 && Math.sqrt(Math.max(0, 1 - u * u)) < Math.max(g.sp, 0.95 / d)) {
-      const hitZone = estimateBulletZone(o.x, o.z, d, shotPitch);
-      hitOfficer(o, fx, fz, 14, { hitZone });
-      hitAny = true;
-      hitCop = true;
-      if (P.cur !== 'esc') b = Math.min(b, d);
-    }
-  }
-  for (let i = 0; i < looseOfficers.length; i++) {
-    const o = looseOfficers[i];
-    if (!o || o.dn > 0) continue;
-    const dx = o.x - P.x, dz = o.z - P.z;
-    const d = Math.hypot(dx, dz) || 1;
-    const u = (dx * fx + dz * fz) / d;
-    if (d < maxR && u > 0 && Math.sqrt(Math.max(0, 1 - u * u)) < Math.max(g.sp, 0.95 / d)) {
-      const hitZone = estimateBulletZone(o.x, o.z, d, shotPitch);
-      hitOfficer(o, fx, fz, 14, { hitZone });
-      hitAny = true;
-      hitCop = true;
-      if (P.cur !== 'esc') b = Math.min(b, d);
-    }
-  }
-
-  /* Recepcionista de la Concesionaria */
-  const rec = G.inside < 0 && worldRefs.dealership ? worldRefs.dealership.receptionist : null;
-  if (rec && !rec.shot) {
-    const dx = rec.x - P.x, dz = rec.z - P.z;
-    const d = Math.hypot(dx, dz) || 1;
-    const u = (dx * fx + dz * fz) / d;
-    if (d < Math.min(g.r, maxR + 2.6) && u > 0 && Math.sqrt(Math.max(0, 1 - u * u)) < Math.max(g.sp, 0.95 / d)) {
-      rec.shot = true;
-      rec.handsUp = true;
-      spawnSparks(rec.x, rec.baseY + 1.15 * PERSON_SCALE, rec.z, 10, NPC_CRASH_SPARK_COL);
-      hitAny = true;
-      if (!GameState.dealership.robbed) {
-        GameState.dealership.robbed = 1;
-        GameState.dealership.alarmT = 12;
-        GameState.hooks?.lowerDealershipPad?.('all');
-        _snd('alarm');
-        _snd('hydraulic');
-      }
-      _say('🚨 ¡Le disparaste a la recepcionista! (3★)');
-      reportCrime(3, 3, 'Disparo en la concesionaria');
-      if (P.cur !== 'esc') b = Math.min(b, d);
-    }
-  }
-
-  if (turShot(fx, fz, maxR, g.sp, shotPitch)) hitAny = true;
-
-  /* Chispas de impacto en muro */
-  if (maxR < g.r && !hitAny) {
-    spawnSparks(P.x + fx * (maxR - 0.15), P.y + 1.25 * PERSON_SCALE, P.z + fz * (maxR - 0.15), 6, 0xffe082);
-  }
+  firePlayerWeapon(P.cur, _muzzlePos);
 
   /* Disparar animación de recoil hecha en Blender */
   _recoilActive = true;
   _recoilWeapon = P.cur;
   _recoilT = 0;
 
-  /* Trazadores + fogonazo desde la punta exacta del cañón de cada arma */
-  getWeaponMuzzleWorldPos(_muzzlePos, fx, fz);
-  const muzzleX = _muzzlePos.x;
-  const muzzleY = _muzzlePos.y;
-  const muzzleZ = _muzzlePos.z;
+  /* Fogonazo en la punta exacta del cañón */
   muzzleSprite.position.set(muzzleX, muzzleY, muzzleZ);
   const flashScale = P.cur === 'esc' ? 1.55 : P.cur === 'smg' ? 0.34 : P.cur === 'ak' ? 0.42 : 0.92;
   muzzleSprite.scale.set(flashScale, flashScale, 1);
   if (muzzleSprite.material) muzzleSprite.material.opacity = (P.cur === 'smg' || P.cur === 'ak') ? 0.45 : 1.0;
   muzzleSprite.visible = true;
   muzzleT = P.cur === 'esc' ? 0.065 : 0.04;
-
   if (P.cur === 'esc') {
-    const fanAngles = [-0.14, -0.07, 0, 0.07, 0.14];
-    for (let i = 0; i < fanAngles.length; i++) {
-      const a = aimYaw + fanAngles[i];
-      const sfx = Math.sin(a), sfz = Math.cos(a);
-      const rLen = Math.max(1.2, rayWall(muzzleX, muzzleZ, sfx, sfz, g.r));
-      spawnTracer(muzzleX + sfx * (rLen * 0.5), muzzleY, muzzleZ + sfz * (rLen * 0.5), a, rLen, 0.085);
-    }
     spawnSparks(muzzleX, muzzleY, muzzleZ, 8, 0xffcc44);
-    GameState.fx.shake = Math.min(1, (GameState.fx.shake || 0) + 0.34);
-  } else {
-    const tLen = Math.max(1.0, b - 0.35);
-    spawnTracer(muzzleX + fx * (tLen * 0.5), muzzleY, muzzleZ + fz * (tLen * 0.5), aimYaw, tLen, 0.07);
-    GameState.fx.shake = Math.min(1, (GameState.fx.shake || 0) + (P.cur === 'smg' ? 0.08 : P.cur === 'ak' ? 0.11 : 0.13));
   }
 
   /* Audio diferenciado por arma */
   if (GameState.hooks?.onShoot) GameState.hooks.onShoot(P.cur);
   else _snd(P.cur === 'esc' ? 'boom' : P.cur === 'ak' ? 'ak' : P.cur === 'smg' ? 'smg' : 'shot');
 
-  /* Disparar en vía pública sube nivel de búsqueda */
+  /* Disparar en vía pública sube nivel de búsqueda (las armas silenciadas alertan si hay testigos o impactos) */
   if (G.inside < 0) {
-    if (hitCop) reportCrime(3, 3, 'Tiroteo');
-    else if (hitAny) reportCrime(2, 2, 'Disparos');
-    else reportCrime(1, 1, 'Disparos en vía pública');
+    if (P.cur !== 'smg' && P.cur !== 'ak') {
+      reportCrime(1, 1, 'Disparos en vía pública');
+    }
   }
 
   return true;
@@ -3378,21 +3557,25 @@ function offTick(o, dt) {
           stepEnemyFistHit(o, o.m, 1 - o.punchT / 0.42, o.punchSide || 0, 7.8, 2.0, 1.15, 7, '🚔 ¡Alto ahí! La policía intenta arrestarte');
         }
       } else {
-        /* 2–3★: tiroteo con chequeo de línea de visión contra HG */
-        if (l < 30 && o.shotCd <= 0) {
+        /* 2–3★: tiroteo real con proyectiles balísticos 3D físicos (cobertura real detrás de autos/muros) */
+        if (l < 36 && o.shotCd <= 0) {
           const los = rayWall(o.x, o.z, dx / l, dz / l, l, 1.2) >= l - 1.2;
           if (los) {
-            o.shotCd = P.want >= 3 ? 1.05 : 1.55;
+            o.shotCd = P.want >= 3 ? 0.95 : 1.45;
             o.m.rig.bones.upperArmR.rotation.x = -1.45;
             o.m.rig.bones.lowerArmR.rotation.x = -0.2;
-            const yaw = Math.atan2(dx, dz) + rnd(-0.08, 0.08);
-            const sx = Math.sin(yaw), sz = Math.cos(yaw);
-            spawnTracer(o.x + sx * (0.6 + l * 0.5), onSlab(o.x, o.z) + 1.25 * PERSON_SCALE, o.z + sz * (0.6 + l * 0.5), yaw, l, 0.08);
+            const copYaw = Math.atan2(dx, dz);
+            const copOrigin = SCRATCH.v1.set(
+              o.x + Math.sin(copYaw) * 0.65,
+              onSlab(o.x, o.z) + 1.32 * PERSON_SCALE,
+              o.z + Math.cos(copYaw) * 0.65
+            );
+            const tgtY = P.veh ? (P.y + 0.95) : (P.y + 1.22 * PERSON_SCALE);
+            const tgtPos = SCRATCH.v2.set(P.x, tgtY, P.z);
+            const spread = P.want >= 3 ? 0.032 : 0.048;
+            fireEnemyBullet(copOrigin, tgtPos, o, 'cop_pist', spread);
             if (GameState.hooks?.onShoot) GameState.hooks.onShoot('pist');
             else _snd('shot');
-            if (Math.random() < (P.want >= 3 ? 0.65 : 0.48)) {
-              dmg(P.want >= 3 ? 9 : 6);
-            }
           }
         }
       }
@@ -5128,6 +5311,26 @@ export function initEntities(deps) {
     setHumanoidSkin(GameState.runtime.pm, skinId);
   };
 
+  /* Inicializar motor balístico 3D unificado */
+  initBallistics({
+    getLooseOfficers: () => looseOfficers,
+    onHitHumanoid: handleBulletHitHumanoid,
+    onHitReceptionist: handleBulletHitReceptionist,
+    onHitPlayer: handleBulletHitPlayer,
+    onVehicleExplosion: handleVehicleExplosion,
+    spawnSparks,
+    spawnBlood: spawnDirectionalBlood,
+    onImpactSound: (matType) => GameState.hooks?.onBulletImpact?.(matType),
+    onExplosionSound: () => {
+      if (GameState.hooks?.onExplosion) GameState.hooks.onExplosion();
+      else _snd('boom');
+    },
+    onHitmarkerSound: (isHead) => GameState.hooks?.onHitmarker?.(isHead),
+    say: _say,
+    reportCrime,
+    isTouch: () => !!(document.body && document.body.classList.contains('is-touch'))
+  });
+
   const { runtime, world } = GameState;
 
   /* Jugador (en S directamente, visible en exterior e interior) */
@@ -6050,20 +6253,21 @@ export function updateEntities(dt) {
   P.sp = Math.max(0, P.sp - dt);
   W2.visible = out2;
 
-  /* Retícula + soft lock-on + fuego continuo (ítem 3.2) */
+  /* Motor balístico 3D (balas en vuelo, impactos, casquillos, humo/fuego vehicular y recoil) */
+  updateBallistics(dt);
+
+  /* Retícula 3D exacta al crosshair + asalto a recepcionista + fuego continuo */
   const gunReady = !!P.cur && !P.veh && !SH.open && !G.busy && !runtime.mOpen;
   fx.reticle = gunReady;
   if (gunReady) {
     const g = GUN[P.cur];
-    const aimTgt = g ? findAimTarget(g.r, 0.95) : null;
-    fx.reticleLock = !!aimTgt;
-    /* Apuntar con crosshair a la recepcionista de la concesionaria (~1s -> levanta manos y bajan los 4 cilindros) */
+    const aimState = updateCrosshairAim(g ? Math.max(g.r + 30, 100) : 80);
+    fx.reticleLock = !!aimState.aimHasLock;
+    /* Apuntar con crosshair real 3D a la recepcionista de la concesionaria (~1s -> levanta manos y bajan los 4 cilindros) */
     const rec = G.inside < 0 && worldRefs.dealership ? worldRefs.dealership.receptionist : null;
     if (rec && !rec.handsUp && !rec.shot) {
-      const dxR = rec.x - P.x, dzR = rec.z - P.z;
-      const dR = Math.hypot(dxR, dzR);
-      const dotR = dR > 0.6 ? ((dxR / dR) * Math.sin(input.camYaw) + (dzR / dR) * Math.cos(input.camYaw)) : 0;
-      if (dR > 0.6 && dR < 16 && dotR >= 0.94 && rayWall(P.x, P.z, dxR / dR, dzR / dR, dR, 1.5) >= dR - 2.6) {
+      const aimingAtRec = aimState.aimTargetKind === 'receptionist' && aimState.aimDist < 17;
+      if (aimingAtRec) {
         rec.aimT += dt;
         if (rec.aimT >= 0.95) {
           rec.handsUp = true;
@@ -6301,7 +6505,7 @@ export function updateEntities(dt) {
       const b = pm.rig.bones;
       if (P.cur) {
         const aT = _aimPoseT;
-        const aimPitch = (input.fp || aT > 0.01) ? cl(input.camPitch || 0, -0.55, 0.72) : 0;
+        const aimPitch = (input.fp || aT > 0.01 || input.firing || P.pc > 0) ? cl(input.camPitch || 0, -0.55, 0.72) : 0;
         const lr = (a, b_) => a + (b_ - a) * aT;
         if (P.cur === 'esc' || P.cur === 'ak') {
           /* Escopeta / AK-47: al apuntar, codo más flexionado para apoyar la culata en el hombro derecho y alinear la mira */

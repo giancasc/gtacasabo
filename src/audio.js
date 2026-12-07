@@ -273,6 +273,52 @@ export const SFX = {
     tn(1600, 0.025, 'square', 0.12, 0, 1250);
     nz(0.02, 0.09, 3600, 0, 'highpass');
   },
+  bulletImpact: (matType = 'concrete') => {
+    const p = rnd(0.88, 1.15);
+    if (matType === 'metal') {
+      nz(0.045, 0.22, 3400 * p, 0, 'bandpass', 2.6);
+      tn(2400 * p, 0.065, 'triangle', 0.16, 0, 980 * p);
+      if (Math.random() < 0.45) {
+        /* Rebote metálico agudo sutil */
+        tn(3200 * p, 0.14, 'sine', 0.075, 0.012, 1150 * p);
+      }
+    } else if (matType === 'glass') {
+      nz(0.14, 0.28, 5200 * p, 0, 'highpass');
+      tn(3900 * p, 0.055, 'triangle', 0.11, 0, 2200 * p);
+      tn(5100 * p, 0.07, 'sine', 0.08, 0.025, 2900 * p);
+    } else if (matType === 'tire') {
+      tn(150 * p, 0.07, 'sine', 0.24, 0, 48);
+      nzSweep(0.28, 0.22, 3600 * p, 1200 * p, 'bandpass', 1.8, 0.015);
+    } else if (matType === 'wood') {
+      nz(0.055, 0.22, 1350 * p, 0, 'bandpass', 1.7);
+      tn(210 * p, 0.055, 'triangle', 0.18, 0, 82);
+    } else if (matType === 'dirt') {
+      nz(0.065, 0.18, 620 * p, 0, 'lowpass');
+      tn(115 * p, 0.06, 'sine', 0.16, 0, 45);
+    } else {
+      /* Concreto / asfalto */
+      nz(0.05, 0.22, 2300 * p, 0, 'bandpass', 1.6);
+      tn(340 * p, 0.04, 'triangle', 0.13, 0, 120);
+      if (Math.random() < 0.22) {
+        tn(2700 * p, 0.11, 'sine', 0.055, 0.01, 1050 * p);
+      }
+    }
+  },
+  explosion: () => {
+    nz(1.05, 0.72, 420, 0, 'lowpass');
+    nzSweep(0.75, 0.48, 1600, 220, 'bandpass', 0.9, 0.02);
+    tn(95, 0.68, 'sawtooth', 0.46, 0, 24);
+    tn(62, 0.82, 'sine', 0.52, 0, 20);
+    nz(0.35, 0.26, 2600, 0.08, 'highpass');
+  },
+  hitmarker: (isHead = false) => {
+    if (isHead) {
+      tn(2250, 0.045, 'triangle', 0.15, 0, 1650);
+      tn(3150, 0.055, 'sine', 0.12, 0.028, 2400);
+    } else {
+      tn(1450, 0.032, 'triangle', 0.10, 0, 920);
+    }
+  },
   swing: () => {
     nzSweep(0.12, 0.2, 720, 310, 'bandpass', 1.8);
   },
@@ -1295,6 +1341,9 @@ export function initAudio(deps = {}) {
       else SFX.shot();
     },
     onEmptyGun: () => { if (unl) SFX.empty(); },
+    onBulletImpact: (matType) => { if (unl) SFX.bulletImpact(matType); },
+    onExplosion: () => { if (unl) SFX.explosion(); },
+    onHitmarker: (isHead) => { if (unl) SFX.hitmarker(isHead); },
     onSwing: (isBat, isUppercut) => {
       if (!unl) return;
       if (isBat) SFX.bat();

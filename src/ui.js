@@ -3264,6 +3264,23 @@ export function updateUI(dt) {
   setClass(D.reticle, 'dot-only', !armedReticle);
   setClass(D.reticle, 'lock', armedReticle && !!fx.reticleLock);
   setClass(D.reticle, 'aim', armedReticle && !!GameState.input.aiming);
+  const hitActive = armedReticle && (fx.hitmarkerT || 0) > 0;
+  setClass(D.reticle, 'hit', hitActive && !fx.hitmarkerHead);
+  setClass(D.reticle, 'hit-head', hitActive && !!fx.hitmarkerHead);
+  if (D.reticle && armedReticle) {
+    const basePx = GameState.input.aiming ? 15 : (fx.reticleLock ? 19 : 23);
+    const spreadPx = Math.round((fx.crosshairSpread || 0) * 18);
+    const sz = (basePx + spreadPx) + 'px';
+    if (D.reticle._sz !== sz) {
+      D.reticle._sz = sz;
+      D.reticle.style.width = sz;
+      D.reticle.style.height = sz;
+    }
+  } else if (D.reticle && D.reticle._sz) {
+    D.reticle._sz = '';
+    D.reticle.style.width = '';
+    D.reticle.style.height = '';
+  }
 
   /* Botones contextuales + modo vehículo (freno mano, bocina, willy, velocímetro) */
   if (slowUiTick) {

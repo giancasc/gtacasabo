@@ -40,6 +40,13 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font:600 14px var
 #reticle.aim{width:16px;height:16px}
 #reticle.lock i{background:var(--gta-red);box-shadow:0 0 5px var(--gta-red)}
 #reticle.lock span{background:var(--gta-red);width:5px;height:5px}
+#reticle em{position:absolute;left:50%;top:50%;width:18px;height:18px;transform:translate(-50%,-50%) scale(.75);opacity:0;pointer-events:none;transition:opacity .06s linear,transform .08s ease}
+#reticle em::before,#reticle em::after{content:"";position:absolute;left:50%;top:50%;width:16px;height:2px;background:#fff;box-shadow:0 0 3px #000}
+#reticle em::before{transform:translate(-50%,-50%) rotate(45deg)}
+#reticle em::after{transform:translate(-50%,-50%) rotate(-45deg)}
+#reticle.hit em{opacity:.95;transform:translate(-50%,-50%) scale(1)}
+#reticle.hit-head em{opacity:1;transform:translate(-50%,-50%) scale(1.22)}
+#reticle.hit-head em::before,#reticle.hit-head em::after{background:#ff3b30;box-shadow:0 0 6px #ff3b30}
 
 /* ===== Controles superiores izquierdos (Pausa + Audio + FPS) ===== */
 #top-ctrl{position:fixed;left:14px;top:calc(env(safe-area-inset-top,0px) + 12px);display:flex;align-items:center;gap:6px;z-index:12}
@@ -777,7 +784,7 @@ body.perf-mode *{box-shadow:none!important}
 </style></head><body>
 <canvas id="c"></canvas>
 <div id="vignette"></div>
-<div id="reticle"><i></i><i></i><i></i><i></i><span></span></div>
+<div id="reticle"><i></i><i></i><i></i><i></i><span></span><em></em></div>
 
 <div id="top-ctrl">
   <b id="pz" title="Pausa (Esc)">⏸</b>

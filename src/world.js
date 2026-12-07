@@ -252,8 +252,24 @@ let _rgMinZ = 0;
 let _rgCols = 0;
 let _rgRows = 0;
 let _fortStairBotY = NaN;
-const _rqScratch = { dist: Infinity, halfW: 0, roadY: 0, blend: 0 };
-const _rqExport = { dist: Infinity, halfW: 0, roadY: 0, blend: 0 };
+const _rqScratch = { dist: Infinity, halfW: 0, roadY: 0, blend: 0, hasSidewalk: false, inCornerSpandrel: false };
+const _rqExport = { dist: Infinity, halfW: 0, roadY: 0, blend: 0, hasSidewalk: false, inCornerSpandrel: false };
+/* Configuración global de veredas 3D (cordón de cemento + baldosas de cubitos estilo Montevideo) */
+const SIDEWALK_EXCLUDED_ROUTES = new Set([
+  'anillo_cerro',
+  'subida_cima_fortaleza',
+  'acceso_fortaleza_azul',
+  'empalme_fortaleza_villa'
+]);
+const SIDEWALK_CURB_W = 0.30;    /* Borde superior plano de cemento liso */
+const SIDEWALK_TILE_W = 2.20;    /* Franja de baldosas de cubitos (4 × 0.55 m) */
+const SIDEWALK_TOTAL_W = 2.50;   /* Ancho total de vereda */
+const SIDEWALK_TILE_SIZE = 0.55; /* Tamaño real de cada baldosa 3×3 panes */
+const SIDEWALK_TILE_REPEAT_M = SIDEWALK_TILE_SIZE * 2; /* 2×2 baldosas por textura = 1.10 m */
+const SIDEWALK_CURB_JOINT_M = 1.20; /* Junta transversal del cordón cada ~1.2 m */
+const SIDEWALK_CORNER_R = 2.50;  /* Radio de esquina redondeada estilo Montevideo en Villa del Cerro */
+const MANSION_FENCE_R = 17.4;    /* Radio del cerco perimetral intacto de la Mansión Privada */
+const RAMBLA_SOUTH_Z = 173.4 + VC_DZ; /* Límite Norte de la vereda de piedritas de la Rambla */
 /* Cota base de la Mansión Privada (para escalinata en onSlab) */
 let _mansionBaseY = 0;
 /* Parámetros del Bowl de Skate (hueco + relieve/rampa curva elevada al Norte) */
@@ -1414,7 +1430,108 @@ function makeProcTextures() {
     }
   }, 1, 2);
 
-  return { gr, as, wl, foliage, bark };
+  /* Textura procedural del borde/cordón de cemento liso gris claro con grano sutil y juntas cada ~1.2 m */
+  const swCurb = tx(256, (g, w) => {
+    nz(g, w, '#c6c4be', 4200, 0.045);
+    /* Leves veladuras minerales de hormigón fratasado */
+    for (let i = 0; i < 42; i++) {
+      g.fillStyle = rn() < 0.5 ? 'rgba(85,82,76,0.04)' : 'rgba(255,253,248,0.045)';
+      g.fillRect(rn() * w, rn() * w, 8 + rn() * 26, 12 + rn() * 38);
+    }
+    /* Desgaste sutil en el borde inferior (contra asfalto) y arista del cordón */
+    const edgeGrad = g.createLinearGradient(0, 0, w, 0);
+    edgeGrad.addColorStop(0.0, 'rgba(65,63,58,0.22)');
+    edgeGrad.addColorStop(0.14, 'rgba(65,63,58,0.04)');
+    edgeGrad.addColorStop(0.32, 'rgba(255,254,248,0.12)');
+    edgeGrad.addColorStop(0.36, 'rgba(65,63,58,0.0)');
+    edgeGrad.addColorStop(0.92, 'rgba(70,68,62,0.06)');
+    edgeGrad.addColorStop(1.0, 'rgba(60,58,52,0.18)');
+    g.fillStyle = edgeGrad;
+    g.fillRect(0, 0, w, w);
+    /* Junta transversal cada 1.2 m (en y = 0 / y = w) con bisel claro y desgaste sutil */
+    g.fillStyle = 'rgba(72,69,62,0.11)';
+    g.fillRect(0, 0, w, 7);
+    g.fillRect(0, w - 7, w, 7);
+    g.fillStyle = 'rgba(62,60,54,0.56)';
+    g.fillRect(0, 0, w, 2);
+    g.fillRect(0, w - 2, w, 2);
+    g.fillStyle = 'rgba(255,254,248,0.24)';
+    g.fillRect(0, 2, w, 2);
+  }, 1, 1);
+
+  /* Textura procedural de baldosas de cubitos estilo Montevideo (2×2 baldosas = 1.10 m, 3×3 panes por baldosa) */
+  const swTile = tx(256, (g, w) => {
+    const half = w / 2; /* 128 px por baldosa de 0.55 m */
+    const tileTints = ['#c7c5bf', '#c2c0ba', '#c4c2bc', '#c9c7c0'];
+    /* Fondo de cada baldosa con sutil variación tonal */
+    for (let ty = 0; ty < 2; ty++) {
+      for (let tx_ = 0; tx_ < 2; tx_++) {
+        const ox = tx_ * half;
+        const oy = ty * half;
+        g.fillStyle = tileTints[ty * 2 + tx_];
+        g.fillRect(ox, oy, half, half);
+
+        /* 3×3 cubitos (panes) con leve variación tonal y biselado sutil */
+        const pane = half / 3;
+        for (let py = 0; py < 3; py++) {
+          for (let px = 0; px < 3; px++) {
+            const bx = ox + px * pane;
+            const by = oy + py * pane;
+            const delta = ((tx_ * 7 + ty * 13 + px * 5 + py * 11) % 5) - 2;
+            const lum = 197 + delta * 2;
+            g.fillStyle = `rgb(${lum + 1},${lum},${lum - 5})`;
+            g.fillRect(bx + 2, by + 2, pane - 4, pane - 4);
+            /* Brillo sutil superior/izquierdo y sombra inferior/derecha en cada cubito */
+            g.fillStyle = 'rgba(255,254,248,0.22)';
+            g.fillRect(bx + 2, by + 2, pane - 4, 1.5);
+            g.fillRect(bx + 2, by + 2, 1.5, pane - 4);
+            g.fillStyle = 'rgba(55,53,48,0.18)';
+            g.fillRect(bx + 2, by + pane - 3.5, pane - 4, 1.5);
+            g.fillRect(bx + pane - 3.5, by + 2, 1.5, pane - 4);
+          }
+        }
+
+        /* Desgaste/suciedad sutil alrededor de las ranuras de panes */
+        g.fillStyle = 'rgba(72,69,62,0.12)';
+        for (let k = 1; k < 3; k++) {
+          const p = k * pane;
+          g.fillRect(ox + p - 3, oy, 6, half);
+          g.fillRect(ox, oy + p - 3, half, 6);
+        }
+        /* Ranuras internas de los 3×3 panes (gris más oscuro) */
+        g.fillStyle = 'rgba(76,73,67,0.56)';
+        for (let k = 1; k < 3; k++) {
+          const p = Math.round(k * pane);
+          g.fillRect(ox + p - 1, oy, 2.5, half);
+          g.fillRect(ox, oy + p - 1, half, 2.5);
+        }
+      }
+    }
+
+    /* Juntas perimetrales entre baldosas cuadradas (más marcadas con desgaste sutil) */
+    for (let k = 0; k < 2; k++) {
+      const pos = k * half;
+      g.fillStyle = 'rgba(68,65,58,0.16)';
+      g.fillRect(pos, 0, 5, w);
+      g.fillRect(0, pos, w, 5);
+      g.fillRect((pos + half - 5) % w, 0, 5, w);
+      g.fillRect(0, (pos + half - 5) % w, w, 5);
+
+      g.fillStyle = 'rgba(58,56,50,0.72)';
+      g.fillRect(pos, 0, 2, w);
+      g.fillRect(0, pos, w, 2);
+      g.fillRect(pos + half - 2, 0, 2, w);
+      g.fillRect(0, pos + half - 2, w, 2);
+    }
+
+    /* Grano fino de cemento compartido sobre todas las baldosas */
+    for (let i = 0; i < 4600; i++) {
+      g.fillStyle = rn() < 0.5 ? 'rgba(0,0,0,0.045)' : 'rgba(255,255,255,0.045)';
+      g.fillRect(rn() * w, rn() * w, 1 + rn() * 1.6, 1 + rn() * 1.6);
+    }
+  }, 1, 1);
+
+  return { gr, as, wl, foliage, bark, swCurb, swTile };
 }
 
 function addRadioProp(x, y, z, st0 = 0) {

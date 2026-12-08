@@ -17,11 +17,19 @@ export const BALLISTICS_SPEC = {
     bossHeadMul: 2.0,
     spreadBase: 0.0014,
     spreadAdsMul: 0.25,
-    bloomPerShot: 0.011,
-    bloomMax: 0.052,
-    bloomDecay: 5.5,
-    recoilPitch: 0.018,
-    recoilYaw: 0.0055,
+    bloomPerShot: 0.009,
+    bloomMax: 0.045,
+    bloomDecay: 5.8,
+    recoilPitch: 0.014,
+    recoilYaw: 0.0022,
+    recoilDrift: 0.0009,
+    recoilHold: 0.07,
+    recoilSnap: 32,
+    recoilReturn: 10.5,
+    recoilMaxPitch: 0.065,
+    recoilMaxYaw: 0.020,
+    recoilAdsMul: 0.62,
+    shakeAdd: 0.040,
     impulse: 12.0,
     tracerLen: 1.55,
     tracerRad: 0.026,
@@ -43,11 +51,19 @@ export const BALLISTICS_SPEC = {
     bossHeadMul: 1.75,
     spreadBase: 0.044,
     spreadAdsMul: 0.72,
-    bloomPerShot: 0.026,
-    bloomMax: 0.068,
-    bloomDecay: 3.4,
-    recoilPitch: 0.052,
-    recoilYaw: 0.016,
+    bloomPerShot: 0.022,
+    bloomMax: 0.064,
+    bloomDecay: 3.8,
+    recoilPitch: 0.036,
+    recoilYaw: 0.0045,
+    recoilDrift: 0.0020,
+    recoilHold: 0.10,
+    recoilSnap: 26,
+    recoilReturn: 7.2,
+    recoilMaxPitch: 0.095,
+    recoilMaxYaw: 0.026,
+    recoilAdsMul: 0.68,
+    shakeAdd: 0.15,
     impulse: 5.4,
     tracerLen: 1.15,
     tracerRad: 0.022,
@@ -68,11 +84,19 @@ export const BALLISTICS_SPEC = {
     bossHeadMul: 1.9,
     spreadBase: 0.0024,
     spreadAdsMul: 0.35,
-    bloomPerShot: 0.0085,
-    bloomMax: 0.064,
-    bloomDecay: 5.2,
-    recoilPitch: 0.012,
-    recoilYaw: 0.0085,
+    bloomPerShot: 0.0075,
+    bloomMax: 0.056,
+    bloomDecay: 5.5,
+    recoilPitch: 0.0068,
+    recoilYaw: 0.0024,
+    recoilDrift: 0.0008,
+    recoilHold: 0.14,
+    recoilSnap: 28,
+    recoilReturn: 10.5,
+    recoilMaxPitch: 0.070,
+    recoilMaxYaw: 0.024,
+    recoilAdsMul: 0.62,
+    shakeAdd: 0.022,
     impulse: 9.2,
     tracerLen: 0.95,
     tracerRad: 0.018,
@@ -93,11 +117,19 @@ export const BALLISTICS_SPEC = {
     bossHeadMul: 2.0,
     spreadBase: 0.001,
     spreadAdsMul: 0.22,
-    bloomPerShot: 0.0105,
-    bloomMax: 0.056,
-    bloomDecay: 4.8,
-    recoilPitch: 0.022,
-    recoilYaw: 0.0075,
+    bloomPerShot: 0.0085,
+    bloomMax: 0.048,
+    bloomDecay: 5.4,
+    recoilPitch: 0.010,
+    recoilYaw: 0.0020,
+    recoilDrift: 0.0012,
+    recoilHold: 0.17,
+    recoilSnap: 24,
+    recoilReturn: 8.8,
+    recoilMaxPitch: 0.080,
+    recoilMaxYaw: 0.026,
+    recoilAdsMul: 0.58,
+    shakeAdd: 0.035,
     impulse: 15.2,
     tracerLen: 1.4,
     tracerRad: 0.021,
@@ -153,10 +185,16 @@ const _deps = {
 
 const _recoilState = {
   bloom: 0,
-  kickPitch: 0,
-  kickYaw: 0,
+  targetPitch: 0,
+  targetYaw: 0,
   appliedPitch: 0,
   appliedYaw: 0,
+  holdT: 0,
+  burstCount: 0,
+  driftSign: 1,
+  lastCamPitch: 0,
+  lastCamYaw: 0,
+  lastTrackingValid: false,
   hitmarkerT: 0,
   hitmarkerHead: false,
   aimPoint: new THREE.Vector3(),
@@ -1790,14 +1828,23 @@ export function firePlayerWeapon(weaponKey, muzzlePos) {
   /* Expulsar casquillo 3D */
   spawnCasing(muzzlePos, _right, _up, _dir, spec.casingType);
 
-  /* Acumular bloom y retroceso recuperable de cámara */
+  /* Acumular bloom y retroceso realista de cámara (subida suave sin rebote serrucho entre balas) */
   _recoilState.bloom = Math.min(spec.bloomMax, _recoilState.bloom + spec.bloomPerShot);
-  const recMul = input.aiming ? 0.65 : 1.0;
-  _recoilState.kickPitch = Math.min(0.14, _recoilState.kickPitch + spec.recoilPitch * recMul);
-  _recoilState.kickYaw = cl(_recoilState.kickYaw + rnd(-spec.recoilYaw, spec.recoilYaw) * recMul, -0.06, 0.06);
+  const recMul = input.aiming ? (spec.recoilAdsMul ?? 0.62) : 1.0;
+  if (_recoilState.burstCount === 0) {
+    _recoilState.driftSign = Math.random() < 0.72 ? 1 : -1;
+  }
+  const yawVarMul = _recoilState.burstCount === 0 ? 0.35 : 1.0;
+  const maxPitch = spec.recoilMaxPitch ?? 0.085;
+  const maxYaw = spec.recoilMaxYaw ?? 0.026;
+  const yawStep = ((spec.recoilDrift || 0) * _recoilState.driftSign + rnd(-spec.recoilYaw, spec.recoilYaw) * yawVarMul) * recMul;
+  _recoilState.targetPitch = Math.min(maxPitch, _recoilState.targetPitch + spec.recoilPitch * recMul);
+  _recoilState.targetYaw = cl(_recoilState.targetYaw + yawStep, -maxYaw, maxYaw);
+  _recoilState.holdT = spec.recoilHold ?? 0.12;
+  _recoilState.burstCount++;
 
-  /* Sacudida sutil de cámara por calibre */
-  const shakeAdd = weaponKey === 'esc' ? 0.28 : weaponKey === 'ak' ? 0.11 : weaponKey === 'smg' ? 0.07 : 0.12;
+  /* Sacudida sutil de cámara por calibre (sin vibración excesiva en ráfagas) */
+  const shakeAdd = spec.shakeAdd ?? 0.04;
   GameState.fx.shake = Math.min(1, (GameState.fx.shake || 0) + shakeAdd);
 
   return { aimDir: _dir, aimPoint: aimPt };
@@ -2025,23 +2072,71 @@ export function updateBallistics(dt) {
     _recoilState.bloom = Math.max(0, _recoilState.bloom - spec.bloomDecay * 0.015 * dt * (input.firing ? 0.35 : 1.0));
   }
 
-  /* Aplicar delta de retroceso a la cámara (sube al disparar y recupera suavemente) */
-  const kickLerp = 1 - Math.exp(-26 * dt);
-  const nextAppliedPitch = _recoilState.appliedPitch + (_recoilState.kickPitch - _recoilState.appliedPitch) * kickLerp;
-  const nextAppliedYaw = _recoilState.appliedYaw + (_recoilState.kickYaw - _recoilState.appliedYaw) * kickLerp;
+  /* Descontar compensación manual del jugador (si baja la mira para controlar la ráfaga, no pelearle al soltar) */
+  const curCamPitch = input.camPitch || 0;
+  const curCamYaw = input.camYaw || 0;
+  if (_recoilState.lastTrackingValid) {
+    const userDPitch = curCamPitch - _recoilState.lastCamPitch;
+    if (Math.abs(userDPitch) > 0.25) {
+      /* Reset externo de cámara (entrada a interior, respawn, intro): reiniciar estado de recoil */
+      _recoilState.targetPitch = 0;
+      _recoilState.targetYaw = 0;
+      _recoilState.appliedPitch = 0;
+      _recoilState.appliedYaw = 0;
+      _recoilState.holdT = 0;
+      _recoilState.burstCount = 0;
+    } else {
+      if (userDPitch < 0 && _recoilState.appliedPitch > 0) {
+        const compP = Math.min(_recoilState.appliedPitch, -userDPitch);
+        _recoilState.appliedPitch -= compP;
+        _recoilState.targetPitch = Math.max(_recoilState.appliedPitch, _recoilState.targetPitch - compP);
+      }
+      const rawDYaw = curCamYaw - _recoilState.lastCamYaw;
+      const userDYaw = Math.atan2(Math.sin(rawDYaw), Math.cos(rawDYaw));
+      if (_recoilState.appliedYaw !== 0 && userDYaw * _recoilState.appliedYaw < 0) {
+        const compY = Math.min(Math.abs(_recoilState.appliedYaw), Math.abs(userDYaw));
+        const sY = Math.sign(_recoilState.appliedYaw);
+        _recoilState.appliedYaw -= sY * compY;
+        _recoilState.targetYaw -= sY * Math.min(Math.abs(_recoilState.targetYaw), compY);
+      }
+    }
+  }
+
+  if (!P.cur || P.veh || G.busy) {
+    _recoilState.holdT = 0;
+    _recoilState.targetPitch *= Math.exp(-12 * dt);
+    _recoilState.targetYaw *= Math.exp(-12 * dt);
+    _recoilState.burstCount = 0;
+  } else if (_recoilState.holdT > 0) {
+    _recoilState.holdT = Math.max(0, _recoilState.holdT - dt);
+  } else {
+    const recDecay = Math.exp(-(spec.recoilReturn || 8.8) * dt);
+    _recoilState.targetPitch *= recDecay;
+    _recoilState.targetYaw *= recDecay;
+    if (Math.abs(_recoilState.targetPitch) < 1e-4) _recoilState.targetPitch = 0;
+    if (Math.abs(_recoilState.targetYaw) < 1e-4) _recoilState.targetYaw = 0;
+    if (_recoilState.targetPitch < 0.002) _recoilState.burstCount = 0;
+  }
+
+  /* Aplicar delta suave de retroceso a la cámara (subida rápida, retorno progresivo al soltar) */
+  const snapRate = spec.recoilSnap || 25;
+  const pitchRate = _recoilState.targetPitch > _recoilState.appliedPitch ? snapRate : 14;
+  const yawRate = Math.abs(_recoilState.targetYaw) > Math.abs(_recoilState.appliedYaw) ? snapRate : 14;
+  const nextAppliedPitch = _recoilState.appliedPitch + (_recoilState.targetPitch - _recoilState.appliedPitch) * (1 - Math.exp(-pitchRate * dt));
+  const nextAppliedYaw = _recoilState.appliedYaw + (_recoilState.targetYaw - _recoilState.appliedYaw) * (1 - Math.exp(-yawRate * dt));
   const dPitch = nextAppliedPitch - _recoilState.appliedPitch;
   const dYaw = nextAppliedYaw - _recoilState.appliedYaw;
   if (Math.abs(dPitch) > 1e-5 || Math.abs(dYaw) > 1e-5) {
-    input.camPitch = cl((input.camPitch || 0) + dPitch, -0.58, 0.72);
+    const prevP = input.camPitch || 0;
+    const clampedP = cl(prevP + dPitch, -0.58, 0.72);
+    input.camPitch = clampedP;
     input.camYaw = (input.camYaw || 0) + dYaw;
-    _recoilState.appliedPitch = nextAppliedPitch;
+    _recoilState.appliedPitch += (clampedP - prevP);
     _recoilState.appliedYaw = nextAppliedYaw;
   }
-  const recDecay = Math.exp(-8.5 * dt);
-  _recoilState.kickPitch *= recDecay;
-  _recoilState.kickYaw *= recDecay;
-  if (Math.abs(_recoilState.kickPitch) < 1e-4) _recoilState.kickPitch = 0;
-  if (Math.abs(_recoilState.kickYaw) < 1e-4) _recoilState.kickYaw = 0;
+  _recoilState.lastCamPitch = input.camPitch || 0;
+  _recoilState.lastCamYaw = input.camYaw || 0;
+  _recoilState.lastTrackingValid = true;
 
   if (_recoilState.hitmarkerT > 0) {
     _recoilState.hitmarkerT = Math.max(0, _recoilState.hitmarkerT - dt);
@@ -2237,10 +2332,16 @@ export function initBallistics(deps = {}) {
     pfPts.visible = false;
 
     _recoilState.bloom = 0;
-    _recoilState.kickPitch = 0;
-    _recoilState.kickYaw = 0;
+    _recoilState.targetPitch = 0;
+    _recoilState.targetYaw = 0;
     _recoilState.appliedPitch = 0;
     _recoilState.appliedYaw = 0;
+    _recoilState.holdT = 0;
+    _recoilState.burstCount = 0;
+    _recoilState.driftSign = 1;
+    _recoilState.lastCamPitch = 0;
+    _recoilState.lastCamYaw = 0;
+    _recoilState.lastTrackingValid = false;
     _recoilState.hitmarkerT = 0;
     _recoilState.hitmarkerHead = false;
     _recoilState.aimHasLock = false;

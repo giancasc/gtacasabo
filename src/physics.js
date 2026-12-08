@@ -2623,7 +2623,7 @@ export function updatePhysics(dt) {
         if (input.fp) {
           P.a = input.camYaw;
           pm.rotation.y = P.a;
-        } else if ((input.aiming || P.pc > 0) && !P.veh && !SH.open && !G.busy && !runtime.mOpen && !(runtime.phO && !(P.pc > 0))) {
+        } else if ((input.aiming || (input.firing && !!P.cur) || P.pc > 0) && !P.veh && !SH.open && !G.busy && !runtime.mOpen && !(runtime.phO && !(P.pc > 0))) {
           const targetYaw = P.pc > 0 && P._meleeYaw != null ? P._meleeYaw : input.camYaw;
           const dAimA = Math.atan2(Math.sin(targetYaw - P.a), Math.cos(targetYaw - P.a));
           const aimTurnK = 1 - Math.exp((P.pc > 0 ? -30 : -24) * dt);

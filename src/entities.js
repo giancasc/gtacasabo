@@ -3830,7 +3830,8 @@ export function shoot() {
   const dxAim = aimPt.x - P.x;
   const dzAim = aimPt.z - P.z;
   const horizDist = Math.hypot(dxAim, dzAim);
-  const aimYaw = input.fp ? input.camYaw : (horizDist > 0.65 ? Math.atan2(dxAim, dzAim) : input.camYaw);
+  const camFwdDot = dxAim * Math.sin(input.camYaw) + dzAim * Math.cos(input.camYaw);
+  const aimYaw = input.fp ? input.camYaw : (horizDist > 1.2 && camFwdDot > 0.85 ? Math.atan2(dxAim, dzAim) : input.camYaw);
   P.a = aimYaw;
 
   /* Sincronizar rotación del personaje antes de leer la posición mundial exacta del cañón */
@@ -3842,7 +3843,6 @@ export function shoot() {
 
   runtime.gcd = g.cd;
   if (!infiniteAmmo) P.ammo--;
-  P.pc = 0.16;
 
   const fx = Math.sin(aimYaw), fz = Math.cos(aimYaw);
 
@@ -4221,7 +4221,7 @@ export function punch() {
     _say('🚬 Fumando Palanca...');
     return;
   }
-  if (P.cur) { shoot(); return; }
+  if (P.cur) { P.pc = 0; shoot(); return; }
   if (P.pc > 0) return;
 
   const isBat = P.hold === 'bate';
@@ -4287,7 +4287,8 @@ function idle(g, dt, noArm, lockArmL = false, lockArmR = false) {
 function punchAnim(dt) {
   const { P, SEAT, input, runtime } = GameState;
   const pm = runtime.pm;
-  if (!pm || P.veh || SEAT.on || !(P.pc > 0) || RagdollSystem.isActive(pm)) {
+  if (!pm || P.cur || P.veh || SEAT.on || !(P.pc > 0) || RagdollSystem.isActive(pm)) {
+    if (P.cur && P.pc > 0) P.pc = 0;
     P._meleePending = false;
     P._meleePrevValid = false;
     return;

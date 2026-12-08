@@ -29,8 +29,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font:600 14px var
 /* ===== Retícula central (estilo GTA 5: punto discreto + hitmarker + rojo al apuntar objetivo) ===== */
 #reticle{position:fixed;left:50%;top:50%;width:24px;height:24px;transform:translate(-50%,-50%);pointer-events:none;z-index:9;display:none}
 #reticle i{display:none}
-#reticle span{position:absolute;left:50%;top:50%;width:5px;height:5px;border-radius:50%;background:#fff;transform:translate(-50%,-50%);box-shadow:0 0 3px rgba(0,0,0,.95),0 0 1px #000;transition:background-color .08s ease,box-shadow .08s ease}
+#reticle span{position:absolute;left:50%;top:50%;width:5px;height:5px;border-radius:50%;background:#fff;transform:translate(-50%,-50%);box-shadow:0 0 3px rgba(0,0,0,.95),0 0 1px #000;transition:background-color .08s ease,box-shadow .08s ease,opacity .08s ease}
 #reticle.lock span{background:#ff2d20;box-shadow:0 0 5px rgba(255,45,32,.85),0 0 2px #000}
+#reticle.fp-ads span{opacity:0}
 #reticle em{position:absolute;left:50%;top:50%;width:18px;height:18px;transform:translate(-50%,-50%) scale(.75);opacity:0;pointer-events:none;transition:opacity .06s linear,transform .08s ease}
 #reticle em::before,#reticle em::after{content:"";position:absolute;left:50%;top:50%;width:16px;height:2px;background:#fff;box-shadow:0 0 3px #000}
 #reticle em::before{transform:translate(-50%,-50%) rotate(45deg)}

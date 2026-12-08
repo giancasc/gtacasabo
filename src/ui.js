@@ -3298,6 +3298,7 @@ export function updateUI(dt) {
   setClass(D.reticle, 'dot-only', true);
   setClass(D.reticle, 'lock', armedReticle && !!fx.reticleLock);
   setClass(D.reticle, 'aim', armedReticle && !!GameState.input.aiming);
+  setClass(D.reticle, 'fp-ads', armedReticle && !!GameState.input.fp && !!GameState.input.aiming && P.cur === 'ak' && !runtime.phO);
   const hitActive = armedReticle && (fx.hitmarkerT || 0) > 0;
   setClass(D.reticle, 'hit', hitActive && !fx.hitmarkerHead);
   setClass(D.reticle, 'hit-head', hitActive && !!fx.hitmarkerHead);

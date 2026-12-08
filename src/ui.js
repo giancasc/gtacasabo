@@ -3192,14 +3192,18 @@ export function updateUI(dt) {
   /* Zona más cercana (cada 6 frames) */
   const slowUiTick = (_uiFrame++ % 6) === 0;
   if (slowUiTick) {
-    let zName = 'Casabó', zd2 = 1600;
-    for (let i = 0; i < world.LM.length; i++) {
-      const l = world.LM[i];
-      const dxL = l.x - P.x, dzL = l.z - P.z;
-      const d2 = dxL * dxL + dzL * dzL;
-      if (d2 < zd2) { zd2 = d2; zName = l.n; }
+    if (G.inside === 10) {
+      _lastZoneName = 'Otro Plano';
+    } else {
+      let zName = 'Casabó', zd2 = 1600;
+      for (let i = 0; i < world.LM.length; i++) {
+        const l = world.LM[i];
+        const dxL = l.x - P.x, dzL = l.z - P.z;
+        const d2 = dxL * dxL + dzL * dzL;
+        if (d2 < zd2) { zd2 = d2; zName = l.n; }
+      }
+      _lastZoneName = zName;
     }
-    _lastZoneName = zName;
   }
 
   /* HUD texto, barras de HP/Armadura y estrellas de búsqueda */

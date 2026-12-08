@@ -7823,6 +7823,8 @@ export function updateEntities(dt) {
         if (Math.abs(b.head.rotation.z) > 1e-4) b.head.rotation.z *= headResetK;
       }
     } else {
+      resetWeaponRecoil(pm);
+      _recoilWeapon = null;
       _aimPoseT = 0;
       _guardPoseT = 0;
     }

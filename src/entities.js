@@ -2989,6 +2989,16 @@ function updatePalancaDealer(dt) {
 const ZOMBIE_PLANE_CX = 3600;
 const ZOMBIE_PLANE_CZ = 2000;
 const ZOMBIE_PLANE_HALF = 38.2;
+let _zombiePlaneRoot = null;
+
+function getZombiePlaneRoot() {
+  if (!_zombiePlaneRoot) {
+    _zombiePlaneRoot = new THREE.Group();
+    _zombiePlaneRoot.userData.ignoreBullets = true;
+    INTERIORS_ROOT.add(_zombiePlaneRoot);
+  }
+  return _zombiePlaneRoot;
+}
 
 function exitZombiePlane() {
   const { P, runtime } = GameState;
@@ -3065,7 +3075,7 @@ function spawnZombieDrop(x, z) {
     g.add(bill);
   }
   g.position.set(x, 0.35, z);
-  INTERIORS_ROOT.add(g);
+  getZombiePlaneRoot().add(g);
   zp.drops.push({ m: g, x, z, type: isMed ? 'med' : 'cash', spin: rnd(0, 6) });
 }
 
@@ -3099,7 +3109,7 @@ function spawnEdgeZombie(wave) {
     pick([0xe53935, 0x43a047, 0xfdd835, 0x8e24aa, 0xff7043, 0xeeeeee, 0x1e88e5]),
     pick([0x333333, 0x1a237e, 0x4e342e, 0x263238]),
     pick([0x7fa074, 0x8ea885, 0x9eb092, 0x6f8f68]),
-    INTERIORS_ROOT,
+    getZombiePlaneRoot(),
     { style: Math.random() < 0.35 ? 'jacket' : 'casual', varyBuild: true }
   );
   setF(m, pick([3, 5]));

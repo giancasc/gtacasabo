@@ -309,7 +309,7 @@ function isIgnoredStaticObject(obj) {
   if (obj === worldRefs.skyDome || obj === worldRefs.sn || obj === worldRefs.moon || obj === worldRefs.st) return true;
   if (obj === worldRefs.terrain || obj === worldRefs.road || obj === worldRefs.graffitiMesh) return true;
   if (worldRefs.cls && worldRefs.cls.indexOf(obj) >= 0) return true;
-  if (obj.isSprite || obj.isPoints || obj.isLight || obj.isLine) return true;
+  if (obj.isSprite || obj.isPoints || obj.isLight || obj.isLine || obj.isSkinnedMesh) return true;
   return false;
 }
 
@@ -1862,7 +1862,7 @@ function resolveProjectileImpact(p, hit) {
     dmgMul = cl(1 - (p.dist - p.falloffStart) / Math.max(8, p.maxRange - p.falloffStart) * 0.72, 0.25, 1.0);
   }
 
-  if (hit.kind === 'npc' || hit.kind === 'officer' || hit.kind === 'turro') {
+  if (hit.kind === 'npc' || hit.kind === 'officer' || hit.kind === 'turro' || hit.kind === 'zombie') {
     const zone = hit.zone || 'chest';
     const isHead = zone === 'head';
     const isLimb = zone === 'legL' || zone === 'legR' || zone === 'armL' || zone === 'armR';

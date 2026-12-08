@@ -828,82 +828,112 @@ function loadHumanoidAnimsGlb(retryCount = 0) {
   );
 }
 
-/* ---------- Animaciones de Recoil de Armas desde Blender (assets/models/weapon_recoil_anims.glb) ---------- */
-const WEAPON_RECOIL_GLB_URL = 'assets/models/weapon_recoil_anims.glb';
-const _recoilLib = {
-  loading: false,
-  loaded: false,
-  failed: false,
-  clips: Object.create(null)
-};
-const _recoilClipMap = {
-  pist: 'recoil_glock',
-  esc:  'recoil_escopeta',
-  smg:  'recoil_uzi',
-  ak:   'recoil_ak'
+/* ---------- Recoil visual realista (resorte amortiguado por arma y pose) ---------- */
+const WEAPON_RECOIL_PROFILES = {
+  pist: { backImp: 0.34, pitchImp: 0.77, rollImp: 0.19, maxBack: 0.026, maxPitch: 0.062, maxRoll: 0.022, stiffness: 290, damping: 27, armScale: 0.85 },
+  esc:  { backImp: 0.72, pitchImp: 1.27, rollImp: 0.25, maxBack: 0.052, maxPitch: 0.105, maxRoll: 0.032, stiffness: 210, damping: 23, armScale: 1.0 },
+  smg:  { backImp: 0.25, pitchImp: 0.40, rollImp: 0.15, maxBack: 0.020, maxPitch: 0.040, maxRoll: 0.018, stiffness: 320, damping: 29, armScale: 0.65 },
+  ak:   { backImp: 0.36, pitchImp: 0.55, rollImp: 0.16, maxBack: 0.032, maxPitch: 0.050, maxRoll: 0.020, stiffness: 260, damping: 26, armScale: 0.78 }
 };
 
-function loadWeaponRecoilAnimsGlb(retryCount = 0) {
-  if (_recoilLib.loaded || _recoilLib.loading) return;
-  if (!THREE.GLTFLoader) {
-    if (retryCount < 25) setTimeout(() => loadWeaponRecoilAnimsGlb(retryCount + 1), 250);
-    return;
+function ensureWeaponRecoilState(g) {
+  if (!g._weaponRecoil) {
+    g._weaponRecoil = { back: 0, backVel: 0, pitch: 0, pitchVel: 0, roll: 0, rollVel: 0 };
   }
-  _recoilLib.loading = true;
-  const loader = new THREE.GLTFLoader();
-  loader.load(
-    WEAPON_RECOIL_GLB_URL,
-    gl => {
-      const anims = gl && gl.animations ? gl.animations : [];
-      for (let i = 0; i < anims.length; i++) {
-        const compiled = compileBlenderClip(anims[i]);
-        _recoilLib.clips[compiled.name] = compiled;
-      }
-      _recoilLib.loaded = true;
-      _recoilLib.loading = false;
-    },
-    undefined,
-    err => {
-      _recoilLib.loading = false;
-      _recoilLib.failed = true;
-      console.warn('Error cargando ' + WEAPON_RECOIL_GLB_URL + ':', err);
+  return g._weaponRecoil;
+}
+
+export function resetWeaponRecoil(g) {
+  if (!g || !g._weaponRecoil) return;
+  const st = g._weaponRecoil;
+  st.back = st.backVel = 0;
+  st.pitch = st.pitchVel = 0;
+  st.roll = st.rollVel = 0;
+}
+
+export function triggerWeaponRecoil(g, weaponKey, isAiming = false) {
+  if (!g) return;
+  const prof = WEAPON_RECOIL_PROFILES[weaponKey] || WEAPON_RECOIL_PROFILES.pist;
+  const st = ensureWeaponRecoilState(g);
+  const aimMul = isAiming ? 0.72 : 1.0;
+  const backHeadroom = cl(1 - (st.back / prof.maxBack) * 0.65, 0.25, 1);
+  const pitchHeadroom = cl(1 - (st.pitch / prof.maxPitch) * 0.65, 0.25, 1);
+  st.backVel += prof.backImp * aimMul * backHeadroom;
+  st.pitchVel += prof.pitchImp * aimMul * pitchHeadroom;
+  st.rollVel += (Math.random() * 2 - 1) * prof.rollImp * aimMul;
+}
+
+export function stepWeaponRecoil(g, weaponKey, dt, opts = {}) {
+  if (!g || !g.rig || !g._weaponRecoil) return false;
+  const st = g._weaponRecoil;
+  const prof = WEAPON_RECOIL_PROFILES[weaponKey] || WEAPON_RECOIL_PROFILES.pist;
+
+  const totalDt = Math.min(Math.max(dt || 0, 0), 0.05);
+  if (totalDt > 0) {
+    const steps = Math.max(1, Math.ceil(totalDt * 120));
+    const h = totalDt / steps;
+    const k = prof.stiffness;
+    const d = prof.damping;
+    for (let s = 0; s < steps; s++) {
+      st.backVel += (-k * st.back - d * st.backVel) * h;
+      st.back += st.backVel * h;
+      if (st.back < 0) { st.back = 0; if (st.backVel < 0) st.backVel = 0; }
+      else if (st.back > prof.maxBack) { st.back = prof.maxBack; if (st.backVel > 0) st.backVel = 0; }
+
+      st.pitchVel += (-k * st.pitch - d * st.pitchVel) * h;
+      st.pitch += st.pitchVel * h;
+      if (st.pitch < 0) { st.pitch = 0; if (st.pitchVel < 0) st.pitchVel = 0; }
+      else if (st.pitch > prof.maxPitch) { st.pitch = prof.maxPitch; if (st.pitchVel > 0) st.pitchVel = 0; }
+
+      st.rollVel += (-k * 1.15 * st.roll - d * 1.05 * st.rollVel) * h;
+      st.roll += st.rollVel * h;
+      if (st.roll > prof.maxRoll) { st.roll = prof.maxRoll; if (st.rollVel > 0) st.rollVel = 0; }
+      else if (st.roll < -prof.maxRoll) { st.roll = -prof.maxRoll; if (st.rollVel < 0) st.rollVel = 0; }
     }
+  }
+
+  const active = (
+    st.back > 1e-5 || Math.abs(st.backVel) > 1e-4 ||
+    st.pitch > 1e-5 || Math.abs(st.pitchVel) > 1e-4 ||
+    Math.abs(st.roll) > 1e-5 || Math.abs(st.rollVel) > 1e-4
   );
+  if (!active) {
+    resetWeaponRecoil(g);
+    return false;
+  }
+
+  const b = g.rig.bones;
+  const twoHanded = weaponKey === 'esc' || weaponKey === 'ak';
+  const fpAds = !!opts.fpAds;
+
+  /* En 3ª persona o desde la cadera, los brazos absorben el golpe sin torcer el agarre */
+  if (!fpAds && b) {
+    const armK = prof.armScale * (opts.aiming ? 0.80 : 1.0);
+    const armLift = st.pitch * armK;
+    const armBack = st.back * 4.5 * armK;
+    b.upperArmL.rotation.x -= armLift * 0.70 - armBack * 0.25;
+    b.lowerArmL.rotation.x -= armBack * 0.55 + armLift * 0.15;
+    b.handL.rotation.x -= armLift * 0.35;
+    if (twoHanded) {
+      b.upperArmR.rotation.x -= armLift * 0.70 - armBack * 0.25;
+      b.lowerArmR.rotation.x -= armBack * 0.45 + armLift * 0.15;
+    }
+  }
+
+  /* Retroceso directo sobre el modelo del arma (en local: -Z hacia atrás, -X eleva el cañón) */
+  const slot = opts.slot;
+  if (slot) {
+    const slotPitchMul = fpAds ? 0.88 : 0.65;
+    const slotBackMul = fpAds ? 0.92 : 1.0;
+    slot.translateZ(-st.back * slotBackMul);
+    slot.rotateX(-st.pitch * slotPitchMul);
+    slot.rotateZ(st.roll * (fpAds ? 0.55 : 0.9));
+  }
+  return true;
 }
 
 export function applyWeaponRecoil(g, weaponKey, t) {
-  if (!g || !g.rig || !weaponKey || t < 0) return false;
-  if (!_recoilLib.loaded && !_recoilLib.loading && !_recoilLib.failed) {
-    loadWeaponRecoilAnimsGlb();
-  }
-  const cname = _recoilClipMap[weaponKey];
-  const clip = cname ? _recoilLib.clips[cname] : null;
-  if (!clip || t >= clip.duration) return false;
-
-  const boneList = g.rig.boneList;
-  const rotTracks = clip.rotTracks;
-  const twoHanded = weaponKey === 'esc' || weaponKey === 'ak';
-  for (let i = 0; i < boneList.length; i++) {
-    /* Para pistola y Uzi nunca tocar el brazo izquierdo (upperArmR/lowerArmR/handR: 8..10) */
-    if (!twoHanded && i >= 8 && i <= 10) continue;
-    const tr = rotTracks[i];
-    if (!tr) continue;
-    const v = tr.values;
-    const span = findKeyframeSpan(tr.times, t);
-    const o0 = span.i0 * 4;
-    _qK0.set(v[o0], v[o0 + 1], v[o0 + 2], v[o0 + 3]);
-    if (span.i1 !== span.i0 && span.alpha > 0) {
-      const o1 = span.i1 * 4;
-      _qK1.set(v[o1], v[o1 + 1], v[o1 + 2], v[o1 + 3]);
-      _qS.copy(_qK0).slerp(_qK1, span.alpha);
-    } else {
-      _qS.copy(_qK0);
-    }
-    /* Convertir a delta puro relativo al frame 0 (evita cualquier giro de reposo heredado) */
-    _qS2.set(v[0], v[1], v[2], v[3]).invert().multiply(_qS);
-    boneList[i].quaternion.multiply(_qS2);
-  }
-  return true;
+  return false;
 }
 
 function findKeyframeSpan(times, t) {
@@ -1336,9 +1366,6 @@ export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts 
 
   if (!_animLib.loaded && !_animLib.loading && !_animLib.failed) {
     loadHumanoidAnimsGlb();
-  }
-  if (!_recoilLib.loaded && !_recoilLib.loading && !_recoilLib.failed) {
-    loadWeaponRecoilAnimsGlb();
   }
 
   g.scale.setScalar(baseScale);

@@ -126,7 +126,15 @@ export function updateWeather(dt) {
   const day = Math.min(1, Math.max(0, Math.sin((time.T - 6) / 12 * PI)) * 3);
   gray.setRGB(0.5, 0.53, 0.58).multiplyScalar(0.12 + 0.88 * day);
   sk.lerp(gray, Math.min(0.85, W.cl * 0.65 + W.fg * 0.4));
-  S.fog.color.copy(sk);
+  if (G.inside === 10) {
+    S.fog.color.setHex(0x0a0d12);
+    S.fog.near = 12;
+    S.fog.far = 58;
+  } else {
+    S.fog.color.copy(sk);
+    S.fog.far = Cam.far * 0.78 * (1 - 0.65 * W.fg - 0.15 * W.rn);
+    S.fog.near = Math.max(2, Cam.far * 0.18 * (1 - 0.85 * W.fg));
+  }
   if (worldRefs.skyDome && worldRefs.skyDome.visible) {
     updateSkyDomeWeather(W.cl, W.fg, G.inside < 0 ? W.fl : 0);
   }
@@ -135,9 +143,6 @@ export function updateWeather(dt) {
     sun.intensity *= 1 - 0.65 * W.cl;
     hemi.intensity = hemi.intensity * (1 - 0.15 * W.cl) + W.fl * 2.2;
   }
-
-  S.fog.far = Cam.far * 0.78 * (1 - 0.65 * W.fg - 0.15 * W.rn);
-  S.fog.near = Math.max(2, Cam.far * 0.18 * (1 - 0.85 * W.fg));
   const roadShade = 1 - 0.35 * W.rn;
   if (worldRefs.road && Math.abs(roadShade - _lastRoadShade) > 0.005) {
     _lastRoadShade = roadShade;

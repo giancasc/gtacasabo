@@ -13,7 +13,7 @@ import { onSlab, spot, label, out, worldRefs, explanadaEastX } from './world.js'
 import { hit, rayWall, updateVehicleWheels } from './physics.js';
 import {
   createHumanoid, setShirtColor, resetShirtColor, setHumanoidSkin, attachToBone, attachAuto,
-  resetHumanoidPose, animateHumanoid, applyBoxingGuard, applyWeaponRecoil, disposeHumanoid, setF, bubble
+  resetHumanoidPose, animateHumanoid, applyBoxingGuard, triggerWeaponRecoil, stepWeaponRecoil, resetWeaponRecoil, disposeHumanoid, setF, bubble
 } from './humanoid.js';
 import { RagdollSystem, testCapsuleVsHumanoid } from './ragdoll.js';
 import {
@@ -2245,9 +2245,7 @@ const muzzleSprite = new THREE.Sprite(
 muzzleSprite.visible = false;
 S.add(muzzleSprite);
 let muzzleT = 0;
-let _recoilActive = false;
 let _recoilWeapon = null;
-let _recoilT = 0;
 const _muzzlePos = new THREE.Vector3();
 
 function getWeaponMuzzleWorldPos(outVec, fallbackFx = 0, fallbackFz = 1) {
@@ -3856,10 +3854,9 @@ export function shoot() {
 
   firePlayerWeapon(P.cur, _muzzlePos);
 
-  /* Disparar animación de recoil hecha en Blender */
-  _recoilActive = true;
+  /* Disparar resorte de recoil visual realista por arma */
   _recoilWeapon = P.cur;
-  _recoilT = 0;
+  if (pm) triggerWeaponRecoil(pm, P.cur, !!input.aiming);
 
   /* Fogonazo en la punta exacta del cañón */
   muzzleSprite.position.set(muzzleX, muzzleY, muzzleZ);
@@ -6993,9 +6990,8 @@ export function initEntities(deps) {
     redHadActive = false;
     muzzleSprite.visible = false;
     muzzleT = 0;
-  _recoilActive = false;
   _recoilWeapon = null;
-  _recoilT = 0;
+  if (GameState.runtime.pm) resetWeaponRecoil(GameState.runtime.pm);
   _aimPoseT = 0;
   _guardPoseT = 0;
     GameState.P.want = 0;
@@ -7710,13 +7706,17 @@ export function updateEntities(dt) {
     if (pm.gunSlots) {
       let activeLoaded = false;
       for (const k of ['pist', 'esc', 'smg', 'ak']) {
+        const slot = pm.gunSlots[k];
         const isCur = showGun && P.cur === k;
-        pm.gunSlots[k].visible = isCur;
-        if (isCur && pm.gunSlots[k].userData.loaded) activeLoaded = true;
-      }
-      if (pm.gunSlots.ak) {
-        pm.gunSlots.ak.position.copy(AK_SLOT_BASE_POS);
-        pm.gunSlots.ak.quaternion.copy(AK_SLOT_BASE_QUAT);
+        slot.visible = isCur;
+        if (k === 'ak' || k === 'esc') {
+          slot.position.copy(AK_SLOT_BASE_POS);
+          slot.quaternion.copy(AK_SLOT_BASE_QUAT);
+        } else {
+          slot.position.set(0, 0, 0);
+          slot.quaternion.identity();
+        }
+        if (isCur && slot.userData.loaded) activeLoaded = true;
       }
       if (pm.gunFallback) pm.gunFallback.visible = showGun && !activeLoaded;
     }
@@ -7777,8 +7777,13 @@ export function updateEntities(dt) {
           if (Math.abs(b.neck.rotation.z) > 1e-4) b.neck.rotation.z *= headResetK;
           if (Math.abs(b.head.rotation.z) > 1e-4) b.head.rotation.z *= headResetK;
         }
+        if (_recoilWeapon !== P.cur) {
+          resetWeaponRecoil(pm);
+          _recoilWeapon = P.cur;
+        }
         /* Primera persona + AK-47 Silenciada: alinear la mira de hierro (alza trasera y guión) con el centro de cámara antes del retroceso */
-        if (input.fp && P.cur === 'ak' && aT > 0 && pm.gun && pm.gunSlots && pm.gunSlots.ak && runtime.fpCamReady && runtime.fpCamPos && runtime.fpCamDir) {
+        const fpAds = !!(input.fp && P.cur === 'ak' && aT > 0 && pm.gun && pm.gunSlots && pm.gunSlots.ak && runtime.fpCamReady && runtime.fpCamPos && runtime.fpCamDir);
+        if (fpAds) {
           const akSlot = pm.gunSlots.ak;
           pm.updateMatrixWorld(true);
           _akZAxis.copy(runtime.fpCamDir).normalize();
@@ -7798,14 +7803,14 @@ export function updateEntities(dt) {
           akSlot.position.copy(AK_SLOT_BASE_POS).lerp(_akAdsLocalPos, sT);
           akSlot.quaternion.copy(AK_SLOT_BASE_QUAT).slerp(_akAdsLocalQuat, sT);
         }
-        if (_recoilActive && _recoilWeapon === P.cur) {
-          _recoilT += dt;
-          if (!applyWeaponRecoil(pm, _recoilWeapon, _recoilT)) {
-            _recoilActive = false;
-          }
-        }
+        stepWeaponRecoil(pm, P.cur, dt, {
+          slot: pm.gunSlots ? pm.gunSlots[P.cur] : null,
+          fpAds,
+          aiming: !!input.aiming
+        });
       } else {
-        _recoilActive = false;
+        resetWeaponRecoil(pm);
+        _recoilWeapon = null;
         const wantGuard = !!(P.hold === 'fist' && input.aiming && !(P.pc > 0) && !SH.open && !G.busy && !runtime.mOpen && !runtime.phO && !(runtime.eqT > 0));
         _guardPoseT += ((wantGuard ? 1 : 0) - _guardPoseT) * (1 - Math.exp(-16 * dt));
         if (_guardPoseT < 1e-4) _guardPoseT = 0;

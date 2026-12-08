@@ -3355,6 +3355,11 @@ function handleBulletHitHumanoid(kind, ref, extraRef, info) {
       tr.ang = 14;
       if (info.fromPlayer && G.inside < 0) reportCrime(2, 2, 'Disparos');
     }
+    return;
+  }
+
+  if (kind === 'zombie') {
+    hurtZombie(ref, vx, vz, info.headKill ? 999 : info.dmgAmt, hitOpts);
   }
 }
 
@@ -3477,7 +3482,8 @@ export function shoot() {
   const g = GUN[P.cur];
   if (!g || runtime.gcd > 0 || P.ragdollT > 0 || RagdollSystem.isActive(runtime.pm)) return false;
 
-  if (P.ammo < 1) {
+  const infiniteAmmo = G.inside === 10;
+  if (!infiniteAmmo && P.ammo < 1) {
     if (_emptyGunCd <= 0) {
       _emptyGunCd = 0.45;
       GameState.hooks?.onEmptyGun?.();
@@ -3503,7 +3509,7 @@ export function shoot() {
   }
 
   runtime.gcd = g.cd;
-  P.ammo--;
+  if (!infiniteAmmo) P.ammo--;
   P.pc = 0.16;
 
   const fx = Math.sin(aimYaw), fz = Math.cos(aimYaw);
@@ -3611,6 +3617,18 @@ function testMeleeSegmentAllTargets(p0, p1, strikeRad) {
     for (let j = 0; j < tr.ps.length; j++) {
       const g = tr.ps[j];
       tryHumanoid('turro', g, tr, g, g.position.x, g.position.z);
+    }
+  }
+
+  /* 3b. Zombis en Otro Plano */
+  if (GameState.G.inside === 10) {
+    const zombies = GameState.runtime.zombiePlane && GameState.runtime.zombiePlane.zombies;
+    if (zombies && zombies.length) {
+      for (let i = 0; i < zombies.length; i++) {
+        const z = zombies[i];
+        if (!z || z.dead) continue;
+        tryHumanoid('zombie', z, null, z.m, z.x, z.z);
+      }
     }
   }
 
@@ -3785,6 +3803,8 @@ function stepPlayerMeleeHitbox(pm, mode, side, u) {
     hitOfficer(_meleeBestHit.ref, dirX / dLen, dirZ / dLen, horizForce, hitOpts);
   } else if (_meleeBestHit.kind === 'turro') {
     turHit(_meleeBestHit.trRef, _meleeBestHit.ref, impVx, impVz, hitOpts);
+  } else if (_meleeBestHit.kind === 'zombie') {
+    hurtZombie(_meleeBestHit.ref, impVx, impVz, dmgAmt, hitOpts);
   }
 
   /* Audio, hitstop, shake y chispas en el punto exacto 3D donde el puño/bate tocó el hueso */
@@ -6140,6 +6160,8 @@ export function initEntities(deps) {
   GameState.hooks.spawnSparks = spawnSparks;
   GameState.hooks.syncMansionBoss = syncMansionBossState;
   GameState.hooks.hidePalancaDealer = hidePalancaDealer;
+  GameState.hooks.onEnterZombiePlane = enterZombiePlane;
+  GameState.hooks.onExitZombiePlane = exitZombiePlane;
   GameState.hooks.ragdollPlayer = ragdollPlayer;
   GameState.hooks.stopPlayerRagdoll = stopPlayerRagdoll;
   GameState.hooks.stopAllRagdolls = () => RagdollSystem.stopAll();
@@ -7497,6 +7519,7 @@ export function updateEntities(dt) {
     punchAnim(dt);
   }
   updatePalancaDealer(dt);
+  updateZombiePlane(dt);
 
   /* Llave dorada de la Mansión soltada por El Reja en la plaza */
   const kd = runtime.mansionKeyDrop;

@@ -2622,6 +2622,7 @@ export function updatePhysics(dt) {
         pm.rotation.z = 0;
         if (input.fp) {
           P.a = input.camYaw;
+          pm.rotation.y = P.a;
         } else if ((input.aiming || P.pc > 0) && !P.veh && !SH.open && !G.busy && !runtime.mOpen && !(runtime.phO && !(P.pc > 0))) {
           const targetYaw = P.pc > 0 && P._meleeYaw != null ? P._meleeYaw : input.camYaw;
           const dAimA = Math.atan2(Math.sin(targetYaw - P.a), Math.cos(targetYaw - P.a));
@@ -2661,6 +2662,7 @@ export function updatePhysics(dt) {
   SH.t = cl(SH.t + (SH.open ? dt : -dt) / 1.3, 0, 1);
   const e = SH.t * SH.t * (3 - 2 * SH.t);
   const camK = 1 - Math.exp(-10 * dt);
+  runtime.fpCamReady = false;
 
   if (G.inside === 4 && SEAT.on) {
     SCRATCH.camTarget.set(P.x, SEAT.y + 1.85, P.z + 2.3);
@@ -2700,6 +2702,11 @@ export function updatePhysics(dt) {
         eyeY - 0.18 + sinPitch * 12,
         Cam.position.z + Math.cos(input.camYaw) * 12 * cosPitch
       );
+      if (!runtime.fpCamPos) runtime.fpCamPos = new THREE.Vector3();
+      if (!runtime.fpCamDir) runtime.fpCamDir = new THREE.Vector3();
+      runtime.fpCamPos.copy(Cam.position);
+      runtime.fpCamDir.subVectors(SCRATCH.lk, Cam.position).normalize();
+      runtime.fpCamReady = true;
     }
     _camInited = true;
     if (fx.shake > 0.005) {
@@ -2798,8 +2805,10 @@ export function updatePhysics(dt) {
   const baseFov = v ? (62 + cl(vehSpd / 40, 0, 1) * 16) : (62 - (input.fp ? 16 : 15) * aimCamK);
   const targetFov = baseFov - 24 * e + (P.fx > 0 ? Math.sin(time.last / 600) * 2.5 : 0);
   _curFov += (targetFov - _curFov) * (1 - Math.exp(-8 * dt));
-  if (Math.abs(_curFov - Cam.fov) > 1e-3) {
+  const targetNear = (input.fp && !v && !SH.open && SH.t <= 0 && P.cur === 'ak' && _aimT > 0.05) ? 0.045 : 0.1;
+  if (Math.abs(_curFov - Cam.fov) > 1e-3 || Math.abs(targetNear - Cam.near) > 1e-4) {
     Cam.fov = _curFov;
+    Cam.near = targetNear;
     Cam.updateProjectionMatrix();
   }
 }

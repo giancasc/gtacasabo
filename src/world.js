@@ -24,6 +24,7 @@ const _topSunset = new THREE.Color(0x282756);
 const _skyTop = new THREE.Color();
 const _skyGrayTop = new THREE.Color();
 const _skyFlash = new THREE.Color(0xdce8ff);
+const _zombiePlaneBg = new THREE.Color(0x0a0d12);
 
 export const worldRefs = {
   road: null,
@@ -48,6 +49,8 @@ export const worldRefs = {
   houseInteriorLights: {},
   houseGlassMats: [],
   houseInstancedMeshes: [],
+  zombiePlaneGroup: null,
+  zombiePlaneLights: [],
   cloudMat: null,
   graffitiMesh: null,
   clutterMesh: null,
@@ -1137,6 +1140,14 @@ function setHouseInteriorActive(roomId) {
   }
 }
 
+function setZombiePlaneActive(on) {
+  if (worldRefs.zombiePlaneGroup) worldRefs.zombiePlaneGroup.visible = !!on;
+  const list = worldRefs.zombiePlaneLights;
+  if (list) {
+    for (let i = 0; i < list.length; i++) list[i].visible = !!on;
+  }
+}
+
 export function exitNow() {
   GameState.G.inside = -1;
   GameState.G.lim = Math.max(LIM_EXT || 195, WORLD_BOUNDS.maxX, WORLD_BOUNDS.maxZ);
@@ -1144,6 +1155,7 @@ export function exitNow() {
   setStadiumLights(false);
   setMansionInteriorLights(false);
   setHouseInteriorActive(-1);
+  setZombiePlaneActive(false);
   if (worldRefs.mansion && worldRefs.mansion.keyLight) worldRefs.mansion.keyLight.visible = false;
   iL.intensity = 0;
   skyU();
@@ -1161,6 +1173,7 @@ export function inn(d) {
     setStadiumLights(d.i === 4);
     setMansionInteriorLights(d.i === 6);
     setHouseInteriorActive(d.i === 8 || d.i === 9 ? d.i : -1);
+    setZombiePlaneActive(d.i === 10);
     if (worldRefs.mansion && worldRefs.mansion.keyLight) {
       worldRefs.mansion.keyLight.visible = d.i === 6 && !mansion.hasKey;
     }
@@ -1170,15 +1183,16 @@ export function inn(d) {
     GraphicsController.syncSunShadowActive(false);
     const r = world.R_[d.i];
     const isHouseInt = d.i === 8 || d.i === 9;
-    iL.position.set(r.x, d.i === 7 ? 14 : d.i === 6 ? 7.5 : isHouseInt ? (d.i === 9 ? 3.8 : 3.4) : 3, 2000);
-    iL.distance = d.i === 7 ? 120 : d.i === 4 ? 85 : d.i === 6 ? 95 : d.i === 9 ? 46 : d.i === 8 ? 38 : 40;
-    iL.intensity = d.i === 7 ? 1.25 : d.i === 4 ? 0.75 : d.i === 6 ? 0.85 : isHouseInt ? 0.55 : 1.1;
+    iL.position.set(r.x, d.i === 10 ? 12 : d.i === 7 ? 14 : d.i === 6 ? 7.5 : isHouseInt ? (d.i === 9 ? 3.8 : 3.4) : 3, 2000);
+    iL.distance = d.i === 10 ? 120 : d.i === 7 ? 120 : d.i === 4 ? 85 : d.i === 6 ? 95 : d.i === 9 ? 46 : d.i === 8 ? 38 : 40;
+    iL.intensity = d.i === 10 ? 0.65 : d.i === 7 ? 1.25 : d.i === 4 ? 0.75 : d.i === 6 ? 0.85 : isHouseInt ? 0.55 : 1.1;
     P.x = r.x;
     P.z = 2000 - r.d / 2 + 3.6;
     P.a = 0;
     input.camYaw = 0;
     P.y = 0;
     P.vy = 0;
+    skyU();
     _say(d.n);
   });
 }
@@ -1193,6 +1207,7 @@ export function enterRoomInstant(d, spawnOverride) {
   setStadiumLights(d.i === 4);
   setMansionInteriorLights(d.i === 6);
   setHouseInteriorActive(d.i === 8 || d.i === 9 ? d.i : -1);
+  setZombiePlaneActive(d.i === 10);
   if (worldRefs.mansion && worldRefs.mansion.keyLight) {
     worldRefs.mansion.keyLight.visible = d.i === 6 && !mansion.hasKey;
   }
@@ -1202,9 +1217,9 @@ export function enterRoomInstant(d, spawnOverride) {
   GraphicsController.syncSunShadowActive(false);
   const r = world.R_[d.i];
   const isHouseInt = d.i === 8 || d.i === 9;
-  iL.position.set(r.x, d.i === 7 ? 14 : d.i === 6 ? 7.5 : isHouseInt ? (d.i === 9 ? 3.8 : 3.4) : 3, 2000);
-  iL.distance = d.i === 7 ? 120 : d.i === 4 ? 85 : d.i === 6 ? 95 : d.i === 9 ? 46 : d.i === 8 ? 38 : 40;
-  iL.intensity = d.i === 7 ? 1.25 : d.i === 4 ? 0.75 : d.i === 6 ? 0.85 : isHouseInt ? 0.55 : 1.1;
+  iL.position.set(r.x, d.i === 10 ? 12 : d.i === 7 ? 14 : d.i === 6 ? 7.5 : isHouseInt ? (d.i === 9 ? 3.8 : 3.4) : 3, 2000);
+  iL.distance = d.i === 10 ? 120 : d.i === 7 ? 120 : d.i === 4 ? 85 : d.i === 6 ? 95 : d.i === 9 ? 46 : d.i === 8 ? 38 : 40;
+  iL.intensity = d.i === 10 ? 0.65 : d.i === 7 ? 1.25 : d.i === 4 ? 0.75 : d.i === 6 ? 0.85 : isHouseInt ? 0.55 : 1.1;
   P.x = spawnOverride && spawnOverride.x != null ? spawnOverride.x : r.x;
   P.z = spawnOverride && spawnOverride.z != null ? spawnOverride.z : (2000 - r.d / 2 + 3.6);
   P.a = spawnOverride && spawnOverride.a != null ? spawnOverride.a : 0;
@@ -1212,6 +1227,7 @@ export function enterRoomInstant(d, spawnOverride) {
   input.camPitch = 0;
   P.y = 0;
   P.vy = 0;
+  skyU();
   GraphicsController.markDirty();
 }
 
@@ -1403,7 +1419,12 @@ export function skyU() {
   const sunset = d > 0.01 && d < 0.38 ? (1 - Math.abs(d - 0.17) / 0.21) : 0;
   sk.copy(cN).lerp(cD, k);
   if (d > 0.02 && d < 0.35) sk.lerp(cS, 0.55 * (1 - Math.abs(d - 0.17) / 0.18));
-  S.fog.color.copy(sk);
+  const isZombiePlane = G.inside === 10;
+  S.background = isZombiePlane ? _zombiePlaneBg : sk;
+  S.fog.color.copy(isZombiePlane ? _zombiePlaneBg : sk);
+  if (worldRefs.skyDome) {
+    worldRefs.skyDome.visible = !GameState.O.perf && !isZombiePlane;
+  }
 
   if (worldRefs.skyUniforms) {
     const u = worldRefs.skyUniforms;
@@ -5554,7 +5575,71 @@ export function initWorld(deps) {
         /* Manzana residencial media E-O: 4 casas (casa_03..casa_06) */
         for (const s of [-1, 1]) {
           placeVcHouse(pick(vcMedPool), cx + s * 9.6, cz - 8.2, 1, s);
-          placeVcHouse(pick(vcMedPool), cx + s * 9.6, cz + 8.2, 1, s);
+          if (vi === 2 && vj === 10 && s === 1) {
+            /* Cuadra 3 de abajo hacia la derecha frente a la playa: puerta especial del vendedor de Palanca */
+            const pHx = cx + 9.6;
+            const pHz = cz + 8.2;
+            const pDef = HOUSE_BY_ID.casa_05;
+            const pHalfW = pDef.depth * 0.5 + 0.12;
+            const pHalfD = pDef.width * 0.5 + 0.12;
+            const cHx = Math.max(bb.x0 + pHalfW, Math.min(bb.x1 - pHalfW, pHx));
+            const cHz = Math.max(bb.z0 + pHalfD, Math.min(bb.z1 - pHalfD, pHz));
+            placeHouse('casa_05', cHx, cHz, 1, 1);
+
+            const rotY = houseRotY(1, 1);
+            const cosR = Math.cos(rotY);
+            const sinR = Math.sin(rotY);
+            const lx = pDef.doorLocal.x;
+            const lzDoor = Math.max(pDef.doorLocal.z, pDef.colliderHalfD);
+            const doorX = cHx + lx * cosR + lzDoor * sinR;
+            const doorZ = cHz - lx * sinR + lzDoor * cosR;
+            const byDoor = getTerrainHeight(cHx, cHz);
+            const lzMat = lzDoor + 0.52;
+            const matX = cHx + lx * cosR + lzMat * sinR;
+            const matZ = cHz - lx * sinR + lzMat * cosR;
+            const matY = Math.max(byDoor + 0.21, getTerrainHeight(matX, matZ) + 0.06);
+            doorMats.push({
+              x: matX, y: matY, z: matZ,
+              ry: rotY, sx: 1.55, sy: 0.06, sz: 0.85,
+              c: 0x8d5a3b
+            });
+
+            const lzNpc = lzDoor + 1.25;
+            const npcX = cHx + lx * cosR + lzNpc * sinR;
+            const npcZ = cHz - lx * sinR + lzNpc * cosR;
+            const lzOut = lzDoor + 1.85;
+            const outX = cHx + lx * cosR + lzOut * sinR;
+            const outZ = cHz - lx * sinR + lzOut * cosR;
+            const palancaShop = {
+              x: npcX,
+              z: npcZ,
+              t: 'palancaDealer',
+              r: 3.4,
+              always: 1,
+              active: false,
+              items: ['palanca'],
+              hi: ['¿Qué golpeás así? Tengo Palanca de la buena a $450.']
+            };
+            shops.push(palancaShop);
+            world.palancaShop = palancaShop;
+            world.palancaDoor = {
+              x: doorX,
+              y: byDoor + 1.35,
+              z: doorZ,
+              baseY: byDoor,
+              r: 1.05,
+              npcX,
+              npcZ,
+              rotY,
+              outX,
+              outZ,
+              outA: rotY,
+              houseX: cHx,
+              houseZ: cHz
+            };
+          } else {
+            placeVcHouse(pick(vcMedPool), cx + s * 9.6, cz + 8.2, 1, s);
+          }
         }
         tree(cx, cz - 3.0);
         tree(cx, cz + 3.0);
@@ -7751,6 +7836,72 @@ export function initWorld(deps) {
       };
       loadHouseInteriors();
     }
+
+    /* Plano aislado vacío (room 10: Otro Plano — futuro minijuego de zombis) */
+    {
+      const zpId = 10;
+      const zx = 3600;
+      const zz = 2000;
+      const zw = 80;
+      const zd = 80;
+      R_[zpId] = { x: zx, w: zw, d: zd };
+
+      colliders.push(
+        [zx - zw * 0.5 - 1, zz - zd * 0.5 - 1, zx + zw * 0.5 + 1, zz - zd * 0.5],
+        [zx - zw * 0.5 - 1, zz + zd * 0.5, zx + zw * 0.5 + 1, zz + zd * 0.5 + 1],
+        [zx - zw * 0.5 - 1, zz - zd * 0.5, zx - zw * 0.5, zz + zd * 0.5],
+        [zx + zw * 0.5, zz - zd * 0.5, zx + zw * 0.5 + 1, zz + zd * 0.5]
+      );
+
+      const grp = new THREE.Group();
+      grp.visible = false;
+      INTERIORS_ROOT.add(grp);
+      worldRefs.zombiePlaneGroup = grp;
+
+      const floorMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(zw, zd),
+        markShared(new THREE.MeshLambertMaterial({ color: 0x1e222a }))
+      );
+      floorMesh.rotation.x = -Math.PI / 2;
+      floorMesh.position.set(zx, 0, zz);
+      grp.add(floorMesh);
+
+      const gridHelper = new THREE.GridHelper(zw, 20, 0x333c4d, 0x262c38);
+      gridHelper.position.set(zx, 0.015, zz);
+      grp.add(gridHelper);
+
+      const borderMat = markShared(new THREE.MeshLambertMaterial({ color: 0x2a313e }));
+      for (const [bx, bz, bw, bd] of [
+        [zx, zz - zd * 0.5, zw + 0.6, 0.45],
+        [zx, zz + zd * 0.5, zw + 0.6, 0.45],
+        [zx - zw * 0.5, zz, 0.45, zd],
+        [zx + zw * 0.5, zz, 0.45, zd]
+      ]) {
+        const bm = new THREE.Mesh(UNIT_BOX, borderMat);
+        bm.scale.set(bw, 0.45, bd);
+        bm.position.set(bx, 0.225, bz);
+        grp.add(bm);
+      }
+
+      const exitZ = zz - zd * 0.5 + 1.5;
+      const exitRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.95, 1.35, 24),
+        markShared(new THREE.MeshBasicMaterial({ color: 0x00e5ff, side: THREE.DoubleSide, transparent: true, opacity: 0.78 }))
+      );
+      exitRing.rotation.x = -Math.PI / 2;
+      exitRing.position.set(zx, 0.03, exitZ);
+      grp.add(exitRing);
+      label('SALIDA', zx, 2.2, exitZ - 0.3, 0.45, grp, false);
+
+      const zHemi = new THREE.HemisphereLight(0x8899bb, 0x222630, 0.8);
+      zHemi.visible = false;
+      grp.add(zHemi);
+      const zExitLight = new THREE.PointLight(0x00e5ff, 0.9, 14);
+      zExitLight.position.set(zx, 2.4, exitZ);
+      zExitLight.visible = false;
+      grp.add(zExitLight);
+      worldRefs.zombiePlaneLights = [zHemi, zExitLight];
+    }
   }
   _curRoot = WORLD_ROOT;
   _batching = false;
@@ -7854,6 +8005,7 @@ export function initWorld(deps) {
     setStadiumLights(false);
     setMansionInteriorLights(false);
     setHouseInteriorActive(-1);
+    setZombiePlaneActive(false);
     const gates = GameState.world.gates;
     for (let i = 0; i < gates.length; i++) {
       const g = gates[i];
@@ -7885,7 +8037,7 @@ export function initWorld(deps) {
   skyU();
 
   onGraphicsApply(pf => {
-    if (worldRefs.skyDome) worldRefs.skyDome.visible = !pf;
+    if (worldRefs.skyDome) worldRefs.skyDome.visible = !pf && GameState.G.inside !== 10;
     if (worldRefs.graffitiMesh) worldRefs.graffitiMesh.visible = !pf;
     if (worldRefs.clutterMesh && !worldRefs.clutterMesh.userData.isClutter) worldRefs.clutterMesh.visible = !pf;
     for (const c of worldRefs.cls) c.visible = !pf;

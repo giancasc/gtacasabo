@@ -3560,6 +3560,24 @@ function testMeleeSegmentAllTargets(p0, p1, strikeRad) {
       _meleeBestHit.pointZ = p0.z + (p1.z - p0.z) * s;
     }
   }
+
+  /* 5. Puerta especial del vendedor de Palanca (solo con golpe de puño) */
+  const pdDoor = world.palancaDoor;
+  if (pdDoor && GameState.G.inside < 0 && P._meleeType !== 'bat') {
+    const dx = pdDoor.x - P.x, dz = pdDoor.z - P.z;
+    if (dx * dx + dz * dz <= maxD2) {
+      const s = segmentSphereHitS(p0, p1, pdDoor.x, pdDoor.y, pdDoor.z, strikeRad + pdDoor.r);
+      if (s >= 0 && s < _meleeBestHit.s) {
+        _meleeBestHit.kind = 'palancaDoor';
+        _meleeBestHit.ref = pdDoor;
+        _meleeBestHit.trRef = null;
+        _meleeBestHit.s = s;
+        _meleeBestHit.pointX = p0.x + (p1.x - p0.x) * s;
+        _meleeBestHit.pointY = p0.y + (p1.y - p0.y) * s;
+        _meleeBestHit.pointZ = p0.z + (p1.z - p0.z) * s;
+      }
+    }
+  }
 }
 
 function stepPlayerMeleeHitbox(pm, mode, side, u) {
@@ -3618,6 +3636,15 @@ function stepPlayerMeleeHitbox(pm, mode, side, u) {
 
   const fx = Math.sin(P.a), fz = Math.cos(P.a);
   const pitch = P._meleePitch || 0;
+
+  if (_meleeBestHit.kind === 'palancaDoor') {
+    _snd('forceDoor');
+    GameState.fx.hitstop = Math.max(GameState.fx.hitstop || 0, 0.04);
+    GameState.fx.shake = Math.min(1, (GameState.fx.shake || 0) + 0.08);
+    spawnSparks(_meleeBestHit.pointX, _meleeBestHit.pointY, _meleeBestHit.pointZ, 5, 0xd8c4a0);
+    summonPalancaDealer();
+    return;
+  }
 
   if (_meleeBestHit.kind === 'crate') {
     const c = _meleeBestHit.ref;
@@ -3758,6 +3785,19 @@ export function punch() {
   const { G, P, SH, input, runtime } = GameState;
   if (G.paused || G.busy || runtime.mOpen || P.veh || SH.open) return;
   if (P.ragdollT > 0 || RagdollSystem.isActive(runtime.pm)) return;
+  if (P.hold === 'palanca') {
+    if (!(P.inv.palanca > 0)) { P.hold = 'fist'; return; }
+    if (G.inside === 10) {
+      _say('Ya estás en el otro plano');
+      return;
+    }
+    if (runtime.palancaSmokeT > 0) return;
+    P.inv.palanca--;
+    runtime.palancaSmokeT = 0.85;
+    _snd('click');
+    _say('🚬 Fumando Palanca...');
+    return;
+  }
   if (P.cur) { shoot(); return; }
   if (P.pc > 0) return;
 
@@ -3791,6 +3831,7 @@ export function cycWeapon() {
   const { P, runtime } = GameState;
   const l = ['fist'];
   if (P.bat) l.push('bate');
+  if (P.inv && P.inv.palanca > 0) l.push('palanca');
   for (const k in P.guns) if (P.guns[k]) l.push(k);
   if (l.length <= 1) {
     if (P.hold !== 'fist' || P.cur) {
@@ -3807,7 +3848,7 @@ export function cycWeapon() {
   runtime.eqT = 0.4;
   if (GameState.hooks?.onClick) GameState.hooks.onClick();
   else _snd('click');
-  _say('🎒 ' + ({ fist: 'Puños', bate: 'Bate' }[n] || GUN[n].n));
+  _say('🎒 ' + ({ fist: 'Puños', bate: 'Bate', palanca: '🚬 Palanca' }[n] || GUN[n].n));
 }
 
 /* ---------- Animaciones ---------- */
@@ -6026,6 +6067,7 @@ export function initEntities(deps) {
   GameState.hooks = GameState.hooks || {};
   GameState.hooks.spawnSparks = spawnSparks;
   GameState.hooks.syncMansionBoss = syncMansionBossState;
+  GameState.hooks.hidePalancaDealer = hidePalancaDealer;
   GameState.hooks.ragdollPlayer = ragdollPlayer;
   GameState.hooks.stopPlayerRagdoll = stopPlayerRagdoll;
   GameState.hooks.stopAllRagdolls = () => RagdollSystem.stopAll();
@@ -6179,10 +6221,21 @@ export function initEntities(deps) {
   phM.scale.set(0.09, 0.16, 0.03);
   attachToBone(pm, phM, 'handR', 0, -0.04, 0.10);
 
-  batM.visible = phM.visible = false;
+  const palancaM = new THREE.Group();
+  const palPaper = new THREE.Mesh(UNIT_BOX, M(0xf2ead7));
+  palPaper.scale.set(0.022, 0.12, 0.022);
+  const palTip = new THREE.Mesh(UNIT_BOX, markShared(new THREE.MeshBasicMaterial({ color: 0xff5722 })));
+  palTip.scale.set(0.024, 0.024, 0.024);
+  palTip.position.y = -0.072;
+  palancaM.add(palPaper, palTip);
+  palancaM.rotation.x = 0.45;
+  attachToBone(pm, palancaM, 'handR', 0, -0.05, 0.08);
+
+  batM.visible = phM.visible = palancaM.visible = false;
   runtime.pm = pm;
   runtime.batM = batM;
   runtime.phM = phM;
+  runtime.palancaM = palancaM;
 
   /* Vehículos iniciales: Mercedes/Lambo en la Concesionaria + 1 deportivo PEU64 + 1 moto cerca */
   const dp = world.dealershipPos;
@@ -7234,9 +7287,10 @@ export function updateEntities(dt) {
     const mvg = Math.abs(input.jx) + Math.abs(input.jy) > 0.15 || keys.KeyW || keys.KeyA || keys.KeyS || keys.KeyD || keys.ArrowUp || keys.ArrowDown || keys.ArrowLeft || keys.ArrowRight;
     if (P.cur && P.hold !== P.cur) { P.hold = P.cur; runtime.eqT = 0.4; }
     if (!P.cur && GUN[P.hold]) P.hold = 'fist';
+    if (P.hold === 'palanca' && !(P.inv.palanca > 0) && !(runtime.palancaSmokeT > 0)) P.hold = 'fist';
     if (!sit && !SEAT.on && !pRag && !P.enteringVeh) {
       const lockL = !!P.cur;
-      const lockR = !!(P.cur === 'esc' || P.cur === 'ak' || runtime.eqT > 0 || runtime.phO || P.pc > 0);
+      const lockR = !!(P.cur === 'esc' || P.cur === 'ak' || runtime.eqT > 0 || runtime.phO || P.pc > 0 || runtime.palancaSmokeT > 0);
       if (!mvg && P.pc <= 0 && !(P._landT > 0) && !(P._pivotT > 0) && Math.hypot(P.vx || 0, P.vz || 0) <= 0.25 && P.y <= onSlab(P.x, P.z) + 0.08) {
         idle(pm, dt, false, lockL, lockR);
       } else if (Math.abs(P._turnAnim || 0) < 0.05 && !(P._pivotT > 0)) {
@@ -7310,9 +7364,54 @@ export function updateEntities(dt) {
     }
     if (runtime.batM) runtime.batM.visible = P.hold === 'bate' && !sit && !pRag;
     if (runtime.phM) runtime.phM.visible = (P.hold === 'cel' || runtime.phO) && !sit && !pRag;
+    if (runtime.palancaM) runtime.palancaM.visible = (P.hold === 'palanca' || runtime.palancaSmokeT > 0) && !sit && !pRag;
     if (runtime.phO && !sit && !pRag && P.hold === 'fist' && P.pc <= 0) {
       pm.rig.bones.upperArmR.rotation.x = -1.15;
       pm.rig.bones.lowerArmR.rotation.x = -0.85;
+    }
+    if (runtime.palancaSmokeT > 0) {
+      runtime.palancaSmokeT = Math.max(0, runtime.palancaSmokeT - dt);
+      if (!sit && !pRag) {
+        const b = pm.rig.bones;
+        b.upperArmR.rotation.set(-1.65, -0.25, 0.35);
+        b.lowerArmR.rotation.set(-1.35, 0, 0);
+        if (Math.random() < dt * 12) puff(pm);
+      }
+      if (runtime.palancaSmokeT <= 0) {
+        P.hold = P.inv.palanca > 0 ? 'palanca' : 'fist';
+        P.cur = null;
+        const door = GameState.world.palancaDoor;
+        const fadeFn = GameState.hooks?.fade;
+        const enterFn = GameState.hooks?.enterRoomInstant;
+        if (fadeFn && enterFn && door) {
+          fadeFn(() => {
+            GameState.hooks?.stopPlayerRagdoll?.();
+            SEAT.on = 0;
+            P.enteringVeh = null;
+            if (P.veh) {
+              P.veh.v = 0;
+              P.veh.wl = 0;
+              P.veh = null;
+              if (runtime.pm) runtime.pm.visible = true;
+            }
+            P.hold = 'fist';
+            P.cur = null;
+            enterFn(
+              {
+                x: door.outX,
+                z: door.outZ,
+                i: 10,
+                n: 'Otro Plano',
+                outX: door.outX,
+                outZ: door.outZ,
+                outA: door.outA
+              },
+              { x: 3600, z: 2000, a: Math.PI }
+            );
+            _say('😶‍🌫️ Te desmayaste... apareciste en otro plano');
+          });
+        }
+      }
     }
     if (runtime.eqT > 0) {
       runtime.eqT -= dt;
@@ -7325,6 +7424,7 @@ export function updateEntities(dt) {
     }
     punchAnim(dt);
   }
+  updatePalancaDealer(dt);
 
   /* Llave dorada de la Mansión soltada por El Reja en la plaza */
   const kd = runtime.mansionKeyDrop;

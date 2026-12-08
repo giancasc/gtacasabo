@@ -2352,7 +2352,7 @@ export function updatePhysics(dt) {
           pm.rotation.y = P.a;
           pm.rotation.x = 0;
           const lockArmL = !!P.cur;
-          const lockArmR = !!(P.cur === 'esc' || P.cur === 'ak' || runtime.eqT > 0 || runtime.phO || P.pc > 0);
+          const lockArmR = !!(P.cur === 'esc' || P.cur === 'ak' || runtime.eqT > 0 || runtime.phO || P.pc > 0 || runtime.palancaSmokeT > 0);
           if (P.pc <= 0) {
             const turnAmt = cl(P._turnAnim || 0, -1, 1);
             if (P.y > g + 0.10 || !_wasGrounded) {

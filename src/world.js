@@ -1149,6 +1149,9 @@ function setZombiePlaneActive(on) {
 }
 
 export function exitNow() {
+  if (GameState.G.inside === 10) {
+    GameState.hooks?.onExitZombiePlane?.();
+  }
   GameState.G.inside = -1;
   GameState.G.lim = Math.max(LIM_EXT || 195, WORLD_BOUNDS.maxX, WORLD_BOUNDS.maxZ);
   setWorldVisible(true);
@@ -1174,6 +1177,8 @@ export function inn(d) {
     setMansionInteriorLights(d.i === 6);
     setHouseInteriorActive(d.i === 8 || d.i === 9 ? d.i : -1);
     setZombiePlaneActive(d.i === 10);
+    if (d.i === 10) GameState.hooks?.onEnterZombiePlane?.();
+    else GameState.hooks?.onExitZombiePlane?.();
     if (worldRefs.mansion && worldRefs.mansion.keyLight) {
       worldRefs.mansion.keyLight.visible = d.i === 6 && !mansion.hasKey;
     }
@@ -1208,6 +1213,8 @@ export function enterRoomInstant(d, spawnOverride) {
   setMansionInteriorLights(d.i === 6);
   setHouseInteriorActive(d.i === 8 || d.i === 9 ? d.i : -1);
   setZombiePlaneActive(d.i === 10);
+  if (d.i === 10) GameState.hooks?.onEnterZombiePlane?.();
+  else GameState.hooks?.onExitZombiePlane?.();
   if (worldRefs.mansion && worldRefs.mansion.keyLight) {
     worldRefs.mansion.keyLight.visible = d.i === 6 && !mansion.hasKey;
   }

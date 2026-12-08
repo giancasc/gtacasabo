@@ -255,6 +255,17 @@ export const GameState = {
     palancaM: null,
     palancaDealer: null,
     palancaSmokeT: 0,
+    zombiePlane: {
+      active: 0,
+      wave: 0,
+      kills: 0,
+      toSpawn: 0,
+      spawnT: 0,
+      intermissionT: 0,
+      zombies: [],
+      drops: [],
+      savedLoadout: null
+    },
     yk: null,
     ev: null,
     rolls: null,
@@ -386,6 +397,7 @@ export function resetWorldState() {
   runtime.fNote = -1;
   runtime.palancaSmokeT = 0;
   GameState.hooks?.hidePalancaDealer?.();
+  GameState.hooks?.onExitZombiePlane?.();
   P.hold = 'fist';
   P.sp = 0;
   P.pc = 0;
@@ -472,14 +484,17 @@ export function loadSlot(i) {
 }
 
 export function saveSlot(i, sayFn) {
-  const { G, P, W, PR, mansion, time } = GameState;
+  const { G, P, W, PR, mansion, time, runtime } = GameState;
   const o = G.inside >= 0 ? G.out : P;
+  const savedLo = (G.inside === 10 && runtime.zombiePlane && runtime.zombiePlane.savedLoadout) ? runtime.zombiePlane.savedLoadout : null;
   try {
     localStorage.setItem('gtac_s' + i, JSON.stringify({
       x: o.x, z: o.z, a: P.a, hp: P.hp, money: P.money,
       bank: P.bank | 0, bankTx: Array.isArray(P.bankTx) ? P.bankTx.slice(-20) : [],
-      inv: P.inv, bat: P.bat, arm: P.arm, guns: P.guns,
-      cur: P.cur, ammo: P.ammo,
+      inv: P.inv, bat: P.bat, arm: P.arm,
+      guns: savedLo ? savedLo.guns : P.guns,
+      cur: savedLo ? savedLo.cur : P.cur,
+      ammo: savedLo ? savedLo.ammo : P.ammo,
       T: time.T, dayN: time.dayN, wx: W.ty, prt: PR.st,
       mansion: { hasDoorKey: mansion.hasDoorKey ? 1 : 0, hasKey: mansion.hasKey ? 1 : 0 },
       dealership: {

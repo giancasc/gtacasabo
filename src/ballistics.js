@@ -1139,6 +1139,23 @@ function testSegmentAllTargets(p0, p1, opts, outHit) {
     if (rec && rec.m && rec.m.visible && !rec.shot) {
       tryHumanoid('receptionist', rec, null, rec.m, rec.x, (rec.baseY || onSlab(rec.x, rec.z)) + 0.95 * PERSON_SCALE, rec.z);
     }
+  } else if (G.inside === 10) {
+    const zp = GameState.runtime.zombiePlane;
+    const zombies = zp && zp.zombies;
+    if (zombies && zombies.length) {
+      for (let i = 0; i < zombies.length; i++) {
+        const z = zombies[i];
+        if (!z || !z.m || !z.m.visible) continue;
+        const isRag = RagdollSystem.isActive(z.m);
+        if (!includeRagdoll && (z.dead || isRag)) continue;
+        let cx = z.x, cy = 0.95 * PERSON_SCALE, cz = z.z;
+        if (isRag) {
+          const pp = RagdollSystem.getPelvisPos(z.m);
+          if (pp) { cx = pp.x; cy = pp.y; cz = pp.z; }
+        }
+        tryHumanoid('zombie', z, null, z.m, cx, cy, cz);
+      }
+    }
   }
 
   /* 5. Jugador (para balas disparadas por policías/enemigos) */
@@ -1195,7 +1212,7 @@ export function updateCrosshairAim(maxRange = 130) {
   if (hit) {
     _recoilState.aimPoint.set(_aimHit.px, _aimHit.py, _aimHit.pz);
     _recoilState.aimDist = tStart + _aimHit.t;
-    const isLiving = _aimHit.kind === 'npc' || _aimHit.kind === 'officer' || _aimHit.kind === 'turro' || _aimHit.kind === 'receptionist';
+    const isLiving = _aimHit.kind === 'npc' || _aimHit.kind === 'officer' || _aimHit.kind === 'turro' || _aimHit.kind === 'receptionist' || _aimHit.kind === 'zombie';
     _recoilState.aimHasLock = isLiving;
     _recoilState.aimTargetKind = _aimHit.kind;
     _recoilState.aimTargetRef = _aimHit.ref;
@@ -1208,7 +1225,7 @@ export function updateCrosshairAim(maxRange = 130) {
   }
 
   /* Asistencia leve solo en controles táctiles/móviles (~4.5° alrededor del crosshair) */
-  if (!_recoilState.aimHasLock && _deps.isTouch() && G.inside < 0) {
+  if (!_recoilState.aimHasLock && _deps.isTouch() && (G.inside < 0 || G.inside === 10)) {
     const assistCos = 0.9968; // ~4.6°
     let bestDot = assistCos;
     let bestPt = null;
@@ -1226,26 +1243,36 @@ export function updateCrosshairAim(maxRange = 130) {
         bestRef = ref;
       }
     };
-    for (let i = 0; i < world.cops.length; i++) {
-      const o = world.cops[i].of;
-      if (o && !(o.dn > 0)) checkAssist('officer', o, o.x, onSlab(o.x, o.z) + 1.25 * PERSON_SCALE, o.z);
-    }
-    const loose = _deps.getLooseOfficers();
-    for (let i = 0; i < loose.length; i++) {
-      const o = loose[i];
-      if (o && !(o.dn > 0)) checkAssist('officer', o, o.x, onSlab(o.x, o.z) + 1.25 * PERSON_SCALE, o.z);
-    }
-    for (let i = 0; i < world.TUR.length; i++) {
-      const tr = world.TUR[i];
-      for (let j = 0; j < tr.ps.length; j++) {
-        const g = tr.ps[j];
-        if (!(g.dn > 0)) checkAssist('turro', g, g.position.x, g.position.y + 1.25 * PERSON_SCALE, g.position.z);
+    if (G.inside === 10) {
+      const zombies = GameState.runtime.zombiePlane && GameState.runtime.zombiePlane.zombies;
+      if (zombies) {
+        for (let i = 0; i < zombies.length; i++) {
+          const z = zombies[i];
+          if (z && !z.dead && z.m && z.m.visible) checkAssist('zombie', z, z.x, 1.25 * PERSON_SCALE, z.z);
+        }
       }
-    }
-    for (let i = 0; i < world.npcs.length; i++) {
-      const n = world.npcs[i];
-      if (n.dn > 0 || n.arr > 0 || n.dead) continue;
-      checkAssist('npc', n, n.x, onSlab(n.x, n.z) + 1.25 * PERSON_SCALE, n.z);
+    } else {
+      for (let i = 0; i < world.cops.length; i++) {
+        const o = world.cops[i].of;
+        if (o && !(o.dn > 0)) checkAssist('officer', o, o.x, onSlab(o.x, o.z) + 1.25 * PERSON_SCALE, o.z);
+      }
+      const loose = _deps.getLooseOfficers();
+      for (let i = 0; i < loose.length; i++) {
+        const o = loose[i];
+        if (o && !(o.dn > 0)) checkAssist('officer', o, o.x, onSlab(o.x, o.z) + 1.25 * PERSON_SCALE, o.z);
+      }
+      for (let i = 0; i < world.TUR.length; i++) {
+        const tr = world.TUR[i];
+        for (let j = 0; j < tr.ps.length; j++) {
+          const g = tr.ps[j];
+          if (!(g.dn > 0)) checkAssist('turro', g, g.position.x, g.position.y + 1.25 * PERSON_SCALE, g.position.z);
+        }
+      }
+      for (let i = 0; i < world.npcs.length; i++) {
+        const n = world.npcs[i];
+        if (n.dn > 0 || n.arr > 0 || n.dead) continue;
+        checkAssist('npc', n, n.x, onSlab(n.x, n.z) + 1.25 * PERSON_SCALE, n.z);
+      }
     }
     if (bestPt) {
       _recoilState.aimPoint.set(bestPt[0], bestPt[1], bestPt[2]);

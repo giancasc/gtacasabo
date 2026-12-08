@@ -61,6 +61,7 @@ export const ITEMS = {
   queso:   { e: '🧀', n: 'Queso', d: '+16 vida', p: 140, hp: 16 },
   agua:    { e: '💧', n: 'Agua', d: '+8 vida', p: 45, hp: 8 },
   pucho:   { e: '🚬', n: 'Puchos', d: 'Relax 12s · -2 vida', p: 190, hp: -2, fx: 12, m: 'Te prendiste un pucho...' },
+  palanca: { e: '🚬', n: 'Palanca', d: 'Equipá en mano y fumá · te lleva a otro plano', p: 450, max: 5, equipHold: 'palanca' },
   coca:    { e: '❄️', n: 'Cocaína', d: 'Velocidad 25s · -5 vida · máx 3', p: 320, hp: -5, sp: 25, max: 3, m: '⚡ Vas acelerado' },
   hero:    { e: '💉', n: 'Heroína', d: 'Relax 60s · +30 vida · máx 2', p: 450, hp: 30, fx: 60, max: 2, m: 'Todo va en cámara lenta...' },
   radio:   { e: '📻', n: 'Radio portátil', d: 'Escuchá música a pie · tocá para cambiar', p: 650, hp: 0, keep: 1, special: 'radio' },
@@ -243,12 +244,17 @@ export const GameState = {
     dw: [],
     ex: [],
     radQueue: [],
-    gates: []
+    gates: [],
+    palancaDoor: null,
+    palancaShop: null
   },
   runtime: {
     pm: null,
     batM: null,
     phM: null,
+    palancaM: null,
+    palancaDealer: null,
+    palancaSmokeT: 0,
     yk: null,
     ev: null,
     rolls: null,
@@ -378,6 +384,8 @@ export function resetWorldState() {
   runtime.rVeh = null;
   runtime.fw = null;
   runtime.fNote = -1;
+  runtime.palancaSmokeT = 0;
+  GameState.hooks?.hidePalancaDealer?.();
   P.hold = 'fist';
   P.sp = 0;
   P.pc = 0;

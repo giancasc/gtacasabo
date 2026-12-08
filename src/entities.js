@@ -58,6 +58,23 @@ const _punchParams = { u: 0, side: 1, isMoving: false, pitch: 0 };
 const _fistPrev = new THREE.Vector3();
 const _fistCur = new THREE.Vector3();
 const _batHandle = new THREE.Vector3();
+
+/* Constantes y scratch reutilizable para apuntado por mira de hierro (AK-47 Silenciada en 1ª persona) */
+const AK_SLOT_BASE_POS = new THREE.Vector3(0.01, 0.03, -0.02);
+const AK_SLOT_BASE_QUAT = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0.16, 0));
+const AK_FP_SIGHT_Y = 0.1315;
+const AK_FP_CAM_Z = 0.085;
+const _akWorldUp = new THREE.Vector3(0, 1, 0);
+const _akXAxis = new THREE.Vector3();
+const _akYAxis = new THREE.Vector3();
+const _akZAxis = new THREE.Vector3();
+const _akBasis = new THREE.Matrix4();
+const _akGunInv = new THREE.Matrix4();
+const _akWorldPos = new THREE.Vector3();
+const _akWorldQuat = new THREE.Quaternion();
+const _akGunWorldQuat = new THREE.Quaternion();
+const _akAdsLocalPos = new THREE.Vector3();
+const _akAdsLocalQuat = new THREE.Quaternion();
 const _batTip = new THREE.Vector3();
 const _eFistPrev = new THREE.Vector3();
 const _eFistCur = new THREE.Vector3();
@@ -3805,7 +3822,7 @@ export function shoot() {
   const dxAim = aimPt.x - P.x;
   const dzAim = aimPt.z - P.z;
   const horizDist = Math.hypot(dxAim, dzAim);
-  const aimYaw = horizDist > 0.65 ? Math.atan2(dxAim, dzAim) : input.camYaw;
+  const aimYaw = input.fp ? input.camYaw : (horizDist > 0.65 ? Math.atan2(dxAim, dzAim) : input.camYaw);
   P.a = aimYaw;
 
   /* Sincronizar rotación del personaje antes de leer la posición mundial exacta del cañón */
@@ -6536,8 +6553,13 @@ export function initEntities(deps) {
     slot.visible = false;
     if (k === 'esc' || k === 'ak') {
       /* Escopeta / AK-47: gatillo en la mano derecha, culata apoyada en el hombro derecho, cañón al frente */
-      slot.rotation.set(0, 0.16, 0);
-      slot.position.set(0.01, 0.03, -0.02);
+      if (k === 'ak') {
+        slot.quaternion.copy(AK_SLOT_BASE_QUAT);
+        slot.position.copy(AK_SLOT_BASE_POS);
+      } else {
+        slot.rotation.set(0, 0.16, 0);
+        slot.position.set(0.01, 0.03, -0.02);
+      }
     }
     const tip = new THREE.Object3D();
     const mo = muzzleOffsets[k];
@@ -7682,6 +7704,10 @@ export function updateEntities(dt) {
         pm.gunSlots[k].visible = isCur;
         if (isCur && pm.gunSlots[k].userData.loaded) activeLoaded = true;
       }
+      if (pm.gunSlots.ak) {
+        pm.gunSlots.ak.position.copy(AK_SLOT_BASE_POS);
+        pm.gunSlots.ak.quaternion.copy(AK_SLOT_BASE_QUAT);
+      }
       if (pm.gunFallback) pm.gunFallback.visible = showGun && !activeLoaded;
     }
     const keys = input.keys;
@@ -7707,10 +7733,11 @@ export function updateEntities(dt) {
         const lr = (a, b_) => a + (b_ - a) * aT;
         if (P.cur === 'esc' || P.cur === 'ak') {
           /* Escopeta / AK-47: al apuntar, codo más flexionado para apoyar la culata en el hombro derecho y alinear la mira */
-          b.upperArmL.rotation.set(lr(-0.82, -0.62) - aimPitch * 0.85, lr(0.14, 0.0), lr(-0.08, 0.02));
+          const fpAk = !!(input.fp && P.cur === 'ak');
+          b.upperArmL.rotation.set(lr(-0.82, fpAk ? -0.76 : -0.62) - aimPitch * (fpAk ? 0.90 : 0.85), lr(0.14, fpAk ? 0.24 : 0.0), lr(-0.08, fpAk ? -0.22 : 0.02));
           b.lowerArmL.rotation.set(lr(-0.76, -1.76), 0, lr(0, 0.02));
           b.handL.rotation.set(lr(0, 0.81), 0, lr(0, -0.16));
-          b.upperArmR.rotation.set(lr(-1.18, -1.38) - aimPitch * 0.85, lr(-0.62, 0.0), lr(0.16, -0.64));
+          b.upperArmR.rotation.set(lr(-1.18, fpAk ? -1.52 : -1.38) - aimPitch * (fpAk ? 0.90 : 0.85), lr(-0.62, 0.0), lr(0.16, fpAk ? -0.58 : -0.64));
           b.lowerArmR.rotation.set(lr(-0.34, -0.26), lr(-0.28, 0), lr(0, -0.26));
           b.handR.rotation.set(0, 0, 0);
         } else if (P.cur === 'smg') {
@@ -7739,6 +7766,27 @@ export function updateEntities(dt) {
           const headResetK = Math.exp(-14 * dt);
           if (Math.abs(b.neck.rotation.z) > 1e-4) b.neck.rotation.z *= headResetK;
           if (Math.abs(b.head.rotation.z) > 1e-4) b.head.rotation.z *= headResetK;
+        }
+        /* Primera persona + AK-47 Silenciada: alinear la mira de hierro (alza trasera y guión) con el centro de cámara antes del retroceso */
+        if (input.fp && P.cur === 'ak' && aT > 0 && pm.gun && pm.gunSlots && pm.gunSlots.ak && runtime.fpCamReady && runtime.fpCamPos && runtime.fpCamDir) {
+          const akSlot = pm.gunSlots.ak;
+          pm.updateMatrixWorld(true);
+          _akZAxis.copy(runtime.fpCamDir).normalize();
+          _akXAxis.crossVectors(_akWorldUp, _akZAxis).normalize();
+          _akYAxis.crossVectors(_akZAxis, _akXAxis).normalize();
+          _akBasis.makeBasis(_akXAxis, _akYAxis, _akZAxis);
+          _akWorldQuat.setFromRotationMatrix(_akBasis);
+          const pScale = pm.scale.x || PERSON_SCALE;
+          _akWorldPos.copy(runtime.fpCamPos)
+            .addScaledVector(_akYAxis, -AK_FP_SIGHT_Y * pScale)
+            .addScaledVector(_akZAxis, -AK_FP_CAM_Z * pScale);
+          _akGunInv.copy(pm.gun.matrixWorld).invert();
+          _akAdsLocalPos.copy(_akWorldPos).applyMatrix4(_akGunInv);
+          pm.gun.getWorldQuaternion(_akGunWorldQuat);
+          _akAdsLocalQuat.copy(_akGunWorldQuat).invert().multiply(_akWorldQuat);
+          const sT = aT * aT * (3 - 2 * aT);
+          akSlot.position.copy(AK_SLOT_BASE_POS).lerp(_akAdsLocalPos, sT);
+          akSlot.quaternion.copy(AK_SLOT_BASE_QUAT).slerp(_akAdsLocalQuat, sT);
         }
         if (_recoilActive && _recoilWeapon === P.cur) {
           _recoilT += dt;

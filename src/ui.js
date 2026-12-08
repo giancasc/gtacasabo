@@ -3344,7 +3344,7 @@ export function updateUI(dt) {
 
   setDisplay(D.bRd, (inVeh && !P.veh.bike) || ownsPortableRadio() ? 'inline-flex' : 'none');
   setClass(D.bFp, 'fp-on', !!GameState.input.fp);
-  setText(D.bW, { fist: '👊', bate: '🏏', palanca: '🚬' }[P.hold] || (P.cur ? '🔫 ' + P.ammo : '👊'));
+  setText(D.bW, { fist: '👊', bate: '🏏', palanca: '🚬' }[P.hold] || (P.cur ? ('🔫 ' + (G.inside === 10 ? '∞' : P.ammo)) : '👊'));
 
   if (inVeh && !G.paused && !SH.open) {
     const kmh = Number.isFinite(fx.speedKmh) ? Math.round(Math.abs(fx.speedKmh)) : Math.round(Math.abs(P.veh.v || 0) * 3.6);
@@ -3358,12 +3358,18 @@ export function updateUI(dt) {
     setDisplay(D.spd, 'none');
   }
 
-  /* Estadio marcador */
+  /* Estadio marcador / Oleada de Zombis en Otro Plano */
   if (G.inside === 4) {
     const m = cl((time.T - 17) / 1.5 * 90, 0, 90);
     const sc = getMatchScore(time.T >= 18.5 ? 90 : m);
     setDisplay(D.sc, 'block');
     setText(D.sc, 'NAC ' + sc[0] + ' - ' + sc[1] + ' PEÑ · ' + (time.T < 17 ? 'Previa' : time.T >= 18.5 ? 'Final' : (m | 0) + "'"));
+  } else if (G.inside === 10 && runtime.zombiePlane && runtime.zombiePlane.active) {
+    const zp = runtime.zombiePlane;
+    let alive = zp.toSpawn | 0;
+    for (let i = 0; i < zp.zombies.length; i++) if (!zp.zombies[i].dead) alive++;
+    setDisplay(D.sc, 'block');
+    setText(D.sc, '🧟 OLEADA ' + zp.wave + ' · ZOMBIS: ' + alive + ' · BAJAS: ' + zp.kills);
   } else {
     setDisplay(D.sc, 'none');
   }

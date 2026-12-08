@@ -548,6 +548,7 @@ function cycleWeaponSafe() {
   const { P, runtime } = GameState;
   const list = ['fist'];
   if (P.bat) list.push('bate');
+  if (P.inv && P.inv.palanca > 0) list.push('palanca');
   for (const k in P.guns) if (P.guns[k]) list.push(k);
   if (list.length <= 1) {
     if (P.hold !== 'fist' || P.cur) {
@@ -563,7 +564,7 @@ function cycleWeaponSafe() {
   P.cur = GUN[next] ? next : null;
   runtime.eqT = 0.4;
   playClick();
-  say('🎒 ' + ({ fist: 'Puños', bate: 'Bate' }[next] || GUN[next].n));
+  say('🎒 ' + ({ fist: 'Puños', bate: 'Bate', palanca: '🚬 Palanca' }[next] || GUN[next].n));
 }
 void cycWeapon; /* preserva import compatible */
 
@@ -782,6 +783,20 @@ function useItem(k) {
   if (G.paused || G.busy || runtime.mOpen) return;
   const t = ITEMS[k];
   if (!t || !(P.inv[k] > 0)) return;
+  if (t.equipHold === 'palanca') {
+    if (P.hold === 'palanca') {
+      P.hold = 'fist';
+      P.cur = null;
+      say('🎒 Guardaste la Palanca');
+    } else {
+      P.hold = 'palanca';
+      P.cur = null;
+      runtime.eqT = 0.4;
+      say('🚬 Palanca equipada · clic para fumar');
+    }
+    playClick();
+    return;
+  }
   if (!t.keep) P.inv[k]--;
   if (t.hp) P.hp = cl(P.hp + t.hp, 1, 100);
   if (t.fx) P.fx = t.fx;
@@ -1329,6 +1344,7 @@ function shopNear() {
   const rec = worldRefs.dealership && worldRefs.dealership.receptionist;
   return world.shops.find(s => {
     if (s.t === 'dealership' && rec && (rec.handsUp || rec.shot)) return false;
+    if (s.t === 'palancaDealer' && !s.active) return false;
     return Math.hypot(s.x - P.x, s.z - P.z) < (s.r || 6);
   }) || null;
 }
@@ -1428,7 +1444,7 @@ export function getContextAction() {
   if (s) {
     return {
       type: 'shop',
-      label: s.t === 'lele' ? 'PIZZA $120' : s.t === 'dealership' ? '🚗 COMPRAR AUTO' : 'ACCEDER',
+      label: s.t === 'lele' ? 'PIZZA $120' : s.t === 'dealership' ? '🚗 COMPRAR AUTO' : s.t === 'palancaDealer' ? '🚬 COMPRAR PALANCA' : 'ACCEDER',
       run: () => {
         if (s.t !== 'lele') { openShop(s); return; }
         if (!P.inv.pizza && isInvFull()) { say('🎒 Inventario lleno (máx. 5)'); return; }
@@ -2471,6 +2487,7 @@ export function initUI() {
   /* Registrar hooks UI en contrato compartido */
   GameState.hooks.onDamage = triggerDamageOverlay;
   GameState.hooks.onFaint = triggerFaintTransition;
+  GameState.hooks.fade = fade;
 
   /* Cachear nodos principales */
   Object.assign(D, {
@@ -3252,6 +3269,11 @@ export function updateUI(dt) {
           setText(entry.lblEl, on ? '📻 ON' : '📻 OFF');
           setClass(entry.el, 'inv-on', on);
           setClass(entry.el, 'inv-off', !on);
+        } else if (t.equipHold === 'palanca') {
+          const eq = P.hold === 'palanca';
+          setText(entry.lblEl, t.e + cnt);
+          setClass(entry.el, 'inv-on', eq);
+          setClass(entry.el, 'inv-off', !eq);
         } else {
           setText(entry.lblEl, t.e + cnt);
           setClass(entry.el, 'inv-on', false);
@@ -3308,7 +3330,7 @@ export function updateUI(dt) {
   setText(D.bC, inVeh ? '🛑 FRENO' : 'SALTAR');
   setText(D.bA, inVeh
     ? (P.veh.type === 'patrol' ? (P.veh.sirenOn ? '🚨 SIRENA ON' : '🚨 SIRENA') : '📯 BOCINA')
-    : P.cur ? '🔫 DISPARAR' : P.hold === 'bate' ? '🏏 BATEAR' : '👊 PEGAR');
+    : P.cur ? '🔫 DISPARAR' : P.hold === 'bate' ? '🏏 BATEAR' : P.hold === 'palanca' ? '🚬 FUMAR' : '👊 PEGAR');
 
   const isTwoWheel = inVeh && (P.veh.type === 'moto' || !!P.veh.bike);
   const wpNow = isTwoWheel ? (P.veh.wp || 0) : 0;
@@ -3318,7 +3340,7 @@ export function updateUI(dt) {
 
   setDisplay(D.bRd, (inVeh && !P.veh.bike) || ownsPortableRadio() ? 'inline-flex' : 'none');
   setClass(D.bFp, 'fp-on', !!GameState.input.fp);
-  setText(D.bW, { fist: '👊', bate: '🏏' }[P.hold] || (P.cur ? '🔫 ' + P.ammo : '👊'));
+  setText(D.bW, { fist: '👊', bate: '🏏', palanca: '🚬' }[P.hold] || (P.cur ? '🔫 ' + P.ammo : '👊'));
 
   if (inVeh && !G.paused && !SH.open) {
     const kmh = Number.isFinite(fx.speedKmh) ? Math.round(Math.abs(fx.speedKmh)) : Math.round(Math.abs(P.veh.v || 0) * 3.6);

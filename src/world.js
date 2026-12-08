@@ -5610,6 +5610,7 @@ export function initWorld(deps) {
             const lzOut = lzDoor + 1.85;
             const outX = cHx + lx * cosR + lzOut * sinR;
             const outZ = cHz - lx * sinR + lzOut * cosR;
+            const npcY = byDoor + 0.15;
             const palancaShop = {
               x: npcX,
               z: npcZ,
@@ -5618,6 +5619,8 @@ export function initWorld(deps) {
               always: 1,
               active: false,
               items: ['palanca'],
+              cam: [npcX + 3.0 * sinR + 0.5 * cosR, npcY + 1.85 * PERSON_SCALE, npcZ + 3.0 * cosR - 0.5 * sinR],
+              look: [npcX, npcY + 1.45 * PERSON_SCALE, npcZ],
               hi: ['¿Qué golpeás así? Tengo Palanca de la buena a $450.']
             };
             shops.push(palancaShop);

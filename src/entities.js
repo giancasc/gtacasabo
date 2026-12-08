@@ -2897,6 +2897,78 @@ export function pickupMansionDoorKey() {
   return true;
 }
 
+function hidePalancaDealer() {
+  const dealer = GameState.runtime.palancaDealer;
+  if (dealer) {
+    dealer.active = false;
+    dealer.timer = 0;
+    if (dealer.m) dealer.m.visible = false;
+  }
+  if (GameState.world.palancaShop) {
+    GameState.world.palancaShop.active = false;
+  }
+}
+
+function summonPalancaDealer() {
+  const { world, runtime } = GameState;
+  const door = world.palancaDoor;
+  const shop = world.palancaShop;
+  if (!door || !shop) return;
+
+  let dealer = runtime.palancaDealer;
+  if (!dealer) {
+    const m = person(0x2b1d2e, 0x161820, 0xd69f72, WORLD_ROOT, { style: 'jacket', hair: 1, hairCol: 0x141210 });
+    label('🚬 PALANCA $450', 0, 2.35, 0, 0.25, m, false);
+    m.visible = false;
+    dealer = { m, active: false, timer: 0, x: door.npcX, y: 0, z: door.npcZ, rotY: door.rotY };
+    runtime.palancaDealer = dealer;
+  }
+
+  const wasActive = dealer.active;
+  dealer.x = door.npcX;
+  dealer.z = door.npcZ;
+  dealer.y = onSlab(door.npcX, door.npcZ);
+  dealer.rotY = door.rotY;
+  dealer.timer = 14;
+  dealer.active = true;
+  dealer.m.position.set(dealer.x, dealer.y, dealer.z);
+  dealer.m.rotation.set(0, dealer.rotY, 0);
+  dealer.m.visible = true;
+  shop.x = dealer.x;
+  shop.z = dealer.z;
+  shop.npc = dealer.m;
+  shop.active = true;
+  const sinR = Math.sin(door.rotY), cosR = Math.cos(door.rotY);
+  shop.cam = [dealer.x + 3.0 * sinR + 0.5 * cosR, dealer.y + 1.85 * PERSON_SCALE, dealer.z + 3.0 * cosR - 0.5 * sinR];
+  shop.look = [dealer.x, dealer.y + 1.45 * PERSON_SCALE, dealer.z];
+  if (!wasActive) {
+    _say('🚪 Salió alguien de la casa... acercate con [E]');
+  }
+}
+
+function updatePalancaDealer(dt) {
+  const { G, P, SH, runtime, world } = GameState;
+  const dealer = runtime.palancaDealer;
+  if (!dealer || !dealer.active) return;
+  if (G.inside >= 0) {
+    hidePalancaDealer();
+    return;
+  }
+  const dx = P.x - dealer.x;
+  const dz = P.z - dealer.z;
+  dealer.rotY = Math.atan2(dx, dz);
+  dealer.m.rotation.y = dealer.rotY;
+  idle(dealer.m, dt, false);
+
+  if (SH.open && SH.s === world.palancaShop) return;
+  dealer.timer -= dt;
+  if (dealer.timer <= 0) {
+    const dist = Math.hypot(dx, dz);
+    hidePalancaDealer();
+    if (dist < 18) _say('🚪 El vendedor volvió adentro');
+  }
+}
+
 function syncMansionBossState() {
   const { runtime, mansion } = GameState;
   const boss = runtime.mansionBoss;

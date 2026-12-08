@@ -2722,7 +2722,7 @@ export function updatePhysics(dt) {
     const r = world.R_[G.inside];
     const pitch = input.camPitch || 0;
     const intDist = 2.9 - 1.05 * aimCamK;
-    const intShoulder = 0.45 * aimCamK;
+    const intShoulder = 0.55 + 0.15 * aimCamK;
     const intRightX = -Math.cos(input.camYaw) * intShoulder;
     const intRightZ = Math.sin(input.camYaw) * intShoulder;
     SCRATCH.camTarget.set(

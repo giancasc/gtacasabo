@@ -1444,6 +1444,141 @@ export function applyRollsModel(url, targetLength = 5.40) {
   }, undefined, e => console.warn('Rolls Royce GLB load error:', e));
 }
 
+/* VW Saveiro G5 Cabina Simple Blanca (tipo 'saveiro', suspensión al piso + subwoofer en caja) */
+const SAVEIRO_MODEL_URL = 'assets/models/saveiro_g5.glb';
+
+export function saveiroCar() {
+  const g = new THREE.Group();
+  g.userData.vehicleType = 'saveiro';
+  bx(g, 1.70, 0.56, 4.50, 0xf2f4f7, 0, 0.42, 0, null, true);
+  bx(g, 1.56, 0.48, 1.55, 0x0d1620, 0, 1.06, 0.22, evCabinGlass, false);
+  bx(g, 1.24, 0.14, 1.55, 0x15171a, 0, 0.44, -1.35, null, false);
+  const sub = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.52, 16), M(0x181a1e));
+  sub.rotation.x = Math.PI / 2 - 0.26;
+  sub.position.set(0, 0.90, -1.45);
+  g.add(sub);
+  for (const s of [-1, 1]) {
+    wheel(g, s * 0.74, 1.40, 0.31);
+    wheel(g, s * 0.74, -1.35, 0.31);
+  }
+  return wrapLowPoly(g);
+}
+
+export function applySaveiroModel(url) {
+  const sv = GameState.runtime.saveiro;
+  if (!sv || !url || !THREE.GLTFLoader) return;
+  const loader = new THREE.GLTFLoader();
+  loader.load(url, gl => {
+    const root = gl.scene;
+    const matMap = new Map();
+    const convertMat = sm => {
+      if (!sm) return M(0xf2f4f7);
+      if (matMap.has(sm)) return matMap.get(sm);
+      const nm = sm.name || '';
+      let m;
+      if (nm === 'Car_White') {
+        m = new THREE.MeshPhongMaterial({ color: 0xf2f4f7, specular: 0xffffff, shininess: 120, side: THREE.FrontSide });
+      } else if (nm === 'Trim_Black' || nm === 'Bedliner_Dark') {
+        m = new THREE.MeshPhongMaterial({ color: 0x141619, specular: 0x2a2e35, shininess: 24, side: THREE.FrontSide });
+      } else if (nm === 'Tire_Rubber') {
+        m = new THREE.MeshPhongMaterial({ color: 0x16181b, specular: 0x22262c, shininess: 18, side: THREE.FrontSide });
+      } else if (nm === 'Alloy_Silver') {
+        m = new THREE.MeshPhongMaterial({ color: 0xd0d6de, specular: 0xffffff, shininess: 138, side: THREE.FrontSide });
+      } else if (nm === 'Dark_Metal') {
+        m = new THREE.MeshPhongMaterial({ color: 0x2c3038, specular: 0x9098a8, shininess: 105, side: THREE.FrontSide });
+      } else if (nm === 'Caliper_Red') {
+        m = new THREE.MeshPhongMaterial({ color: 0xba1410, specular: 0xff7070, shininess: 85, side: THREE.FrontSide });
+      } else if (nm === 'Chrome') {
+        m = new THREE.MeshPhongMaterial({ color: 0xe6ecf2, specular: 0xffffff, shininess: 145, side: THREE.FrontSide });
+      } else if (nm === 'Glass_Dark') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x0b151e, specular: 0xa8d0e8, shininess: 135,
+          transparent: true, opacity: 0.86, depthWrite: true, side: THREE.DoubleSide
+        });
+        m.userData = { nc: true };
+      } else if (nm === 'Headlight_Glass') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xd8ecff, specular: 0xffffff, shininess: 135,
+          transparent: true, opacity: 0.24, depthWrite: false, side: THREE.DoubleSide
+        });
+        m.userData = { nc: true };
+      } else if (nm === 'Headlight_Glow') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xf4f8ff, emissive: 0xe6f2ff, emissiveIntensity: 0.0,
+          specular: 0xffffff, shininess: 115, side: THREE.FrontSide
+        });
+        markShared(m); _nightFrontMats.push(m); matMap.set(sm, m); return m;
+      } else if (nm === 'Amber_Light') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xf27405, emissive: 0xb84800, emissiveIntensity: 0.45,
+          specular: 0xffbb66, shininess: 95, side: THREE.FrontSide
+        });
+      } else if (nm === 'Taillight_Red') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xb80c12, emissive: 0xe60000, emissiveIntensity: 0.0,
+          specular: 0xff7070, shininess: 105, side: THREE.FrontSide
+        });
+        markShared(m); _nightBackMats.push(m); matMap.set(sm, m); return m;
+      } else if (nm === 'Taillight_White') {
+        m = new THREE.MeshPhongMaterial({ color: 0xebedf2, specular: 0xffffff, shininess: 110, side: THREE.FrontSide });
+      } else if (nm === 'Sub_Cone') {
+        m = new THREE.MeshPhongMaterial({ color: 0x262930, specular: 0x8892a0, shininess: 85, side: THREE.FrontSide });
+      } else if (nm === 'Sub_Surround') {
+        m = new THREE.MeshPhongMaterial({ color: 0x181a1e, specular: 0x353942, shininess: 28, side: THREE.FrontSide });
+      } else if (nm === 'Sub_Cap') {
+        m = new THREE.MeshPhongMaterial({ color: 0x1f2228, specular: 0x7c8696, shininess: 95, side: THREE.FrontSide });
+      } else if (nm === 'Sub_Text') {
+        m = new THREE.MeshPhongMaterial({ color: 0xc8ced8, specular: 0xffffff, shininess: 130, side: THREE.FrontSide });
+      } else if (nm === 'Cable_Copper') {
+        m = new THREE.MeshPhongMaterial({ color: 0xc8581c, specular: 0xffa870, shininess: 90, side: THREE.FrontSide });
+      } else if (nm === 'Plate_White') {
+        m = new THREE.MeshPhongMaterial({ color: 0xebecee, specular: 0x444444, shininess: 35, side: THREE.FrontSide });
+      } else if (nm === 'Plate_Blue') {
+        m = new THREE.MeshPhongMaterial({ color: 0x0d267a, specular: 0x4466aa, shininess: 40, side: THREE.FrontSide });
+      } else {
+        m = new THREE.MeshPhongMaterial({
+          color: sm.color ? sm.color.getHex() : 0x22252a,
+          specular: 0x404650, shininess: 45, side: THREE.FrontSide
+        });
+      }
+      markShared(m);
+      matMap.set(sm, m);
+      return m;
+    };
+    root.traverse(o => {
+      if (!o.isMesh) return;
+      markShared(o.geometry);
+      o.material = Array.isArray(o.material) ? o.material.map(convertMat) : convertMat(o.material);
+      const isGlass = !Array.isArray(o.material) && o.material.userData && o.material.userData.nc;
+      o.castShadow = !isGlass;
+      o.receiveShadow = true;
+    });
+    root.updateMatrixWorld(true);
+    const bb = new THREE.Box3().setFromObject(root);
+    root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, 0);
+    const w = new THREE.Group();
+    w.add(root);
+    const saveiroWheels = [];
+    for (const tag of ['FR', 'FL', 'RR', 'RL']) {
+      const tire = root.getObjectByName('Wheel_' + tag + '_Tire');
+      const rim = root.getObjectByName('Wheel_' + tag + '_Rim');
+      const brake = root.getObjectByName('Wheel_' + tag + '_Brake');
+      const caliper = root.getObjectByName('Wheel_' + tag + '_Caliper');
+      if (tire || rim) {
+        saveiroWheels.push({
+          spin: [tire, rim].filter(Boolean),
+          steer: [brake, caliper].filter(Boolean),
+          isFront: tag.startsWith('F'),
+          radius: 0.31
+        });
+      }
+    }
+    if (saveiroWheels.length >= 4) rigWheelObjects(w, saveiroWheels);
+    optimizeGlbMeshes(w);
+    attachGlbDetail(sv.m, w);
+  }, undefined, e => console.warn('Saveiro G5 GLB load error:', e));
+}
+
 const vespa = { tpl: null, list: [] };
 
 function useBikeModel(store, key, g) {
@@ -2008,6 +2143,10 @@ export function loadVehicleModels() {
     if (ROLLS_MODEL_URL) {
       applyRollsModel(ROLLS_MODEL_URL);
     }
+    /* VW Saveiro G5 */
+    if (SAVEIRO_MODEL_URL) {
+      applySaveiroModel(SAVEIRO_MODEL_URL);
+    }
 
     /* Vespa Scooter (todas las motos del mundo) */
     loader.load('assets/models/vespa_scooter_optimized.glb', gl => {
@@ -2493,12 +2632,12 @@ function burst(x, y, z, col) {
 
 /* ---------- Spawns y utilidades de entidades ---------- */
 export function spawnVeh(t, x, z, a, opts = null) {
-  const g = t === 'moto' ? moto() : t === 'truck' ? truck() : t === 'bus' ? bus() : t === 'electric' ? electricCar() : t === 'lambo' ? lamboCar() : t === 'bentley' ? bentleyCar() : t === 'rolls' ? rollsCar() : car(opts);
+  const g = t === 'moto' ? moto() : t === 'truck' ? truck() : t === 'bus' ? bus() : t === 'electric' ? electricCar() : t === 'lambo' ? lamboCar() : t === 'bentley' ? bentleyCar() : t === 'rolls' ? rollsCar() : t === 'saveiro' ? saveiroCar() : car(opts);
   g.rotation.order = 'YXZ';
   WORLD_ROOT.add(g);
   const v = {
     m: g, x, z, a, v: 0, vx: 0, vz: 0, roll: 0, pitch: 0,
-    type: t, r: { car: 1.7, moto: 1, truck: 2.1, bus: 2.2, electric: 1.85, lambo: 1.85, bentley: 1.9, rolls: 2.0 }[t] || 1.7
+    type: t, r: { car: 1.7, moto: 1, truck: 2.1, bus: 2.2, electric: 1.85, lambo: 1.85, bentley: 1.9, rolls: 2.0, saveiro: 1.8 }[t] || 1.7
   };
   if (opts && opts.locked) v.locked = 1;
   GameState.world.vehs.push(v);
@@ -6700,6 +6839,9 @@ export function initEntities(deps) {
   /* Rolls-Royce estacionado en el spawn */
   const rolls = spawnVeh('rolls', O + 4 * P_ + 9.0, O + 3 * P_ + 16, Math.PI);
   runtime.rolls = rolls;
+  /* VW Saveiro G5 blanca al piso con subwoofer gigante estacionada junto al spawn */
+  const saveiro = spawnVeh('saveiro', O + 4 * P_ + 10.8, O + 3 * P_ + 11.8, -Math.PI * 0.78);
+  runtime.saveiro = saveiro;
   for (let n = 0; n < 14; n++) {
     const t = pick(['car', 'car', 'car', 'moto', 'truck', 'car']);
     const k = 1 + ((Math.random() * 6) | 0), h = Math.random() < 0.5;
@@ -7053,6 +7195,14 @@ export function initEntities(deps) {
       runtime.rolls.vx = 0;
       runtime.rolls.vz = 0;
     }
+    if (runtime.saveiro) {
+      runtime.saveiro.x = O + 4 * P_ + 10.8;
+      runtime.saveiro.z = O + 3 * P_ + 11.8;
+      runtime.saveiro.a = -Math.PI * 0.78;
+      runtime.saveiro.v = 0;
+      runtime.saveiro.vx = 0;
+      runtime.saveiro.vz = 0;
+    }
     if (runtime.yk) {
       runtime.yk.x = dpR ? dpR.ykX : YKX;
       runtime.yk.z = dpR ? dpR.ykZ : YKZ;
@@ -7153,6 +7303,9 @@ function getVehicleHeadlightSpec(w) {
   }
   if (t === 'bentley') {
     return { single: false, frontZ: 2.42, headX: 0.70, headY: 0.76, xenon: true };
+  }
+  if (t === 'saveiro') {
+    return { single: false, frontZ: 2.26, headX: 0.62, headY: 0.50, xenon: true };
   }
   return { single: false, frontZ: 2.12, headX: 0.65, headY: 0.74, xenon: false };
 }
@@ -7909,8 +8062,8 @@ export function updateEntities(dt) {
       if (!w.m.visible) continue;
       const dxB = w.x - P.x, dzB = w.z - P.z;
       if (dxB * dxB + dzB * dzB > maxBlobD2) continue;
-      const sx = w.type === 'bus' ? 3.0 : w.type === 'truck' ? 2.6 : w.type === 'yukon' ? 2.8 : (w.type === 'electric' || w.type === 'lambo' || w.type === 'rolls') ? 2.6 : w.bike ? 0.6 : w.type === 'moto' ? 1.0 : 2.4;
-      const sz = w.type === 'bus' ? 10.8 : w.type === 'truck' ? 5.6 : w.type === 'yukon' ? 5.6 : w.type === 'rolls' ? 5.4 : (w.type === 'electric' || w.type === 'lambo') ? 4.8 : w.bike ? 1.3 : w.type === 'moto' ? 2.1 : 4.6;
+      const sx = w.type === 'bus' ? 3.0 : w.type === 'truck' ? 2.6 : w.type === 'yukon' ? 2.8 : (w.type === 'electric' || w.type === 'lambo' || w.type === 'rolls') ? 2.6 : w.type === 'saveiro' ? 2.2 : w.bike ? 0.6 : w.type === 'moto' ? 1.0 : 2.4;
+      const sz = w.type === 'bus' ? 10.8 : w.type === 'truck' ? 5.6 : w.type === 'yukon' ? 5.6 : w.type === 'rolls' ? 5.4 : (w.type === 'electric' || w.type === 'lambo' || w.type === 'saveiro') ? 4.8 : w.bike ? 1.3 : w.type === 'moto' ? 2.1 : 4.6;
       BlobShadows.add(w.x, (w._vy != null ? w._vy : onSlab(w.x, w.z)) + (w._liftY || 0), w.z, sx, sz, w.a);
     }
     for (let i = 0; i < world.cops.length; i++) {

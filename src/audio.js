@@ -1152,7 +1152,7 @@ function engTick(dt) {
   if (v && !v.bike && !SEAT.on) {
     const keys = input.keys;
     const ky = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
-    const engType = (v.type === 'patrol' || v.type === 'lambo') ? 'car' : (v.type === 'bentley' || v.type === 'rolls') ? 'yukon' : v.type;
+    const engType = (v.type === 'patrol' || v.type === 'lambo' || v.type === 'saveiro') ? 'car' : (v.type === 'bentley' || v.type === 'rolls') ? 'yukon' : v.type;
     want.set(v, { type: engType, sp: v.v, thr: v.wl > 0 ? 1 : Math.min(1, Math.max(Math.abs(ky), Math.abs(input.jy))), vol: 0.17, pan: 0 });
   }
   if (G.inside < 0) {

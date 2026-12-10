@@ -1487,7 +1487,7 @@ export function getContextAction() {
     const encHint = (!v.bike && v.type !== 'moto') ? ' · [G] PUERTA' : '';
     return {
       type: 'enterVehicle',
-      label: (v.type === 'bus' ? '🚌 ENTRAR' : v.type === 'lambo' ? '🏎️ ENTRAR' : v.type === 'bentley' ? '🚘 BENTLEY' : v.type === 'rolls' ? '🚘 ROLLS-ROYCE' : v.type === 'electric' ? '⚡ ENTRAR' : v.type === 'patrol' ? '🚔 ENTRAR' : 'ENTRAR') + encHint,
+      label: (v.type === 'bus' ? '🚌 ENTRAR' : v.type === 'lambo' ? '🏎️ ENTRAR' : v.type === 'bentley' ? '🚘 BENTLEY' : v.type === 'rolls' ? '🚘 ROLLS-ROYCE' : v.type === 'saveiro' ? '🛻 SAVEIRO G5' : v.type === 'electric' ? '⚡ ENTRAR' : v.type === 'patrol' ? '🚔 ENTRAR' : 'ENTRAR') + encHint,
       run: () => enterVehicle(v)
     };
   }
@@ -2125,7 +2125,7 @@ export function drawMM() {
     if (!v.hid) {
       const bx_ = cx + (v.x - po.x) * k, by_ = cy + (v.z - po.z) * k;
       if (bx_ < -8 || bx_ > wLim || by_ < -8 || by_ > hLim) continue;
-      c.fillStyle = v.npcDriven ? '#e040fb' : v.type === 'bus' ? '#4caf50' : v.type === 'lambo' ? '#ff6d00' : v.type === 'rolls' ? '#e2e8f0' : v.type === 'electric' ? '#00e5ff' : v.type === 'patrol' ? '#2979ff' : '#fdd835';
+      c.fillStyle = v.npcDriven ? '#e040fb' : v.type === 'bus' ? '#4caf50' : v.type === 'lambo' ? '#ff6d00' : v.type === 'saveiro' ? '#ffffff' : v.type === 'rolls' ? '#e2e8f0' : v.type === 'electric' ? '#00e5ff' : v.type === 'patrol' ? '#2979ff' : '#fdd835';
       const sz = (v.type === 'bus' || v.npcDriven) ? 5 : 4;
       c.fillRect(bx_ - sz / 2, by_ - sz / 2, sz, sz);
     }
@@ -2341,7 +2341,7 @@ export function drawMap() {
   g.drawImage(HM, 0, 0, mapW, mapH);
   for (const v of world.vehs) {
     if (!v.hid) {
-      g.fillStyle = v.npcDriven ? '#e040fb' : v.type === 'bus' ? '#4caf50' : v.type === 'lambo' ? '#ff6d00' : v.type === 'rolls' ? '#e2e8f0' : v.type === 'electric' ? '#00e5ff' : v.type === 'patrol' ? '#2979ff' : '#fdd835';
+      g.fillStyle = v.npcDriven ? '#e040fb' : v.type === 'bus' ? '#4caf50' : v.type === 'lambo' ? '#ff6d00' : v.type === 'saveiro' ? '#ffffff' : v.type === 'rolls' ? '#e2e8f0' : v.type === 'electric' ? '#00e5ff' : v.type === 'patrol' ? '#2979ff' : '#fdd835';
       const sz = (v.type === 'bus' || v.npcDriven) ? 6 : 4;
       g.fillRect(X(v.x) - sz / 2, Z(v.z) - sz / 2, sz, sz);
     }

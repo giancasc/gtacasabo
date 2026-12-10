@@ -813,6 +813,7 @@ const _VEH_HIT_SPECS = {
   electric: { hw: 0.98, hLow: 0.22, hBody: 0.84, hTop: 1.32, hl: 2.32, cabZ0: -1.05, cabZ1: 0.72, engZ: 1.4,  maxHp: 105 },
   rolls:    { hw: 1.02, hLow: 0.26, hBody: 1.02, hTop: 1.56, hl: 2.62, cabZ0: -1.25, cabZ1: 0.85, engZ: 1.75, maxHp: 130 },
   bentley:  { hw: 1.02, hLow: 0.26, hBody: 1.02, hTop: 1.56, hl: 2.62, cabZ0: -1.25, cabZ1: 0.85, engZ: 1.75, maxHp: 130 },
+  saveiro:  { hw: 0.90, hLow: 0.16, hBody: 0.88, hTop: 1.40, hl: 2.40, cabZ0: -0.60, cabZ1: 0.98, engZ: 1.55, maxHp: 115 },
   moto:     { hw: 0.44, hLow: 0.22, hBody: 0.98, hTop: 1.08, hl: 1.05, cabZ0: 0,     cabZ1: 0,    engZ: 0.1,  maxHp: 55  },
   default:  { hw: 0.95, hLow: 0.26, hBody: 0.96, hTop: 1.50, hl: 2.25, cabZ0: -1.15, cabZ1: 0.75, engZ: 1.45, maxHp: 105 }
 };

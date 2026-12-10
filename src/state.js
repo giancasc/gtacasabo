@@ -184,7 +184,7 @@ export const GameState = {
   debt: { active: 0, item: 'iPhone 19', totalCuotas: 12, cuotaAmount: 7000, paidCuotas: 0, paperGiven: 0 },
   intro: { active: 0, phase: 'idle', t: 0, skipReq: 0 },
   time: {
-    T: 23,
+    T: 9,
     dayN: 0,
     pT: 9,
     last: performance.now(),
@@ -582,7 +582,7 @@ export function applySave(s, onSlabFn, validWeatherMap) {
       if (ITEMS[k] && k in P.inv) P.inv[k] = s.inv[k] | 0;
     }
   }
-  time.T = 23;
+  time.T = Number.isFinite(s.T) ? s.T : 9;
   if (s.dayN != null) {
     time.dayN = s.dayN;
     time.pT = time.T;

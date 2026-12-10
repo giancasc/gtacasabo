@@ -2231,7 +2231,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
   tGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
   /* Dividir el terreno (260x250 quads) en 5x5=25 tiles con frustum culling individual y normales sin costuras */
-  const terrainMat = markShared(new THREE.MeshLambertMaterial({ map: grTex, vertexColors: true }));
+  const terrainMat = markShared(new THREE.MeshPhongMaterial({ map: grTex, vertexColors: true, specular: 0x000000, shininess: 1 }));
   const terrainGroup = new THREE.Group();
   terrainGroup.userData.ignoreBullets = true;
   const uvAttr = tGeo.attributes.uv;
@@ -3457,8 +3457,10 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
   roadGeo.setAttribute('uv', new THREE.Float32BufferAttribute(roadUv, 2));
   roadGeo.setIndex(roadIdx);
   roadGeo.computeVertexNormals();
-  const roadMat = new THREE.MeshLambertMaterial({
+  const roadMat = new THREE.MeshPhongMaterial({
     map: asTex,
+    specular: 0x1e2128,
+    shininess: 14,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1
@@ -3474,7 +3476,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     curbGeo.setAttribute('position', new THREE.Float32BufferAttribute(curbPos, 3));
     curbGeo.setIndex(curbIdx);
     curbGeo.computeVertexNormals();
-    const curbMesh = new THREE.Mesh(curbGeo, markShared(new THREE.MeshLambertMaterial({ color: 0x8f8c84 })));
+    const curbMesh = new THREE.Mesh(curbGeo, markShared(new THREE.MeshPhongMaterial({ color: 0x8f8c84, specular: 0x101010, shininess: 6 })));
     curbMesh.receiveShadow = true;
     WORLD_ROOT.add(curbMesh);
   }
@@ -3486,7 +3488,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     swCurbGeo.setAttribute('uv', new THREE.Float32BufferAttribute(swCurbUv, 2));
     swCurbGeo.setIndex(swCurbIdx);
     swCurbGeo.computeVertexNormals();
-    const swCurbMat = markShared(new THREE.MeshLambertMaterial({ map: swCurbTex }));
+    const swCurbMat = markShared(new THREE.MeshPhongMaterial({ map: swCurbTex, specular: 0x101010, shininess: 6 }));
     const sidewalkCurbMesh = new THREE.Mesh(swCurbGeo, swCurbMat);
     sidewalkCurbMesh.receiveShadow = true;
     WORLD_ROOT.add(sidewalkCurbMesh);
@@ -3498,7 +3500,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     swTileGeo.setAttribute('uv', new THREE.Float32BufferAttribute(swTileUv, 2));
     swTileGeo.setIndex(swTileIdx);
     swTileGeo.computeVertexNormals();
-    const swTileMat = markShared(new THREE.MeshLambertMaterial({ map: swTileTex }));
+    const swTileMat = markShared(new THREE.MeshPhongMaterial({ map: swTileTex, specular: 0x101010, shininess: 6 }));
     const sidewalkTileMesh = new THREE.Mesh(swTileGeo, swTileMat);
     sidewalkTileMesh.receiveShadow = true;
     WORLD_ROOT.add(sidewalkTileMesh);

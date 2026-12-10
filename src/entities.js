@@ -702,7 +702,7 @@ function wrapLowPoly(g) {
   const kids = g.children.slice();
   for (let i = 0; i < kids.length; i++) {
     const c = kids[i];
-    if (c.userData && (c.userData.keep || c.userData.carLights)) continue;
+    if (c.userData && c.userData.keep) continue;
     g.remove(c);
     low.add(c);
   }
@@ -7114,177 +7114,63 @@ export function initEntities(deps) {
   if (!GameState.O.perf) loadVehicleModels();
 }
 
-/* ---------- Sistema automático de luces de vehículos de noche (faros, haces, pool de SpotLights y ópticas traseras) ---------- */
-function makeHeadlightGroundTex() {
-  const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 128;
-  const g = c.getContext('2d');
-  g.clearRect(0, 0, 128, 128);
-  /* y=0 es la base junto al paragolpes (z=0), y=128 es el extremo lejano (+z) */
-  const drawCone = (cx) => {
-    const grd = g.createRadialGradient(cx, 12, 4, cx, 58, 72);
-    grd.addColorStop(0.0, 'rgba(255,252,238,0.85)');
-    grd.addColorStop(0.32, 'rgba(255,244,210,0.42)');
-    grd.addColorStop(0.7, 'rgba(255,235,185,0.12)');
-    grd.addColorStop(1.0, 'rgba(255,230,170,0.0)');
-    g.save();
-    g.beginPath();
-    g.moveTo(cx - 14, 0);
-    g.lineTo(cx + 14, 0);
-    g.lineTo(cx + 58, 128);
-    g.lineTo(cx - 58, 128);
-    g.closePath();
-    g.clip();
-    g.fillStyle = grd;
-    g.fillRect(0, 0, 128, 128);
-    g.restore();
-  };
-  drawCone(42);
-  drawCone(86);
-  const t = markShared(new THREE.CanvasTexture(c));
-  t.encoding = THREE.sRGBEncoding;
-  return t;
-}
-
-function makeHeadlightBeamTex() {
-  const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 128;
-  const g = c.getContext('2d');
-  /* En CylinderGeometry rotada +90° X: v=0 es el ápice (z=0) y v=1 es la boca lejana (z=+1) */
-  const grd = g.createLinearGradient(0, 128, 0, 0);
-  grd.addColorStop(0.0, 'rgba(255,250,235,0.45)');
-  grd.addColorStop(0.35, 'rgba(255,244,215,0.16)');
-  grd.addColorStop(1.0, 'rgba(255,238,195,0.0)');
-  g.fillStyle = grd;
-  g.fillRect(0, 0, 64, 128);
-  const t = markShared(new THREE.CanvasTexture(c));
-  t.encoding = THREE.sRGBEncoding;
-  return t;
-}
-
-const _hlFlareTex = markShared(rg('rgba(255,252,235,1)', 'rgba(255,238,185,0)'));
-const _hlXenonTex = markShared(rg('rgba(235,248,255,1)', 'rgba(175,218,255,0)'));
-const _tlFlareTex = markShared(rg('rgba(255,48,38,1)', 'rgba(200,0,0,0)'));
-const _hlGroundTex = makeHeadlightGroundTex();
-const _hlBeamTex = makeHeadlightBeamTex();
-
-const _hlBeamGeo = markShared(new THREE.CylinderGeometry(1.0, 0.14, 1.0, 10, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5));
-const _hlGroundGeo = markShared(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5));
-
-const _hlFlareWarmMat = markShared(new THREE.SpriteMaterial({ map: _hlFlareTex, color: 0xfff5d6, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
-const _hlFlareXenonMat = markShared(new THREE.SpriteMaterial({ map: _hlXenonTex, color: 0xe6f4ff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
-const _tlFlareMat = markShared(new THREE.SpriteMaterial({ map: _tlFlareTex, color: 0xff2222, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
-
-const _hlBeamWarmMat = markShared(new THREE.MeshBasicMaterial({ map: _hlBeamTex, color: 0xfff2cc, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
-const _hlBeamXenonMat = markShared(new THREE.MeshBasicMaterial({ map: _hlBeamTex, color: 0xdcf0ff, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
-
-const _hlGroundWarmMat = markShared(new THREE.MeshBasicMaterial({ map: _hlGroundTex, color: 0xfff0c8, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, blending: THREE.AdditiveBlending }));
-const _hlGroundXenonMat = markShared(new THREE.MeshBasicMaterial({ map: _hlGroundTex, color: 0xd8eeff, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, blending: THREE.AdditiveBlending }));
-
+/* ---------- Sistema simple de luces de faros (solo SpotLights saliendo de los faros, sin conos ni sprites) ---------- */
 const CAR_SPOT_POOL = [];
-for (let i = 0; i < 4; i++) {
-  const sl = new THREE.SpotLight(0xfff3d4, 0, 44, Math.PI / 4.2, 0.58, 1.4);
+for (let i = 0; i < 6; i++) {
+  const sl = new THREE.SpotLight(0xfff3d4, 0, 56, Math.PI / 4.3, 0.58, 1.25);
   sl.castShadow = false;
   S.add(sl, sl.target);
   CAR_SPOT_POOL.push(sl);
 }
 
 const _vehSpotCands = [];
+const _hlOriginTmp = new THREE.Vector3();
+const _hlTargetTmp = new THREE.Vector3();
 
-function getVehicleLightSpec(w) {
+function getVehicleHeadlightSpec(w) {
   if (!w || w.bike) return null;
   const t = w.type || 'car';
   if (t === 'moto') {
-    return { single: true, frontZ: 0.92, rearZ: -0.92, headX: 0, headY: 0.95, tailX: 0, tailY: 0.86, xenon: false, beamLen: 6.2, beamSpread: 1.05, groundLen: 7.5, groundW: 2.8, flareS: 0.9 };
+    return { single: true, frontZ: 0.92, headX: 0, headY: 0.95, xenon: false };
   }
   if (t === 'bus') {
-    return { single: false, frontZ: 5.06, rearZ: -5.06, headX: 0.74, headY: 0.72, tailX: 0.74, tailY: 0.80, xenon: false, beamLen: 9.0, beamSpread: 1.7, groundLen: 12.0, groundW: 5.4, flareS: 1.15 };
+    return { single: false, frontZ: 5.06, headX: 0.74, headY: 0.76, xenon: false };
   }
   if (t === 'truck') {
-    return { single: false, frontZ: 2.58, rearZ: -2.58, headX: 0.72, headY: 0.86, tailX: 0.72, tailY: 0.88, xenon: false, beamLen: 8.2, beamSpread: 1.55, groundLen: 11.0, groundW: 5.0, flareS: 1.1 };
+    return { single: false, frontZ: 2.58, headX: 0.72, headY: 0.88, xenon: false };
   }
   if (t === 'yukon') {
-    return { single: false, frontZ: 2.46, rearZ: -2.46, headX: 0.74, headY: 0.94, tailX: 0.75, tailY: 0.94, xenon: true, beamLen: 8.6, beamSpread: 1.6, groundLen: 11.5, groundW: 5.2, flareS: 1.15 };
+    return { single: false, frontZ: 2.46, headX: 0.74, headY: 0.94, xenon: true };
   }
   if (t === 'lambo') {
-    return { single: false, frontZ: 2.36, rearZ: -2.36, headX: 0.70, headY: 0.68, tailX: 0.70, tailY: 0.76, xenon: true, beamLen: 8.5, beamSpread: 1.55, groundLen: 11.5, groundW: 5.0, flareS: 1.1 };
+    return { single: false, frontZ: 2.36, headX: 0.70, headY: 0.70, xenon: true };
   }
   if (t === 'electric') {
-    return { single: false, frontZ: 2.30, rearZ: -2.30, headX: 0.72, headY: 0.68, tailX: 0.72, tailY: 0.74, xenon: true, beamLen: 8.5, beamSpread: 1.55, groundLen: 11.5, groundW: 5.0, flareS: 1.1 };
+    return { single: false, frontZ: 2.30, headX: 0.72, headY: 0.70, xenon: true };
   }
   if (t === 'rolls') {
-    return { single: false, frontZ: 2.62, rearZ: -2.62, headX: 0.72, headY: 0.76, tailX: 0.70, tailY: 0.74, xenon: true, beamLen: 9.0, beamSpread: 1.6, groundLen: 12.0, groundW: 5.2, flareS: 1.15 };
+    return { single: false, frontZ: 2.62, headX: 0.72, headY: 0.78, xenon: true };
   }
-  return { single: false, frontZ: 2.12, rearZ: -2.12, headX: 0.65, headY: 0.72, tailX: 0.65, tailY: 0.75, xenon: false, beamLen: 7.6, beamSpread: 1.45, groundLen: 10.5, groundW: 4.8, flareS: 1.05 };
+  if (t === 'bentley') {
+    return { single: false, frontZ: 2.42, headX: 0.70, headY: 0.76, xenon: true };
+  }
+  return { single: false, frontZ: 2.12, headX: 0.65, headY: 0.74, xenon: false };
 }
 
-function ensureVehicleLightRig(w) {
-  const g = w && w.m;
-  if (!g) return null;
-  if (g._carLightRig !== undefined) return g._carLightRig;
-  const spec = getVehicleLightSpec(w);
-  if (!spec) {
-    g._carLightRig = null;
-    return null;
-  }
-  const rig = new THREE.Group();
-  rig.userData.carLights = true;
-  rig.visible = false;
+function aimHeadlightSpot(sl, w, spec, lx, dist, intensity, angle) {
+  const g = w.m;
+  g.updateMatrixWorld();
+  _hlOriginTmp.set(lx, spec.headY + 0.08, spec.frontZ + 0.12);
+  g.localToWorld(_hlOriginTmp);
+  _hlTargetTmp.set(lx * 0.65, spec.headY - 1.1, spec.frontZ + 20);
+  g.localToWorld(_hlTargetTmp);
 
-  const flareMat = spec.xenon ? _hlFlareXenonMat : _hlFlareWarmMat;
-  const beamMat = spec.xenon ? _hlBeamXenonMat : _hlBeamWarmMat;
-  const groundMat = spec.xenon ? _hlGroundXenonMat : _hlGroundWarmMat;
-
-  const sides = spec.single ? [0] : [-1, 1];
-  for (let i = 0; i < sides.length; i++) {
-    const s = sides[i];
-    const hx = s * spec.headX;
-    const sp = new THREE.Sprite(flareMat);
-    sp.position.set(hx, spec.headY, spec.frontZ + 0.08);
-    sp.scale.set(spec.flareS, spec.flareS, 1);
-    rig.add(sp);
-
-    const cone = new THREE.Mesh(_hlBeamGeo, beamMat);
-    cone.position.set(hx, spec.headY, spec.frontZ + 0.02);
-    cone.scale.set(spec.beamSpread, spec.beamSpread * 0.72, spec.beamLen);
-    cone.rotation.x = 0.085;
-    cone.renderOrder = 2;
-    rig.add(cone);
-
-    const tl = new THREE.Sprite(_tlFlareMat);
-    tl.position.set(s * spec.tailX, spec.tailY, spec.rearZ - 0.08);
-    tl.scale.set(spec.flareS * 0.82, spec.flareS * 0.82, 1);
-    rig.add(tl);
-  }
-
-  const ground = new THREE.Mesh(_hlGroundGeo, groundMat);
-  ground.position.set(0, 0.06, spec.frontZ - 0.15);
-  ground.scale.set(spec.groundW, 1, spec.groundLen);
-  ground.renderOrder = 1;
-  rig.add(ground);
-
-  g.add(rig);
-  g._carLightRig = rig;
-  g._carLightSpec = spec;
-  return rig;
-}
-
-function aimCarSpot(sl, w, spec, lx, dist, intensity, angle) {
-  const a = w.a || 0;
-  const fx = Math.sin(a), fz = Math.cos(a);
-  const rx = Math.cos(a), rz = -Math.sin(a);
-  const wy0 = w.airborne ? (w.y || 0) : (w._vy != null ? w._vy : (w.m ? w.m.position.y : 0));
-  const wx = w.x + lx * rx + (spec.frontZ + 0.05) * fx;
-  const wy = wy0 + spec.headY + 0.12;
-  const wz = w.z + lx * rz + (spec.frontZ + 0.05) * fz;
-  sl.color.setHex(spec.xenon ? 0xe4f3ff : 0xfff2cf);
+  sl.color.setHex(spec.xenon ? 0xe8f5ff : 0xfff3d4);
   sl.intensity = intensity;
   sl.distance = dist;
   sl.angle = angle;
-  sl.position.set(wx, wy, wz);
-  sl.target.position.set(wx + fx * 22, wy0 + 0.15, wz + fz * 22);
+  sl.position.copy(_hlOriginTmp);
+  sl.target.position.copy(_hlTargetTmp);
   sl.target.updateMatrixWorld();
 }
 
@@ -7294,15 +7180,7 @@ function updateVehicleLights() {
   const nightAmt = cl((rawNight - 0.08) / 0.92, 0, 1);
   const active = G.inside < 0 && nightAmt > 0.02;
 
-  /* Materiales emisivos compartidos y de modelos GLB */
-  _hlFlareWarmMat.opacity = active ? 0.92 * nightAmt : 0;
-  _hlFlareXenonMat.opacity = active ? 0.95 * nightAmt : 0;
-  _tlFlareMat.opacity = active ? 0.85 * nightAmt : 0;
-  _hlBeamWarmMat.opacity = active ? 0.24 * nightAmt : 0;
-  _hlBeamXenonMat.opacity = active ? 0.28 * nightAmt : 0;
-  _hlGroundWarmMat.opacity = active ? 0.48 * nightAmt : 0;
-  _hlGroundXenonMat.opacity = active ? 0.54 * nightAmt : 0;
-
+  /* Ópticas emisivas integradas en los modelos GLB */
   for (let i = 0; i < _nightFrontMats.length; i++) {
     _nightFrontMats[i].emissiveIntensity = active ? 0.95 * nightAmt : 0;
   }
@@ -7310,80 +7188,63 @@ function updateVehicleLights() {
     _nightBackMats[i].emissiveIntensity = active ? 0.85 * nightAmt : 0;
   }
 
-  const vehs = world.vehs;
-  const cops = world.cops;
-
   if (!active) {
     for (let i = 0; i < CAR_SPOT_POOL.length; i++) {
       if (CAR_SPOT_POOL[i].intensity !== 0) CAR_SPOT_POOL[i].intensity = 0;
-    }
-    for (let i = 0; i < vehs.length; i++) {
-      const rig = vehs[i].m && vehs[i].m._carLightRig;
-      if (rig && rig.visible) rig.visible = false;
-    }
-    for (let i = 0; i < cops.length; i++) {
-      const rig = cops[i].m && cops[i].m._carLightRig;
-      if (rig && rig.visible) rig.visible = false;
     }
     return;
   }
 
   const perf = !!GameState.O.perf;
-  const maxRigD2 = perf ? (65 * 65) : (125 * 125);
-  const maxSpotD2 = perf ? (42 * 42) : (58 * 58);
-  const pv = P.veh;
-
-  _vehSpotCands.length = 0;
-
-  const processList = (list) => {
-    for (let i = 0; i < list.length; i++) {
-      const w = list[i];
-      if (!w || !w.m || w.bike) continue;
-      const rig = ensureVehicleLightRig(w);
-      if (!rig) continue;
-      const dx = w.x - P.x, dz = w.z - P.z;
-      const d2 = dx * dx + dz * dz;
-      const flipped = Math.abs(w.roll || 0) > 1.25;
-      const showRig = w.m.visible && !flipped && (w === pv || d2 < maxRigD2);
-      if (rig.visible !== showRig) rig.visible = showRig;
-      if (showRig && w !== pv && d2 < maxSpotD2) {
-        _vehSpotCands.push({ w, d2 });
-      }
-    }
-  };
-
-  processList(vehs);
-  processList(cops);
-
-  /* Asignación dinámica del pool de SpotLights reales: prioridad al vehículo del jugador + autos más cercanos */
+  const maxSpotD2 = perf ? (44 * 44) : (64 * 64);
   const maxSpots = perf ? 2 : CAR_SPOT_POOL.length;
+  const pv = P.veh;
   let used = 0;
 
   if (pv && !pv.bike && pv.m && pv.m.visible && Math.abs(pv.roll || 0) < 1.25) {
-    const spec = pv.m._carLightSpec || getVehicleLightSpec(pv);
+    const spec = getVehicleHeadlightSpec(pv);
     if (spec) {
       if (spec.single) {
         if (used < maxSpots) {
-          aimCarSpot(CAR_SPOT_POOL[used++], pv, spec, 0, 38, 2.5 * nightAmt, Math.PI / 4.6);
+          aimHeadlightSpot(CAR_SPOT_POOL[used++], pv, spec, 0, 48, 4.6 * nightAmt, Math.PI / 4.4);
         }
-      } else {
-        if (used + 1 < maxSpots) {
-          aimCarSpot(CAR_SPOT_POOL[used++], pv, spec, -spec.headX, 48, 2.5 * nightAmt, Math.PI / 4.2);
-          aimCarSpot(CAR_SPOT_POOL[used++], pv, spec, spec.headX, 48, 2.5 * nightAmt, Math.PI / 4.2);
-        } else if (used < maxSpots) {
-          aimCarSpot(CAR_SPOT_POOL[used++], pv, spec, 0, 48, 3.0 * nightAmt, Math.PI / 3.6);
-        }
+      } else if (used + 1 < maxSpots) {
+        aimHeadlightSpot(CAR_SPOT_POOL[used++], pv, spec, -spec.headX, 58, 3.8 * nightAmt, Math.PI / 4.2);
+        aimHeadlightSpot(CAR_SPOT_POOL[used++], pv, spec, spec.headX, 58, 3.8 * nightAmt, Math.PI / 4.2);
+      } else if (used < maxSpots) {
+        aimHeadlightSpot(CAR_SPOT_POOL[used++], pv, spec, 0, 56, 4.8 * nightAmt, Math.PI / 3.8);
       }
     }
   }
 
-  if (used < maxSpots && _vehSpotCands.length > 0) {
-    _vehSpotCands.sort((a, b) => a.d2 - b.d2);
-    for (let i = 0; i < _vehSpotCands.length && used < maxSpots; i++) {
-      const w = _vehSpotCands[i].w;
-      const spec = w.m._carLightSpec || getVehicleLightSpec(w);
-      if (!spec) continue;
-      aimCarSpot(CAR_SPOT_POOL[used++], w, spec, 0, 34, 2.1 * nightAmt, Math.PI / 3.9);
+  if (used < maxSpots) {
+    _vehSpotCands.length = 0;
+    const collect = (list) => {
+      for (let i = 0; i < list.length; i++) {
+        const w = list[i];
+        if (!w || !w.m || w.bike || w === pv || !w.m.visible) continue;
+        if (Math.abs(w.roll || 0) > 1.25) continue;
+        const dx = w.x - P.x, dz = w.z - P.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < maxSpotD2) _vehSpotCands.push({ w, d2 });
+      }
+    };
+    collect(world.vehs);
+    collect(world.cops);
+
+    if (_vehSpotCands.length > 0) {
+      _vehSpotCands.sort((a, b) => a.d2 - b.d2);
+      for (let i = 0; i < _vehSpotCands.length && used < maxSpots; i++) {
+        const { w, d2 } = _vehSpotCands[i];
+        const spec = getVehicleHeadlightSpec(w);
+        if (!spec) continue;
+        if (!spec.single && d2 < 24 * 24 && used + 1 < maxSpots) {
+          aimHeadlightSpot(CAR_SPOT_POOL[used++], w, spec, -spec.headX, 42, 3.1 * nightAmt, Math.PI / 4.3);
+          aimHeadlightSpot(CAR_SPOT_POOL[used++], w, spec, spec.headX, 42, 3.1 * nightAmt, Math.PI / 4.3);
+        } else {
+          aimHeadlightSpot(CAR_SPOT_POOL[used++], w, spec, 0, 40, 3.6 * nightAmt, Math.PI / 3.9);
+        }
+      }
     }
   }
 

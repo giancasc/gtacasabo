@@ -1343,6 +1343,7 @@ function shopNear() {
   const { P, world } = GameState;
   const rec = worldRefs.dealership && worldRefs.dealership.receptionist;
   return world.shops.find(s => {
+    if (s.t === 'gun') return false;
     if (s.t === 'dealership' && rec && (rec.handsUp || rec.shot)) return false;
     if (s.t === 'palancaDealer' && !s.active) return false;
     return Math.hypot(s.x - P.x, s.z - P.z) < (s.r || 6);
@@ -1440,6 +1441,8 @@ export function getContextAction() {
       run: () => g.k === 'est' ? tix() : inn({ x: g.x, z: g.z, i: 5, n: 'Supermercado' })
     };
   }
+  const armAct = GameState.hooks?.armoryActionNear?.();
+  if (armAct) return armAct;
   const s = shopNear();
   if (s) {
     return {

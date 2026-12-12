@@ -172,6 +172,7 @@ const _deps = {
   onHitHumanoid: null,
   onHitPlayer: null,
   onHitReceptionist: null,
+  onHitArmoryVendor: null,
   onVehicleExplosion: null,
   spawnSparks: null,
   spawnBlood: null,
@@ -388,6 +389,9 @@ function rebuildSpatialIndex(index, root, isInterior) {
     }
     if (worldRefs.dealership && worldRefs.dealership.receptionist && worldRefs.dealership.receptionist.m) {
       dynamicRoots.add(worldRefs.dealership.receptionist.m);
+    }
+    if (worldRefs.armory && worldRefs.armory.vendor && worldRefs.armory.vendor.m) {
+      dynamicRoots.add(worldRefs.armory.vendor.m);
     }
     for (let i = 0; i < world.gates.length; i++) {
       if (world.gates[i].m) dynamicRoots.add(world.gates[i].m);
@@ -1178,6 +1182,10 @@ function testSegmentAllTargets(p0, p1, opts, outHit) {
     if (rec && rec.m && rec.m.visible && !rec.shot) {
       tryHumanoid('receptionist', rec, null, rec.m, rec.x, (rec.baseY || onSlab(rec.x, rec.z)) + 0.95 * PERSON_SCALE, rec.z);
     }
+    const av = worldRefs.armory && worldRefs.armory.vendor;
+    if (av && av.m && av.m.visible && !av.dead) {
+      tryHumanoid('armoryVendor', av, null, av.m, av.x, (av.baseY || onSlab(av.x, av.z)) + 0.95 * PERSON_SCALE, av.z);
+    }
   } else if (G.inside === 10) {
     const zp = GameState.runtime.zombiePlane;
     const zombies = zp && zp.zombies;
@@ -1251,7 +1259,7 @@ export function updateCrosshairAim(maxRange = 130) {
   if (hit) {
     _recoilState.aimPoint.set(_aimHit.px, _aimHit.py, _aimHit.pz);
     _recoilState.aimDist = tStart + _aimHit.t;
-    const isLiving = _aimHit.kind === 'npc' || _aimHit.kind === 'officer' || _aimHit.kind === 'turro' || _aimHit.kind === 'receptionist' || _aimHit.kind === 'zombie';
+    const isLiving = _aimHit.kind === 'npc' || _aimHit.kind === 'officer' || _aimHit.kind === 'turro' || _aimHit.kind === 'receptionist' || _aimHit.kind === 'armoryVendor' || _aimHit.kind === 'zombie';
     _recoilState.aimHasLock = isLiving;
     _recoilState.aimTargetKind = _aimHit.kind;
     _recoilState.aimTargetRef = _aimHit.ref;
@@ -1955,6 +1963,19 @@ function resolveProjectileImpact(p, hit) {
       _deps.onHitmarkerSound?.(hit.zone === 'head');
     }
     _deps.onHitReceptionist?.(hit.ref, hit.px, hit.py, hit.pz);
+    p.active = false;
+    p.m.visible = false;
+    return;
+  }
+
+  if (hit.kind === 'armoryVendor') {
+    _deps.spawnBlood?.(hit.px, hit.py, hit.pz, 14, fx, fy, fz);
+    if (p.fromPlayer) {
+      _recoilState.hitmarkerT = 0.16;
+      _recoilState.hitmarkerHead = hit.zone === 'head';
+      _deps.onHitmarkerSound?.(hit.zone === 'head');
+    }
+    _deps.onHitArmoryVendor?.(hit.ref, p.baseDmg || 25, hit.zone === 'head', hit.px, hit.py, hit.pz);
     p.active = false;
     p.m.visible = false;
     return;

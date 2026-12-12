@@ -1459,8 +1459,9 @@ export function skyU() {
   }
   winMat.emissive.setRGB(n, n * 0.78, n * 0.4);
   lampMat.emissive.setRGB(n, n * 0.9, n * 0.6);
-  hl.emissive.setRGB(n * 0.95, n * 0.92, n * 0.65);
-  peuGlow.emissive.setRGB(n * 0.95, n * 0.95, n * 0.95);
+  /* Las ópticas de vehículos (hl, tailMat, peuGlow) se controlan por vehículo en updateVehicleLights() */
+  hl.emissive.setRGB(0, 0, 0);
+  peuGlow.emissive.setRGB(0, 0, 0);
   const hgm = worldRefs.houseGlassMats;
   for (let i = 0; i < hgm.length; i++) {
     hgm[i].emissive.setRGB(n * 0.72, n * 0.56, n * 0.28);

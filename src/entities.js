@@ -7327,19 +7327,126 @@ function aimHeadlightSpot(sl, w, spec, lx, dist, intensity, angle) {
   sl.target.updateMatrixWorld();
 }
 
+function isVehicleLightsOn(w, pv, SH, isCop) {
+  if (!w || !w.m || w.bike || !w.m.visible) return false;
+  if (Math.abs(w.roll || 0) >= 1.25) return false;
+  if (w === pv && !(SH && SH.open)) return true;
+  if (isCop) return !w.of;
+  return !!w.npcDriven;
+}
+
+function cloneVehicleLightMat(mat, cache, bucket) {
+  let kind = null;
+  if (mat === hl) kind = 'hl';
+  else if (mat === tailMat) kind = 'tail';
+  else if (mat === peuGlow) kind = 'glow';
+  else if (_nightFrontMats.indexOf(mat) >= 0) kind = 'nf';
+  else if (_nightBackMats.indexOf(mat) >= 0) kind = 'nb';
+  if (!kind) return mat;
+
+  let cloned = cache.get(mat);
+  if (!cloned) {
+    cloned = mat.clone();
+    if (kind === 'hl' || kind === 'tail' || kind === 'glow') {
+      cloned.emissive.setRGB(0, 0, 0);
+    } else {
+      cloned.emissiveIntensity = 0;
+    }
+    cache.set(mat, cloned);
+    if (kind === 'hl') bucket.hl.push(cloned);
+    else if (kind === 'tail') bucket.tail.push(cloned);
+    else if (kind === 'glow') bucket.glow.push(cloned);
+    else if (kind === 'nf') bucket.nf.push(cloned);
+    else if (kind === 'nb') bucket.nb.push(cloned);
+  }
+  return cloned;
+}
+
+function ensureVehicleLightMats(w) {
+  if (!w || !w.m) return null;
+  const childCount = w.m.children.length;
+  if (w._hlMatsInit && w._hlChildCount === childCount) return w._hlMats;
+  const bucket = w._hlMats || { hl: [], tail: [], glow: [], nf: [], nb: [] };
+  const cache = new Map();
+  w.m.traverse((obj) => {
+    if (!obj.isMesh || !obj.material) return;
+    if (Array.isArray(obj.material)) {
+      let changed = false;
+      for (let i = 0; i < obj.material.length; i++) {
+        const cur = obj.material[i];
+        const next = cloneVehicleLightMat(cur, cache, bucket);
+        if (next !== cur) {
+          obj.material[i] = next;
+          changed = true;
+        }
+      }
+      if (changed) obj.material = obj.material.slice();
+    } else {
+      const next = cloneVehicleLightMat(obj.material, cache, bucket);
+      if (next !== obj.material) obj.material = next;
+    }
+  });
+  w._hlMats = bucket;
+  w._hlMatsInit = true;
+  w._hlChildCount = childCount;
+  return bucket;
+}
+
+function applyVehicleLightEmissive(w, amt) {
+  const b = ensureVehicleLightMats(w);
+  if (!b) return;
+  for (let i = 0; i < b.hl.length; i++) {
+    b.hl[i].emissive.setRGB(0.95 * amt, 0.92 * amt, 0.65 * amt);
+  }
+  for (let i = 0; i < b.tail.length; i++) {
+    b.tail[i].emissive.setRGB(0.85 * amt, 0, 0);
+  }
+  for (let i = 0; i < b.glow.length; i++) {
+    b.glow[i].emissive.setRGB(0.95 * amt, 0.95 * amt, 0.95 * amt);
+  }
+  for (let i = 0; i < b.nf.length; i++) {
+    b.nf[i].emissiveIntensity = 0.95 * amt;
+  }
+  for (let i = 0; i < b.nb.length; i++) {
+    b.nb[i].emissiveIntensity = 0.85 * amt;
+  }
+}
+
 function updateVehicleLights() {
-  const { G, P, world, time } = GameState;
+  const { G, P, SH, world, time } = GameState;
   const rawNight = time.night != null ? time.night : 0;
   const nightAmt = cl((rawNight - 0.08) / 0.92, 0, 1);
   const active = G.inside < 0 && nightAmt > 0.02;
+  const pv = P.veh;
 
-  /* Ópticas emisivas integradas en los modelos GLB */
+  /* Asegura que los materiales compartidos queden apagados (las ópticas se clonan por vehículo) */
   for (let i = 0; i < _nightFrontMats.length; i++) {
-    _nightFrontMats[i].emissiveIntensity = active ? 0.95 * nightAmt : 0;
+    if (_nightFrontMats[i].emissiveIntensity !== 0) _nightFrontMats[i].emissiveIntensity = 0;
   }
   for (let i = 0; i < _nightBackMats.length; i++) {
-    _nightBackMats[i].emissiveIntensity = active ? 0.85 * nightAmt : 0;
+    if (_nightBackMats[i].emissiveIntensity !== 0) _nightBackMats[i].emissiveIntensity = 0;
   }
+  if (tailMat.emissive.r !== 0 || tailMat.emissive.g !== 0 || tailMat.emissive.b !== 0) {
+    tailMat.emissive.setRGB(0, 0, 0);
+  }
+
+  /* Ópticas emisivas individuales por vehículo */
+  const syncList = (list, isCop) => {
+    for (let i = 0; i < list.length; i++) {
+      const w = list[i];
+      if (!w || !w.m || w.bike) continue;
+      const on = active && isVehicleLightsOn(w, pv, SH, isCop);
+      const targetAmt = on ? nightAmt : 0;
+      const needReinit = !w._hlMatsInit || w._hlChildCount !== w.m.children.length;
+      if (needReinit || w._hlOn !== on || Math.abs((w._hlAmt || 0) - targetAmt) > 0.004) {
+        applyVehicleLightEmissive(w, targetAmt);
+        w._hlOn = on;
+        w._hlAmt = targetAmt;
+      }
+    }
+  };
+  syncList(world.vehs, false);
+  syncList(world.cops, true);
 
   if (!active) {
     for (let i = 0; i < CAR_SPOT_POOL.length; i++) {
@@ -7351,10 +7458,9 @@ function updateVehicleLights() {
   const perf = !!GameState.O.perf;
   const maxSpotD2 = perf ? (44 * 44) : (64 * 64);
   const maxSpots = perf ? 2 : CAR_SPOT_POOL.length;
-  const pv = P.veh;
   let used = 0;
 
-  if (pv && !pv.bike && pv.m && pv.m.visible && Math.abs(pv.roll || 0) < 1.25) {
+  if (pv && isVehicleLightsOn(pv, pv, SH, false)) {
     const spec = getVehicleHeadlightSpec(pv);
     if (spec) {
       if (spec.single) {
@@ -7372,18 +7478,18 @@ function updateVehicleLights() {
 
   if (used < maxSpots) {
     _vehSpotCands.length = 0;
-    const collect = (list) => {
+    const collect = (list, isCop) => {
       for (let i = 0; i < list.length; i++) {
         const w = list[i];
-        if (!w || !w.m || w.bike || w === pv || !w.m.visible) continue;
-        if (Math.abs(w.roll || 0) > 1.25) continue;
+        if (!w || w === pv) continue;
+        if (!isVehicleLightsOn(w, pv, SH, isCop)) continue;
         const dx = w.x - P.x, dz = w.z - P.z;
         const d2 = dx * dx + dz * dz;
         if (d2 < maxSpotD2) _vehSpotCands.push({ w, d2 });
       }
     };
-    collect(world.vehs);
-    collect(world.cops);
+    collect(world.vehs, false);
+    collect(world.cops, true);
 
     if (_vehSpotCands.length > 0) {
       _vehSpotCands.sort((a, b) => a.d2 - b.d2);
@@ -7552,8 +7658,7 @@ export function updateEntities(dt) {
     }
   }
 
-  /* Luces automáticas de vehículos de noche + luces traseras */
-  tailMat.emissive.setRGB(hl.emissive.r * 0.9, 0, 0);
+  /* Luces automáticas de vehículos de noche (por vehículo: jugador o NPC) */
   updateVehicleLights();
   if (runtime.yk && P.veh === runtime.yk && !runtime.yk.seen) {
     runtime.yk.seen = 1;

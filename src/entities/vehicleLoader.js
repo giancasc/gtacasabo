@@ -29,7 +29,7 @@ export function loadVehicleModels() {
         const cv = sm => {
           if (!sm) return M(0x222222);
           if (paint.has(sm)) return paint.get(sm);
-          if (sm.map) { sm.map.encoding = THREE.sRGBEncoding; markShared(sm.map); }
+          if (sm.map) { sm.map.colorSpace = THREE.SRGBColorSpace; markShared(sm.map); }
           const m = new THREE.MeshLambertMaterial({
             map: sm.map || null,
             color: sm.color ? sm.color.clone() : new THREE.Color(0xffffff),
@@ -153,7 +153,7 @@ export function loadVehicleModels() {
       const cv = sm => {
         if (!sm) return M(0x37474f);
         if (paint.has(sm)) return paint.get(sm);
-        if (sm.map) { sm.map.encoding = THREE.sRGBEncoding; markShared(sm.map); }
+        if (sm.map) { sm.map.colorSpace = THREE.SRGBColorSpace; markShared(sm.map); }
         const m = new THREE.MeshLambertMaterial({
           map: sm.map || null,
           color: sm.color ? sm.color.clone() : new THREE.Color(0xffffff),
@@ -234,7 +234,7 @@ export function loadVehicleModels() {
       const cv = sm => {
         if (!sm) return M(0x455a64);
         if (paint.has(sm)) return paint.get(sm);
-        if (sm.map) { sm.map.encoding = THREE.sRGBEncoding; markShared(sm.map); }
+        if (sm.map) { sm.map.colorSpace = THREE.SRGBColorSpace; markShared(sm.map); }
         const m = new THREE.MeshLambertMaterial({
           map: sm.map || null,
           color: sm.color ? sm.color.clone() : new THREE.Color(0xffffff),
@@ -286,7 +286,7 @@ export function loadVehicleModels() {
       const cv = sm => {
         if (paint.has(sm)) return paint.get(sm);
         const nm = sm.name || '';
-        if (sm.map) sm.map.encoding = THREE.sRGBEncoding;
+        if (sm.map) sm.map.colorSpace = THREE.SRGBColorSpace;
         let m;
         if (nm === 'glass') m = new THREE.MeshLambertMaterial({ color: 0x0b1620, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide });
         else if (nm === 'light_glaass') m = new THREE.MeshLambertMaterial({ color: 0x202020, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide });
@@ -352,7 +352,7 @@ export function loadVehicleModels() {
         if (!sm) return new THREE.MeshPhongMaterial({ color: 0x030305, specular: 0x424856, shininess: 120, side: FS });
         if (paint.has(sm)) return paint.get(sm);
         const nm = sm.name || '';
-        if (sm.map) { sm.map.encoding = THREE.sRGBEncoding; markShared(sm.map); }
+        if (sm.map) { sm.map.colorSpace = THREE.SRGBColorSpace; markShared(sm.map); }
         let m;
         if (nm === 'Mat_Brabus_JetBlack') {
           m = new THREE.MeshPhongMaterial({ color: 0x030305, emissive: 0x000000, specular: 0x444b5a, shininess: 125, side: FS });
@@ -457,8 +457,8 @@ export function loadVehicleModels() {
       const convertMat = sm => {
         if (!sm) return M(0xd32f2f);
         if (matMap.has(sm)) return matMap.get(sm);
-        if (sm.map) { sm.map.encoding = THREE.sRGBEncoding; markShared(sm.map); }
-        if (sm.emissiveMap) { sm.emissiveMap.encoding = THREE.sRGBEncoding; markShared(sm.emissiveMap); }
+        if (sm.map) { sm.map.colorSpace = THREE.SRGBColorSpace; markShared(sm.map); }
+        if (sm.emissiveMap) { sm.emissiveMap.colorSpace = THREE.SRGBColorSpace; markShared(sm.emissiveMap); }
         const isGlass = !!sm.transparent || (sm.opacity != null && sm.opacity < 0.98);
         const colHex = sm.map ? 0xffffff : (sm.color ? sm.color.getHex() : 0xd32f2f);
         const emHex = sm.emissive ? sm.emissive.getHex() : 0x000000;
@@ -524,8 +524,8 @@ export function loadVehicleModels() {
         if (!sm) return M(0xf2f4f7);
         if (matMap.has(sm)) return matMap.get(sm);
         const nm = sm.name || '';
-        if (sm.map) { sm.map.encoding = THREE.sRGBEncoding; markShared(sm.map); }
-        if (sm.emissiveMap) { sm.emissiveMap.encoding = THREE.sRGBEncoding; markShared(sm.emissiveMap); }
+        if (sm.map) { sm.map.colorSpace = THREE.SRGBColorSpace; markShared(sm.map); }
+        if (sm.emissiveMap) { sm.emissiveMap.colorSpace = THREE.SRGBColorSpace; markShared(sm.emissiveMap); }
         const isGlass = nm === 'Mat_Window_Glass' || !!sm.transparent || (sm.opacity != null && sm.opacity < 0.98);
         if (isGlass) {
           const gm = new THREE.MeshPhongMaterial({

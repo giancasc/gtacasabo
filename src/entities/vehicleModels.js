@@ -131,11 +131,11 @@ export function applyElectricCarModel(url, targetLength = 4.65) {
       if (!sm) return M(0xdce4ec);
       if (matMap.has(sm)) return matMap.get(sm);
       if (sm.map) {
-        sm.map.encoding = THREE.sRGBEncoding;
+        sm.map.colorSpace = THREE.SRGBColorSpace;
         markShared(sm.map);
       }
       if (sm.emissiveMap) {
-        sm.emissiveMap.encoding = THREE.sRGBEncoding;
+        sm.emissiveMap.colorSpace = THREE.SRGBColorSpace;
         markShared(sm.emissiveMap);
       }
       if (sm.normalMap) markShared(sm.normalMap);
@@ -209,8 +209,8 @@ export function applyLamboModel(url, targetLength = 4.80) {
       if (!sm) return M(0x161920);
       if (matMap.has(sm)) return matMap.get(sm);
       const nm = sm.name || '';
-      if (sm.map) { sm.map.encoding = THREE.sRGBEncoding; markShared(sm.map); }
-      if (sm.emissiveMap) { sm.emissiveMap.encoding = THREE.sRGBEncoding; markShared(sm.emissiveMap); }
+      if (sm.map) { sm.map.colorSpace = THREE.SRGBColorSpace; markShared(sm.map); }
+      if (sm.emissiveMap) { sm.emissiveMap.colorSpace = THREE.SRGBColorSpace; markShared(sm.emissiveMap); }
 
       const isWindow = nm === 'Mat_Glass_Tinted' || nm === 'w206_glass' || nm === 'w206_glass_F';
       const isClearGlass = nm === 'Mat_Glass_Headlight' || nm === 'w206_glass_int' || nm === 'w206_glass_head';
@@ -498,8 +498,8 @@ export function applyRollsModel(url, targetLength = 5.40) {
       if (!sm) return M(0x8e95a0);
       if (matMap.has(sm)) return matMap.get(sm);
       const nm = sm.name || '';
-      if (sm.map) { sm.map.encoding = THREE.sRGBEncoding; markShared(sm.map); }
-      if (sm.emissiveMap) { sm.emissiveMap.encoding = THREE.sRGBEncoding; markShared(sm.emissiveMap); }
+      if (sm.map) { sm.map.colorSpace = THREE.SRGBColorSpace; markShared(sm.map); }
+      if (sm.emissiveMap) { sm.emissiveMap.colorSpace = THREE.SRGBColorSpace; markShared(sm.emissiveMap); }
 
       let m;
       if (nm === 'light') {

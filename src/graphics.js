@@ -8,7 +8,7 @@ R.shadowMap.autoUpdate = false;
 R.shadowMap.needsUpdate = true;
 R.toneMapping = THREE.ACESFilmicToneMapping;
 R.toneMappingExposure = 1.15;
-R.outputEncoding = THREE.sRGBEncoding;
+R.outputColorSpace = THREE.SRGBColorSpace;
 
 export const S = new THREE.Scene();
 export const Cam = new THREE.PerspectiveCamera(62, 1, 0.1, 330);
@@ -21,10 +21,10 @@ export const sk = new THREE.Color();
 S.background = sk;
 
 /* Luces */
-export const hemi = new THREE.HemisphereLight(0xcfe3ff, 0x556644, 0.7);
-export const sun = new THREE.DirectionalLight(0xfff2d8, 1.1);
-export const plight = new THREE.PointLight(0xffd9a0, 0, 45);
-export const iL = new THREE.PointLight(0xfff0d8, 0, 40);
+export const hemi = new THREE.HemisphereLight(0xcfe3ff, 0x556644, 0.7 * Math.PI);
+export const sun = new THREE.DirectionalLight(0xfff2d8, 1.1 * Math.PI);
+export const plight = new THREE.PointLight(0xffd9a0, 0, 45, 0);
+export const iL = new THREE.PointLight(0xfff0d8, 0, 40, 0);
 
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
@@ -103,7 +103,7 @@ export function rg(a, b, srgb = true) {
   g.fillStyle = r;
   g.fillRect(0, 0, 128, 128);
   const t = new THREE.CanvasTexture(c);
-  if (srgb) t.encoding = THREE.sRGBEncoding;
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
 
@@ -310,7 +310,7 @@ export const GraphicsController = {
     }
 
     R.toneMapping = THREE.ACESFilmicToneMapping;
-    R.outputEncoding = THREE.sRGBEncoding;
+    R.outputColorSpace = THREE.SRGBColorSpace;
 
     const wantFar = pf ? Math.min(Q.far, 128) : Q.far;
     if (Cam.far !== wantFar) {

@@ -113,7 +113,7 @@ function createPaperTexture() {
   g.fillRect(14, 136, 94, 5);
   g.fillRect(14, 146, 52, 5);
   const tex = new THREE.CanvasTexture(c);
-  tex.encoding = THREE.sRGBEncoding;
+  tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 

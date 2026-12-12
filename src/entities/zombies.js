@@ -9,6 +9,7 @@ import { person } from './builders.js';
 import { spawnDirectionalBlood, spawnSparks } from './fx.js';
 import { dmg } from './damage.js';
 import { idle } from './weapons.js';
+
 export function dropMansionDoorKey(x, z) {
   const { P, runtime } = GameState;
   const kd = runtime.mansionKeyDrop;

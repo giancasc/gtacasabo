@@ -8,6 +8,7 @@ import { entCtx } from './shared.js';
 import { NPC_CRASH_SPARK_COL, cash, spawnSparks } from './fx.js';
 import { looseOfficers, reportCrime } from './police.js';
 import { dropMansionDoorKey, hurtZombie } from './zombies.js';
+
 /* ---------- Daño y combate (3.2 + 4.3) ---------- */
 export function dmg(n) {
   const P = GameState.P;

@@ -1,5 +1,6 @@
 /* ===== src/entities/shared.js — Estado compartido, scratch reutilizable y utilidades comunes de entidades ===== */
 import { GameState, P_ } from '../state.js';
+
 /* Inicialización defensiva del contrato compartido */
 GameState.hooks = GameState.hooks || {};
 GameState.fx = GameState.fx || {};

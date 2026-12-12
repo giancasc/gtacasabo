@@ -3,6 +3,7 @@ import { GameState, PERSON_SCALE, SCRATCH, cl, pick, rnd } from '../state.js';
 import { M, S, UNIT_BOX, UNIT_TRACER, W2, WORLD_ROOT, markShared, rg, tracerMat } from '../graphics.js';
 import { onSlab } from '../world.js';
 import { entCtx } from './shared.js';
+
 const cashPool = [];
 export function cash(x, z, v) {
   let m = cashPool.pop();

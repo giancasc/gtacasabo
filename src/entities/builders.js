@@ -3,6 +3,7 @@ import { GameState, cl } from '../state.js';
 import { M, UNIT_BOX, UNIT_CYL, WORLD_ROOT, hl, markShared, peuGlow, tailMat } from '../graphics.js';
 import { createHumanoid, setShirtColor } from '../humanoid.js';
 import { _nightBackMats, _nightFrontMats } from './shared.js';
+
 /* ---------- Builders con geometrías unitarias compartidas (ítem 2.4 + ruedas giratorias 3.3) ---------- */
 export function bx(g, w, h, d, c, x, y, z, mt, cast = false) {
   const m = new THREE.Mesh(UNIT_BOX, mt || M(c));

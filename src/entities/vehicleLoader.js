@@ -8,6 +8,7 @@ import {
   applyBentleyModel, applyElectricCarModel, applyLamboModel, applyRollsModel, applySaveiroModel, bmx,
   cutcsa, mazda, peu, pickup, useBikeModel, useBus, useMazda, usePeu, usePickup, useVespa, vespa
 } from './vehicleModels.js';
+
 export function loadVehicleModels() {
   if (entCtx._glbLoadStarted) return;
   entCtx._glbLoadStarted = true;

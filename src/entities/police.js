@@ -11,6 +11,7 @@ import { patrol } from './vehicleModels.js';
 import { spawnSparks } from './fx.js';
 import { dmg, hitOfficer, ragdollPlayer } from './damage.js';
 import { buildStreetRoute, offTick } from './npcs.js';
+
 /* ---------- Pools reutilizables (ítem 2.4 + partículas radiales 4.3) ---------- */
 export const patrolPool = [];
 function acquirePatrol(parent = WORLD_ROOT) {

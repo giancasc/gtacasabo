@@ -5,6 +5,7 @@ import { _nightBackMats, _nightFrontMats } from './shared.js';
 import {
   attachGlbDetail, bx, optimizeGlbMeshes, rigMergedFourWheelGlb, rigWheelObjects, wheel, wrapLowPoly
 } from './builders.js';
+
 /* ---------- Vehículos: PEU64 reservado para deportivos y patrullas + sedanes civiles coloridos (ítem 4.3) ---------- */
 export const peu = { tpl: null, list: [], paintCache: new Map() };
 const SPORT_COLORS = [0xd32f2f, 0xfdd835, 0x1e88e5, 0xff6f00, 0xeeeeee, 0x00acc1];

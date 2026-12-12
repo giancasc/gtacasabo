@@ -45,6 +45,7 @@ export const worldRefs = {
   dealershipStar: null,
   dealershipLights: [],
   armoryLights: [],
+  armory: null,
   houseInteriors: {},
   houseInteriorLights: {},
   houseGlassMats: [],
@@ -5417,13 +5418,281 @@ export function initWorld(deps) {
 
     /* Vendedor detrás del mostrador */
     const vn = _personFn(0x263238, 0x111111, 0xc68642, WORLD_ROOT);
-    vn.position.set(cx, by + 0.02, cz + 3.55);
+    const vnHomeX = cx;
+    const vnHomeZ = cz + 3.55;
+    vn.position.set(vnHomeX, by + 0.02, vnHomeZ);
     vn.rotation.y = Math.PI;
+
+    /* Escopeta del vendedor (mismo modelo assets/models/escopeta.glb, visible cuando se pone hostil) */
+    const vnGunGroup = new THREE.Group();
+    vnGunGroup.position.set(0, -0.45, 0.14);
+    vnGunGroup.rotation.set(Math.PI * 0.45, 0, 0);
+    vnGunGroup.visible = false;
+    if (vn.userData && vn.userData.armR) {
+      vn.userData.armR.add(vnGunGroup);
+    } else {
+      vnGunGroup.position.set(0.32, 1.15, 0.28);
+      vnGunGroup.rotation.set(0, 0, 0);
+      vn.add(vnGunGroup);
+    }
+
+    /* Helper para carteles de precio con textura canvas */
+    const makeArmorySign = (line1, line2, w = 0.92, h = 0.28) => {
+      const cv = document.createElement('canvas');
+      cv.width = 256;
+      cv.height = 80;
+      const g2 = cv.getContext('2d');
+      g2.fillStyle = '#181c22';
+      g2.fillRect(0, 0, 256, 80);
+      g2.strokeStyle = '#d4a64a';
+      g2.lineWidth = 4;
+      g2.strokeRect(3, 3, 250, 74);
+      g2.fillStyle = '#f5f5f5';
+      g2.font = 'bold 26px sans-serif';
+      g2.textAlign = 'center';
+      g2.textBaseline = 'middle';
+      g2.fillText(line1, 128, 27);
+      g2.fillStyle = '#ffd54f';
+      g2.font = 'bold 24px sans-serif';
+      g2.fillText(line2, 128, 56);
+      const tex = new THREE.CanvasTexture(cv);
+      tex.needsUpdate = true;
+      const mat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.FrontSide });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+      return mesh;
+    };
+
+    /* Helper para construir una caja de munición 3D */
+    const makeAmmoBoxMesh = (scale = 1) => {
+      const grp = new THREE.Group();
+      const bodyMat = markShared(new THREE.MeshLambertMaterial({ color: 0x3b4d2b }));
+      const lidMat = markShared(new THREE.MeshLambertMaterial({ color: 0x2f3e22 }));
+      const bandMat = markShared(new THREE.MeshLambertMaterial({ color: 0xd9a72e }));
+      const brassMat = markShared(new THREE.MeshLambertMaterial({ color: 0xc59b32 }));
+
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.26, 0.24), bodyMat);
+      body.position.y = 0.13;
+      body.castShadow = true;
+      grp.add(body);
+
+      const lid = new THREE.Mesh(new THREE.BoxGeometry(0.49, 0.06, 0.27), lidMat);
+      lid.position.y = 0.28;
+      grp.add(lid);
+
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.47, 0.055, 0.246), bandMat);
+      stripe.position.y = 0.14;
+      grp.add(stripe);
+
+      const clasp = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.09, 0.03), brassMat);
+      clasp.position.set(0, 0.23, 0.13);
+      grp.add(clasp);
+
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.03, 0.04), brassMat);
+      handle.position.set(0, 0.33, 0);
+      grp.add(handle);
+
+      grp.scale.setScalar(scale);
+      return grp;
+    };
+
+    /* Exhibidores de pared izquierda (4 armas actuales) */
+    const rackBoardMat = markShared(new THREE.MeshLambertMaterial({ color: 0x26292e }));
+    const rackPegMat = markShared(new THREE.MeshLambertMaterial({ color: 0x8e96a0 }));
+    const weaponSpecs = [
+      { key: 'pist', itemKey: 'pist', name: 'GLOCK', price: 400, url: 'assets/models/glock.glb', zOff: -3.2, yOff: 1.55, wallScale: 1.85, counterScale: 1.35, rotY: Math.PI * 0.5, boardW: 0.92, boardH: 0.62 },
+      { key: 'esc',  itemKey: 'esc',  name: 'ESCOPETA', price: 900, url: 'assets/models/escopeta.glb', zOff: -1.35, yOff: 1.55, wallScale: 1.65, counterScale: 1.12, rotY: Math.PI * 0.5, boardW: 1.28, boardH: 0.62 },
+      { key: 'smg',  itemKey: 'smg',  name: 'UZI SIL.', price: 1400, url: 'assets/models/uzi_silenciada.glb', zOff: 0.55, yOff: 1.55, wallScale: 1.75, counterScale: 1.22, rotY: Math.PI * 0.5, boardW: 1.12, boardH: 0.62 },
+      { key: 'ak',   itemKey: 'ak',   name: 'AK-47 SIL.', price: 2200, url: 'assets/models/ak47_silenciada.glb', zOff: 2.45, yOff: 1.55, wallScale: 1.62, counterScale: 1.08, rotY: Math.PI * 0.5, boardW: 1.36, boardH: 0.62 }
+    ];
+
+    const armoryDisplays = [];
+    const armoryWeaponTemplates = {};
+    const leftWallX = cx - 5.95;
+
+    for (const ws of weaponSpecs) {
+      const mount = new THREE.Group();
+      mount.position.set(leftWallX, by + ws.yOff, cz + ws.zOff);
+      WORLD_ROOT.add(mount);
+
+      const board = new THREE.Mesh(new THREE.BoxGeometry(0.08, ws.boardH, ws.boardW), rackBoardMat);
+      mount.add(board);
+
+      for (const pzOff of [-ws.boardW * 0.25, ws.boardW * 0.25]) {
+        const peg = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.04, 0.04), rackPegMat);
+        peg.position.set(0.11, -0.06, pzOff);
+        mount.add(peg);
+      }
+
+      const sign = makeArmorySign(ws.name, '$' + ws.price, Math.min(ws.boardW, 1.05), 0.28);
+      sign.position.set(0.06, -ws.boardH * 0.5 - 0.19, 0);
+      sign.rotation.y = Math.PI * 0.5;
+      mount.add(sign);
+
+      const modelSlot = new THREE.Group();
+      modelSlot.position.set(0.16, 0.02, 0);
+      mount.add(modelSlot);
+
+      armoryDisplays.push({
+        id: 'w_' + ws.key,
+        kind: 'weapon',
+        itemKey: ws.itemKey,
+        gunKey: ws.key,
+        name: ws.name,
+        price: ws.price,
+        x: leftWallX + 0.55,
+        y: by + ws.yOff,
+        z: cz + ws.zOff,
+        wallScale: ws.wallScale,
+        counterScale: ws.counterScale,
+        available: true,
+        restockT: 0,
+        mount,
+        modelSlot
+      });
+    }
+
+    /* Estante y 3 cajas de munición en la pared derecha (despejado de las cajas tácticas en cz - 3.3 .. -0.05) */
+    const rightWallX = cx + 5.88;
+    const shelfMat = markShared(new THREE.MeshLambertMaterial({ color: 0x32363c }));
+    const shelfBoard = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.06, 3.65), shelfMat);
+    shelfBoard.position.set(rightWallX - 0.12, by + 1.12, cz + 2.05);
+    shelfBoard.castShadow = true;
+    WORLD_ROOT.add(shelfBoard);
+
+    for (const bz of [0.65, 2.05, 3.45]) {
+      const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.26, 0.06), rackPegMat);
+      bracket.position.set(rightWallX - 0.08, by + 0.96, cz + bz);
+      WORLD_ROOT.add(bracket);
+    }
+
+    const ammoZOffsets = [0.85, 2.05, 3.25];
+    for (let i = 0; i < ammoZOffsets.length; i++) {
+      const az = cz + ammoZOffsets[i];
+      const mount = new THREE.Group();
+      mount.position.set(rightWallX - 0.14, by + 1.15, az);
+      WORLD_ROOT.add(mount);
+
+      const modelSlot = new THREE.Group();
+      const boxMesh = makeAmmoBoxMesh(1.0);
+      boxMesh.rotation.y = -Math.PI * 0.5;
+      modelSlot.add(boxMesh);
+      mount.add(modelSlot);
+
+      const sign = makeArmorySign('BALAS x30', '$60', 0.82, 0.24);
+      sign.position.set(-0.22, -0.20, 0);
+      sign.rotation.y = -Math.PI * 0.5;
+      mount.add(sign);
+
+      armoryDisplays.push({
+        id: 'ammo_' + i,
+        kind: 'ammo',
+        itemKey: 'muni',
+        gunKey: null,
+        name: 'Munición x30',
+        price: 60,
+        ammoAmt: 30,
+        x: rightWallX - 0.55,
+        y: by + 1.25,
+        z: az,
+        wallScale: 1.0,
+        counterScale: 0.92,
+        available: true,
+        restockT: 0,
+        mount,
+        modelSlot
+      });
+    }
+
+    /* Grupo visual para los ítems apoyados sobre el mostrador */
+    const counterItemsGroup = new THREE.Group();
+    counterItemsGroup.position.set(cx, by + 1.07, cz + 2.2);
+    WORLD_ROOT.add(counterItemsGroup);
+
+    /* Cargar los GLB reales de las 4 armas para exhibidores y para la escopeta del vendedor */
+    const loadArmoryWeapons = (tries = 0) => {
+      if (typeof THREE.GLTFLoader === 'undefined') {
+        if (tries < 60) setTimeout(() => loadArmoryWeapons(tries + 1), 150);
+        return;
+      }
+      const loader = new THREE.GLTFLoader();
+      for (const ws of weaponSpecs) {
+        loader.load(
+          ws.url,
+          gl => {
+            const root = gl.scene;
+            root.traverse(o => {
+              if (!o.isMesh) return;
+              markShared(o.geometry);
+              const mats = Array.isArray(o.material) ? o.material : [o.material];
+              const conv = mats.map(sm => {
+                if (!sm) return M(0x222222);
+                const hasEm = sm.emissive && (sm.emissive.r + sm.emissive.g + sm.emissive.b > 0.05);
+                if (hasEm) return markShared(new THREE.MeshBasicMaterial({ color: sm.emissive.clone() }));
+                return markShared(new THREE.MeshLambertMaterial({ color: sm.color ? sm.color.clone() : new THREE.Color(0xffffff) }));
+              });
+              o.material = Array.isArray(o.material) ? conv : conv[0];
+              o.castShadow = false;
+            });
+            armoryWeaponTemplates[ws.key] = root;
+
+            const disp = armoryDisplays.find(d => d.gunKey === ws.key);
+            if (disp) {
+              const wallClone = root.clone(true);
+              wallClone.scale.setScalar(ws.wallScale);
+              wallClone.rotation.set(0, ws.rotY, 0);
+              disp.modelSlot.add(wallClone);
+            }
+
+            if (ws.key === 'esc') {
+              const vnShotgun = root.clone(true);
+              vnShotgun.scale.setScalar(1.08);
+              vnShotgun.position.set(0, 0, 0.06);
+              vnGunGroup.add(vnShotgun);
+            }
+          },
+          undefined,
+          err => console.warn('Error cargando arma de armería', ws.url, err)
+        );
+      }
+    };
+    loadArmoryWeapons();
+
+    worldRefs.armory = {
+      cx, cz, by,
+      bounds: { xMin: cx - 6.45, xMax: cx + 6.45, zMin: cz - 5.65, zMax: cz + 5.85 },
+      exitZ: cz - 5.75,
+      counter: { x: cx, z: cz + 1.65, y: by + 1.07, r: 2.35, exitX: cx + 4.35, exitZ: cz + 2.2 },
+      displays: armoryDisplays,
+      weaponTemplates: armoryWeaponTemplates,
+      makeAmmoBoxMesh,
+      counterItemsGroup,
+      cart: [],
+      onCounter: [],
+      vendor: {
+        m: vn,
+        gunGroup: vnGunGroup,
+        x: vnHomeX,
+        z: vnHomeZ,
+        homeX: vnHomeX,
+        homeZ: vnHomeZ,
+        baseY: by + 0.02,
+        yaw: Math.PI,
+        hp: 100,
+        maxHp: 100,
+        dead: false,
+        hostile: false,
+        leavingCounter: false,
+        shootCd: 0.8,
+        respawnT: 0,
+        walkPhase: 0
+      }
+    };
+
     shops.push({
       x: cx, z: cz + 0.7, t: 'gun', r: 3.4, npc: vn, always: 1,
-      items: ['pist', 'esc', 'smg', 'ak', 'muni', 'chal'],
+      items: ['pist', 'esc', 'smg', 'ak', 'muni'],
       cam: [cx + 3.8, by + 1.95, cz - 0.8], look: [cx, by + 1.55 * PERSON_SCALE, cz + 3.55],
-      hi: ['Bienvenido a la Armería. Todo legal... más o menos. ¿Qué te llevás?', 'Mirá nomás: pistola, escopeta, subfusil, AK-47 silenciada y munición.']
+      hi: ['Agarrá las armas o balas de las paredes y apoyalas acá para pagar.']
     });
 
     LM.push({ n: 'Armería', x: cx, z: cz - 6 });

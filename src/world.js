@@ -989,7 +989,7 @@ export function label(t, x, y, z, s = 1, par, track = null) {
   g.textAlign = 'center';
   g.fillText(t, 256, 67);
   const tex = new THREE.CanvasTexture(c);
-  tex.encoding = THREE.sRGBEncoding;
+  tex.colorSpace = THREE.SRGBColorSpace;
   const p = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, fog: true }));
   p.position.set(x, y, z);
   p.scale.set(14 * s, 2.6 * s, 1);
@@ -1191,7 +1191,7 @@ export function inn(d) {
     const isHouseInt = d.i === 8 || d.i === 9;
     iL.position.set(r.x, d.i === 10 ? 12 : d.i === 7 ? 14 : d.i === 6 ? 7.5 : isHouseInt ? (d.i === 9 ? 3.8 : 3.4) : 3, 2000);
     iL.distance = d.i === 10 ? 120 : d.i === 7 ? 120 : d.i === 4 ? 85 : d.i === 6 ? 95 : d.i === 9 ? 46 : d.i === 8 ? 38 : 40;
-    iL.intensity = d.i === 10 ? 0.65 : d.i === 7 ? 1.25 : d.i === 4 ? 0.75 : d.i === 6 ? 0.85 : isHouseInt ? 0.55 : 1.1;
+    iL.intensity = (d.i === 10 ? 0.65 : d.i === 7 ? 1.25 : d.i === 4 ? 0.75 : d.i === 6 ? 0.85 : isHouseInt ? 0.55 : 1.1) * Math.PI;
     P.x = r.x;
     P.z = 2000 - r.d / 2 + 3.6;
     P.a = 0;
@@ -1227,7 +1227,7 @@ export function enterRoomInstant(d, spawnOverride) {
   const isHouseInt = d.i === 8 || d.i === 9;
   iL.position.set(r.x, d.i === 10 ? 12 : d.i === 7 ? 14 : d.i === 6 ? 7.5 : isHouseInt ? (d.i === 9 ? 3.8 : 3.4) : 3, 2000);
   iL.distance = d.i === 10 ? 120 : d.i === 7 ? 120 : d.i === 4 ? 85 : d.i === 6 ? 95 : d.i === 9 ? 46 : d.i === 8 ? 38 : 40;
-  iL.intensity = d.i === 10 ? 0.65 : d.i === 7 ? 1.25 : d.i === 4 ? 0.75 : d.i === 6 ? 0.85 : isHouseInt ? 0.55 : 1.1;
+  iL.intensity = (d.i === 10 ? 0.65 : d.i === 7 ? 1.25 : d.i === 4 ? 0.75 : d.i === 6 ? 0.85 : isHouseInt ? 0.55 : 1.1) * Math.PI;
   P.x = spawnOverride && spawnOverride.x != null ? spawnOverride.x : r.x;
   P.z = spawnOverride && spawnOverride.z != null ? spawnOverride.z : (2000 - r.d / 2 + 3.6);
   P.a = spawnOverride && spawnOverride.a != null ? spawnOverride.a : 0;
@@ -1448,8 +1448,8 @@ export function skyU() {
   time.night = n;
   if (Cam && sun) {
     const ind = G.inside >= 0;
-    hemi.intensity = ind ? 0 : 0.18 + 0.6 * k;
-    sun.intensity = ind ? 0 : Math.min(1.25, d * 2.2);
+    hemi.intensity = ind ? 0 : (0.18 + 0.6 * k) * Math.PI;
+    sun.intensity = ind ? 0 : Math.min(1.25, d * 2.2) * Math.PI;
     const sx = Math.round(P.x * 0.5) * 2;
     const sz = Math.round(P.z * 0.5) * 2;
     const sy = Math.max(0, Math.round(P.y * 0.5) * 2);
@@ -1477,7 +1477,7 @@ function makeProcTextures() {
     c.width = c.height = w;
     f(c.getContext('2d'), w);
     const t = markShared(new THREE.CanvasTexture(c));
-    t.encoding = THREE.sRGBEncoding;
+    t.colorSpace = THREE.SRGBColorSpace;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.repeat.set(repX, repY == null ? repX : repY);
     t.anisotropy = 4;
@@ -3516,7 +3516,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
   lg.fillStyle = '#e8c84a';
   lg.fillRect(1, 0, 6, 32);
   const lt = markShared(new THREE.CanvasTexture(lc));
-  lt.encoding = THREE.sRGBEncoding;
+  lt.colorSpace = THREE.SRGBColorSpace;
   lt.wrapS = lt.wrapT = THREE.RepeatWrapping;
   const lineGeo = new THREE.BufferGeometry();
   lineGeo.setAttribute('position', new THREE.Float32BufferAttribute(linePos, 3));
@@ -3728,7 +3728,7 @@ function buildGraffitis() {
   });
 
   const tex = new THREE.CanvasTexture(cv);
-  tex.encoding = THREE.sRGBEncoding;
+  tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   const mat = new THREE.MeshLambertMaterial({
     map: tex, transparent: true, alphaTest: 0.05, depthWrite: false,
@@ -3885,7 +3885,7 @@ function makeMoonTexture() {
   g.beginPath(); g.arc(62, 76, 5, 0, Math.PI * 2); g.fill();
   g.restore();
   const t = markShared(new THREE.CanvasTexture(c));
-  t.encoding = THREE.sRGBEncoding;
+  t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
 
@@ -3938,7 +3938,7 @@ function buildSkyAndHills() {
         }
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
-        #include <encodings_fragment>
+        #include <colorspace_fragment>
       }
     `
   }));
@@ -4433,7 +4433,7 @@ export function initWorld(deps) {
       }
     }
     const stoneTex = markShared(new THREE.CanvasTexture(stCv));
-    stoneTex.encoding = THREE.sRGBEncoding;
+    stoneTex.colorSpace = THREE.SRGBColorSpace;
     stoneTex.wrapS = stoneTex.wrapT = THREE.RepeatWrapping;
     stoneTex.repeat.set(6, 2);
     const stoneMat = markShared(new THREE.MeshLambertMaterial({ map: stoneTex }));
@@ -4602,7 +4602,7 @@ export function initWorld(deps) {
       lg.fillStyle = '#1b6b46';
       lg.fillText('Montevideo', 512, 146);
       const letTex = markShared(new THREE.CanvasTexture(lCv));
-      letTex.encoding = THREE.sRGBEncoding;
+      letTex.colorSpace = THREE.SRGBColorSpace;
       letTex.anisotropy = 4;
 
       const letGrp = new THREE.Group();
@@ -5073,7 +5073,7 @@ export function initWorld(deps) {
       g.font = '500 32px "Segoe UI", Arial, sans-serif';
       g.fillText('CASABÓ  ·  SHOWROOM', cv.width / 2, 140);
       const tex = markShared(new THREE.CanvasTexture(cv));
-      tex.encoding = THREE.sRGBEncoding;
+      tex.colorSpace = THREE.SRGBColorSpace;
       tex.anisotropy = 4;
       const mat = markShared(new THREE.MeshBasicMaterial({ map: tex }));
       return new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
@@ -5283,10 +5283,10 @@ export function initWorld(deps) {
       Bm(0.32, 0.12, 18.0, ledMat, cx + lx, by + 9.75, bcz + 0.5, false, false);
     }
     for (const [lx, lz] of [[cx - 7.8, cz + 2.8], [cx + 7.8, cz + 2.8]]) {
-      const pl_ = new THREE.PointLight(0xf2f7ff, 0, 34);
+      const pl_ = new THREE.PointLight(0xf2f7ff, 0, 34, 0);
       pl_.position.set(dxR(lx, lz), by + 5.6, dzR(lx, lz));
       pl_.castShadow = false;
-      pl_.userData.baseIntensity = 1.25;
+      pl_.userData.baseIntensity = 1.25 * Math.PI;
       WORLD_ROOT.add(pl_);
       worldRefs.dealershipLights.push(pl_);
     }
@@ -5409,9 +5409,9 @@ export function initWorld(deps) {
       [cx, by + 3.6, cz - 0.5, 0xfff2dc, 1.05, 16],
       [cx, by + 3.5, cz + 4.2, 0xffd78a, 1.15, 14]
     ]) {
-      const pl_ = new THREE.PointLight(col, 0, dist);
+      const pl_ = new THREE.PointLight(col, 0, dist, 0);
       pl_.position.set(lx, ly, lz);
-      pl_.userData.baseIntensity = inten;
+      pl_.userData.baseIntensity = inten * Math.PI;
       WORLD_ROOT.add(pl_);
       worldRefs.armoryLights.push(pl_);
     }
@@ -6111,7 +6111,7 @@ export function initWorld(deps) {
     pg.strokeRect(1, 1, 126, 62);
     pg.strokeRect(1, 65, 126, 62);
     const pebbleTex = markShared(new THREE.CanvasTexture(pebCv));
-    pebbleTex.encoding = THREE.sRGBEncoding;
+    pebbleTex.colorSpace = THREE.SRGBColorSpace;
     pebbleTex.wrapS = pebbleTex.wrapT = THREE.RepeatWrapping;
     pebbleTex.repeat.set(pW / 3.2, 2.5);
     const pebbleMat = markShared(new THREE.MeshLambertMaterial({ map: pebbleTex }));
@@ -6131,7 +6131,7 @@ export function initWorld(deps) {
       }
     }
     const brickTex = markShared(new THREE.CanvasTexture(brkCv));
-    brickTex.encoding = THREE.sRGBEncoding;
+    brickTex.colorSpace = THREE.SRGBColorSpace;
     brickTex.wrapS = brickTex.wrapT = THREE.RepeatWrapping;
     brickTex.repeat.set(32, 5);
     const brickMat = markShared(new THREE.MeshLambertMaterial({ map: brickTex }));
@@ -6278,7 +6278,7 @@ export function initWorld(deps) {
         cg.stroke();
       }
       const courtTex = markShared(new THREE.CanvasTexture(ctCv));
-      courtTex.encoding = THREE.sRGBEncoding;
+      courtTex.colorSpace = THREE.SRGBColorSpace;
       courtTex.anisotropy = 4;
 
       /* Plataforma y piso azul */
@@ -6517,7 +6517,7 @@ export function initWorld(deps) {
       fg.strokeRect(136, 24, 240, 110);
       fg.strokeRect(136, 634, 240, 110);
       const fTex = markShared(new THREE.CanvasTexture(fcCv));
-      fTex.encoding = THREE.sRGBEncoding;
+      fTex.colorSpace = THREE.SRGBColorSpace;
 
       B(fw + 1.4, 0.16, fd + 1.4, 0x9ea39a, fx, fy - 0.04, fz, false, false);
       const pitch = new THREE.Mesh(UNIT_BOX, markShared(new THREE.MeshLambertMaterial({ map: fTex })));
@@ -6561,7 +6561,7 @@ export function initWorld(deps) {
       bg.strokeRect(24, 176, 130, 160);
       bg.strokeRect(614, 176, 130, 160);
       const bTex = markShared(new THREE.CanvasTexture(bcCv));
-      bTex.encoding = THREE.sRGBEncoding;
+      bTex.colorSpace = THREE.SRGBColorSpace;
 
       B(bw + 1.2, 0.16, bd + 1.2, 0xa8a398, bx, by - 0.04, bz, false, false);
       const bCourt = new THREE.Mesh(UNIT_BOX, markShared(new THREE.MeshLambertMaterial({ map: bTex })));
@@ -7654,7 +7654,7 @@ export function initWorld(deps) {
       glow.scale.set(9.5, 9.5, 1);
       INTERIORS_ROOT.add(glow);
 
-      const tl = new THREE.PointLight(0xfff5d6, 0.95, 58);
+      const tl = new THREE.PointLight(0xfff5d6, 0.95 * Math.PI, 58, 0);
       tl.position.set(tx + (sx - tx) * 0.1, 14.8, tz + (sz - tz) * 0.1);
       tl.castShadow = false;
       tl.visible = false;
@@ -8004,7 +8004,7 @@ export function initWorld(deps) {
       INTERIORS_ROOT.add(keyGroup);
 
       const keyLabel = label('🔑 LLAVE SUPERAUTO ELÉCTRICO', kx, 3.35, kz, 0.6, INTERIORS_ROOT);
-      const keyLight = new THREE.PointLight(0x00e5ff, 1.9, 16);
+      const keyLight = new THREE.PointLight(0x00e5ff, 1.9 * Math.PI, 16, 0);
       keyLight.position.set(kx, 3.0, kz);
       keyLight.castShadow = false;
       keyLight.visible = false;
@@ -8016,7 +8016,7 @@ export function initWorld(deps) {
         [mx + 22, 7.2, mz - 14, 0xffe4b8, 0.9, 44],
         [mx + 22, 7.2, mz + 10, 0xffecc8, 0.9, 44]
       ]) {
-        const ml = new THREE.PointLight(col, inten, dist);
+        const ml = new THREE.PointLight(col, inten * Math.PI, dist, 0);
         ml.position.set(lx, ly, lz);
         ml.castShadow = false;
         ml.visible = false;
@@ -8055,7 +8055,7 @@ export function initWorld(deps) {
         const lights = [];
         for (let li = 0; li < cfg.lights.length; li++) {
           const l = cfg.lights[li];
-          const pl_ = new THREE.PointLight(l.color, l.intensity * 0.85, l.distance);
+          const pl_ = new THREE.PointLight(l.color, l.intensity * 0.85 * Math.PI, l.distance, 0);
           pl_.position.set(rx + l.x, l.y, rz + l.z);
           pl_.castShadow = false;
           pl_.visible = false;
@@ -8175,10 +8175,10 @@ export function initWorld(deps) {
       grp.add(exitRing);
       label('SALIDA', zx, 2.2, exitZ - 0.3, 0.45, grp, false);
 
-      const zHemi = new THREE.HemisphereLight(0x8899bb, 0x222630, 0.8);
+      const zHemi = new THREE.HemisphereLight(0x8899bb, 0x222630, 0.8 * Math.PI);
       zHemi.visible = false;
       grp.add(zHemi);
-      const zExitLight = new THREE.PointLight(0x00e5ff, 0.9, 14);
+      const zExitLight = new THREE.PointLight(0x00e5ff, 0.9 * Math.PI, 14, 0);
       zExitLight.position.set(zx, 2.4, exitZ);
       zExitLight.visible = false;
       grp.add(zExitLight);
@@ -8277,7 +8277,7 @@ export function initWorld(deps) {
   GameState.hooks.enterRoomInstant = enterRoomInstant;
 
   /* Linterna SpotLight */
-  const lintLight = new THREE.SpotLight(0xfff3d0, 0, 36, Math.PI / 6, 0.45);
+  const lintLight = new THREE.SpotLight(0xfff3d0, 0, 36, Math.PI / 6, 0.45, 0);
   lintLight.castShadow = false;
   S.add(lintLight, lintLight.target);
   worldRefs.lintLight = lintLight;
@@ -8355,7 +8355,7 @@ export function updateWorld(dt) {
 
   const lintOn_ = !!(LIGHT.on && ownsFlashlight());
   const plVis = isOut && lintOn_;
-  plight.intensity = plVis ? 1.7 : 0;
+  plight.intensity = plVis ? 1.7 * Math.PI : 0;
   if (plVis) plight.position.set(P.x, P.y + 4, P.z);
   {
     const dl = worldRefs.dealershipLights;
@@ -8423,7 +8423,7 @@ export function updateWorld(dt) {
 
   if (worldRefs.lintLight) {
     const lintOn = !!(LIGHT.on && ownsFlashlight());
-    const targetI = lintOn ? 2.6 : 0;
+    const targetI = lintOn ? 2.6 * Math.PI : 0;
     if (worldRefs.lintLight.intensity !== targetI) worldRefs.lintLight.intensity = targetI;
     if (lintOn) {
       const ang = P.veh ? P.veh.a : P.a;

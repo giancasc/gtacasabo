@@ -6,7 +6,7 @@ import { _nightBackMats, _nightFrontMats } from './shared.js';
 /* ---------- Sistema simple de luces de faros (solo SpotLights saliendo de los faros, sin conos ni sprites) ---------- */
 const CAR_SPOT_POOL = [];
 for (let i = 0; i < 6; i++) {
-  const sl = new THREE.SpotLight(0xfff3d4, 0, 56, Math.PI / 4.3, 0.58, 1.25);
+  const sl = new THREE.SpotLight(0xfff3d4, 0, 56, Math.PI / 4.3, 0.58, 0);
   sl.castShadow = false;
   S.add(sl, sl.target);
   CAR_SPOT_POOL.push(sl);
@@ -58,7 +58,7 @@ function aimHeadlightSpot(sl, w, spec, lx, dist, intensity, angle) {
   g.localToWorld(_hlTargetTmp);
 
   sl.color.setHex(spec.xenon ? 0xe8f5ff : 0xfff3d4);
-  sl.intensity = intensity;
+  sl.intensity = intensity * Math.PI;
   sl.distance = dist;
   sl.angle = angle;
   sl.position.copy(_hlOriginTmp);

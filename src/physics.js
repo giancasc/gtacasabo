@@ -2730,7 +2730,7 @@ export function updatePhysics(dt) {
   } else if (G.inside >= 0 && !SH.open && SH.t <= 0) {
     const r = world.R_[G.inside];
     const pitch = input.camPitch || 0;
-    const intDist = 2.9 - 1.05 * aimCamK;
+    const intDist = 2.35 - 0.5 * aimCamK;
     const intShoulder = 0.55 + 0.15 * aimCamK;
     const intRightX = -Math.cos(input.camYaw) * intShoulder;
     const intRightZ = Math.sin(input.camYaw) * intShoulder;
@@ -2754,7 +2754,7 @@ export function updatePhysics(dt) {
     }
     Cam.lookAt(SCRATCH.lk);
   } else {
-    const baseDist = v ? (v.type === 'bus' ? 10.5 : 4.9) : (3.1 - 1.25 * aimCamK);
+    const baseDist = v ? (v.type === 'bus' ? 10.5 : 4.9) : (2.5 - 0.65 * aimCamK);
     const backX = -Math.sin(input.camYaw);
     const backZ = -Math.cos(input.camYaw);
     let safeDist = baseDist;

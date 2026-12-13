@@ -943,6 +943,7 @@ export function applyWeaponAim(g, weaponKey, opts = {}, dt = 0.016) {
 
   const isMoving = !!opts.isMoving;
   const hipPitchInfluence = opts.hipPitch ? cl(opts.hipPitch, 0, 1) : 0;
+  const hipLeftFree = (wkey === 'pist' || wkey === 'smg');
   const { boneList, bindPos } = g.rig;
 
   /* Restaurar escala de pecho para evitar distorsión con la respiración procedural */
@@ -966,9 +967,9 @@ export function applyWeaponAim(g, weaponKey, opts = {}, dt = 0.016) {
 
     /* Peso de capa sobre la animación base (Idle/Walk/Run):
        - Al caminar/correr, spine conserva parte de la oscilación natural de cadera/paso
-       - En Glock/Uzi sin apuntar, el brazo izquierdo (armR) queda libre para Walk/Idle */
+       - En Glock/Uzi sin apuntar, el brazo izquierdo (armR) queda 100% libre para Walk/Run/Idle */
     let layerW = weight;
-    if (isLeftArm && !trHip) {
+    if (isLeftArm && hipLeftFree) {
       layerW = weight * sArm;
       if (layerW <= 1e-4) continue;
     } else if (idx === 1) {
@@ -991,7 +992,10 @@ export function applyWeaponAim(g, weaponKey, opts = {}, dt = 0.016) {
       }
     }
 
-    if (trHip && trCen) {
+    if (isLeftArm && hipLeftFree && trCen) {
+      /* En Glock/Uzi, al apuntar el brazo izquierdo entra directo desde la pose de marcha/idle hacia ADS */
+      bone.quaternion.slerp(_qAim1, layerW);
+    } else if (trHip && trCen) {
       sampleTrackQuat(trHip, tHip, _qAim0);
       /* Si dispara desde la cadera o en 1ª persona sin ADS, inclinar sutilmente con el pitch */
       if (hipPitchInfluence > 1e-4 && pitchClip && pitchAmt > 1e-4 && mixAim < 0.99) {

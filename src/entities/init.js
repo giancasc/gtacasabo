@@ -455,6 +455,29 @@ export function initEntities(deps) {
     });
   }
 
+  /* NPC único "Gian" (assets/models/gian.glb) caminando cerca del spawn del jugador */
+  {
+    const gx = O + 4 * P_ + 10.6;
+    const gz = O + 3 * P_ + 11.4;
+    const gm = person(0x1b1c20, 0x2b2e35, 0xd8a282, WORLD_ROOT, {
+      skin: 'gian',
+      hair: 1,
+      hairCol: 0x181615
+    });
+    const gY = onSlab(gx, gz);
+    const gFace = -Math.PI * 0.72;
+    gm.position.set(gx, gY, gz);
+    gm.rotation.y = gFace;
+    const glb = label('🧑 GIAN', gx, gY + 2.4 * PERSON_SCALE, gz, 0.26, WORLD_ROOT, false);
+    const gianNpc = {
+      m: gm, lb: glb, x: gx, z: gz, hx: gx, hz: gz,
+      face: gFace, pace: 2.2, ax: 0, dir: 1, ph: 0,
+      dn: 0, vx: 0, vz: 0, _gianNpc: 1
+    };
+    world.npcs.push(gianNpc);
+    runtime.gianNpc = gianNpc;
+  }
+
   /* Pasajeros esperando en el andén de Terminal Playa del Cerro */
   if (world.mapTerminalPlaya) {
     const tp = world.mapTerminalPlaya;
@@ -582,6 +605,16 @@ export function initEntities(deps) {
       RagdollSystem.stop(n.m);
       resetHumanoidPose(n.m);
       n.dn = 0; n.vx = n.vz = 0; n.m.visible = true; n.m.rotation.x = 0;
+      if (n._gianNpc) {
+        n.x = n.hx; n.z = n.hz; n.ph = 0;
+        const gyR = onSlab(n.x, n.z);
+        n.m.position.set(n.x, gyR, n.z);
+        n.m.rotation.y = n.face;
+        if (n.lb) {
+          n.lb.position.set(n.x, gyR + 2.4 * PERSON_SCALE, n.z);
+          n.lb.visible = true;
+        }
+      }
       setF(n.m, 0);
     }
     for (const f of world.FW) releaseFirework(f);

@@ -212,7 +212,7 @@ export function updateEntities(dt) {
       if (!n.dead) n.dn = Math.max(0, n.dn - dt);
       if (RagdollSystem.isActive(n.m)) {
         const pPos = RagdollSystem.getPelvisPos(n.m);
-        if (n._terminalWaiter) {
+        if (n._terminalWaiter || n._gianNpc) {
           n.x = pPos.x;
           n.z = pPos.z;
         } else {
@@ -220,7 +220,7 @@ export function updateEntities(dt) {
           n.z = cl(pPos.z, -188, 188);
         }
       }
-      if (n._mansionBoss && n.dead && n.lb) n.lb.visible = false;
+      if ((n._mansionBoss && n.dead && n.lb) || (n._gianNpc && n.lb)) n.lb.visible = false;
     } else if (n._mansionBoss) {
       if (n.dead) {
         n.m.visible = false;
@@ -284,16 +284,21 @@ export function updateEntities(dt) {
         n.lb.position.set(n.x, bg + 3.0 * PERSON_SCALE, n.z);
         n.lb.visible = dSq < 4225;
       }
-    } else if (n._terminalWaiter) {
+    } else if (n._terminalWaiter || n._gianNpc) {
       n.m.rotation.x = 0;
       let moving = false;
       if (n.pace > 0.2) {
         n.ph += dt * 3.8;
         const targetX = n.hx + Math.sin(n.ph * 0.28) * n.pace;
         const dxW = targetX - n.x;
-        if (Math.abs(dxW) > 0.04) {
-          n.x += Math.sign(dxW) * Math.min(Math.abs(dxW), 1.05 * dt);
-          n.m.rotation.y = dxW > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+        const dzW = n._gianNpc ? (n.hz - n.z) : 0;
+        const distW = Math.hypot(dxW, dzW);
+        if (distW > 0.05) {
+          const stepLen = Math.min(distW, (n._gianNpc ? 1.35 : 1.05) * dt);
+          n.x += (dxW / distW) * stepLen;
+          n.z += (dzW / distW) * stepLen;
+          if (n._gianNpc) hit(n, 0.5);
+          n.m.rotation.y = Math.atan2(dxW, dzW);
           moving = true;
         } else {
           n.m.rotation.y = n.face || 0;
@@ -301,10 +306,15 @@ export function updateEntities(dt) {
       } else {
         n.m.rotation.y = n.face || 0;
       }
-      n.m.position.set(n.x, onSlab(n.x, n.z), n.z);
+      const nBg = onSlab(n.x, n.z);
+      n.m.position.set(n.x, nBg, n.z);
+      if (n.lb) {
+        n.lb.position.set(n.x, nBg + 2.4 * PERSON_SCALE, n.z);
+        n.lb.visible = nVis && dSq < 2500;
+      }
       if (step) {
         if (moving) {
-          _walkParams.ph = n.ph; _walkParams.speed = 1.2; _walkParams.lockArmR = false;
+          _walkParams.ph = n.ph; _walkParams.speed = n._gianNpc ? 1.35 : 1.2; _walkParams.lockArmR = false;
           animateHumanoid(n.m, 'walk', _walkParams, dt * step);
         } else {
           _idleParams.noArm = false; _idleParams.lockArmR = false; _idleParams.onPuff = null;

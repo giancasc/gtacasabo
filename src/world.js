@@ -1992,7 +1992,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       ]
     },
 
-    /* Ruta 3B: Rambla José Gurvich (avenida costera Suroeste que bordea Parque Vaz Ferreira hasta Terminal Playa del Cerro y Rambla Suiza) */
+    /* Ruta 3B: Rambla José Gurvich (avenida costera Suroeste ampliada hacia el Sur hasta empalmar con Rambla Suiza en z = 504) */
     {
       name: 'rambla_gurvich',
       width: 12.4,
@@ -2000,8 +2000,25 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       segs: 10,
       guardrails: false,
       pts: [
-        [-162, 108], [-166, 152], [-152, 196], [-114, 240],
-        [-54, 282], [18, 318], [96, 346], [162, 360], [216, 360]
+        [-162, 108], [-166, 168], [-156, 236], [-126, 304],
+        [-72, 368], [-4, 422], [74, 468], [148, 498], [216, RAMBLA_ROAD_Z]
+      ]
+    },
+
+    /* Ruta 3C: Acceso en lazo de Terminal Playa del Cerro (sube suavemente desde la Rambla en z≈485..504 hasta la dársena en z=468) */
+    {
+      name: 'acceso_terminal_playa',
+      width: 9.6,
+      closed: false,
+      segs: 8,
+      guardrails: false,
+      pts: [
+        [114, ramblaCurveZ(114)],
+        [128, 474],
+        [146, TERM_Z + 13],
+        [178, TERM_Z + 13],
+        [196, 480],
+        [208, RAMBLA_ROAD_Z]
       ]
     },
 
@@ -2153,16 +2170,16 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       ]
     },
 
-    /* === CUADRÍCULA CLÁSICA DE VILLA DEL CERRO (x = 216..456, z = -168..360, 5x11 manzanas) === */
+    /* === CUADRÍCULA CLÁSICA DE VILLA DEL CERRO (x = 216..456, z = -168..504, 5x14 manzanas) === */
     /* Avenidas y calles Norte-Sur (6 corredores ortogonales) */
-    { name: 'vc_ns_0', width: 10.6, closed: false, segs: 8, guardrails: false, pts: [[216, -168], [216, -72], [216, 24], [216, 120], [216, 216], [216, 312], [216, 360]] },
-    { name: 'vc_ns_1', width: 12.6, closed: false, segs: 8, guardrails: false, pts: [[264, -168], [264, -72], [264, 24], [264, 120], [264, 216], [264, 312], [264, 360]] },
-    { name: 'vc_ns_2', width: 10.4, closed: false, segs: 8, guardrails: false, pts: [[312, -168], [312, -72], [312, 24], [312, 120], [312, 216], [312, 312], [312, 360]] },
-    { name: 'vc_ns_3', width: 10.4, closed: false, segs: 8, guardrails: false, pts: [[360, -168], [360, -72], [360, 24], [360, 120], [360, 216], [360, 312], [360, 360]] },
-    { name: 'vc_ns_4', width: 10.4, closed: false, segs: 8, guardrails: false, pts: [[408, -168], [408, -72], [408, 24], [408, 120], [408, 216], [408, 312], [408, 360]] },
-    { name: 'vc_ns_5', width: 10.8, closed: false, segs: 8, guardrails: false, pts: [[456, -168], [456, -72], [456, 24], [456, 120], [456, 216], [456, 312], [456, 360]] },
+    { name: 'vc_ns_0', width: 10.6, closed: false, segs: 8, guardrails: false, pts: [[216, -168], [216, -72], [216, 24], [216, 120], [216, 216], [216, 312], [216, 408], [216, 504]] },
+    { name: 'vc_ns_1', width: 12.6, closed: false, segs: 8, guardrails: false, pts: [[264, -168], [264, -72], [264, 24], [264, 120], [264, 216], [264, 312], [264, 408], [264, 504]] },
+    { name: 'vc_ns_2', width: 10.4, closed: false, segs: 8, guardrails: false, pts: [[312, -168], [312, -72], [312, 24], [312, 120], [312, 216], [312, 312], [312, 408], [312, 504]] },
+    { name: 'vc_ns_3', width: 10.4, closed: false, segs: 8, guardrails: false, pts: [[360, -168], [360, -72], [360, 24], [360, 120], [360, 216], [360, 312], [360, 408], [360, 504]] },
+    { name: 'vc_ns_4', width: 10.4, closed: false, segs: 8, guardrails: false, pts: [[408, -168], [408, -72], [408, 24], [408, 120], [408, 216], [408, 312], [408, 408], [408, 504]] },
+    { name: 'vc_ns_5', width: 10.8, closed: false, segs: 8, guardrails: false, pts: [[456, -168], [456, -72], [456, 24], [456, 120], [456, 216], [456, 312], [456, 408], [456, 504]] },
 
-    /* Calles Este-Oeste (12 corredores ortogonales hasta x = 456; vc_ew_11 es la Rambla de la Playa del Cerro) */
+    /* Calles Este-Oeste (15 corredores ortogonales hasta x = 456; vc_ew_14 es la Rambla de la Playa del Cerro en z = 504) */
     { name: 'vc_ew_0',  width: 10.4, closed: false, segs: 6, guardrails: false, pts: [[216, -168], [264, -168], [312, -168], [360, -168], [408, -168], [456, -168]] },
     { name: 'vc_ew_1',  width: 10.2, closed: false, segs: 6, guardrails: false, pts: [[216, -120], [264, -120], [312, -120], [360, -120], [408, -120], [456, -120]] },
     { name: 'vc_ew_2',  width: 10.2, closed: false, segs: 6, guardrails: false, pts: [[216, -72],  [264, -72],  [312, -72],  [360, -72],  [408, -72],  [456, -72]]  },
@@ -2174,7 +2191,10 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     { name: 'vc_ew_8',  width: 10.6, closed: false, segs: 6, guardrails: false, pts: [[216, 216],  [264, 216],  [312, 216],  [360, 216],  [408, 216],  [456, 216]]  },
     { name: 'vc_ew_9',  width: 10.2, closed: false, segs: 6, guardrails: false, pts: [[216, 264],  [264, 264],  [312, 264],  [360, 264],  [408, 264],  [456, 264]]  },
     { name: 'vc_ew_10', width: 10.2, closed: false, segs: 6, guardrails: false, pts: [[216, 312],  [264, 312],  [312, 312],  [360, 312],  [408, 312],  [456, 312]]  },
-    { name: 'vc_ew_11', width: 10.8, closed: false, segs: 6, guardrails: false, pts: [[216, 360],  [264, 360],  [312, 360],  [360, 360],  [408, 360],  [456, 360]]  },
+    { name: 'vc_ew_11', width: 10.4, closed: false, segs: 6, guardrails: false, pts: [[216, 360],  [264, 360],  [312, 360],  [360, 360],  [408, 360],  [456, 360]]  },
+    { name: 'vc_ew_12', width: 10.2, closed: false, segs: 6, guardrails: false, pts: [[216, 408],  [264, 408],  [312, 408],  [360, 408],  [408, 408],  [456, 408]]  },
+    { name: 'vc_ew_13', width: 10.2, closed: false, segs: 6, guardrails: false, pts: [[216, 456],  [264, 456],  [312, 456],  [360, 456],  [408, 456],  [456, 456]]  },
+    { name: 'vc_ew_14', width: 10.8, closed: false, segs: 6, guardrails: false, pts: [[216, 504],  [264, 504],  [312, 504],  [360, 504],  [408, 504],  [456, 504]]  },
 
     /* === NUEVA ZONA ESTE: CALLE EN U (2 cuadras de largo x 1 de ancho, x = 456..552, z = 120..168) === */
     { name: 'vc_u_norte', width: 10.4, closed: false, segs: 6, guardrails: false, pts: [[456, 120], [504, 120], [552, 120]] },
@@ -2230,7 +2250,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       rt.name.startsWith('vc_ew_') ||
       rt.name.startsWith('vc_u_');
     const isRotonda = rt.name === 'rotonda';
-    const isRambla = rt.name === 'vc_ew_11';
+    const isRambla = rt.name === 'vc_ew_14';
     rt.hasSidewalk = hasSidewalk;
     rt.isVcGrid = isVcGrid;
     for (let i = 0; i < pts.length; i++) pts[i].y = ys[i];
@@ -2264,12 +2284,12 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
   }
   buildRoadSegmentGrid();
 
-  /* 3. Malla 3D de Terreno ampliada (Casabó + Cerro + Villa del Cerro + Explanadas + Península Este + Costa Rocosa) */
+  /* 3. Malla 3D de Terreno ampliada (Casabó + Cerro expandido + Villa del Cerro + Explanadas + Península Este + Costa Rocosa) */
   const TERRAIN_W = 1280;
-  const TERRAIN_D = 1220;
+  const TERRAIN_D = 1420;
   const TERRAIN_CX = 185;
-  const TERRAIN_CZ = 165;
-  const tGeo = new THREE.PlaneGeometry(TERRAIN_W, TERRAIN_D, 260, 250);
+  const TERRAIN_CZ = 235;
+  const tGeo = new THREE.PlaneGeometry(TERRAIN_W, TERRAIN_D, 260, 275);
   tGeo.rotateX(-Math.PI / 2);
   tGeo.translate(TERRAIN_CX, 0, TERRAIN_CZ);
 
@@ -2373,7 +2393,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
   const terrainGroup = new THREE.Group();
   terrainGroup.userData.ignoreBullets = true;
   const uvAttr = tGeo.attributes.uv;
-  const SEG_X = 260, SEG_Z = 250;
+  const SEG_X = 260, SEG_Z = 275;
   const COLS = SEG_X + 1;
   const TILES_X = 5, TILES_Z = 5;
   const TILE_SX = SEG_X / TILES_X;
@@ -2768,10 +2788,10 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       }
 
       /* Faroles: en rutas con vereda van junto al borde del cordón (hw + 0.42) apoyados sobre +0.30 m */
-      if (accumLen >= nextLampDist && p.x > -186 && p.x < 562 && p.z > -186 && p.z < 186 + VC_DZ) {
+      if (accumLen >= nextLampDist && p.x > -186 && p.x < 562 && p.z > -186 && p.z < 186 + BEACH_DZ) {
         nextLampDist = accumLen + 28;
         let side = (i & 1) ? 1 : -1;
-        if (rt.name === 'rotonda' || rt.name === 'vc_ew_11') side = -1;
+        if (rt.name === 'rotonda' || rt.name === 'vc_ew_14') side = -1;
         const lampOff = rt.hasSidewalk ? (hw + 0.42) : (hw + 1.35);
         const fx = p.x + nx * side * lampOff;
         const fz = p.z + nz * side * lampOff;
@@ -3055,7 +3075,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
 
   /* ===== 4B. VEREDAS Y ESQUINAS REDONDEADAS DE LA CUADRÍCULA DE VILLA DEL CERRO + CALLE EN U ===== */
   const vcNsX = [216, 264, 312, 360, 408, 456];
-  const vcEwZ = [-168, -120, -72, -24, 24, 72, 120, 168, 216, 264, 312, 360];
+  const vcEwZ = [-168, -120, -72, -24, 24, 72, 120, 168, 216, 264, 312, 360, 408, 456, 504];
   const vcNsHw = vcNsX.map((_, i) => {
     const r = rawRoutes.find(rt => rt.name === 'vc_ns_' + i);
     return r ? r.width * 0.5 : 5.2;
@@ -3121,8 +3141,8 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       const { x: nx, z: nz } = nd;
       for (const sx of [-1, 1]) {
         for (const sz of [-1, 1]) {
-          /* Omitir lado Sur de la Rambla (vc_ew_11, z = 360) */
-          if (nz === 360 && sz > 0) continue;
+          /* Omitir lado Sur de la Rambla (vc_ew_14, z = 504) */
+          if (nz === RAMBLA_ROAD_Z && sz > 0) continue;
           const armX = sx > 0 ? nd.eHw : nd.wHw;
           const armZ = sz > 0 ? nd.sHw : nd.nHw;
           const oppX = sx > 0 ? nd.wHw : nd.eHw;
@@ -3254,9 +3274,9 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       }
     }
 
-    /* Parches de asfalto en esquinas SO y SE de Villa del Cerro contra la Rambla (z = 360..365.4) */
+    /* Parches de asfalto en esquinas SO y SE de Villa del Cerro contra la Rambla (z = 504..509.4) */
     for (const [cx_, hwN_, sx_] of [[216, vcNsHw[0], -1], [456, vcNsHw[5], 1]]) {
-      const z0 = 360, z1 = 360 + vcEwHw[11];
+      const z0 = RAMBLA_ROAD_Z, z1 = RAMBLA_ROAD_Z + vcEwHw[vcEwHw.length - 1];
       const x0 = cx_, x1 = cx_ + sx_ * hwN_;
       const y00 = getTerrainHeight(x0, z0) + 0.14;
       const y10 = getTerrainHeight(x1, z0) + 0.14;
@@ -3382,7 +3402,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
           if (armB > 0) {
             const cw = getCornerWidths(sp.x, zB, side, -1, sp.hw, armB);
             zEnd = zB - armB - cw.wZ;
-          } else if (zB === 360) {
+          } else if (zB === RAMBLA_ROAD_Z) {
             /* Borde exterior oeste (x=216) o este (x=456) llegando hasta la vereda de la Rambla */
             zEnd = RAMBLA_SOUTH_Z;
             capEnd = true;
@@ -3402,7 +3422,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
         const xA = sp.xList[i], xB = sp.xList[i + 1];
         const ndA = getNode(xA, sp.z), ndB = getNode(xB, sp.z);
         for (const side of [-1, 1]) {
-          if (sp.z === 360 && side > 0) continue; /* Omitir lado Sur de vc_ew_11 (Rambla) */
+          if (sp.z === RAMBLA_ROAD_Z && side > 0) continue; /* Omitir lado Sur de vc_ew_14 (Rambla) */
           const armA = side > 0 ? ndA.sHw : ndA.nHw;
           const armB = side > 0 ? ndB.sHw : ndB.nHw;
           let xStart = xA;
@@ -3706,23 +3726,24 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
 
   /* Guardar trazas viales y límites en GameState.world para el minimapa y mapa HD */
   GameState.world.worldBounds = WORLD_BOUNDS;
-  GameState.world.mapBounds = { minX: -255, maxX: 625, minZ: -255, maxZ: 335 + VC_DZ };
+  GameState.world.mapBounds = { minX: -255, maxX: 625, minZ: -255, maxZ: 335 + BEACH_DZ };
   const swBeachCurve = [];
   for (let bx = -96; bx <= 464; bx += 16) {
     const bpM = swBeachParams(bx);
     swBeachCurve.push({ x: bx, zRoad: bpM.zRoad, parkStart: bpM.parkStart, sandStart: bpM.sandStart, waterStart: bpM.waterStart });
   }
+  const westVolleyZ = swBeachParams(56).sandStart + 18;
   GameState.world.mapBeach = {
     x0: 210, x1: 464,
-    promZ0: 173.4 + VC_DZ, promZ1: 181.6 + VC_DZ,
-    parkZ0: 181.6 + VC_DZ, parkZ1: 224 + VC_DZ,
-    sandZ0: 224 + VC_DZ, sandZ1: 274 + VC_DZ,
-    waterZ0: 274 + VC_DZ, waterZ1: 335 + VC_DZ,
-    court: { x: 276, z: 203 + VC_DZ, w: 28, d: 16 },
+    promZ0: 173.4 + BEACH_DZ, promZ1: 181.6 + BEACH_DZ,
+    parkZ0: 181.6 + BEACH_DZ, parkZ1: 224 + BEACH_DZ,
+    sandZ0: 224 + BEACH_DZ, sandZ1: 274 + BEACH_DZ,
+    waterZ0: 274 + BEACH_DZ, waterZ1: 335 + BEACH_DZ,
+    court: { x: 276, z: 203 + BEACH_DZ, w: 28, d: 16 },
     swCurve: swBeachCurve,
     volleyballCourts: [
-      { x: 56, z: 376, w: 16, d: 8, rot: 0.30 },
-      { x: 326, z: 244 + VC_DZ, w: 16, d: 8, rot: 0 }
+      { x: 56, z: westVolleyZ, w: 16, d: 8, rot: 0.42 },
+      { x: 326, z: 244 + BEACH_DZ, w: 16, d: 8, rot: 0 }
     ]
   };
   GameState.world.mapTerminalPlaya = {
@@ -3733,6 +3754,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       { x: TERM_X + 17, z: TERM_Z + 5.5, a: 0.52 }
     ]
   };
+  GameState.world.mapVazPlaza = { x: -68, z: 268, r: 7.4 };
   /* Polígono de la zona de Las Explanadas (para minimapa y mapa HD) */
   const expPoly = [[461, -24]];
   for (let ez = -24; ez <= 116; ez += 10) {
@@ -4282,8 +4304,8 @@ export function initWorld(deps) {
   const U_HOUSE_Y = rawTerrainHeight(U_HOUSE_X, U_HOUSE_Z);
   addPad(U_HOUSE_X, U_HOUSE_Z, 14, 10.5, U_HOUSE_Y, 9, false);
 
-  /* Terraza nivelada de Terminal Playa del Cerro (junto a Rambla José Gurvich y Rambla Suiza) */
-  addPad(TERM_X, TERM_Z, 34, 15.5, TERM_Y, 18, false);
+  /* Terraza compacta de Terminal Playa del Cerro (asentada en ladera media-baja a 11.2m sin cortar el Cerro) */
+  addPad(TERM_X, TERM_Z + 2, 32, 13.5, TERM_Y, 10, false);
 
   /* Ampliar límite exterior para poder recorrer Villa del Cerro sin paredes invisibles */
   GameState.G.lim = Math.max(GameState.G.lim || 195, WORLD_BOUNDS.maxX, WORLD_BOUNDS.maxZ);

@@ -212,8 +212,13 @@ export function updateEntities(dt) {
       if (!n.dead) n.dn = Math.max(0, n.dn - dt);
       if (RagdollSystem.isActive(n.m)) {
         const pPos = RagdollSystem.getPelvisPos(n.m);
-        n.x = cl(pPos.x, -188, 188);
-        n.z = cl(pPos.z, -188, 188);
+        if (n._terminalWaiter) {
+          n.x = pPos.x;
+          n.z = pPos.z;
+        } else {
+          n.x = cl(pPos.x, -188, 188);
+          n.z = cl(pPos.z, -188, 188);
+        }
       }
       if (n._mansionBoss && n.dead && n.lb) n.lb.visible = false;
     } else if (n._mansionBoss) {
@@ -278,6 +283,33 @@ export function updateEntities(dt) {
       if (n.lb) {
         n.lb.position.set(n.x, bg + 3.0 * PERSON_SCALE, n.z);
         n.lb.visible = dSq < 4225;
+      }
+    } else if (n._terminalWaiter) {
+      n.m.rotation.x = 0;
+      let moving = false;
+      if (n.pace > 0.2) {
+        n.ph += dt * 3.8;
+        const targetX = n.hx + Math.sin(n.ph * 0.28) * n.pace;
+        const dxW = targetX - n.x;
+        if (Math.abs(dxW) > 0.04) {
+          n.x += Math.sign(dxW) * Math.min(Math.abs(dxW), 1.05 * dt);
+          n.m.rotation.y = dxW > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+          moving = true;
+        } else {
+          n.m.rotation.y = n.face || 0;
+        }
+      } else {
+        n.m.rotation.y = n.face || 0;
+      }
+      n.m.position.set(n.x, onSlab(n.x, n.z), n.z);
+      if (step) {
+        if (moving) {
+          _walkParams.ph = n.ph; _walkParams.speed = 1.2; _walkParams.lockArmR = false;
+          animateHumanoid(n.m, 'walk', _walkParams, dt * step);
+        } else {
+          _idleParams.noArm = false; _idleParams.lockArmR = false; _idleParams.onPuff = null;
+          animateHumanoid(n.m, 'idle', _idleParams, dt * step);
+        }
       }
     } else if (n.th || n.arr > 0) {
       thief(n, dt);

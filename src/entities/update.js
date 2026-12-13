@@ -287,18 +287,36 @@ export function updateEntities(dt) {
     } else if (n._terminalWaiter || n._gianNpc) {
       n.m.rotation.x = 0;
       let moving = false;
-      if (n.pace > 0.2) {
+      if (n._gianNpc) {
+        if ((n.pauseT || 0) > 0) {
+          n.pauseT = Math.max(0, n.pauseT - dt);
+          n.m.rotation.y = n.face || 0;
+        } else {
+          const targetX = n.hx + (n.dir || 1) * n.pace;
+          const dxW = targetX - n.x;
+          const dzW = n.hz - n.z;
+          const distW = Math.hypot(dxW, dzW);
+          if (distW > 0.08) {
+            const stepLen = Math.min(distW, 1.35 * dt);
+            n.x += (dxW / distW) * stepLen;
+            n.z += (dzW / distW) * stepLen;
+            hit(n, 0.5);
+            n.ph += dt * 5.2;
+            n.m.rotation.y = Math.atan2(dxW, dzW);
+            moving = true;
+          } else {
+            n.dir = -(n.dir || 1);
+            n.pauseT = 1.8;
+            n.m.rotation.y = n.face || 0;
+          }
+        }
+      } else if (n.pace > 0.2) {
         n.ph += dt * 3.8;
         const targetX = n.hx + Math.sin(n.ph * 0.28) * n.pace;
         const dxW = targetX - n.x;
-        const dzW = n._gianNpc ? (n.hz - n.z) : 0;
-        const distW = Math.hypot(dxW, dzW);
-        if (distW > 0.05) {
-          const stepLen = Math.min(distW, (n._gianNpc ? 1.35 : 1.05) * dt);
-          n.x += (dxW / distW) * stepLen;
-          n.z += (dzW / distW) * stepLen;
-          if (n._gianNpc) hit(n, 0.5);
-          n.m.rotation.y = Math.atan2(dxW, dzW);
+        if (Math.abs(dxW) > 0.04) {
+          n.x += Math.sign(dxW) * Math.min(Math.abs(dxW), 1.05 * dt);
+          n.m.rotation.y = dxW > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
           moving = true;
         } else {
           n.m.rotation.y = n.face || 0;

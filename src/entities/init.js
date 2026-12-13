@@ -471,7 +471,7 @@ export function initEntities(deps) {
     const glb = label('🧑 GIAN', gx, gY + 2.4 * PERSON_SCALE, gz, 0.26, WORLD_ROOT, false);
     const gianNpc = {
       m: gm, lb: glb, x: gx, z: gz, hx: gx, hz: gz,
-      face: gFace, pace: 2.2, ax: 0, dir: 1, ph: 0,
+      face: gFace, pace: 2.2, ax: 0, dir: 1, ph: 0, pauseT: 0,
       dn: 0, vx: 0, vz: 0, _gianNpc: 1
     };
     world.npcs.push(gianNpc);

@@ -1982,9 +1982,10 @@ function drawRoadsLayer(ctx, toX, toZ, scale, drawLines) {
         }
         ctx.stroke();
       }
+      const vazPl = GameState.world && GameState.world.mapVazPlaza;
       ctx.fillStyle = '#c8c1b2';
       ctx.beginPath();
-      ctx.arc(toX(-64), toZ(218), 7.2 * scale, 0, Math.PI * 2);
+      ctx.arc(toX(vazPl ? vazPl.x : -68), toZ(vazPl ? vazPl.z : 268), (vazPl ? vazPl.r : 7.4) * scale, 0, Math.PI * 2);
       ctx.fill();
     }
     /* Terminal Playa del Cerro: explanada asfaltada, andén cubierto, dársenas e ícono azul de bus */

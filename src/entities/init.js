@@ -319,7 +319,7 @@ export function initEntities(deps) {
     { route: 'comercio_este',     frac: 0.38, lane: -1, fb: { x: 76,   z: -36, a: -Math.PI / 2 } },
     { route: 'circunvalacion_so', frac: 0.50, lane: 1,  fb: { x: -102, z: 166, a: Math.PI / 2 } },
     { route: 'vc_ns_1',           frac: 0.14, lane: 1,  fb: { x: 261,  z: -94, a: 0 } },
-    { route: 'vc_ew_11',          frac: 0.50, lane: 1,  fb: { x: 336,  z: 363, a: Math.PI / 2 } }
+    { route: 'vc_ew_14',          frac: 0.50, lane: 1,  fb: { x: 336,  z: 507, a: Math.PI / 2 } }
   ];
   runtime.buses = busRoutes.map(cfg => {
     const pose = sampleBusPose(cfg.route, cfg.frac, cfg.lane, cfg.fb);

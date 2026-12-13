@@ -7480,7 +7480,7 @@ export function initWorld(deps) {
           markShared(new THREE.MeshLambertMaterial({ map: apronTex }))
         );
         apronMesh.scale.set(apronW, 0.24, apronD);
-        apronMesh.position.set(tx, ty + 0.02, tz + 6.4);
+        apronMesh.position.set(tx, ty + 0.035, tz + 6.4);
         apronMesh.receiveShadow = true;
         WORLD_ROOT.add(apronMesh);
 

@@ -51,7 +51,7 @@ const faceAtlas = (() => {
     g.restore();
   }
   const tex = markShared(new THREE.CanvasTexture(fc));
-  tex.encoding = THREE.sRGBEncoding;
+  tex.colorSpace = THREE.SRGBColorSpace;
   const mat = markShared(new THREE.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: 0.05 }));
   const frames = [0, 1, 2, 3, 4, 5].map(e => {
     const geo = markShared(new THREE.PlaneGeometry(0.25, 0.25));
@@ -77,7 +77,7 @@ function etex(e) {
   g.textBaseline = 'middle';
   g.fillText(EM[e], 32, 34);
   const t = markShared(new THREE.CanvasTexture(c));
-  t.encoding = THREE.sRGBEncoding;
+  t.colorSpace = THREE.SRGBColorSpace;
   emojiTexCache[e] = t;
   return t;
 }
@@ -338,7 +338,7 @@ function convertGigaGlbMaterial(sm, hasMorphs, hasMorphNormals, cache) {
   const map = sm && sm.map ? sm.map : null;
   const normalMap = sm && sm.normalMap ? sm.normalMap : null;
   if (map) {
-    map.encoding = THREE.sRGBEncoding;
+    map.colorSpace = THREE.SRGBColorSpace;
     markShared(map);
   }
   if (normalMap) markShared(normalMap);
@@ -537,7 +537,7 @@ function convertClassicGlbMaterial(sm, hasMorphs, hasMorphNormals, cache) {
   const map = sm && sm.map ? sm.map : null;
   const normalMap = sm && sm.normalMap ? sm.normalMap : null;
   if (map) {
-    map.encoding = THREE.sRGBEncoding;
+    map.colorSpace = THREE.SRGBColorSpace;
     markShared(map);
   }
   if (normalMap) markShared(normalMap);

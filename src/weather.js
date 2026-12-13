@@ -141,7 +141,7 @@ export function updateWeather(dt) {
 
   if (G.inside < 0) {
     sun.intensity *= 1 - 0.65 * W.cl;
-    hemi.intensity = hemi.intensity * (1 - 0.15 * W.cl) + W.fl * 2.2;
+    hemi.intensity = hemi.intensity * (1 - 0.15 * W.cl) + W.fl * 2.2 * Math.PI;
   }
   const roadShade = 1 - 0.35 * W.rn;
   if (worldRefs.road && Math.abs(roadShade - _lastRoadShade) > 0.005) {

@@ -46,6 +46,8 @@ export const worldRefs = {
   dealershipLights: [],
   armoryLights: [],
   armory: null,
+  terminalLights: [],
+  terminal: null,
   houseInteriors: {},
   houseInteriorLights: {},
   houseGlassMats: [],
@@ -59,8 +61,10 @@ export const worldRefs = {
   labels: []
 };
 
-const VC_DZ = 192; /* Desplazamiento hacia abajo (+Z): 4 manzanas (~50% de Villa del Cerro) */
-export const WORLD_BOUNDS = { minX: -215, maxX: 585, minZ: -215, maxZ: 296 + VC_DZ };
+const VC_DZ = 192; /* Desplazamiento base de Villa del Cerro (+Z) */
+const BEACH_DZ = VC_DZ + 144; /* Extensión Sur (+144 m = +3 manzanas): Rambla/Playa en z = 504 */
+const RAMBLA_ROAD_Z = 168 + BEACH_DZ; /* 504: Calle costera Rambla Suiza / Playa del Cerro */
+export const WORLD_BOUNDS = { minX: -215, maxX: 585, minZ: -215, maxZ: 296 + BEACH_DZ };
 let _worldFrame = 0;
 let _labelsTrack = false;
 let _batching = false;
@@ -256,6 +260,13 @@ const RAMBLA_Y = 7.2;
 const PARK_Y = 1.6;
 const WATER_Y = 0.28;
 const BEACH_STAIRS_X = [298, 360, 422];
+const TERM_X = 162;
+const TERM_Z = 455;
+const TERM_Y = 11.2;
+const RAMBLA_GURVICH_CURVE = [
+  [-166, 168], [-156, 236], [-126, 304], [-72, 368],
+  [-4, 422], [74, 468], [148, 498], [216, RAMBLA_ROAD_Z]
+];
 
 /* Terrazas niveladas para edificios/complejos (se completan en initWorld con MX/MZ/DX/DZ) */
 const _terrainPads = [];
@@ -288,9 +299,10 @@ const SIDEWALK_TILE_REPEAT_M = SIDEWALK_TILE_SIZE * 2; /* 2×2 baldosas por text
 const SIDEWALK_CURB_JOINT_M = 1.20; /* Junta transversal del cordón cada ~1.2 m */
 const SIDEWALK_CORNER_R = 2.50;  /* Radio de esquina redondeada estilo Montevideo en Villa del Cerro */
 const MANSION_FENCE_R = 17.4;    /* Radio del cerco perimetral intacto de la Mansión Privada */
-const RAMBLA_SOUTH_Z = 173.4 + VC_DZ; /* Límite Norte de la vereda de piedritas de la Rambla */
+const RAMBLA_SOUTH_Z = 173.4 + BEACH_DZ; /* Límite Norte de la vereda de piedritas de la Rambla */
 /* Cota base de la Mansión Privada (para escalinata en onSlab) */
 let _mansionBaseY = 0;
+let _uHouseDriveY = NaN;
 /* Parámetros del Bowl de Skate (hueco + relieve/rampa curva elevada al Norte) */
 const BOWL_X = 475, BOWL_Z = 90.5, BOWL_RX = 6.8, BOWL_RZ = 4.4;
 let _bowlRimY = 4.8;
@@ -330,11 +342,61 @@ export function explanadaEastX(z) {
   return 472 + 64 * Math.pow(t, 0.72) + 4.5 * Math.sin(z * 0.055 + 0.4) + 2.2 * Math.cos(z * 0.11);
 }
 
+/* Curva costera suave de Rambla José Gurvich (x = -166..216, empalma con Rambla Suiza en z = RAMBLA_ROAD_Z) */
+export function ramblaCurveZ(x) {
+  if (x <= -166) return 168;
+  if (x >= 216) return RAMBLA_ROAD_Z;
+  const pts = RAMBLA_GURVICH_CURVE;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const x0 = pts[i][0], x1 = pts[i + 1][0];
+    if (x >= x0 && x <= x1) {
+      const t = (x - x0) / (x1 - x0);
+      const zPrev = pts[Math.max(0, i - 1)][1];
+      const z0 = pts[i][1];
+      const z1 = pts[i + 1][1];
+      const zNext = pts[Math.min(pts.length - 1, i + 2)][1];
+      const t2 = t * t, t3 = t2 * t;
+      const z = 0.5 * (
+        (2 * z0) +
+        (-zPrev + z1) * t +
+        (2 * zPrev - 5 * z0 + 4 * z1 - zNext) * t2 +
+        (-zPrev + 3 * z0 - 3 * z1 + zNext) * t3
+      );
+      return Math.min(RAMBLA_ROAD_Z, z);
+    }
+  }
+  return RAMBLA_ROAD_Z;
+}
+
+/* Perfil unificado de Playa del Cerro + extensión curva hacia el oeste bajo Terminal y Rambla José Gurvich */
+export function swBeachParams(x) {
+  const zRoad = ramblaCurveZ(x);
+  const beachFrac = smoothstep(-95, 175, x);
+  const parkStart = zRoad + 15.4;
+  const parkW = 8.0 + 32.6 * smoothstep(135, 224, x);
+  const sandStart = parkStart + parkW;
+  const sandW = 24.0 + 28.0 * beachFrac;
+  const waterStart = sandStart + sandW;
+  return { zRoad, beachFrac, parkStart, sandStart, waterStart };
+}
+
 /* Distancia firmada al borde orgánico de la isla (< 0 tierra firme, 0 borde bajo calles, > 0 costa rocosa y agua) */
 function islandCoastDist(x, z) {
   const dCasabo = sdBox(x, z, 18, 2, 206, 186);
   const dCerro = Math.hypot(x - FORT_X, z - FORT_Z) - 112;
-  const dVilla = sdBox(x, z, 338, 145, 130, 325);
+  const dVilla = sdBox(x, z, 338, 217, 130, 397);
+
+  /* Expansión costera Suroeste: Parque Carlos Vaz Ferreira + Rambla José Gurvich + Terminal Playa del Cerro */
+  const swXClamped = Math.max(-176, Math.min(224, x));
+  const swSouthEdge = ramblaCurveZ(swXClamped) + 14.5;
+  const swNorth = 100 - z;
+  const swSouth = z - swSouthEdge;
+  const swWest = -176 - x;
+  const swEast = x - 224;
+  const swMax = Math.max(swNorth, swSouth, swWest, swEast);
+  const dSwPark = swMax > 0
+    ? Math.hypot(Math.max(swWest, swEast, 0), Math.max(swNorth, swSouth, 0))
+    : swMax;
 
   const zClamped = Math.max(-24, Math.min(124, z));
   const expMaxX = explanadaEastX(zClamped) + 7;
@@ -346,12 +408,13 @@ function islandCoastDist(x, z) {
   const dBlueU = sdBox(x, z, 509, 144, 57, 34);
 
   let d = smin(dCasabo, dCerro, 24);
+  d = smin(d, dSwPark, 16);
   d = smin(d, dVilla, 18);
   d = smin(d, dExplanada, 12);
   d = smin(d, dBlueU, 10);
 
-  /* Ondulaciones orgánicas en todo el contorno costero (preservando el frente recto de Playa del Cerro) */
-  const isBeachFront = x > 220 && x < 466 && z > 180 + VC_DZ;
+  /* Ondulaciones orgánicas en todo el contorno costero (preservando el frente limpio de Playa del Cerro y su extensión curva) */
+  const isBeachFront = x > -95 && x < 466 && z > ramblaCurveZ(Math.max(-95, Math.min(216, x))) + 10;
   const wobbleAmp = isBeachFront ? 0.12 : 1.0;
   const wobble = wobbleAmp * (
     6.5 * Math.sin(x * 0.029 + z * 0.021 + 0.7) +
@@ -369,16 +432,18 @@ function rawTerrainHeight(x, z) {
   const fd = Math.hypot(fdx, fdz);
   const fang = Math.atan2(fdz, fdx);
 
-  /* Meseta superior de la Fortaleza + cono elevado y macizo amplio siguiendo el mapa topográfico al 200% */
+  /* Meseta superior de la Fortaleza + cono elevado y macizo Sur expandido suavemente hasta la calle de la playa (z = 504) */
   let cerro = 0;
   if (fd <= FORT_R) {
     cerro = FORT_Y;
   } else {
     const ridge = 1 + 0.05 * Math.cos(fang * 3 + 0.6) + 0.03 * Math.sin(fang * 5 - 1.1);
+    const southFrac = Math.max(0, fdz / Math.max(1, fd));
     const dirStretch = 1.0 + 0.14 * (fdx > 0 ? 1.0 : 0.5) + 0.10 * (fdz > 0 ? 1.0 : 0.0);
+    const massifSouthBoost = 1.0 + 0.54 * southFrac * southFrac;
     const dOut = fd - FORT_R;
     const effPeak = dOut / (84 * ridge * dirStretch);
-    const effMassif = dOut / (178 * ridge * dirStretch);
+    const effMassif = dOut / (178 * ridge * dirStretch * massifSouthBoost);
     cerro = FORT_Y * (0.58 * Math.exp(-effPeak * effPeak * 1.15) + 0.42 * Math.exp(-effMassif * effMassif * 1.05));
   }
 
@@ -420,31 +485,62 @@ function rawTerrainHeight(x, z) {
   }
   h = Math.max(0, h);
 
-  /* Perfil costero al Sur de Villa del Cerro: Rambla elevada (7.2m) -> Parque verde (1.6m) -> Playa de arena -> Agua */
-  /* En la zona baja (z > 181 + VC_DZ), el pie del Cerro desciende suavemente más a la derecha (hasta x ~ 256) */
-  if (x > 198 && x < 492 && z > 128 + VC_DZ) {
-    const zc = z - VC_DZ;
-    const westEdge0 = zc <= 181.2 ? 200 : 208;
-    const westEdge1 = zc <= 181.2 ? 220 : 256;
-    const coastX = smoothstep(westEdge0, westEdge1, x) * (1 - smoothstep(464, 492, x));
-    const coastZ = smoothstep(128, 163, zc);
-    const blend = coastX * coastZ;
-    if (blend > 0.001) {
-      let ch;
-      if (zc <= 181.2) {
-        ch = RAMBLA_Y;
-      } else if (zc <= 183.4) {
-        ch = RAMBLA_Y + (PARK_Y - RAMBLA_Y) * smoothstep(181.2, 183.4, zc);
-      } else if (zc <= 224.0) {
-        ch = PARK_Y;
-      } else if (zc <= 276.0) {
-        const u = (zc - 224.0) / 52.0;
-        ch = PARK_Y * (1 - u) + 0.12 * u;
-      } else {
-        const u = Math.min(1, (zc - 276.0) / 50.0);
-        ch = 0.12 - 1.65 * u;
+  /* Perfil costero Sur completo: Rambla José Gurvich + Rambla Suiza (z = 504, 7.2m) -> Parque (1.6m) -> Playa curva -> Agua */
+  if (x > -176 && x < 492) {
+    const bp = swBeachParams(x);
+    const dzShore = z - bp.zRoad;
+    if (dzShore > -36) {
+      if (x >= 200) {
+        /* Frente clásico de Villa del Cerro y Playa del Cerro (movido +144m al Sur en BEACH_DZ) */
+        const zc = z - BEACH_DZ;
+        const coastX = smoothstep(200, 220, x) * (1 - smoothstep(464, 492, x));
+        const coastZ = smoothstep(138, 165, zc);
+        const blend = coastX * coastZ;
+        if (blend > 0.001) {
+          let ch;
+          if (zc <= 181.2) {
+            ch = RAMBLA_Y;
+          } else if (zc <= 183.4) {
+            ch = RAMBLA_Y + (PARK_Y - RAMBLA_Y) * smoothstep(181.2, 183.4, zc);
+          } else if (zc <= 224.0) {
+            ch = PARK_Y;
+          } else if (zc <= 276.0) {
+            const u = (zc - 224.0) / 52.0;
+            ch = PARK_Y * (1 - u) + 0.12 * u;
+          } else {
+            const u = Math.min(1, (zc - 276.0) / 50.0);
+            ch = 0.12 - 1.65 * u;
+          }
+          h = h * (1 - blend) + ch * blend;
+        }
       }
-      h = h * (1 - blend) + ch * blend;
+      /* Tramo Suroeste: Rambla José Gurvich y playa curva oeste (transición compacta para que el Cerro llegue hasta la calle) */
+      if (x < 224) {
+        const swEastFade = 1 - smoothstep(200, 224, x);
+        const swWestFade = smoothstep(-174, -156, x);
+        const roadShelfZ = smoothstep(-22, -3, dzShore);
+        const hasBeach = smoothstep(-108, -78, x);
+        const shelfBlend = swEastFade * swWestFade * roadShelfZ;
+        if (shelfBlend > 0.001) {
+          let ch = RAMBLA_Y;
+          if (hasBeach > 0.001 && dzShore > 13.2) {
+            let beachH;
+            if (dzShore <= 21.0) {
+              beachH = RAMBLA_Y + (PARK_Y - RAMBLA_Y) * smoothstep(13.2, 21.0, dzShore);
+            } else if (z <= bp.sandStart) {
+              beachH = PARK_Y;
+            } else if (z <= bp.waterStart) {
+              const u = (z - bp.sandStart) / Math.max(1, bp.waterStart - bp.sandStart);
+              beachH = PARK_Y * (1 - u) + 0.12 * u;
+            } else {
+              const u = Math.min(1, (z - bp.waterStart) / 48.0);
+              beachH = 0.12 - 1.65 * u;
+            }
+            ch = RAMBLA_Y * (1 - hasBeach) + beachH * hasBeach;
+          }
+          h = h * (1 - shelfBlend) + ch * shelfBlend;
+        }
+      }
     }
   }
 
@@ -486,7 +582,7 @@ function rawTerrainHeight(x, z) {
   }
 
   /* Borde costero orgánico alrededor de todo el mapa: bajada bajo calles -> terraza rocosa ondulada -> agua */
-  const inPlayaSand = x > 224 && x < 462 && z > 181 + VC_DZ;
+  const inPlayaSand = x > -95 && x < 462 && z > ramblaCurveZ(Math.max(-95, Math.min(216, x))) + 13.0;
   if (!inPlayaSand) {
     const cd = islandCoastDist(x, z);
     if (cd > 0) {
@@ -617,6 +713,8 @@ function queryRoadInto(x, z, out) {
       const rdz = z - ROTONDA_Z;
       if (rdx * rdx + rdz * rdz < ROTONDA_R * ROTONDA_R) segSw = false;
     } else if (segSw && s.isRambla && z >= RAMBLA_SOUTH_Z) {
+      segSw = false;
+    } else if (segSw && s.rtName === 'rambla_gurvich' && x > 208 && z >= RAMBLA_SOUTH_Z) {
       segSw = false;
     }
 
@@ -820,21 +918,41 @@ export function onSlab(x, z) {
   if (mdx <= 2.8 && mlz >= 3.525 && mlz <= 4.275) return _mansionBaseY + 0.56;
   if (mdx <= 3.1 && mlz >= 4.175 && mlz <= 4.925) return _mansionBaseY + 0.38;
 
+  /* Plataforma elevada del andén de Terminal Playa del Cerro (y = TERM_Y + 0.46) */
+  if (x >= TERM_X - 24.1 && x <= TERM_X + 24.1 && z >= TERM_Z - 11.6 && z <= TERM_Z - 3.4) {
+    return TERM_Y + 0.46;
+  }
+  /* Rampas laterales de acceso al andén de Terminal Playa del Cerro */
+  if (z >= TERM_Z - 7.4 && z <= TERM_Z - 3.8) {
+    if (x >= TERM_X - 26.2 && x < TERM_X - 24.1) {
+      const t = (x - (TERM_X - 26.2)) / 2.1;
+      return TERM_Y + 0.14 + 0.32 * t;
+    }
+    if (x > TERM_X + 24.1 && x <= TERM_X + 26.2) {
+      const t = ((TERM_X + 26.2) - x) / 2.1;
+      return TERM_Y + 0.14 + 0.32 * t;
+    }
+  }
+  /* Explanada asfaltada de dársenas de Terminal Playa del Cerro */
+  if (x >= TERM_X - 33.0 && x <= TERM_X + 33.0 && z >= TERM_Z - 3.5 && z <= TERM_Z + 16.5) {
+    return TERM_Y + 0.14;
+  }
+
   /* Escaleras suaves de bajada desde la Rambla de ladrillos al parque verde de la Playa del Cerro */
-  if (z >= 181.0 + VC_DZ && z <= 192.8 + VC_DZ) {
+  if (z >= 181.0 + BEACH_DZ && z <= 192.8 + BEACH_DZ) {
     for (let si = 0; si < BEACH_STAIRS_X.length; si++) {
       if (Math.abs(x - BEACH_STAIRS_X[si]) <= 2.6) {
-        const t = Math.max(0, Math.min(1, (z - (181.2 + VC_DZ)) / 11.4));
+        const t = Math.max(0, Math.min(1, (z - (181.2 + BEACH_DZ)) / 11.4));
         return (RAMBLA_Y + 0.14) * (1 - t) + PARK_Y * t;
       }
     }
   }
   /* Vereda de piedritas y cemento de la Rambla del Cerro */
-  if (x >= 210 && x <= 464 && z >= 173.4 + VC_DZ && z <= 181.6 + VC_DZ) {
+  if (x >= 210 && x <= 464 && z >= 173.4 + BEACH_DZ && z <= 181.6 + BEACH_DZ) {
     return RAMBLA_Y + 0.14;
   }
   /* Cancha azul de fútbol/básquet en la zona verde oeste (al pie del Cerro) */
-  if (x >= 261 && x <= 291 && z >= 194.5 + VC_DZ && z <= 211.5 + VC_DZ) {
+  if (x >= 261 && x <= 291 && z >= 194.5 + BEACH_DZ && z <= 211.5 + BEACH_DZ) {
     return PARK_Y + 0.12;
   }
 
@@ -941,6 +1059,9 @@ export function onSlab(x, z) {
   if (!Number.isNaN(insidePadY)) {
     return insidePadY + 0.2;
   }
+  if (!Number.isNaN(_uHouseDriveY) && x >= 505.7 && x <= 510.3 && z >= 125.55 && z <= 138.05) {
+    return Math.max(h, _uHouseDriveY);
+  }
   return h;
 }
 
@@ -989,7 +1110,7 @@ export function label(t, x, y, z, s = 1, par, track = null) {
   g.textAlign = 'center';
   g.fillText(t, 256, 67);
   const tex = new THREE.CanvasTexture(c);
-  tex.encoding = THREE.sRGBEncoding;
+  tex.colorSpace = THREE.SRGBColorSpace;
   const p = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, fog: true }));
   p.position.set(x, y, z);
   p.scale.set(14 * s, 2.6 * s, 1);
@@ -1191,7 +1312,7 @@ export function inn(d) {
     const isHouseInt = d.i === 8 || d.i === 9;
     iL.position.set(r.x, d.i === 10 ? 12 : d.i === 7 ? 14 : d.i === 6 ? 7.5 : isHouseInt ? (d.i === 9 ? 3.8 : 3.4) : 3, 2000);
     iL.distance = d.i === 10 ? 120 : d.i === 7 ? 120 : d.i === 4 ? 85 : d.i === 6 ? 95 : d.i === 9 ? 46 : d.i === 8 ? 38 : 40;
-    iL.intensity = d.i === 10 ? 0.65 : d.i === 7 ? 1.25 : d.i === 4 ? 0.75 : d.i === 6 ? 0.85 : isHouseInt ? 0.55 : 1.1;
+    iL.intensity = (d.i === 10 ? 0.65 : d.i === 7 ? 1.25 : d.i === 4 ? 0.75 : d.i === 6 ? 0.85 : isHouseInt ? 0.55 : 1.1) * Math.PI;
     P.x = r.x;
     P.z = 2000 - r.d / 2 + 3.6;
     P.a = 0;
@@ -1227,7 +1348,7 @@ export function enterRoomInstant(d, spawnOverride) {
   const isHouseInt = d.i === 8 || d.i === 9;
   iL.position.set(r.x, d.i === 10 ? 12 : d.i === 7 ? 14 : d.i === 6 ? 7.5 : isHouseInt ? (d.i === 9 ? 3.8 : 3.4) : 3, 2000);
   iL.distance = d.i === 10 ? 120 : d.i === 7 ? 120 : d.i === 4 ? 85 : d.i === 6 ? 95 : d.i === 9 ? 46 : d.i === 8 ? 38 : 40;
-  iL.intensity = d.i === 10 ? 0.65 : d.i === 7 ? 1.25 : d.i === 4 ? 0.75 : d.i === 6 ? 0.85 : isHouseInt ? 0.55 : 1.1;
+  iL.intensity = (d.i === 10 ? 0.65 : d.i === 7 ? 1.25 : d.i === 4 ? 0.75 : d.i === 6 ? 0.85 : isHouseInt ? 0.55 : 1.1) * Math.PI;
   P.x = spawnOverride && spawnOverride.x != null ? spawnOverride.x : r.x;
   P.z = spawnOverride && spawnOverride.z != null ? spawnOverride.z : (2000 - r.d / 2 + 3.6);
   P.a = spawnOverride && spawnOverride.a != null ? spawnOverride.a : 0;
@@ -1448,8 +1569,8 @@ export function skyU() {
   time.night = n;
   if (Cam && sun) {
     const ind = G.inside >= 0;
-    hemi.intensity = ind ? 0 : 0.18 + 0.6 * k;
-    sun.intensity = ind ? 0 : Math.min(1.25, d * 2.2);
+    hemi.intensity = ind ? 0 : (0.18 + 0.6 * k) * Math.PI;
+    sun.intensity = ind ? 0 : Math.min(1.25, d * 2.2) * Math.PI;
     const sx = Math.round(P.x * 0.5) * 2;
     const sz = Math.round(P.z * 0.5) * 2;
     const sy = Math.max(0, Math.round(P.y * 0.5) * 2);
@@ -1477,7 +1598,7 @@ function makeProcTextures() {
     c.width = c.height = w;
     f(c.getContext('2d'), w);
     const t = markShared(new THREE.CanvasTexture(c));
-    t.encoding = THREE.sRGBEncoding;
+    t.colorSpace = THREE.SRGBColorSpace;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.repeat.set(repX, repY == null ? repX : repY);
     t.anisotropy = 4;
@@ -1875,6 +1996,36 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       ]
     },
 
+    /* Ruta 3B: Rambla José Gurvich (avenida costera Suroeste ampliada hacia el Sur hasta empalmar con Rambla Suiza en z = 504) */
+    {
+      name: 'rambla_gurvich',
+      width: 12.4,
+      closed: false,
+      segs: 10,
+      guardrails: false,
+      pts: [
+        [-162, 108], [-166, 168], [-156, 236], [-126, 304],
+        [-72, 368], [-4, 422], [74, 468], [148, 498], [216, RAMBLA_ROAD_Z]
+      ]
+    },
+
+    /* Ruta 3C: Acceso en lazo de Terminal Playa del Cerro (sube suavemente desde la Rambla en z≈485..504 hasta la dársena en z=468) */
+    {
+      name: 'acceso_terminal_playa',
+      width: 9.6,
+      closed: false,
+      segs: 8,
+      guardrails: false,
+      pts: [
+        [114, ramblaCurveZ(114)],
+        [128, 474],
+        [146, TERM_Z + 13],
+        [178, TERM_Z + 13],
+        [196, 480],
+        [208, RAMBLA_ROAD_Z]
+      ]
+    },
+
     /* Ruta 4A: Bulevar Sinuoso Norte (desde NO hasta borde Norte de la Rotonda) */
     {
       name: 'bulevar_norte',
@@ -2023,16 +2174,16 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       ]
     },
 
-    /* === CUADRÍCULA CLÁSICA DE VILLA DEL CERRO (x = 216..456, z = -168..360, 5x11 manzanas) === */
+    /* === CUADRÍCULA CLÁSICA DE VILLA DEL CERRO (x = 216..456, z = -168..504, 5x14 manzanas) === */
     /* Avenidas y calles Norte-Sur (6 corredores ortogonales) */
-    { name: 'vc_ns_0', width: 10.6, closed: false, segs: 8, guardrails: false, pts: [[216, -168], [216, -72], [216, 24], [216, 120], [216, 216], [216, 312], [216, 360]] },
-    { name: 'vc_ns_1', width: 12.6, closed: false, segs: 8, guardrails: false, pts: [[264, -168], [264, -72], [264, 24], [264, 120], [264, 216], [264, 312], [264, 360]] },
-    { name: 'vc_ns_2', width: 10.4, closed: false, segs: 8, guardrails: false, pts: [[312, -168], [312, -72], [312, 24], [312, 120], [312, 216], [312, 312], [312, 360]] },
-    { name: 'vc_ns_3', width: 10.4, closed: false, segs: 8, guardrails: false, pts: [[360, -168], [360, -72], [360, 24], [360, 120], [360, 216], [360, 312], [360, 360]] },
-    { name: 'vc_ns_4', width: 10.4, closed: false, segs: 8, guardrails: false, pts: [[408, -168], [408, -72], [408, 24], [408, 120], [408, 216], [408, 312], [408, 360]] },
-    { name: 'vc_ns_5', width: 10.8, closed: false, segs: 8, guardrails: false, pts: [[456, -168], [456, -72], [456, 24], [456, 120], [456, 216], [456, 312], [456, 360]] },
+    { name: 'vc_ns_0', width: 10.6, closed: false, segs: 8, guardrails: false, pts: [[216, -168], [216, -72], [216, 24], [216, 120], [216, 216], [216, 312], [216, 408], [216, 504]] },
+    { name: 'vc_ns_1', width: 12.6, closed: false, segs: 8, guardrails: false, pts: [[264, -168], [264, -72], [264, 24], [264, 120], [264, 216], [264, 312], [264, 408], [264, 504]] },
+    { name: 'vc_ns_2', width: 10.4, closed: false, segs: 8, guardrails: false, pts: [[312, -168], [312, -72], [312, 24], [312, 120], [312, 216], [312, 312], [312, 408], [312, 504]] },
+    { name: 'vc_ns_3', width: 10.4, closed: false, segs: 8, guardrails: false, pts: [[360, -168], [360, -72], [360, 24], [360, 120], [360, 216], [360, 312], [360, 408], [360, 504]] },
+    { name: 'vc_ns_4', width: 10.4, closed: false, segs: 8, guardrails: false, pts: [[408, -168], [408, -72], [408, 24], [408, 120], [408, 216], [408, 312], [408, 408], [408, 504]] },
+    { name: 'vc_ns_5', width: 10.8, closed: false, segs: 8, guardrails: false, pts: [[456, -168], [456, -72], [456, 24], [456, 120], [456, 216], [456, 312], [456, 408], [456, 504]] },
 
-    /* Calles Este-Oeste (12 corredores ortogonales hasta x = 456; vc_ew_11 es la Rambla de la Playa del Cerro) */
+    /* Calles Este-Oeste (15 corredores ortogonales hasta x = 456; vc_ew_14 es la Rambla de la Playa del Cerro en z = 504) */
     { name: 'vc_ew_0',  width: 10.4, closed: false, segs: 6, guardrails: false, pts: [[216, -168], [264, -168], [312, -168], [360, -168], [408, -168], [456, -168]] },
     { name: 'vc_ew_1',  width: 10.2, closed: false, segs: 6, guardrails: false, pts: [[216, -120], [264, -120], [312, -120], [360, -120], [408, -120], [456, -120]] },
     { name: 'vc_ew_2',  width: 10.2, closed: false, segs: 6, guardrails: false, pts: [[216, -72],  [264, -72],  [312, -72],  [360, -72],  [408, -72],  [456, -72]]  },
@@ -2044,7 +2195,10 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     { name: 'vc_ew_8',  width: 10.6, closed: false, segs: 6, guardrails: false, pts: [[216, 216],  [264, 216],  [312, 216],  [360, 216],  [408, 216],  [456, 216]]  },
     { name: 'vc_ew_9',  width: 10.2, closed: false, segs: 6, guardrails: false, pts: [[216, 264],  [264, 264],  [312, 264],  [360, 264],  [408, 264],  [456, 264]]  },
     { name: 'vc_ew_10', width: 10.2, closed: false, segs: 6, guardrails: false, pts: [[216, 312],  [264, 312],  [312, 312],  [360, 312],  [408, 312],  [456, 312]]  },
-    { name: 'vc_ew_11', width: 10.8, closed: false, segs: 6, guardrails: false, pts: [[216, 360],  [264, 360],  [312, 360],  [360, 360],  [408, 360],  [456, 360]]  },
+    { name: 'vc_ew_11', width: 10.4, closed: false, segs: 6, guardrails: false, pts: [[216, 360],  [264, 360],  [312, 360],  [360, 360],  [408, 360],  [456, 360]]  },
+    { name: 'vc_ew_12', width: 10.2, closed: false, segs: 6, guardrails: false, pts: [[216, 408],  [264, 408],  [312, 408],  [360, 408],  [408, 408],  [456, 408]]  },
+    { name: 'vc_ew_13', width: 10.2, closed: false, segs: 6, guardrails: false, pts: [[216, 456],  [264, 456],  [312, 456],  [360, 456],  [408, 456],  [456, 456]]  },
+    { name: 'vc_ew_14', width: 10.8, closed: false, segs: 6, guardrails: false, pts: [[216, 504],  [264, 504],  [312, 504],  [360, 504],  [408, 504],  [456, 504]]  },
 
     /* === NUEVA ZONA ESTE: CALLE EN U (2 cuadras de largo x 1 de ancho, x = 456..552, z = 120..168) === */
     { name: 'vc_u_norte', width: 10.4, closed: false, segs: 6, guardrails: false, pts: [[456, 120], [504, 120], [552, 120]] },
@@ -2100,7 +2254,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       rt.name.startsWith('vc_ew_') ||
       rt.name.startsWith('vc_u_');
     const isRotonda = rt.name === 'rotonda';
-    const isRambla = rt.name === 'vc_ew_11';
+    const isRambla = rt.name === 'vc_ew_14';
     rt.hasSidewalk = hasSidewalk;
     rt.isVcGrid = isVcGrid;
     for (let i = 0; i < pts.length; i++) pts[i].y = ys[i];
@@ -2134,12 +2288,12 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
   }
   buildRoadSegmentGrid();
 
-  /* 3. Malla 3D de Terreno ampliada (Casabó + Cerro + Villa del Cerro + Explanadas + Península Este + Costa Rocosa) */
+  /* 3. Malla 3D de Terreno ampliada (Casabó + Cerro expandido + Villa del Cerro + Explanadas + Península Este + Costa Rocosa) */
   const TERRAIN_W = 1280;
-  const TERRAIN_D = 1220;
+  const TERRAIN_D = 1420;
   const TERRAIN_CX = 185;
-  const TERRAIN_CZ = 165;
-  const tGeo = new THREE.PlaneGeometry(TERRAIN_W, TERRAIN_D, 260, 250);
+  const TERRAIN_CZ = 235;
+  const tGeo = new THREE.PlaneGeometry(TERRAIN_W, TERRAIN_D, 260, 275);
   tGeo.rotateX(-Math.PI / 2);
   tGeo.translate(TERRAIN_CX, 0, TERRAIN_CZ);
 
@@ -2184,21 +2338,27 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     const rockMix = smoothstep(0.06, 0.24, slope);
     if (rockMix > 0.01) tmpCol.lerp(slope > 0.22 ? colCliff : colRock, rockMix * 0.9);
 
-    /* Pintar parque verde costero y arena de la Playa del Cerro */
-    if (vx > 224 && vx < 484 && vz > 181 + VC_DZ) {
-      const vzc = vz - VC_DZ;
-      const cxM = smoothstep(224, 254, vx) * (1 - smoothstep(462, 484, vx));
-      if (vzc <= 223) {
+    /* Pintar parque verde costero y arena de la Playa del Cerro + extensión curva hacia el oeste */
+    const bpCol = (vx > -105 && vx < 484) ? swBeachParams(vx) : null;
+    if (bpCol && vz > bpCol.zRoad + 13.0) {
+      const cxM = smoothstep(-105, -60, vx) * (1 - smoothstep(462, 484, vx));
+      if (vz <= bpCol.sandStart - 1.0) {
         tmpCol.lerp(colParkGrass, cxM * 0.85);
       } else {
-        const sandMix = smoothstep(222, 229, vzc) * cxM;
+        const sandMix = smoothstep(bpCol.sandStart - 2.0, bpCol.sandStart + 5.0, vz) * cxM;
         tmpCol.lerp(colSand, sandMix);
-        const wetMix = smoothstep(264, 275, vzc) * cxM;
+        const wetMix = smoothstep(bpCol.waterStart - 12.0, bpCol.waterStart - 1.0, vz) * cxM;
         if (wetMix > 0.01) tmpCol.lerp(colWetSand, wetMix);
-        const seaMix = smoothstep(277, 292, vzc) * cxM;
+        const seaMix = smoothstep(bpCol.waterStart + 1.0, bpCol.waterStart + 16.0, vz) * cxM;
         if (seaMix > 0.01) tmpCol.lerp(colSeabed, seaMix);
       }
     } else {
+      /* Pintar Parque Carlos Vaz Ferreira (césped verde vibrante entre circunvalacion_so y Rambla José Gurvich) */
+      if (vx > -162 && vx < 82 && vz > 162 && bpCol && vz < bpCol.zRoad - 6) {
+        const pMix = smoothstep(-160, -138, vx) * (1 - smoothstep(48, 82, vx)) *
+          smoothstep(162, 182, vz) * (1 - smoothstep(bpCol.zRoad - 18, bpCol.zRoad - 6, vz));
+        if (pMix > 0.01) tmpCol.lerp(colParkGrass, pMix * 0.72);
+      }
       /* Pintar Parque Débora Céspedes (césped verde) y Explanada del Cerro / Skatepark (hormigón al sur) */
       if (vx > 458 && vz > -24 && vz < 118) {
         const expMaxX = explanadaEastX(vz);
@@ -2237,7 +2397,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
   const terrainGroup = new THREE.Group();
   terrainGroup.userData.ignoreBullets = true;
   const uvAttr = tGeo.attributes.uv;
-  const SEG_X = 260, SEG_Z = 250;
+  const SEG_X = 260, SEG_Z = 275;
   const COLS = SEG_X + 1;
   const TILES_X = 5, TILES_Z = 5;
   const TILE_SX = SEG_X / TILES_X;
@@ -2632,10 +2792,10 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       }
 
       /* Faroles: en rutas con vereda van junto al borde del cordón (hw + 0.42) apoyados sobre +0.30 m */
-      if (accumLen >= nextLampDist && p.x > -186 && p.x < 562 && p.z > -186 && p.z < 186 + VC_DZ) {
+      if (accumLen >= nextLampDist && p.x > -186 && p.x < 562 && p.z > -186 && p.z < 186 + BEACH_DZ) {
         nextLampDist = accumLen + 28;
         let side = (i & 1) ? 1 : -1;
-        if (rt.name === 'rotonda' || rt.name === 'vc_ew_11') side = -1;
+        if (rt.name === 'rotonda' || rt.name === 'vc_ew_14') side = -1;
         const lampOff = rt.hasSidewalk ? (hw + 0.42) : (hw + 1.35);
         const fx = p.x + nx * side * lampOff;
         const fz = p.z + nz * side * lampOff;
@@ -2919,7 +3079,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
 
   /* ===== 4B. VEREDAS Y ESQUINAS REDONDEADAS DE LA CUADRÍCULA DE VILLA DEL CERRO + CALLE EN U ===== */
   const vcNsX = [216, 264, 312, 360, 408, 456];
-  const vcEwZ = [-168, -120, -72, -24, 24, 72, 120, 168, 216, 264, 312, 360];
+  const vcEwZ = [-168, -120, -72, -24, 24, 72, 120, 168, 216, 264, 312, 360, 408, 456, 504];
   const vcNsHw = vcNsX.map((_, i) => {
     const r = rawRoutes.find(rt => rt.name === 'vc_ns_' + i);
     return r ? r.width * 0.5 : 5.2;
@@ -2985,8 +3145,8 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       const { x: nx, z: nz } = nd;
       for (const sx of [-1, 1]) {
         for (const sz of [-1, 1]) {
-          /* Omitir lado Sur de la Rambla (vc_ew_11, z = 360) */
-          if (nz === 360 && sz > 0) continue;
+          /* Omitir lado Sur de la Rambla (vc_ew_14, z = 504) */
+          if (nz === RAMBLA_ROAD_Z && sz > 0) continue;
           const armX = sx > 0 ? nd.eHw : nd.wHw;
           const armZ = sz > 0 ? nd.sHw : nd.nHw;
           const oppX = sx > 0 ? nd.wHw : nd.eHw;
@@ -3118,9 +3278,9 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       }
     }
 
-    /* Parches de asfalto en esquinas SO y SE de Villa del Cerro contra la Rambla (z = 360..365.4) */
+    /* Parches de asfalto en esquinas SO y SE de Villa del Cerro contra la Rambla (z = 504..509.4) */
     for (const [cx_, hwN_, sx_] of [[216, vcNsHw[0], -1], [456, vcNsHw[5], 1]]) {
-      const z0 = 360, z1 = 360 + vcEwHw[11];
+      const z0 = RAMBLA_ROAD_Z, z1 = RAMBLA_ROAD_Z + vcEwHw[vcEwHw.length - 1];
       const x0 = cx_, x1 = cx_ + sx_ * hwN_;
       const y00 = getTerrainHeight(x0, z0) + 0.14;
       const y10 = getTerrainHeight(x1, z0) + 0.14;
@@ -3246,7 +3406,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
           if (armB > 0) {
             const cw = getCornerWidths(sp.x, zB, side, -1, sp.hw, armB);
             zEnd = zB - armB - cw.wZ;
-          } else if (zB === 360) {
+          } else if (zB === RAMBLA_ROAD_Z) {
             /* Borde exterior oeste (x=216) o este (x=456) llegando hasta la vereda de la Rambla */
             zEnd = RAMBLA_SOUTH_Z;
             capEnd = true;
@@ -3266,7 +3426,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
         const xA = sp.xList[i], xB = sp.xList[i + 1];
         const ndA = getNode(xA, sp.z), ndB = getNode(xB, sp.z);
         for (const side of [-1, 1]) {
-          if (sp.z === 360 && side > 0) continue; /* Omitir lado Sur de vc_ew_11 (Rambla) */
+          if (sp.z === RAMBLA_ROAD_Z && side > 0) continue; /* Omitir lado Sur de vc_ew_14 (Rambla) */
           const armA = side > 0 ? ndA.sHw : ndA.nHw;
           const armB = side > 0 ? ndB.sHw : ndB.nHw;
           let xStart = xA;
@@ -3516,7 +3676,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
   lg.fillStyle = '#e8c84a';
   lg.fillRect(1, 0, 6, 32);
   const lt = markShared(new THREE.CanvasTexture(lc));
-  lt.encoding = THREE.sRGBEncoding;
+  lt.colorSpace = THREE.SRGBColorSpace;
   lt.wrapS = lt.wrapT = THREE.RepeatWrapping;
   const lineGeo = new THREE.BufferGeometry();
   lineGeo.setAttribute('position', new THREE.Float32BufferAttribute(linePos, 3));
@@ -3570,15 +3730,35 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
 
   /* Guardar trazas viales y límites en GameState.world para el minimapa y mapa HD */
   GameState.world.worldBounds = WORLD_BOUNDS;
-  GameState.world.mapBounds = { minX: -255, maxX: 625, minZ: -255, maxZ: 335 + VC_DZ };
+  GameState.world.mapBounds = { minX: -255, maxX: 625, minZ: -255, maxZ: 335 + BEACH_DZ };
+  const swBeachCurve = [];
+  for (let bx = -96; bx <= 464; bx += 16) {
+    const bpM = swBeachParams(bx);
+    swBeachCurve.push({ x: bx, zRoad: bpM.zRoad, parkStart: bpM.parkStart, sandStart: bpM.sandStart, waterStart: bpM.waterStart });
+  }
+  const westVolleyZ = swBeachParams(56).sandStart + 18;
   GameState.world.mapBeach = {
     x0: 210, x1: 464,
-    promZ0: 173.4 + VC_DZ, promZ1: 181.6 + VC_DZ,
-    parkZ0: 181.6 + VC_DZ, parkZ1: 224 + VC_DZ,
-    sandZ0: 224 + VC_DZ, sandZ1: 274 + VC_DZ,
-    waterZ0: 274 + VC_DZ, waterZ1: 335 + VC_DZ,
-    court: { x: 276, z: 203 + VC_DZ, w: 28, d: 16 }
+    promZ0: 173.4 + BEACH_DZ, promZ1: 181.6 + BEACH_DZ,
+    parkZ0: 181.6 + BEACH_DZ, parkZ1: 224 + BEACH_DZ,
+    sandZ0: 224 + BEACH_DZ, sandZ1: 274 + BEACH_DZ,
+    waterZ0: 274 + BEACH_DZ, waterZ1: 335 + BEACH_DZ,
+    court: { x: 276, z: 203 + BEACH_DZ, w: 28, d: 16 },
+    swCurve: swBeachCurve,
+    volleyballCourts: [
+      { x: 56, z: westVolleyZ, w: 16, d: 8, rot: 0.42 },
+      { x: 326, z: 244 + BEACH_DZ, w: 16, d: 8, rot: 0 }
+    ]
   };
+  GameState.world.mapTerminalPlaya = {
+    x: TERM_X, z: TERM_Z, w: 64, d: 28,
+    bays: [
+      { x: TERM_X - 17, z: TERM_Z + 5.5, a: 0.52 },
+      { x: TERM_X,      z: TERM_Z + 5.5, a: 0.52 },
+      { x: TERM_X + 17, z: TERM_Z + 5.5, a: 0.52 }
+    ]
+  };
+  GameState.world.mapVazPlaza = { x: -68, z: 268, r: 7.4 };
   /* Polígono de la zona de Las Explanadas (para minimapa y mapa HD) */
   const expPoly = [[461, -24]];
   for (let ez = -24; ez <= 116; ez += 10) {
@@ -3728,7 +3908,7 @@ function buildGraffitis() {
   });
 
   const tex = new THREE.CanvasTexture(cv);
-  tex.encoding = THREE.sRGBEncoding;
+  tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   const mat = new THREE.MeshLambertMaterial({
     map: tex, transparent: true, alphaTest: 0.05, depthWrite: false,
@@ -3885,7 +4065,7 @@ function makeMoonTexture() {
   g.beginPath(); g.arc(62, 76, 5, 0, Math.PI * 2); g.fill();
   g.restore();
   const t = markShared(new THREE.CanvasTexture(c));
-  t.encoding = THREE.sRGBEncoding;
+  t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
 
@@ -3938,7 +4118,7 @@ function buildSkyAndHills() {
         }
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
-        #include <encodings_fragment>
+        #include <colorspace_fragment>
       }
     `
   }));
@@ -4127,6 +4307,13 @@ export function initWorld(deps) {
   const U_HOUSE_X = 508, U_HOUSE_Z = 144;
   const U_HOUSE_Y = rawTerrainHeight(U_HOUSE_X, U_HOUSE_Z);
   addPad(U_HOUSE_X, U_HOUSE_Z, 14, 10.5, U_HOUSE_Y, 9, false);
+  world.uHousePos = {
+    x: U_HOUSE_X, z: U_HOUSE_Z,
+    saveiroX: U_HOUSE_X, saveiroZ: U_HOUSE_Z - 13.0, saveiroA: Math.PI
+  };
+
+  /* Terraza compacta de Terminal Playa del Cerro (asentada en ladera media-baja a 11.2m sin cortar el Cerro) */
+  addPad(TERM_X, TERM_Z + 2, 32, 13.5, TERM_Y, 10, false);
 
   /* Ampliar límite exterior para poder recorrer Villa del Cerro sin paredes invisibles */
   GameState.G.lim = Math.max(GameState.G.lim || 195, WORLD_BOUNDS.maxX, WORLD_BOUNDS.maxZ);
@@ -4433,7 +4620,7 @@ export function initWorld(deps) {
       }
     }
     const stoneTex = markShared(new THREE.CanvasTexture(stCv));
-    stoneTex.encoding = THREE.sRGBEncoding;
+    stoneTex.colorSpace = THREE.SRGBColorSpace;
     stoneTex.wrapS = stoneTex.wrapT = THREE.RepeatWrapping;
     stoneTex.repeat.set(6, 2);
     const stoneMat = markShared(new THREE.MeshLambertMaterial({ map: stoneTex }));
@@ -4602,7 +4789,7 @@ export function initWorld(deps) {
       lg.fillStyle = '#1b6b46';
       lg.fillText('Montevideo', 512, 146);
       const letTex = markShared(new THREE.CanvasTexture(lCv));
-      letTex.encoding = THREE.sRGBEncoding;
+      letTex.colorSpace = THREE.SRGBColorSpace;
       letTex.anisotropy = 4;
 
       const letGrp = new THREE.Group();
@@ -5073,7 +5260,7 @@ export function initWorld(deps) {
       g.font = '500 32px "Segoe UI", Arial, sans-serif';
       g.fillText('CASABÓ  ·  SHOWROOM', cv.width / 2, 140);
       const tex = markShared(new THREE.CanvasTexture(cv));
-      tex.encoding = THREE.sRGBEncoding;
+      tex.colorSpace = THREE.SRGBColorSpace;
       tex.anisotropy = 4;
       const mat = markShared(new THREE.MeshBasicMaterial({ map: tex }));
       return new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
@@ -5283,10 +5470,10 @@ export function initWorld(deps) {
       Bm(0.32, 0.12, 18.0, ledMat, cx + lx, by + 9.75, bcz + 0.5, false, false);
     }
     for (const [lx, lz] of [[cx - 7.8, cz + 2.8], [cx + 7.8, cz + 2.8]]) {
-      const pl_ = new THREE.PointLight(0xf2f7ff, 0, 34);
+      const pl_ = new THREE.PointLight(0xf2f7ff, 0, 34, 0);
       pl_.position.set(dxR(lx, lz), by + 5.6, dzR(lx, lz));
       pl_.castShadow = false;
-      pl_.userData.baseIntensity = 1.25;
+      pl_.userData.baseIntensity = 1.25 * Math.PI;
       WORLD_ROOT.add(pl_);
       worldRefs.dealershipLights.push(pl_);
     }
@@ -5409,9 +5596,9 @@ export function initWorld(deps) {
       [cx, by + 3.6, cz - 0.5, 0xfff2dc, 1.05, 16],
       [cx, by + 3.5, cz + 4.2, 0xffd78a, 1.15, 14]
     ]) {
-      const pl_ = new THREE.PointLight(col, 0, dist);
+      const pl_ = new THREE.PointLight(col, 0, dist, 0);
       pl_.position.set(lx, ly, lz);
-      pl_.userData.baseIntensity = inten;
+      pl_.userData.baseIntensity = inten * Math.PI;
       WORLD_ROOT.add(pl_);
       worldRefs.armoryLights.push(pl_);
     }
@@ -5771,14 +5958,14 @@ export function initWorld(deps) {
     sp.push([cx, cz, 0x2e7d32]);
   }
 
-  /* Manzanas cuadriculadas 5x11 de Villa del Cerro (encajadas exactamente en sus 4 veredas perimetrales) */
-  const vcKiosks = new Set(['0,2', '1,3', '2,1', '1,5', '3,4', '4,2', '4,5', '1,7', '3,8', '4,9']);
+  /* Manzanas cuadriculadas 5x14 de Villa del Cerro (encajadas exactamente en sus 4 veredas perimetrales) */
+  const vcKiosks = new Set(['0,2', '1,3', '2,1', '1,5', '3,4', '4,2', '4,5', '1,7', '3,8', '4,9', '1,11', '3,12']);
   const vcSmallPool = ['casa_01', 'casa_02'];
   const vcMedPool = ['casa_03', 'casa_04', 'casa_05', 'casa_06'];
   const vcChaletPool = ['casa_04', 'casa_05', 'casa_06'];
   const vcSlopedBlocks = [];
   for (let vi = 0; vi < 5; vi++) {
-    for (let vj = 0; vj < 11; vj++) {
+    for (let vj = 0; vj < 14; vj++) {
       const cx = 216 + vi * 48 + 24;
       const cz = -168 + vj * 48 + 24;
       if (cx === VC_PLAZA_X && cz === VC_PLAZA_Z) continue;
@@ -5854,7 +6041,7 @@ export function initWorld(deps) {
         /* Manzana residencial media E-O: 4 casas (casa_03..casa_06) */
         for (const s of [-1, 1]) {
           placeVcHouse(pick(vcMedPool), cx + s * 9.6, cz - 8.2, 1, s);
-          if (vi === 2 && vj === 10 && s === 1) {
+          if (vi === 2 && vj === 13 && s === 1) {
             /* Cuadra 3 de abajo hacia la derecha frente a la playa: puerta especial del vendedor de Palanca */
             const pHx = cx + 9.6;
             const pHz = cz + 8.2;
@@ -6111,7 +6298,7 @@ export function initWorld(deps) {
     pg.strokeRect(1, 1, 126, 62);
     pg.strokeRect(1, 65, 126, 62);
     const pebbleTex = markShared(new THREE.CanvasTexture(pebCv));
-    pebbleTex.encoding = THREE.sRGBEncoding;
+    pebbleTex.colorSpace = THREE.SRGBColorSpace;
     pebbleTex.wrapS = pebbleTex.wrapT = THREE.RepeatWrapping;
     pebbleTex.repeat.set(pW / 3.2, 2.5);
     const pebbleMat = markShared(new THREE.MeshLambertMaterial({ map: pebbleTex }));
@@ -6131,21 +6318,21 @@ export function initWorld(deps) {
       }
     }
     const brickTex = markShared(new THREE.CanvasTexture(brkCv));
-    brickTex.encoding = THREE.sRGBEncoding;
+    brickTex.colorSpace = THREE.SRGBColorSpace;
     brickTex.wrapS = brickTex.wrapT = THREE.RepeatWrapping;
     brickTex.repeat.set(32, 5);
     const brickMat = markShared(new THREE.MeshLambertMaterial({ map: brickTex }));
     const brickCapMat = markShared(new THREE.MeshLambertMaterial({ color: 0x8c3a27 }));
 
-    /* 1. Vereda elevada de piedritas y cemento pegada a la calle costera (z = 173.4 .. 181.6) */
+    /* 1. Vereda elevada de piedritas y cemento pegada a la calle costera (z = 173.4 .. 181.6 + BEACH_DZ) */
     const sidewalk = new THREE.Mesh(UNIT_BOX, pebbleMat);
     sidewalk.scale.set(pW, 0.28, 8.2);
-    sidewalk.position.set(pCx, RAMBLA_Y, 177.5 + VC_DZ);
+    sidewalk.position.set(pCx, RAMBLA_Y, 177.5 + BEACH_DZ);
     sidewalk.receiveShadow = true;
     WORLD_ROOT.add(sidewalk);
 
     /* Cordón de cemento entre la calle y la vereda */
-    B(pW, 0.22, 0.35, 0x9e9a90, pCx, RAMBLA_Y + 0.02, 173.45 + VC_DZ, false, false);
+    B(pW, 0.22, 0.35, 0x9e9a90, pCx, RAMBLA_Y + 0.02, 173.45 + BEACH_DZ, false, false);
 
     /* 2. Muro de contención alto y micro pared/asiento de ladrillos (con 3 escaleras suaves de bajada) */
     const wallSpans = [];
@@ -6166,7 +6353,7 @@ export function initWorld(deps) {
       /* Pared de contención de ladrillos (baja desde la vereda 7.34m hasta el parque 1.6m) */
       const retain = new THREE.Mesh(UNIT_BOX, brickMat);
       retain.scale.set(len, retainH, 0.86);
-      retain.position.set(mxW, retainCy, 181.55 + VC_DZ);
+      retain.position.set(mxW, retainCy, 181.55 + BEACH_DZ);
       retain.castShadow = true;
       retain.receiveShadow = true;
       WORLD_ROOT.add(retain);
@@ -6175,7 +6362,7 @@ export function initWorld(deps) {
       for (let bx_ = xA + 8; bx_ < xB - 4; bx_ += 16) {
         const pil = new THREE.Mesh(UNIT_BOX, brickMat);
         pil.scale.set(0.65, retainH, 0.45);
-        pil.position.set(bx_, retainCy, 182.12 + VC_DZ);
+        pil.position.set(bx_, retainCy, 182.12 + BEACH_DZ);
         pil.castShadow = true;
         pil.receiveShadow = true;
         WORLD_ROOT.add(pil);
@@ -6184,7 +6371,7 @@ export function initWorld(deps) {
       /* Micro pared / asiento de ladrillos sobre el borde de la vereda (altura asiento 0.56m) */
       const seat = new THREE.Mesh(UNIT_BOX, brickMat);
       seat.scale.set(len, 0.56, 0.72);
-      seat.position.set(mxW, RAMBLA_Y + 0.42, 181.55 + VC_DZ);
+      seat.position.set(mxW, RAMBLA_Y + 0.42, 181.55 + BEACH_DZ);
       seat.castShadow = true;
       seat.receiveShadow = true;
       WORLD_ROOT.add(seat);
@@ -6192,11 +6379,11 @@ export function initWorld(deps) {
       /* Remate superior plano para sentarse */
       const cap = new THREE.Mesh(UNIT_BOX, brickCapMat);
       cap.scale.set(len + 0.04, 0.09, 0.82);
-      cap.position.set(mxW, RAMBLA_Y + 0.74, 181.55 + VC_DZ);
+      cap.position.set(mxW, RAMBLA_Y + 0.74, 181.55 + BEACH_DZ);
       cap.receiveShadow = true;
       WORLD_ROOT.add(cap);
 
-      colliders.push([xA, 181.1 + VC_DZ, xB, 182.05 + VC_DZ]);
+      colliders.push([xA, 181.1 + BEACH_DZ, xB, 182.05 + BEACH_DZ]);
     }
 
     /* 3 escaleras largas y suaves de bajada desde la Rambla (7.34m) al parque verde (1.6m) */
@@ -6208,7 +6395,7 @@ export function initWorld(deps) {
       const totalRise = (RAMBLA_Y + 0.14) - PARK_Y;
       for (let st = 0; st < steps; st++) {
         const topY = (RAMBLA_Y + 0.14) - (st + 1) * (totalRise / steps);
-        const sz = 181.2 + VC_DZ + (st + 0.5) * stepD;
+        const sz = 181.2 + BEACH_DZ + (st + 0.5) * stepD;
         const blockH = Math.max(0.35, topY - (PARK_Y - 0.3));
         B(4.8, blockH, stepD + 0.08, 0xbab4a8, sx, PARK_Y - 0.3, sz, false, false);
       }
@@ -6219,22 +6406,22 @@ export function initWorld(deps) {
           const hCheek = (RAMBLA_Y + 0.65) * (1 - frac) + (PARK_Y + 0.85) * frac - (PARK_Y - 0.3);
           const cheek = new THREE.Mesh(UNIT_BOX, brickMat);
           cheek.scale.set(0.36, hCheek, totalRun / 4 + 0.06);
-          cheek.position.set(sx + sd, (PARK_Y - 0.3) + hCheek * 0.5, 181.2 + VC_DZ + frac * totalRun);
+          cheek.position.set(sx + sd, (PARK_Y - 0.3) + hCheek * 0.5, 181.2 + BEACH_DZ + frac * totalRun);
           WORLD_ROOT.add(cheek);
         }
-        colliders.push([sx + sd - 0.22, 181.1 + VC_DZ, sx + sd + 0.22, 192.6 + VC_DZ]);
+        colliders.push([sx + sd - 0.22, 181.1 + BEACH_DZ, sx + sd + 0.22, 192.6 + BEACH_DZ]);
       }
     }
 
     /* Faroles costeros sobre la vereda de la Rambla */
     for (let lx = px0 + 14; lx <= px1 - 14; lx += 28) {
-      pl.push({ x: lx, y: RAMBLA_Y + 0.14, z: 179.8 + VC_DZ, sx: 0.22, sy: 5.4, sz: 0.22, c: 0x37474f });
-      lp.push({ x: lx, y: RAMBLA_Y + 5.7, z: 179.8 + VC_DZ, sx: 0.44, sy: 0.44, sz: 0.44, c: 0xfff3c0 });
+      pl.push({ x: lx, y: RAMBLA_Y + 0.14, z: 179.8 + BEACH_DZ, sx: 0.22, sy: 5.4, sz: 0.22, c: 0x37474f });
+      lp.push({ x: lx, y: RAMBLA_Y + 5.7, z: 179.8 + BEACH_DZ, sx: 0.44, sy: 0.44, sz: 0.44, c: 0xfff3c0 });
     }
 
     /* 3. Cancha azul de fútbol/básquet en la zona verde izquierda (arco y aro unidos) */
     {
-      const cx = 276, cz = 203 + VC_DZ, cw = 28, cd = 16, cy = PARK_Y;
+      const cx = 276, cz = 203 + BEACH_DZ, cw = 28, cd = 16, cy = PARK_Y;
       /* Textura azul con líneas blancas reglamentarias de básquet */
       const ctCv = document.createElement('canvas');
       ctCv.width = 1024; ctCv.height = 512;
@@ -6278,7 +6465,7 @@ export function initWorld(deps) {
         cg.stroke();
       }
       const courtTex = markShared(new THREE.CanvasTexture(ctCv));
-      courtTex.encoding = THREE.sRGBEncoding;
+      courtTex.colorSpace = THREE.SRGBColorSpace;
       courtTex.anisotropy = 4;
 
       /* Plataforma y piso azul */
@@ -6377,19 +6564,19 @@ export function initWorld(deps) {
       [434, 195, 1.16], [448, 212, 1.10]
     ];
     for (let i = 0; i < bigTreeCoords.length; i++) {
-      bigTree(bigTreeCoords[i][0], bigTreeCoords[i][1] + VC_DZ, bigTreeCoords[i][2]);
+      bigTree(bigTreeCoords[i][0], bigTreeCoords[i][1] + BEACH_DZ, bigTreeCoords[i][2]);
     }
 
     /* Bancos de parque bajo la sombra de los árboles */
     for (const bx_ of [314, 344, 382, 408, 442]) {
-      B(2.8, 0.48, 0.78, 0x795548, bx_, PARK_Y + 0.05, 190.5 + VC_DZ, true);
-      B(2.8, 0.42, 0.16, 0x5d4037, bx_, PARK_Y + 0.5, 190.15 + VC_DZ, false);
+      B(2.8, 0.48, 0.78, 0x795548, bx_, PARK_Y + 0.05, 190.5 + BEACH_DZ, true);
+      B(2.8, 0.42, 0.16, 0x5d4037, bx_, PARK_Y + 0.5, 190.15 + BEACH_DZ, false);
     }
 
     /* 5. Playa del Cerro: arena, sombrillas, casilla de guardavidas y Río de la Plata */
     /* Casilla de Guardavidas elevada sobre pilotes */
     {
-      const gx = 340, gz = 248 + VC_DZ, gy = getTerrainHeight(gx, gz);
+      const gx = 340, gz = 248 + BEACH_DZ, gy = getTerrainHeight(gx, gz);
       for (const [ox, oz] of [[-1.6, -1.4], [1.6, -1.4], [-1.6, 1.4], [1.6, 1.4]]) {
         B(0.24, 2.2, 0.24, 0x6d4c41, gx + ox, gy - 0.2, gz + oz, true);
       }
@@ -6404,7 +6591,7 @@ export function initWorld(deps) {
     for (const [ux, uz] of [
       [266, 246], [292, 244], [316, 256], [368, 246], [396, 254], [428, 244], [446, 252]
     ]) {
-      const uzS = uz + VC_DZ;
+      const uzS = uz + BEACH_DZ;
       const uy = getTerrainHeight(ux, uzS);
       const col = pick(umbCols);
       cyl(0.06, 2.3, 0xeeeeee, ux, uy, uzS, false, 6);
@@ -6412,23 +6599,43 @@ export function initWorld(deps) {
       B(1.1, 0.05, 2.1, col, ux + 1.1, uy + 0.02, uzS + 0.5, false, false);
     }
 
-    /* Escollera / rocas costeras en el borde oeste de la playa */
+    /* Escollera / rocas costeras en el nuevo extremo oeste de la playa extendida (x = -102..-84) */
     for (let r = 0; r < 10; r++) {
-      const rx_ = 238 + rn() * 8, rz_ = 232 + VC_DZ + r * 6.0;
+      const rx_ = -102 + rn() * 14;
+      const bpR = swBeachParams(rx_);
+      const rz_ = bpR.sandStart - 4 + r * 4.4;
       const ry_ = getTerrainHeight(rx_, rz_);
-      B(2.8 + rn() * 2.2, 1.4 + rn() * 1.2, 3.0 + rn() * 2.0, 0x6f6a60, rx_, ry_ - 0.3, rz_, true);
+      if (ry_ > WATER_Y - 0.5) {
+        B(2.6 + rn() * 2.0, 1.3 + rn() * 1.1, 2.8 + rn() * 1.8, 0x6f6a60, rx_, ry_ - 0.3, rz_, true);
+      }
     }
 
-    /* Espuma de orilla sobre la Playa del Cerro (el agua continua ya rodea todo el mapa) */
-    const foamMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(pW + 10, 3.2),
-      markShared(new THREE.MeshBasicMaterial({ color: 0xeaf6fa, transparent: true, opacity: 0.62, depthWrite: false }))
-    );
-    foamMesh.rotation.x = -Math.PI / 2;
-    foamMesh.position.set(pCx, WATER_Y + 0.03, 272.5 + VC_DZ);
-    WORLD_ROOT.add(foamMesh);
+    /* Espuma curva continua de orilla siguiendo toda la Playa del Cerro y su extensión hacia el oeste */
+    {
+      const fPos = [], fIdx = [];
+      let fStep = 0;
+      for (let fx = -90; fx <= 466; fx += 8) {
+        const bpF = swBeachParams(fx);
+        const fz = bpF.waterStart - 2.6;
+        fPos.push(fx, WATER_Y + 0.035, fz - 1.7, fx, WATER_Y + 0.035, fz + 1.7);
+        if (fStep > 0) {
+          const b = (fStep - 1) * 2;
+          fIdx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+        }
+        fStep++;
+      }
+      const foamGeo = new THREE.BufferGeometry();
+      foamGeo.setAttribute('position', new THREE.Float32BufferAttribute(fPos, 3));
+      foamGeo.setIndex(fIdx);
+      foamGeo.computeVertexNormals();
+      const foamMesh = new THREE.Mesh(
+        foamGeo,
+        markShared(new THREE.MeshBasicMaterial({ color: 0xeaf6fa, transparent: true, opacity: 0.62, depthWrite: false, side: THREE.DoubleSide }))
+      );
+      WORLD_ROOT.add(foamMesh);
+    }
 
-    LM.push({ n: 'Playa del Cerro', x: pCx, z: 248 + VC_DZ });
+    LM.push({ n: 'Playa del Cerro', x: pCx, z: 248 + BEACH_DZ });
   }
 
   /* ===== 4B. NUEVA ZONA ESTE: PARQUE DÉBORA CÉSPEDES + PISTA DE SKATE + EXPLANADA DEL CERRO + CALLE EN U ===== */
@@ -6517,7 +6724,7 @@ export function initWorld(deps) {
       fg.strokeRect(136, 24, 240, 110);
       fg.strokeRect(136, 634, 240, 110);
       const fTex = markShared(new THREE.CanvasTexture(fcCv));
-      fTex.encoding = THREE.sRGBEncoding;
+      fTex.colorSpace = THREE.SRGBColorSpace;
 
       B(fw + 1.4, 0.16, fd + 1.4, 0x9ea39a, fx, fy - 0.04, fz, false, false);
       const pitch = new THREE.Mesh(UNIT_BOX, markShared(new THREE.MeshLambertMaterial({ map: fTex })));
@@ -6561,7 +6768,7 @@ export function initWorld(deps) {
       bg.strokeRect(24, 176, 130, 160);
       bg.strokeRect(614, 176, 130, 160);
       const bTex = markShared(new THREE.CanvasTexture(bcCv));
-      bTex.encoding = THREE.sRGBEncoding;
+      bTex.colorSpace = THREE.SRGBColorSpace;
 
       B(bw + 1.2, 0.16, bd + 1.2, 0xa8a398, bx, by - 0.04, bz, false, false);
       const bCourt = new THREE.Mesh(UNIT_BOX, markShared(new THREE.MeshLambertMaterial({ map: bTex })));
@@ -6863,6 +7070,7 @@ export function initWorld(deps) {
     /* Casa grande (Quinta de dos plantas) centrada dentro de la calle en U (x = 456..552, z = 120..168) */
     const hx = U_HOUSE_X, hz = U_HOUSE_Z;
     const hy = getTerrainHeight(hx, hz);
+    _uHouseDriveY = hy + 0.19;
     foundation(hx, hz, 22.5, 16.5, hy, 5.0, 0x7b776e);
 
     /* Sendero / entrada pavimentada desde la calle norte de la U (z = 120) hasta el pórtico */
@@ -7012,6 +7220,435 @@ export function initWorld(deps) {
       else if (kind === 'autumn') uAutumn(tx, tz, sc);
       else if (kind === 'ombu') uOmbu(tx, tz, sc);
       else if (kind === 'palm') uPalm(tx, tz, sc);
+    }
+
+    /* ===== 4C. PARQUE CARLOS VAZ FERREIRA, RAMBLA JOSÉ GURVICH, EXTENSIÓN PLAYA DEL CERRO Y TERMINAL PLAYA DEL CERRO ===== */
+    {
+      /* 1. Senderos curvos continuos de Parque Carlos Vaz Ferreira */
+      const vazPaths = [];
+      const addVazWalkway = (ctrlPts, width = 2.8, col = 0xc9c2b2, segs = 10) => {
+        const samples = sampleCatmullRom(ctrlPts, segs, false);
+        if (samples.length < 2) return samples;
+        vazPaths.push({ width, pts: samples.map(p => [p.x, p.z]) });
+
+        const hw = width * 0.5;
+        const pos = [];
+        const idx = [];
+        for (let i = 0; i < samples.length; i++) {
+          const p = samples[i];
+          const prev = samples[Math.max(0, i - 1)];
+          const next = samples[Math.min(samples.length - 1, i + 1)];
+          const tx = next.x - prev.x;
+          const tz = next.z - prev.z;
+          const len = Math.hypot(tx, tz) || 1;
+          const nx = -tz / len;
+          const nz = tx / len;
+          const lx = p.x + nx * hw, lz = p.z + nz * hw;
+          const rx = p.x - nx * hw, rz = p.z - nz * hw;
+          const ly = getTerrainHeight(lx, lz) + 0.08;
+          const ry = getTerrainHeight(rx, rz) + 0.08;
+          pos.push(lx, ly, lz, rx, ry, rz);
+          if (i < samples.length - 1) {
+            const b = i * 2;
+            idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
+          }
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        geo.setIndex(idx);
+        geo.computeVertexNormals();
+        const mesh = new THREE.Mesh(
+          geo,
+          markShared(new THREE.MeshLambertMaterial({ color: col, side: THREE.DoubleSide }))
+        );
+        mesh.receiveShadow = true;
+        WORLD_ROOT.add(mesh);
+        return samples;
+      };
+
+      const vazMain = addVazWalkway([
+        [-144, 174], [-118, 218], [-92, 250], [-68, 268],
+        [-28, 304], [14, 354], [48, 404], [82, 462]
+      ], 3.0, 0xcac3b2, 10);
+      addVazWalkway([[-68, 268], [-50, 224], [-36, 180]], 2.5, 0xc7c0af, 8);
+      addVazWalkway([[-68, 268], [-98, 294], [-120, 304]], 2.5, 0xc7c0af, 8);
+      addVazWalkway([[-28, 304], [-34, 356], [-32, 396]], 2.4, 0xc7c0af, 8);
+      addVazWalkway([[14, 354], [30, 272], [28, 166]], 2.4, 0xc7c0af, 8);
+      world.mapVazFerreiraPaths = vazPaths;
+
+      /* Plazoleta circular central de Parque Carlos Vaz Ferreira */
+      {
+        const pcx = -68, pcz = 268;
+        const pcy = getTerrainHeight(pcx, pcz);
+        const disc = new THREE.Mesh(
+          new THREE.CylinderGeometry(7.2, 7.6, 0.24, 20),
+          markShared(new THREE.MeshLambertMaterial({ color: 0xc2bbb0 }))
+        );
+        disc.position.set(pcx, pcy + 0.04, pcz);
+        disc.receiveShadow = true;
+        WORLD_ROOT.add(disc);
+        /* Bancos y faroles alrededor de la plazoleta */
+        for (let k = 0; k < 4; k++) {
+          const ang = k * (Math.PI * 0.5) + 0.4;
+          const bx = pcx + Math.cos(ang) * 5.6;
+          const bz = pcz + Math.sin(ang) * 5.6;
+          const by = getTerrainHeight(bx, bz);
+          B(2.2, 0.45, 0.72, 0x795548, bx, by + 0.08, bz, true);
+          const lx = pcx + Math.cos(ang + 0.45) * 7.8;
+          const lz = pcz + Math.sin(ang + 0.45) * 7.8;
+          const ly = getTerrainHeight(lx, lz);
+          pl.push({ x: lx, y: ly, z: lz, sx: 0.2, sy: 5.0, sz: 0.2, c: 0x37474f });
+          lp.push({ x: lx, y: ly + 5.25, z: lz, sx: 0.42, sy: 0.42, sz: 0.42, c: 0xfff3c0 });
+        }
+      }
+
+      /* Luminarias y bancos a lo largo del sendero principal del parque */
+      for (let i = 4; i < vazMain.length - 3; i += 9) {
+        const pt = vazMain[i];
+        const lx = pt.x + 2.8, lz = pt.z - 1.8;
+        const ly = getTerrainHeight(lx, lz);
+        pl.push({ x: lx, y: ly, z: lz, sx: 0.18, sy: 4.8, sz: 0.18, c: 0x37474f });
+        lp.push({ x: lx, y: ly + 5.05, z: lz, sx: 0.4, sy: 0.4, sz: 0.4, c: 0xfff3c0 });
+      }
+      for (const [bx, bz] of [[-112, 224], [-22, 312], [22, 362], [44, 408]]) {
+        const by = getTerrainHeight(bx, bz);
+        B(2.6, 0.46, 0.76, 0x795548, bx, by + 0.05, bz, true);
+        B(2.6, 0.40, 0.16, 0x5d4037, bx, by + 0.48, bz - 0.3, false);
+      }
+
+      /* Arboleda variada de Parque Carlos Vaz Ferreira + ladera Sur expandida del Cerro hasta z=504 */
+      const vazTreePlan = [
+        [-146, 158, 'eucalyptus', 1.05], [-136, 198, 'jacaranda', 1.02], [-130, 242, 'pine', 1.0],
+        [-112, 194, 'ombu', 1.08], [-102, 232, 'eucalyptus', 1.04], [-102, 276, 'autumn', 0.96],
+        [-84, 200, 'pine', 1.02], [-84, 294, 'jacaranda', 1.0], [-74, 332, 'eucalyptus', 1.06],
+        [-56, 208, 'pink', 0.95], [-52, 314, 'ombu', 1.12], [-44, 358, 'pine', 1.0],
+        [-38, 250, 'eucalyptus', 1.05], [-18, 212, 'jacaranda', 1.02], [-14, 324, 'autumn', 0.98],
+        [-8, 378, 'eucalyptus', 1.08], [6, 236, 'pine', 1.05], [10, 304, 'ombu', 1.04],
+        [18, 392, 'jacaranda', 1.0], [26, 218, 'eucalyptus', 1.02], [32, 336, 'pink', 0.96],
+        [40, 384, 'pine', 1.06], [48, 424, 'eucalyptus', 1.04], [58, 344, 'ombu', 1.06],
+        [68, 422, 'jacaranda', 1.0], [78, 386, 'pine', 1.0],
+        /* Ladera Sur expandida del Cerro (entre el anillo en z=302 y la nueva calle de la playa en z=504) */
+        [92, 336, 'eucalyptus', 1.12], [116, 332, 'ombu', 1.10], [142, 338, 'pine', 1.08],
+        [174, 334, 'eucalyptus', 1.06], [194, 352, 'jacaranda', 1.02],
+        [86, 374, 'pine', 1.08], [112, 378, 'eucalyptus', 1.12], [138, 384, 'ombu', 1.08],
+        [168, 376, 'pine', 1.06], [192, 394, 'eucalyptus', 1.04],
+        [88, 418, 'ombu', 1.08], [116, 418, 'pine', 1.06], [144, 416, 'eucalyptus', 1.08],
+        [176, 418, 'jacaranda', 1.02], [198, 434, 'pine', 1.04],
+        [98, 456, 'eucalyptus', 1.06], [114, 466, 'pine', 1.02], [202, 466, 'ombu', 1.0],
+        /* Palmeras costeras bordeando Rambla José Gurvich */
+        [-142, 248, 'palm', 1.0], [-118, 294, 'palm', 1.02], [-68, 352, 'palm', 1.02],
+        [-2, 404, 'palm', 1.05], [52, 444, 'palm', 1.06], [100, 468, 'palm', 1.04]
+      ];
+      for (let i = 0; i < vazTreePlan.length; i++) {
+        const [tx, tz, kind, sc] = vazTreePlan[i];
+        const rqT = queryRoad(tx, tz);
+        if (rqT.dist < rqT.halfW + 4.0) continue;
+        if (Math.abs(tx - TERM_X) < 35 && Math.abs(tz - TERM_Z) < 20) continue;
+        if (kind === 'pine') uPine(tx, tz, sc);
+        else if (kind === 'jacaranda') uJacaranda(tx, tz, sc, false);
+        else if (kind === 'pink') uJacaranda(tx, tz, sc, true);
+        else if (kind === 'eucalyptus') uEucalyptus(tx, tz, sc);
+        else if (kind === 'autumn') uAutumn(tx, tz, sc);
+        else if (kind === 'ombu') uOmbu(tx, tz, sc);
+        else if (kind === 'palm') uPalm(tx, tz, sc);
+      }
+
+      LM.push({ n: 'Parque Carlos Vaz Ferreira', x: -64, z: 274 });
+
+      /* 2. Faroles costeros a lo largo de Rambla José Gurvich */
+      for (let gx = -152; gx <= 198; gx += 26) {
+        const gz = ramblaCurveZ(gx) + 7.5;
+        const gy = getTerrainHeight(gx, gz);
+        if (gy > WATER_Y + 0.5) {
+          pl.push({ x: gx, y: gy, z: gz, sx: 0.22, sy: 5.4, sz: 0.22, c: 0x37474f });
+          lp.push({ x: gx, y: gy + 5.7, z: gz, sx: 0.44, sy: 0.44, sz: 0.44, c: 0xfff3c0 });
+        }
+      }
+
+      /* 3. Extensión de Playa del Cerro: palmeras, sombrillas oeste y 2 canchas de vóley playero */
+      const beachPalmCoords = [
+        /* Palmeras en la playa principal (borde parque/arena) */
+        [232, 222 + BEACH_DZ, 1.06], [262, 222 + BEACH_DZ, 1.04], [296, 222 + BEACH_DZ, 1.08],
+        [332, 222 + BEACH_DZ, 1.04], [368, 222 + BEACH_DZ, 1.06], [404, 222 + BEACH_DZ, 1.05],
+        [436, 222 + BEACH_DZ, 1.08], [454, 222 + BEACH_DZ, 1.02],
+        /* Palmeras acompañando la playa curva oeste bajo Terminal y Rambla Gurvich */
+        [194, swBeachParams(194).sandStart - 2, 1.06],
+        [164, swBeachParams(164).sandStart - 2, 1.08],
+        [130, swBeachParams(130).sandStart - 2, 1.05],
+        [94,  swBeachParams(94).sandStart - 2, 1.04],
+        [40,  swBeachParams(40).sandStart - 2, 1.02],
+        [-4,  swBeachParams(-4).sandStart - 2, 0.98],
+        [-44, swBeachParams(-44).sandStart - 2, 0.96]
+      ];
+      for (let i = 0; i < beachPalmCoords.length; i++) {
+        uPalm(beachPalmCoords[i][0], beachPalmCoords[i][1], beachPalmCoords[i][2]);
+      }
+
+      /* Sombrillas extra en la arena curva oeste */
+      const umbWestCols = [0xe53935, 0x1e88e5, 0xffca28, 0x43a047, 0xff7043];
+      for (const ux of [104, 134, 166, 198, 226, 20, -18]) {
+        const bpU = swBeachParams(ux);
+        const uz = bpU.sandStart + (bpU.waterStart - bpU.sandStart) * 0.45;
+        const uy = getTerrainHeight(ux, uz);
+        const col = pick(umbWestCols);
+        cyl(0.06, 2.3, 0xeeeeee, ux, uy, uz, false, 6);
+        cyl(1.75, 0.28, col, ux, uy + 2.15, uz, false, 10);
+        B(1.1, 0.05, 2.1, col, ux + 1.05, uy + 0.02, uz + 0.4, false, false);
+      }
+
+      /* 2 Canchas de Vóley Playero (una en la playa curva oeste y una en Playa del Cerro principal) */
+      const buildBeachVolleyball = (vx, vz, rotY) => {
+        const vy = getTerrainHeight(vx, vz);
+        const grp = new THREE.Group();
+        grp.position.set(vx, vy + 0.06, vz);
+        grp.rotation.y = rotY;
+        const lineMat = markShared(new THREE.MeshLambertMaterial({ color: 0xfafafa }));
+        const postMat = markShared(new THREE.MeshLambertMaterial({ color: 0x37474f }));
+        const netMat = markShared(new THREE.MeshLambertMaterial({ color: 0xf4f8fc, transparent: true, opacity: 0.72, side: THREE.DoubleSide }));
+        const cw = 16.0, cd = 8.0;
+        /* Cintas blancas delimitadoras sobre la arena */
+        const mkLine = (w, d, lx, lz) => {
+          const m = new THREE.Mesh(UNIT_BOX, lineMat);
+          m.scale.set(w, 0.04, d);
+          m.position.set(lx, 0.02, lz);
+          grp.add(m);
+        };
+        mkLine(cw, 0.14, 0, -cd * 0.5);
+        mkLine(cw, 0.14, 0,  cd * 0.5);
+        mkLine(0.14, cd, -cw * 0.5, 0);
+        mkLine(0.14, cd,  cw * 0.5, 0);
+        mkLine(0.10, cd, 0, 0);
+        /* Postes y red reglamentaria al medio */
+        for (const s of [-1, 1]) {
+          const post = new THREE.Mesh(UNIT_BOX, postMat);
+          post.scale.set(0.12, 2.55, 0.12);
+          post.position.set(0, 1.25, s * (cd * 0.5 + 0.35));
+          post.castShadow = true;
+          grp.add(post);
+        }
+        const net = new THREE.Mesh(new THREE.PlaneGeometry(cd + 0.5, 1.0), netMat);
+        net.rotation.y = Math.PI * 0.5;
+        net.position.set(0, 1.92, 0);
+        grp.add(net);
+        const topTape = new THREE.Mesh(UNIT_BOX, lineMat);
+        topTape.scale.set(0.06, 0.08, cd + 0.6);
+        topTape.position.set(0, 2.42, 0);
+        grp.add(topTape);
+        WORLD_ROOT.add(grp);
+      };
+      buildBeachVolleyball(56, swBeachParams(56).sandStart + 18, 0.42);
+      buildBeachVolleyball(326, 244 + BEACH_DZ, 0);
+
+      /* 4. TERMINAL PLAYA DEL CERRO (modelo Blender 3.6 .glb + dársenas pintadas + cartel + iluminación) */
+      {
+        const tx = TERM_X, tz = TERM_Z, ty = TERM_Y;
+
+        /* Explanada asfaltada con dársenas diagonales pintadas conectada a Rambla José Gurvich */
+        const apCv = document.createElement('canvas');
+        apCv.width = 1024; apCv.height = 512;
+        const ag = apCv.getContext('2d');
+        ag.fillStyle = '#363a40';
+        ag.fillRect(0, 0, 1024, 512);
+        const rnA = Math.random;
+        for (let i = 0; i < 3200; i++) {
+          ag.fillStyle = rnA() < 0.5 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.05)';
+          ag.fillRect(rnA() * 1024, rnA() * 512, 3, 3);
+        }
+        /* Línea amarilla de borde de andén al norte */
+        ag.fillStyle = '#f2c037';
+        ag.fillRect(40, 24, 944, 14);
+        /* 3 dársenas diagonales blancas para ómnibus Cutcsa */
+        ag.strokeStyle = '#e8ecf0';
+        ag.lineWidth = 7;
+        for (const bayX of [240, 512, 784]) {
+          ag.save();
+          ag.translate(bayX, 220);
+          ag.rotate(-0.52);
+          ag.strokeRect(-72, -138, 144, 276);
+          ag.fillStyle = 'rgba(242,192,55,0.85)';
+          ag.font = 'bold 34px sans-serif';
+          ag.textAlign = 'center';
+          ag.fillText('BUS', 0, 12);
+          ag.restore();
+        }
+        /* Franja de circulación y flechas de salida hacia Rambla */
+        ag.strokeStyle = 'rgba(242,192,55,0.8)';
+        ag.setLineDash([28, 22]);
+        ag.lineWidth = 6;
+        ag.beginPath();
+        ag.moveTo(40, 425); ag.lineTo(984, 425);
+        ag.stroke();
+        ag.setLineDash([]);
+        const apronTex = markShared(new THREE.CanvasTexture(apCv));
+        apronTex.colorSpace = THREE.SRGBColorSpace;
+        apronTex.anisotropy = 4;
+
+        const apronW = 66, apronD = 20.8;
+        const apronMesh = new THREE.Mesh(
+          UNIT_BOX,
+          markShared(new THREE.MeshLambertMaterial({ map: apronTex }))
+        );
+        apronMesh.scale.set(apronW, 0.24, apronD);
+        apronMesh.position.set(tx, ty + 0.035, tz + 6.4);
+        apronMesh.receiveShadow = true;
+        WORLD_ROOT.add(apronMesh);
+
+        /* Cimiento de hormigón bajo la plataforma de la terminal para anclar al terreno */
+        foundation(tx, tz - 7.5, 50.0, 9.2, ty + 0.14, 3.6, 0x7b7870);
+
+        /* Colliders de boletería/kiosco, muro trasero y paneles de vidrio (andenes y dársenas libres) */
+        colliders.push([tx - 15.6, tz - 10.6, tx - 5.4, tz - 6.0]);   /* Kiosco / boletería STM */
+        colliders.push([tx - 24.4, tz - 12.2, tx + 24.4, tz - 11.1]); /* Muro trasero de contención */
+        colliders.push([tx - 4.0,  tz - 10.0, tx + 21.0, tz - 9.5]);  /* Mamparas de vidrio traseras */
+        for (const cxCol of [-21, 0, 7, 14, 21]) {
+          colliders.push([tx + cxCol - 0.3, tz - 7.5, tx + cxCol + 0.3, tz - 6.9]);
+        }
+
+        /* Contenedor 3D del modelo Blender 3.6 (assets/models/terminal_playa_cerro.glb) */
+        const tHolder = new THREE.Group();
+        tHolder.position.set(tx, ty + 0.14, tz - 2.0);
+        WORLD_ROOT.add(tHolder);
+        worldRefs.terminal = tHolder;
+
+        const loadTerminalGlb = (tries = 0) => {
+          if (typeof THREE.GLTFLoader === 'undefined') {
+            if (tries < 60) setTimeout(() => loadTerminalGlb(tries + 1), 150);
+            else console.warn('GLTFLoader no disponible para assets/models/terminal_playa_cerro.glb');
+            return;
+          }
+          const loader = new THREE.GLTFLoader();
+          loader.load(
+            'assets/models/terminal_playa_cerro.glb',
+            gl => {
+              const root = gl.scene;
+              root.updateMatrixWorld(true);
+              const identityMat = new THREE.Matrix4();
+              const opaqueItems = [];
+              const glassItems = [];
+              const emissiveItems = [];
+              const origMats = new Set();
+
+              root.traverse(o => {
+                if (!o.isMesh || !o.geometry) return;
+                const sm = Array.isArray(o.material) ? o.material[0] : o.material;
+                if (Array.isArray(o.material)) {
+                  for (let k = 0; k < o.material.length; k++) if (o.material[k]) origMats.add(o.material[k]);
+                } else if (sm) {
+                  origMats.add(sm);
+                }
+                const geom = o.geometry.clone();
+                if (!o.matrixWorld.equals(identityMat)) geom.applyMatrix4(o.matrixWorld);
+                o.geometry.dispose();
+
+                const isGlass = !!(sm && (sm.transparent || (sm.opacity != null && sm.opacity < 0.95) || /glass/i.test(sm.name || '')));
+                const hasEmissive = !!(sm && sm.emissive && (sm.emissive.r + sm.emissive.g + sm.emissive.b > 0.05));
+                if (hasEmissive) {
+                  emissiveItems.push({ geom, color: sm.emissive.clone() });
+                } else if (isGlass) {
+                  glassItems.push({ geom, color: sm && sm.color ? sm.color.clone() : new THREE.Color(0x9ec8eb) });
+                } else {
+                  opaqueItems.push({ geom, color: sm && sm.color ? sm.color.clone() : new THREE.Color(0xffffff) });
+                }
+              });
+              for (const om of origMats) om.dispose();
+
+              const tGx = Math.floor(tx * WORLD_CHUNK_INV);
+              const tGz = Math.floor(tz * WORLD_CHUNK_INV);
+              const minX = tx - 28, maxX = tx + 28, minY = ty - 1, maxY = ty + 9, minZ = tz - 14, maxZ = tz + 8;
+
+              if (opaqueItems.length) {
+                const g = markShared(mergeColoredGeometries(opaqueItems));
+                const mat = markShared(new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: THREE.FrontSide }));
+                const m = new THREE.Mesh(g, mat);
+                m.castShadow = true;
+                m.receiveShadow = true;
+                tHolder.add(m);
+                registerWorldChunkMesh(tGx, tGz, m, minX, minY, minZ, maxX, maxY, maxZ, true, false);
+              }
+              if (glassItems.length) {
+                const g = markShared(mergeColoredGeometries(glassItems));
+                const mat = markShared(new THREE.MeshLambertMaterial({
+                  color: 0xffffff, vertexColors: true, transparent: true, opacity: 0.30, depthWrite: false, side: THREE.DoubleSide
+                }));
+                const m = new THREE.Mesh(g, mat);
+                m.castShadow = false;
+                m.receiveShadow = true;
+                tHolder.add(m);
+                registerWorldChunkMesh(tGx, tGz, m, minX, minY, minZ, maxX, maxY, maxZ, false, false);
+              }
+              if (emissiveItems.length) {
+                const g = markShared(mergeColoredGeometries(emissiveItems));
+                const mat = markShared(new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true }));
+                const m = new THREE.Mesh(g, mat);
+                m.castShadow = false;
+                m.receiveShadow = false;
+                tHolder.add(m);
+                registerWorldChunkMesh(tGx, tGz, m, minX, minY, minZ, maxX, maxY, maxZ, false, false);
+              }
+              updateWorldChunks(GameState.P.x, GameState.P.z, !!GameState.O.perf, true);
+              GraphicsController.markDirty();
+            },
+            undefined,
+            err => console.warn('Error cargando assets/models/terminal_playa_cerro.glb:', err)
+          );
+        };
+        loadTerminalGlb();
+
+        /* Cartel frontal nítido "TERMINAL PLAYA DEL CERRO" montado sobre el letrero del techo */
+        {
+          const scv = document.createElement('canvas');
+          scv.width = 1024; scv.height = 128;
+          const sg = scv.getContext('2d');
+          sg.fillStyle = '#0f569c';
+          sg.fillRect(0, 0, 1024, 128);
+          sg.fillStyle = '#2094dc';
+          sg.fillRect(0, 106, 1024, 22);
+          /* Ícono simple de ómnibus a la izquierda */
+          sg.fillStyle = '#ffffff';
+          sg.fillRect(36, 22, 68, 66);
+          sg.fillStyle = '#0f569c';
+          sg.fillRect(44, 30, 52, 26);
+          sg.fillStyle = '#f2c037';
+          sg.fillRect(44, 68, 12, 10);
+          sg.fillRect(84, 68, 12, 10);
+          /* Texto principal */
+          sg.fillStyle = '#ffffff';
+          sg.font = 'bold 52px Impact, "Arial Black", sans-serif';
+          sg.textAlign = 'center';
+          sg.textBaseline = 'middle';
+          sg.fillText('TERMINAL PLAYA DEL CERRO', 555, 58);
+          const sTex = markShared(new THREE.CanvasTexture(scv));
+          sTex.colorSpace = THREE.SRGBColorSpace;
+          const signPlane = new THREE.Mesh(
+            new THREE.PlaneGeometry(16.6, 0.96),
+            markShared(new THREE.MeshBasicMaterial({ map: sTex }))
+          );
+          signPlane.position.set(tx, ty + 6.22, tz + 0.11);
+          WORLD_ROOT.add(signPlane);
+        }
+
+        /* Iluminación cálida bajo el techo de la terminal (controlada por cercanía en updateWorld) */
+        worldRefs.terminalLights.length = 0;
+        for (const [lx, ly, lz] of [
+          [tx - 14, ty + 4.3, tz - 5.2],
+          [tx + 2,  ty + 4.3, tz - 5.2],
+          [tx + 16, ty + 4.3, tz - 5.2]
+        ]) {
+          const tl = new THREE.PointLight(0xfff1d2, 0, 22, 1.5);
+          tl.position.set(lx, ly, lz);
+          tl.userData.baseIntensity = 1.15;
+          WORLD_ROOT.add(tl);
+          worldRefs.terminalLights.push(tl);
+        }
+
+        /* Faroles de acceso en los extremos de la dársena de la terminal */
+        for (const fx of [tx - 30, tx + 30]) {
+          pl.push({ x: fx, y: ty + 0.14, z: tz + 14.5, sx: 0.22, sy: 5.6, sz: 0.22, c: 0x37474f });
+          lp.push({ x: fx, y: ty + 5.95, z: tz + 14.5, sx: 0.44, sy: 0.44, sz: 0.44, c: 0xfff3c0 });
+        }
+
+        LM.push({ n: 'Terminal Playa del Cerro', x: tx, z: tz });
+      }
     }
   }
 
@@ -7307,12 +7944,27 @@ export function initWorld(deps) {
   /* Rocas y piedras costeras en todo el borde del mapa (más abajo de las calles, junto al agua) */
   {
     const coastRockCols = [0x6e685c, 0x5c574d, 0x7a7467, 0x4f4b42, 0x666356, 0x847d70, 0x565249];
+    /* Afloramientos rocosos naturales en la ladera Sur expandida del Cerro (z = 315..480) */
+    for (let i = 0; i < 42; i++) {
+      const rx = rnd(68, 200);
+      const rz = rnd(314, 480);
+      if (Math.abs(rx - TERM_X) < 38 && Math.abs(rz - TERM_Z) < 24) continue;
+      const rq = queryRoad(rx, rz);
+      if (rq.dist < rq.halfW + 3.5) continue;
+      const ry = getTerrainHeight(rx, rz);
+      if (ry < 8.5) continue;
+      rocks.push({
+        x: rx, y: ry + 0.2, z: rz,
+        sx: rnd(1.5, 3.4), sy: rnd(0.8, 1.9), sz: rnd(1.5, 3.2),
+        ry: rnd(0, Math.PI), c: pick(coastRockCols)
+      });
+    }
     for (let gx = -238; gx <= 606; gx += 11) {
-      for (let gz = -238; gz <= 508; gz += 11) {
+      for (let gz = -238; gz <= 652; gz += 11) {
         const rx = gx + rnd(-4.2, 4.2);
         const rz = gz + rnd(-4.2, 4.2);
-        /* Preservar el frente de arena limpia de la Playa del Cerro */
-        if (rx > 224 && rx < 462 && rz > 181 + VC_DZ) continue;
+        /* Preservar el frente de arena limpia de la Playa del Cerro y su extensión curva hacia el oeste */
+        if (rx > -95 && rx < 462 && rz > ramblaCurveZ(Math.max(-95, Math.min(216, rx))) + 13.0) continue;
         const cd = islandCoastDist(rx, rz);
         if (cd < 2.2 || cd > 22.0) continue;
         const rq = queryRoad(rx, rz);
@@ -7654,7 +8306,7 @@ export function initWorld(deps) {
       glow.scale.set(9.5, 9.5, 1);
       INTERIORS_ROOT.add(glow);
 
-      const tl = new THREE.PointLight(0xfff5d6, 0.95, 58);
+      const tl = new THREE.PointLight(0xfff5d6, 0.95 * Math.PI, 58, 0);
       tl.position.set(tx + (sx - tx) * 0.1, 14.8, tz + (sz - tz) * 0.1);
       tl.castShadow = false;
       tl.visible = false;
@@ -8004,7 +8656,7 @@ export function initWorld(deps) {
       INTERIORS_ROOT.add(keyGroup);
 
       const keyLabel = label('🔑 LLAVE SUPERAUTO ELÉCTRICO', kx, 3.35, kz, 0.6, INTERIORS_ROOT);
-      const keyLight = new THREE.PointLight(0x00e5ff, 1.9, 16);
+      const keyLight = new THREE.PointLight(0x00e5ff, 1.9 * Math.PI, 16, 0);
       keyLight.position.set(kx, 3.0, kz);
       keyLight.castShadow = false;
       keyLight.visible = false;
@@ -8016,7 +8668,7 @@ export function initWorld(deps) {
         [mx + 22, 7.2, mz - 14, 0xffe4b8, 0.9, 44],
         [mx + 22, 7.2, mz + 10, 0xffecc8, 0.9, 44]
       ]) {
-        const ml = new THREE.PointLight(col, inten, dist);
+        const ml = new THREE.PointLight(col, inten * Math.PI, dist, 0);
         ml.position.set(lx, ly, lz);
         ml.castShadow = false;
         ml.visible = false;
@@ -8055,7 +8707,7 @@ export function initWorld(deps) {
         const lights = [];
         for (let li = 0; li < cfg.lights.length; li++) {
           const l = cfg.lights[li];
-          const pl_ = new THREE.PointLight(l.color, l.intensity * 0.85, l.distance);
+          const pl_ = new THREE.PointLight(l.color, l.intensity * 0.85 * Math.PI, l.distance, 0);
           pl_.position.set(rx + l.x, l.y, rz + l.z);
           pl_.castShadow = false;
           pl_.visible = false;
@@ -8175,10 +8827,10 @@ export function initWorld(deps) {
       grp.add(exitRing);
       label('SALIDA', zx, 2.2, exitZ - 0.3, 0.45, grp, false);
 
-      const zHemi = new THREE.HemisphereLight(0x8899bb, 0x222630, 0.8);
+      const zHemi = new THREE.HemisphereLight(0x8899bb, 0x222630, 0.8 * Math.PI);
       zHemi.visible = false;
       grp.add(zHemi);
-      const zExitLight = new THREE.PointLight(0x00e5ff, 0.9, 14);
+      const zExitLight = new THREE.PointLight(0x00e5ff, 0.9 * Math.PI, 14, 0);
       zExitLight.position.set(zx, 2.4, exitZ);
       zExitLight.visible = false;
       grp.add(zExitLight);
@@ -8277,7 +8929,7 @@ export function initWorld(deps) {
   GameState.hooks.enterRoomInstant = enterRoomInstant;
 
   /* Linterna SpotLight */
-  const lintLight = new THREE.SpotLight(0xfff3d0, 0, 36, Math.PI / 6, 0.45);
+  const lintLight = new THREE.SpotLight(0xfff3d0, 0, 36, Math.PI / 6, 0.45, 0);
   lintLight.castShadow = false;
   S.add(lintLight, lintLight.target);
   worldRefs.lintLight = lintLight;
@@ -8327,6 +8979,7 @@ export function initWorld(deps) {
     if (pf) {
       for (const l of worldRefs.dealershipLights) l.visible = false;
       for (const l of worldRefs.armoryLights) l.visible = false;
+      for (const l of worldRefs.terminalLights) l.visible = false;
     }
     updateWorldChunks(GameState.P.x, GameState.P.z, !!pf, true);
   });
@@ -8355,7 +9008,7 @@ export function updateWorld(dt) {
 
   const lintOn_ = !!(LIGHT.on && ownsFlashlight());
   const plVis = isOut && lintOn_;
-  plight.intensity = plVis ? 1.7 : 0;
+  plight.intensity = plVis ? 1.7 * Math.PI : 0;
   if (plVis) plight.position.set(P.x, P.y + 4, P.z);
   {
     const dl = worldRefs.dealershipLights;
@@ -8373,6 +9026,15 @@ export function updateWorld(dt) {
     for (let i = 0; i < al.length; i++) {
       const targetI = showArm ? (al[i].userData.baseIntensity || 1.05) : 0;
       if (al[i].intensity !== targetI) al[i].intensity = targetI;
+    }
+  }
+  const tl = worldRefs.terminalLights;
+  if (tl && tl.length) {
+    const dxT = P.x - TERM_X, dzT = P.z - TERM_Z;
+    const showTerm = isOut && !perfOn && (dxT * dxT + dzT * dzT < 76 * 76);
+    for (let i = 0; i < tl.length; i++) {
+      const targetI = showTerm ? (tl[i].userData.baseIntensity || 1.15) : 0;
+      if (tl[i].intensity !== targetI) tl[i].intensity = targetI;
     }
   }
 
@@ -8423,7 +9085,7 @@ export function updateWorld(dt) {
 
   if (worldRefs.lintLight) {
     const lintOn = !!(LIGHT.on && ownsFlashlight());
-    const targetI = lintOn ? 2.6 : 0;
+    const targetI = lintOn ? 2.6 * Math.PI : 0;
     if (worldRefs.lintLight.intensity !== targetI) worldRefs.lintLight.intensity = targetI;
     if (lintOn) {
       const ang = P.veh ? P.veh.a : P.a;

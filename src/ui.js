@@ -1965,6 +1965,72 @@ function drawRoadsLayer(ctx, toX, toZ, scale, drawLines) {
         }
       }
     }
+    /* Senderos curvos y plazoleta de Parque Carlos Vaz Ferreira */
+    const vazPaths = GameState.world && GameState.world.mapVazFerreiraPaths;
+    if (vazPaths && vazPaths.length) {
+      ctx.strokeStyle = '#cfc8b8';
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      for (let k = 0; k < vazPaths.length; k++) {
+        const vp = vazPaths[k];
+        if (!vp.pts || vp.pts.length < 2) continue;
+        ctx.lineWidth = Math.max(1.0, vp.width * scale);
+        ctx.beginPath();
+        for (let i = 0; i < vp.pts.length; i++) {
+          const px = toX(vp.pts[i][0]), pz = toZ(vp.pts[i][1]);
+          if (i === 0) ctx.moveTo(px, pz); else ctx.lineTo(px, pz);
+        }
+        ctx.stroke();
+      }
+      const vazPl = GameState.world && GameState.world.mapVazPlaza;
+      ctx.fillStyle = '#c8c1b2';
+      ctx.beginPath();
+      ctx.arc(toX(vazPl ? vazPl.x : -68), toZ(vazPl ? vazPl.z : 268), (vazPl ? vazPl.r : 7.4) * scale, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    /* Terminal Playa del Cerro: explanada asfaltada, andén cubierto, dársenas e ícono azul de bus */
+    const termP = GameState.world && GameState.world.mapTerminalPlaya;
+    if (termP) {
+      ctx.fillStyle = '#363a40';
+      ctx.fillRect(toX(termP.x - 33), toZ(termP.z - 4), 66 * scale, 21 * scale);
+      ctx.fillStyle = '#b9b4a8';
+      ctx.fillRect(toX(termP.x - 24), toZ(termP.z - 12), 48 * scale, 8.5 * scale);
+      ctx.fillStyle = '#1d6eb5';
+      ctx.fillRect(toX(termP.x - 23.2), toZ(termP.z - 11.2), 46.4 * scale, 3.2 * scale);
+      ctx.fillStyle = '#f2c037';
+      ctx.fillRect(toX(termP.x - 23.5), toZ(termP.z - 4.0), 47 * scale, Math.max(0.8, 0.7 * scale));
+      if (termP.bays) {
+        ctx.strokeStyle = '#d9e0e8';
+        ctx.lineWidth = Math.max(0.8, 0.65 * scale);
+        for (let bi = 0; bi < termP.bays.length; bi++) {
+          const bay = termP.bays[bi];
+          ctx.save();
+          ctx.translate(toX(bay.x), toZ(bay.z));
+          ctx.rotate(-bay.a);
+          ctx.strokeRect(-2.4 * scale, -5.8 * scale, 4.8 * scale, 11.6 * scale);
+          ctx.fillStyle = '#2d8bd8';
+          ctx.fillRect(-1.7 * scale, -4.6 * scale, 3.4 * scale, 9.2 * scale);
+          ctx.restore();
+        }
+      }
+      /* Ícono azul de bus STM */
+      const ix = toX(termP.x), iz = toZ(termP.z - 7.8);
+      const ir = Math.max(5.5, 6.2 * scale);
+      ctx.fillStyle = '#1565c0';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(1.2, 1.1 * scale);
+      ctx.beginPath();
+      ctx.arc(ix, iz, ir, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(ix - ir * 0.44, iz - ir * 0.44, ir * 0.88, ir * 0.84);
+      ctx.fillStyle = '#1565c0';
+      ctx.fillRect(ix - ir * 0.34, iz - ir * 0.34, ir * 0.68, ir * 0.36);
+      ctx.fillStyle = '#f2c037';
+      ctx.fillRect(ix - ir * 0.34, iz + ir * 0.14, ir * 0.18, ir * 0.14);
+      ctx.fillRect(ix + ir * 0.16, iz + ir * 0.14, ir * 0.18, ir * 0.14);
+    }
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     /* Borde/banquina sutil */
@@ -2021,20 +2087,63 @@ function drawRoadsLayer(ctx, toX, toZ, scale, drawLines) {
       ctx.lineWidth = Math.max(1, 0.8 * scale);
       ctx.stroke();
     }
-    /* Playa del Cerro, Rambla de ladrillos, parque verde y cancha azul */
+    /* Playa del Cerro, extensión curva oeste, Rambla de ladrillos, parque verde, cancha azul y canchas de vóley */
     const bch = GameState.world.mapBeach;
     if (bch) {
+      const swc = bch.swCurve;
+      if (swc && swc.length >= 2) {
+        /* Franja verde costera curva */
+        ctx.fillStyle = '#4b8c3b';
+        ctx.beginPath();
+        for (let i = 0; i < swc.length; i++) {
+          const px = toX(swc[i].x), pz = toZ(swc[i].parkStart);
+          if (i === 0) ctx.moveTo(px, pz); else ctx.lineTo(px, pz);
+        }
+        for (let i = swc.length - 1; i >= 0; i--) {
+          ctx.lineTo(toX(swc[i].x), toZ(swc[i].sandStart));
+        }
+        ctx.closePath();
+        ctx.fill();
+
+        /* Franja curva de arena de Playa del Cerro extendida */
+        ctx.fillStyle = '#e6cf9e';
+        ctx.beginPath();
+        for (let i = 0; i < swc.length; i++) {
+          const px = toX(swc[i].x), pz = toZ(swc[i].sandStart);
+          if (i === 0) ctx.moveTo(px, pz); else ctx.lineTo(px, pz);
+        }
+        for (let i = swc.length - 1; i >= 0; i--) {
+          ctx.lineTo(toX(swc[i].x), toZ(swc[i].waterStart));
+        }
+        ctx.closePath();
+        ctx.fill();
+
+        /* Orilla de espuma clara */
+        ctx.strokeStyle = 'rgba(234,246,250,0.75)';
+        ctx.lineWidth = Math.max(1.2, 2.2 * scale);
+        ctx.beginPath();
+        for (let i = 0; i < swc.length; i++) {
+          const px = toX(swc[i].x), pz = toZ(swc[i].waterStart);
+          if (i === 0) ctx.moveTo(px, pz); else ctx.lineTo(px, pz);
+        }
+        ctx.stroke();
+      } else {
+        const bx0 = toX(bch.x0), bw = (bch.x1 - bch.x0) * scale;
+        ctx.fillStyle = '#4b8c3b';
+        ctx.fillRect(bx0, toZ(bch.parkZ0), bw, (bch.parkZ1 - bch.parkZ0) * scale);
+        ctx.fillStyle = '#e6cf9e';
+        ctx.fillRect(bx0, toZ(bch.sandZ0), bw, (bch.sandZ1 - bch.sandZ0) * scale);
+        ctx.fillStyle = '#3b7c96';
+        ctx.fillRect(bx0, toZ(bch.waterZ0), bw, (bch.waterZ1 - bch.waterZ0) * scale);
+      }
+
+      /* Vereda de piedritas y muro de ladrillos clásicos de Playa del Cerro */
       const bx0 = toX(bch.x0), bw = (bch.x1 - bch.x0) * scale;
       ctx.fillStyle = '#c4bfb4';
       ctx.fillRect(bx0, toZ(bch.promZ0), bw, (bch.promZ1 - bch.promZ0) * scale);
       ctx.fillStyle = '#9c422c';
       ctx.fillRect(bx0, toZ(bch.promZ1) - Math.max(1, 0.9 * scale), bw, Math.max(1.5, 1.2 * scale));
-      ctx.fillStyle = '#4b8c3b';
-      ctx.fillRect(bx0, toZ(bch.parkZ0), bw, (bch.parkZ1 - bch.parkZ0) * scale);
-      ctx.fillStyle = '#e6cf9e';
-      ctx.fillRect(bx0, toZ(bch.sandZ0), bw, (bch.sandZ1 - bch.sandZ0) * scale);
-      ctx.fillStyle = '#3b7c96';
-      ctx.fillRect(bx0, toZ(bch.waterZ0), bw, (bch.waterZ1 - bch.waterZ0) * scale);
+
       if (bch.court) {
         const ct = bch.court;
         ctx.fillStyle = '#1c5ea8';
@@ -2042,6 +2151,22 @@ function drawRoadsLayer(ctx, toX, toZ, scale, drawLines) {
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = Math.max(0.8, 0.6 * scale);
         ctx.strokeRect(toX(ct.x - ct.w / 2), toZ(ct.z - ct.d / 2), ct.w * scale, ct.d * scale);
+      }
+      if (bch.volleyballCourts) {
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = Math.max(0.8, 0.6 * scale);
+        for (let vi = 0; vi < bch.volleyballCourts.length; vi++) {
+          const vc = bch.volleyballCourts[vi];
+          ctx.save();
+          ctx.translate(toX(vc.x), toZ(vc.z));
+          ctx.rotate(-vc.rot);
+          ctx.strokeRect(-vc.w * 0.5 * scale, -vc.d * 0.5 * scale, vc.w * scale, vc.d * scale);
+          ctx.beginPath();
+          ctx.moveTo(0, -vc.d * 0.5 * scale);
+          ctx.lineTo(0, vc.d * 0.5 * scale);
+          ctx.stroke();
+          ctx.restore();
+        }
       }
     }
   } else {
@@ -3189,7 +3314,7 @@ export function updateUI(dt) {
   /* Radio portátil y linterna */
   PR.x = P.x; PR.z = P.z;
   if (!ownsPortableRadio()) PR.st = 0;
-  if (LIGHT.on && ownsFlashlight()) plight.intensity = Math.max(plight.intensity, 1.7);
+  if (LIGHT.on && ownsFlashlight()) plight.intensity = Math.max(plight.intensity, 1.7 * Math.PI);
   else LIGHT.on = 0;
 
   /* Zona más cercana (cada 6 frames) */

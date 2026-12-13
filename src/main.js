@@ -1,4 +1,5 @@
 /* ===== src/main.js — Bootstrap determinista y Game Loop único (sin monkey-patching) ===== */
+import './three-globals.js';
 import {
   GameState, P_, O, loadOptions, saveSlot, newMatch, tickTimers
 } from './state.js';

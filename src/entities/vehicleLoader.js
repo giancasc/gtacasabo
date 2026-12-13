@@ -1,0 +1,598 @@
+/* ===== src/entities/vehicleLoader.js — Carga asíncrona de modelos GLB de vehículos ===== */
+import { GameState } from '../state.js';
+import { M, hl, markShared, peuGlow, tailMat } from '../graphics.js';
+import { entCtx } from './shared.js';
+import { attachGlbDetail, optimizeGlbMeshes, rigWheelObjects, splitMeshByPredicate } from './builders.js';
+import {
+  BENTLEY_MODEL_URL, ELECTRIC_MODEL_URL, LAMBO_MODEL_URL, ROLLS_MODEL_URL, SAVEIRO_MODEL_URL,
+  applyBentleyModel, applyElectricCarModel, applyLamboModel, applyRollsModel, applySaveiroModel, bmx,
+  cutcsa, mazda, peu, pickup, useBikeModel, useBus, useMazda, usePeu, usePickup, useVespa, vespa
+} from './vehicleModels.js';
+
+export function loadVehicleModels() {
+  if (entCtx._glbLoadStarted) return;
+  entCtx._glbLoadStarted = true;
+  let tries = 0;
+  const startLoad = () => {
+    if (!THREE.GLTFLoader) {
+      if (++tries < 80) setTimeout(startLoad, 100);
+      else console.warn('GLTFLoader no disponible; usando vehículos simples.');
+      return;
+    }
+    const loader = new THREE.GLTFLoader();
+
+    /* Cargador de modelos de dos ruedas (BMX) */
+    const loadRaceBike = (url, store, key, targetLen = 2.15) => {
+      loader.load(url, gl => {
+        const root = gl.scene;
+        const paint = new Map();
+        const cv = sm => {
+          if (!sm) return M(0x222222);
+          if (paint.has(sm)) return paint.get(sm);
+          if (sm.map) { sm.map.colorSpace = THREE.SRGBColorSpace; markShared(sm.map); }
+          const m = new THREE.MeshLambertMaterial({
+            map: sm.map || null,
+            color: sm.color ? sm.color.clone() : new THREE.Color(0xffffff),
+            side: THREE.FrontSide
+          });
+          markShared(m);
+          paint.set(sm, m);
+          return m;
+        };
+        root.traverse(o => {
+          if (o.isMesh) {
+            markShared(o.geometry);
+            o.material = cv(o.material);
+            o.castShadow = true;
+          }
+        });
+        root.updateMatrixWorld(true);
+        let bb = new THREE.Box3().setFromObject(root);
+        const sz = bb.getSize(new THREE.Vector3());
+        root.scale.multiplyScalar(targetLen / Math.max(sz.z, 0.01));
+        root.updateMatrixWorld(true);
+        bb = new THREE.Box3().setFromObject(root);
+        root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+        const w = new THREE.Group();
+        w.add(root);
+        if (key === 'bmx') {
+          const tires = root.getObjectByName('Object_5');
+          const rims = root.getObjectByName('Object_6');
+          const frontParts = [], rearParts = [];
+          for (const part of [tires, rims]) {
+            if (!part) continue;
+            const split = splitMeshByPredicate(part, w, (cx, cy, cz) => (cz > 0 ? 'F' : 'B'));
+            if (split.F) frontParts.push(split.F);
+            if (split.B) rearParts.push(split.B);
+          }
+          rigWheelObjects(w, [
+            { spin: frontParts, isFront: true },
+            { spin: rearParts, isFront: false }
+          ]);
+        }
+        optimizeGlbMeshes(w);
+        store.tpl = w;
+        store.list.forEach(g => useBikeModel(store, key, g));
+        store.list.length = 0;
+      }, undefined, e => console.warn(url + ' GLB load error:', e));
+    };
+    loadRaceBike('assets/models/bmx.glb', bmx, 'bmx', 1.29);
+
+    /* Montaje final del Mazda RX-7 reutilizando las 4 ruedas 3D funcionales del Peugeot */
+    const finalizeMazdaModel = () => {
+      if (mazda.tpl || !mazda.pending || !peu.tpl) return;
+      const { w, slots, clips } = mazda.pending;
+
+      peu.tpl.updateMatrixWorld(true);
+      const donorByQuad = {};
+      peu.tpl.traverse(o => {
+        if (!o.userData || !o.userData.wheelRig) return;
+        const spin = o.getObjectByName('__wSpin');
+        if (!spin || !spin.children.length) return;
+        const key = (o.position.z >= 0 ? 'F' : 'R') + (o.position.x >= 0 ? 'L' : 'R');
+        donorByQuad[key] = spin;
+      });
+
+      const donorEntries = [];
+      const srcBb = new THREE.Box3();
+      const srcCenter = new THREE.Vector3();
+      const srcSize = new THREE.Vector3();
+
+      for (const key of ['FL', 'FR', 'RL', 'RR']) {
+        const slot = slots[key];
+        if (!slot) continue;
+        const sideFallback = (key[0] === 'F' ? 'R' : 'F') + key[1];
+        const donorSpin = donorByQuad[key] || donorByQuad[sideFallback];
+        if (!donorSpin) continue;
+
+        const wheelInner = donorSpin.clone(true);
+        wheelInner.name = 'MazdaWheelInner_' + key;
+        wheelInner.position.set(0, 0, 0);
+        wheelInner.rotation.set(0, 0, 0);
+        wheelInner.scale.set(1, 1, 1);
+        wheelInner.updateMatrixWorld(true);
+
+        srcBb.setFromObject(wheelInner);
+        if (srcBb.isEmpty()) continue;
+        srcBb.getCenter(srcCenter);
+        srcBb.getSize(srcSize);
+
+        const srcDiam = Math.max(srcSize.y, srcSize.z, 0.01);
+        const srcWidth = Math.max(srcSize.x, 0.01);
+        const scaleDiam = slot.diameter / srcDiam;
+        const scaleWidth = slot.width / srcWidth;
+
+        const wheelHolder = new THREE.Group();
+        wheelHolder.name = 'MazdaWheel_' + key;
+        wheelInner.position.set(-srcCenter.x, -srcCenter.y, -srcCenter.z);
+        wheelHolder.add(wheelInner);
+        wheelHolder.scale.set(scaleWidth, scaleDiam, scaleDiam);
+        wheelHolder.position.set(slot.center.x, slot.radius, slot.center.z);
+        w.add(wheelHolder);
+
+        donorEntries.push({
+          spin: [wheelHolder],
+          isFront: slot.isFront,
+          radius: slot.radius
+        });
+      }
+
+      if (donorEntries.length) rigWheelObjects(w, donorEntries);
+      optimizeGlbMeshes(w);
+      mazda.clips = clips;
+      mazda.tpl = w;
+      mazda.pending = null;
+      mazda.list.forEach(useMazda);
+      mazda.list.length = 0;
+    };
+
+    /* Mazda RX-7 1993 (autos civiles sin modelo) */
+    loader.load('assets/models/1993_mazda_rx-7.glb', gl => {
+      const root = gl.scene;
+      const paint = new Map();
+      const cv = sm => {
+        if (!sm) return M(0x37474f);
+        if (paint.has(sm)) return paint.get(sm);
+        if (sm.map) { sm.map.colorSpace = THREE.SRGBColorSpace; markShared(sm.map); }
+        const m = new THREE.MeshLambertMaterial({
+          map: sm.map || null,
+          color: sm.color ? sm.color.clone() : new THREE.Color(0xffffff),
+          side: THREE.FrontSide
+        });
+        markShared(m);
+        paint.set(sm, m);
+        return m;
+      };
+      root.traverse(o => {
+        if (o.isMesh) {
+          markShared(o.geometry);
+          o.material = cv(o.material);
+          o.castShadow = true;
+        }
+      });
+      root.updateMatrixWorld(true);
+      let bb = new THREE.Box3().setFromObject(root);
+      const sz = bb.getSize(new THREE.Vector3());
+      root.scale.multiplyScalar(4.25 / Math.max(sz.z, 0.01));
+      root.updateMatrixWorld(true);
+      bb = new THREE.Box3().setFromObject(root);
+      root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+      const w = new THREE.Group();
+      w.add(root);
+      w.updateMatrixWorld(true);
+
+      /* Medir posiciones y tamaños exactos de las 4 ruedas originales del Mazda y borrarlas */
+      const oldArm = root.getObjectByName('wheelfr_ARM.005_8') || root.getObjectByName('GLTF_created_0');
+      const slotBoxes = {};
+      const tmpBb = new THREE.Box3();
+      const tmpCenter = new THREE.Vector3();
+      if (oldArm) {
+        oldArm.traverse(o => {
+          if (!o.isMesh) return;
+          tmpBb.setFromObject(o);
+          if (tmpBb.isEmpty()) return;
+          tmpBb.getCenter(tmpCenter);
+          const key = (tmpCenter.z >= 0 ? 'F' : 'R') + (tmpCenter.x >= 0 ? 'L' : 'R');
+          if (!slotBoxes[key]) slotBoxes[key] = tmpBb.clone();
+          else slotBoxes[key].union(tmpBb);
+        });
+        if (oldArm.parent) oldArm.parent.remove(oldArm);
+      }
+      const staleWheelNodes = [];
+      root.traverse(o => {
+        if (/^wheelfr/i.test(o.name || '') || o.isSkinnedMesh) staleWheelNodes.push(o);
+      });
+      for (let i = 0; i < staleWheelNodes.length; i++) {
+        const n = staleWheelNodes[i];
+        if (n.parent) n.parent.remove(n);
+      }
+
+      const slots = {};
+      for (const key of ['FL', 'FR', 'RL', 'RR']) {
+        const sb = slotBoxes[key];
+        if (!sb || sb.isEmpty()) continue;
+        const c = sb.getCenter(new THREE.Vector3());
+        const s = sb.getSize(new THREE.Vector3());
+        const diam = Math.max(s.y, s.z);
+        slots[key] = {
+          center: c,
+          width: s.x,
+          diameter: diam,
+          radius: diam * 0.5,
+          isFront: key[0] === 'F'
+        };
+      }
+
+      mazda.pending = { w, slots, clips: gl.animations || [] };
+      finalizeMazdaModel();
+    }, undefined, e => console.warn('Mazda RX-7 GLB load error:', e));
+
+    /* Pickup Truck (camiones) */
+    loader.load('assets/models/Pickup Truck by Quaternius - qn4grQgHm8.glb', gl => {
+      const root = gl.scene;
+      const paint = new Map();
+      const cv = sm => {
+        if (!sm) return M(0x455a64);
+        if (paint.has(sm)) return paint.get(sm);
+        if (sm.map) { sm.map.colorSpace = THREE.SRGBColorSpace; markShared(sm.map); }
+        const m = new THREE.MeshLambertMaterial({
+          map: sm.map || null,
+          color: sm.color ? sm.color.clone() : new THREE.Color(0xffffff),
+          side: THREE.FrontSide
+        });
+        markShared(m);
+        paint.set(sm, m);
+        return m;
+      };
+      root.traverse(o => {
+        if (o.isMesh) {
+          markShared(o.geometry);
+          o.material = cv(o.material);
+          o.castShadow = true;
+        }
+      });
+      root.updateMatrixWorld(true);
+      let bb = new THREE.Box3().setFromObject(root);
+      const sz = bb.getSize(new THREE.Vector3());
+      root.scale.multiplyScalar(5.4 / Math.max(sz.z, 0.01));
+      root.updateMatrixWorld(true);
+      bb = new THREE.Box3().setFromObject(root);
+      root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+      const w = new THREE.Group();
+      w.add(root);
+      const fl = root.getObjectByName('FrontWheel_L');
+      const fr = root.getObjectByName('FrontWheel_R');
+      const bw = root.getObjectByName('BackWheels');
+      const entries = [];
+      if (fl) entries.push({ spin: [fl], isFront: true });
+      if (fr) entries.push({ spin: [fr], isFront: true });
+      if (bw) {
+        const backSplit = splitMeshByPredicate(bw, w, (cx) => (cx < 0 ? 'BR' : 'BL'));
+        if (backSplit.BL) entries.push({ spin: [backSplit.BL], isFront: false });
+        if (backSplit.BR) entries.push({ spin: [backSplit.BR], isFront: false });
+      }
+      rigWheelObjects(w, entries);
+      optimizeGlbMeshes(w);
+      pickup.clips = gl.animations || [];
+      pickup.tpl = w;
+      pickup.list.forEach(usePickup);
+      pickup.list.length = 0;
+    }, undefined, e => console.warn('Pickup Truck GLB load error:', e));
+
+    /* Peugeot 208 WRX (solo deportivos y patrullas) */
+    loader.load('assets/models/peugeot.glb', gl => {
+      const root = gl.scene;
+      const paint = new Map();
+      const cv = sm => {
+        if (paint.has(sm)) return paint.get(sm);
+        const nm = sm.name || '';
+        if (sm.map) sm.map.colorSpace = THREE.SRGBColorSpace;
+        let m;
+        if (nm === 'glass') m = new THREE.MeshLambertMaterial({ color: 0x0b1620, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide });
+        else if (nm === 'light_glaass') m = new THREE.MeshLambertMaterial({ color: 0x202020, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide });
+        else if (nm === 'glows') { peuGlow.map = peuGlow.emissiveMap = sm.map; peuGlow.needsUpdate = true; m = peuGlow; }
+        else m = new THREE.MeshLambertMaterial({ map: sm.map || null, color: nm === 'plate' ? 0xffffff : sm.color, side: THREE.FrontSide });
+        m.name = nm;
+        m.userData = m.userData || {};
+        m.userData.nc = nm === 'glass' || nm === 'light_glaass' || nm === 'glows';
+        markShared(m);
+        if (m.map) markShared(m.map);
+        paint.set(sm, m);
+        return m;
+      };
+      root.traverse(o => {
+        if (o.isMesh) {
+          markShared(o.geometry);
+          o.material = cv(o.material);
+          o.castShadow = !o.material.userData.nc;
+        }
+      });
+      root.updateMatrixWorld(true);
+      let bb = new THREE.Box3().setFromObject(root);
+      const sz = bb.getSize(new THREE.Vector3());
+      root.scale.multiplyScalar(4.1 / sz.z);
+      root.updateMatrixWorld(true);
+      bb = new THREE.Box3().setFromObject(root);
+      root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+      const w = new THREE.Group();
+      w.add(root);
+      const peuW = { FL: { spin: [], steer: [] }, FR: { spin: [], steer: [] }, BL: { spin: [], steer: [] }, BR: { spin: [], steer: [] } };
+      root.traverse(o => {
+        if (!o.isMesh) return;
+        const nm = o.name || '';
+        const wm = nm.match(/Wheel(FL|FR|BL|BR)/);
+        if (wm) { peuW[wm[1]].spin.push(o); return; }
+        const cm = nm.match(/caliper_(FL|FR|BL|BR)/);
+        if (cm) peuW[cm[1]].steer.push(o);
+      });
+      rigWheelObjects(w, [
+        { spin: peuW.FL.spin, steer: peuW.FL.steer, isFront: true },
+        { spin: peuW.FR.spin, steer: peuW.FR.steer, isFront: true },
+        { spin: peuW.BL.spin, steer: peuW.BL.steer, isFront: false },
+        { spin: peuW.BR.spin, steer: peuW.BR.steer, isFront: false }
+      ]);
+      optimizeGlbMeshes(w);
+      peu.clips = gl.animations || [];
+      peu.tpl = w;
+      peu.list.forEach(usePeu);
+      peu.list.length = 0;
+      finalizeMazdaModel();
+    }, undefined, e => console.warn('Peugeot GLB load error:', e));
+
+    /* Black SUV (Brabus G 800 Widestar — negro azabache profundo + 4 ruedas independientes) */
+    loader.load('assets/models/brabus_g800.glb', gl => {
+      const yk = GameState.runtime.yk;
+      if (!yk) return;
+      const root = gl.scene;
+      const paint = new Map();
+      const DS = THREE.DoubleSide;
+      const FS = THREE.FrontSide;
+      const NC = new Set(['Mat_Brabus_LimoGlass', 'Mat_Brabus_HeadlightGlass', 'Mat_Brabus_TaillightLED', 'Mat_Brabus_HeadlightLED']);
+      const cv = sm => {
+        if (!sm) return new THREE.MeshPhongMaterial({ color: 0x030305, specular: 0x424856, shininess: 120, side: FS });
+        if (paint.has(sm)) return paint.get(sm);
+        const nm = sm.name || '';
+        if (sm.map) { sm.map.colorSpace = THREE.SRGBColorSpace; markShared(sm.map); }
+        let m;
+        if (nm === 'Mat_Brabus_JetBlack') {
+          m = new THREE.MeshPhongMaterial({ color: 0x030305, emissive: 0x000000, specular: 0x444b5a, shininess: 125, side: FS });
+        } else if (nm === 'Mat_Brabus_Carbon') {
+          m = new THREE.MeshPhongMaterial({ map: sm.map || null, color: 0x8a909a, specular: 0x555c68, shininess: 105, side: FS });
+        } else if (nm === 'Mat_Brabus_PianoBlack') {
+          m = new THREE.MeshPhongMaterial({ color: 0x020203, specular: 0x626a78, shininess: 130, side: FS });
+        } else if (nm === 'Mat_Brabus_MatteBlack') {
+          m = new THREE.MeshPhongMaterial({ color: 0x050507, specular: 0x101114, shininess: 12, side: FS });
+        } else if (nm === 'Mat_Brabus_LimoGlass') {
+          m = new THREE.MeshPhongMaterial({
+            color: 0x020306, specular: 0x52647a, shininess: 120,
+            transparent: true, opacity: 0.92, depthWrite: true, side: DS
+          });
+        } else if (nm === 'Mat_Brabus_HeadlightGlass') {
+          m = new THREE.MeshPhongMaterial({
+            color: 0xcfe3f0, specular: 0xffffff, shininess: 110,
+            transparent: true, opacity: 0.22, depthWrite: false, side: DS
+          });
+        } else if (nm === 'Mat_Brabus_Red') {
+          m = new THREE.MeshPhongMaterial({ color: 0xc81010, emissive: 0x240202, specular: 0xff7777, shininess: 90, side: FS });
+        } else if (nm === 'Mat_Brabus_RedGlow') {
+          m = new THREE.MeshPhongMaterial({ color: 0xe61414, emissive: 0xd90808, emissiveIntensity: 0.95, specular: 0xff8888, shininess: 100, side: FS });
+        } else if (nm === 'Mat_Brabus_TaillightLED') {
+          m = tailMat;
+        } else if (nm === 'Mat_Brabus_HeadlightLED') {
+          m = hl;
+        } else if (nm === 'Mat_Brabus_AmberLED') {
+          m = new THREE.MeshPhongMaterial({ color: 0xe86a0c, emissive: 0xc84c00, emissiveIntensity: 0.75, specular: 0xffbb66, shininess: 90, side: FS });
+        } else if (nm === 'Mat_Brabus_DarkChrome') {
+          m = new THREE.MeshPhongMaterial({ color: 0x323640, specular: 0xc8d2e0, shininess: 120, side: FS });
+        } else {
+          m = new THREE.MeshPhongMaterial({
+            map: sm.map || null,
+            color: sm.map ? 0xffffff : 0x040406,
+            specular: 0x555b66,
+            shininess: 70,
+            side: FS
+          });
+        }
+        if (m !== tailMat && m !== hl) {
+          m.name = nm;
+          m.userData = m.userData || {};
+          m.userData.nc = NC.has(nm);
+          markShared(m);
+        }
+        paint.set(sm, m);
+        return m;
+      };
+      root.traverse(o => {
+        if (!o.isMesh) return;
+        markShared(o.geometry);
+        const nm = o.material ? o.material.name : '';
+        o.material = cv(o.material);
+        o.castShadow = !NC.has(nm);
+        o.receiveShadow = true;
+      });
+      root.updateMatrixWorld(true);
+      let bb = new THREE.Box3().setFromObject(root);
+      const sz = bb.getSize(new THREE.Vector3());
+      root.scale.multiplyScalar(4.95 / sz.z);
+      root.updateMatrixWorld(true);
+      bb = new THREE.Box3().setFromObject(root);
+      root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+      const w = new THREE.Group();
+      w.add(root);
+      const mercWheels = [];
+      root.traverse(o => {
+        if (/wheel/i.test(o.name || '') && o.isMesh) mercWheels.push({ spin: [o] });
+      });
+      rigWheelObjects(w, mercWheels);
+      optimizeGlbMeshes(w);
+      w._doorClips = gl.animations || [];
+      attachGlbDetail(yk.m, w);
+    }, undefined, e => console.warn('Brabus G 800 GLB load error:', e));
+
+    /* Superauto Eléctrico (cargar GLB automáticamente cuando se configure ELECTRIC_MODEL_URL) */
+    if (ELECTRIC_MODEL_URL) {
+      applyElectricCarModel(ELECTRIC_MODEL_URL);
+    }
+    /* Lamborghini Huracán Super Trofeo Evo */
+    if (LAMBO_MODEL_URL) {
+      applyLamboModel(LAMBO_MODEL_URL);
+    }
+    /* Bentley Continental GT */
+    if (BENTLEY_MODEL_URL) {
+      applyBentleyModel(BENTLEY_MODEL_URL);
+    }
+    /* Rolls-Royce */
+    if (ROLLS_MODEL_URL) {
+      applyRollsModel(ROLLS_MODEL_URL);
+    }
+    /* VW Saveiro G5 */
+    if (SAVEIRO_MODEL_URL) {
+      applySaveiroModel(SAVEIRO_MODEL_URL);
+    }
+
+    /* Vespa Scooter (todas las motos del mundo) */
+    loader.load('assets/models/vespa_scooter_optimized.glb', gl => {
+      const root = gl.scene;
+      const matMap = new Map();
+      const convertMat = sm => {
+        if (!sm) return M(0xd32f2f);
+        if (matMap.has(sm)) return matMap.get(sm);
+        if (sm.map) { sm.map.colorSpace = THREE.SRGBColorSpace; markShared(sm.map); }
+        if (sm.emissiveMap) { sm.emissiveMap.colorSpace = THREE.SRGBColorSpace; markShared(sm.emissiveMap); }
+        const isGlass = !!sm.transparent || (sm.opacity != null && sm.opacity < 0.98);
+        const colHex = sm.map ? 0xffffff : (sm.color ? sm.color.getHex() : 0xd32f2f);
+        const emHex = sm.emissive ? sm.emissive.getHex() : 0x000000;
+        const m = new THREE.MeshPhongMaterial({
+          map: sm.map || null,
+          emissiveMap: sm.emissiveMap || null,
+          emissive: emHex,
+          emissiveIntensity: sm.emissiveIntensity != null ? sm.emissiveIntensity : (emHex ? 1.0 : 0),
+          color: colHex,
+          specular: 0x666c78,
+          shininess: 72,
+          transparent: isGlass,
+          opacity: isGlass ? (sm.opacity != null ? sm.opacity : 0.45) : 1.0,
+          depthWrite: !isGlass,
+          side: isGlass ? THREE.DoubleSide : THREE.FrontSide
+        });
+        m.userData = { nc: isGlass };
+        markShared(m);
+        matMap.set(sm, m);
+        return m;
+      };
+      root.traverse(o => {
+        if (!o.isMesh) return;
+        markShared(o.geometry);
+        o.material = Array.isArray(o.material) ? o.material.map(convertMat) : convertMat(o.material);
+        const isGlass = !Array.isArray(o.material) && o.material.userData && o.material.userData.nc;
+        o.castShadow = !isGlass;
+        o.receiveShadow = true;
+      });
+      root.updateMatrixWorld(true);
+      let bb = new THREE.Box3().setFromObject(root);
+      let sz = bb.getSize(new THREE.Vector3());
+      if (sz.x > sz.z * 1.15) {
+        root.rotation.y = Math.PI / 2;
+        root.updateMatrixWorld(true);
+        bb = new THREE.Box3().setFromObject(root);
+        sz = bb.getSize(new THREE.Vector3());
+      }
+      const refLen = sz.z > 0.01 ? sz.z : Math.max(sz.x, 0.01);
+      root.scale.multiplyScalar(1.95 / refLen);
+      root.updateMatrixWorld(true);
+      bb = new THREE.Box3().setFromObject(root);
+      root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+      const w = new THREE.Group();
+      w.add(root);
+      const vf = root.getObjectByName('geo_FrontWheel');
+      const vb = root.getObjectByName('geo_BackWheel');
+      const vEntries = [];
+      if (vf) vEntries.push({ spin: [vf], isFront: true });
+      if (vb) vEntries.push({ spin: [vb], isFront: false });
+      rigWheelObjects(w, vEntries);
+      optimizeGlbMeshes(w);
+      vespa.tpl = w;
+      vespa.list.forEach(useVespa);
+      vespa.list.length = 0;
+    }, undefined, e => console.warn('Vespa GLB load error:', e));
+
+    /* Cutcsa 561 (ómnibus Marcopolo Torino) */
+    loader.load('assets/models/cutcsa_561.glb', gl => {
+      const root = gl.scene;
+      const matMap = new Map();
+      const convertMat = sm => {
+        if (!sm) return M(0xf2f4f7);
+        if (matMap.has(sm)) return matMap.get(sm);
+        const nm = sm.name || '';
+        if (sm.map) { sm.map.colorSpace = THREE.SRGBColorSpace; markShared(sm.map); }
+        if (sm.emissiveMap) { sm.emissiveMap.colorSpace = THREE.SRGBColorSpace; markShared(sm.emissiveMap); }
+        const isGlass = nm === 'Mat_Window_Glass' || !!sm.transparent || (sm.opacity != null && sm.opacity < 0.98);
+        if (isGlass) {
+          const gm = new THREE.MeshPhongMaterial({
+            color: 0x0f1a24,
+            specular: 0x8ab4d8,
+            shininess: 95,
+            transparent: true,
+            opacity: 0.34,
+            depthWrite: false,
+            side: THREE.DoubleSide
+          });
+          gm.userData = { nc: true };
+          markShared(gm);
+          matMap.set(sm, gm);
+          return gm;
+        }
+        const colHex = sm.map ? 0xffffff : (sm.color ? sm.color.getHex() : 0xf2f4f7);
+        const emHex = sm.emissive ? sm.emissive.getHex() : 0x000000;
+        const hasEm = !!(sm.emissiveMap || emHex);
+        const m = new THREE.MeshPhongMaterial({
+          map: sm.map || null,
+          emissiveMap: sm.emissiveMap || null,
+          emissive: sm.emissiveMap ? 0xffffff : emHex,
+          emissiveIntensity: hasEm ? 0.95 : 0,
+          color: colHex,
+          specular: nm === 'Mat_Chrome' || nm === 'Mat_Mirror_Glass' ? 0xffffff : 0x555e68,
+          shininess: nm === 'Mat_Chrome' || nm === 'Mat_Mirror_Glass' ? 110 : 62,
+          transparent: false,
+          opacity: 1.0,
+          depthWrite: true,
+          side: THREE.FrontSide
+        });
+        markShared(m);
+        matMap.set(sm, m);
+        return m;
+      };
+      root.traverse(o => {
+        if (!o.isMesh) return;
+        markShared(o.geometry);
+        o.material = Array.isArray(o.material) ? o.material.map(convertMat) : convertMat(o.material);
+        const isGlass = !Array.isArray(o.material) && o.material.userData && o.material.userData.nc;
+        o.castShadow = !isGlass;
+        o.receiveShadow = true;
+      });
+      root.updateMatrixWorld(true);
+      let bb = new THREE.Box3().setFromObject(root);
+      let sz = bb.getSize(new THREE.Vector3());
+      const refLen = sz.z > 0.01 ? sz.z : Math.max(sz.x, 0.01);
+      const busScale = 10.2 / refLen;
+      root.scale.multiplyScalar(busScale);
+      root.updateMatrixWorld(true);
+      bb = new THREE.Box3().setFromObject(root);
+      root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+      const w = new THREE.Group();
+      w.add(root);
+      const busWheels = [];
+      for (const nm of ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR']) {
+        const obj = root.getObjectByName(nm);
+        if (obj) busWheels.push({ spin: [obj], radius: 0.503 * busScale, isFront: nm.endsWith('FL') || nm.endsWith('FR') });
+      }
+      rigWheelObjects(w, busWheels);
+      optimizeGlbMeshes(w);
+      cutcsa.clips = gl.animations || [];
+      cutcsa.tpl = w;
+      cutcsa.list.forEach(useBus);
+      cutcsa.list.length = 0;
+    }, undefined, e => console.warn('Cutcsa 561 GLB load error:', e));
+  };
+  startLoad();
+}

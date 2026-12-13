@@ -1376,7 +1376,7 @@ function makeBulletHoleTex(kind) {
     g.fillRect(0, 0, 64, 64);
   }
   const t = new THREE.CanvasTexture(c);
-  t.encoding = THREE.sRGBEncoding;
+  t.colorSpace = THREE.SRGBColorSpace;
   return markShared(t);
 }
 

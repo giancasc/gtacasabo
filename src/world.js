@@ -914,19 +914,19 @@ export function onSlab(x, z) {
   if (mdx <= 2.8 && mlz >= 3.525 && mlz <= 4.275) return _mansionBaseY + 0.56;
   if (mdx <= 3.1 && mlz >= 4.175 && mlz <= 4.925) return _mansionBaseY + 0.38;
 
-  /* Plataforma elevada del andén de Terminal Playa del Cerro (y = TERM_Y + 0.32) */
+  /* Plataforma elevada del andén de Terminal Playa del Cerro (y = TERM_Y + 0.46) */
   if (x >= TERM_X - 24.1 && x <= TERM_X + 24.1 && z >= TERM_Z - 11.6 && z <= TERM_Z - 3.4) {
-    return TERM_Y + 0.32;
+    return TERM_Y + 0.46;
   }
   /* Rampas laterales de acceso al andén de Terminal Playa del Cerro */
   if (z >= TERM_Z - 7.4 && z <= TERM_Z - 3.8) {
     if (x >= TERM_X - 26.2 && x < TERM_X - 24.1) {
       const t = (x - (TERM_X - 26.2)) / 2.1;
-      return TERM_Y + 0.14 + 0.18 * t;
+      return TERM_Y + 0.14 + 0.32 * t;
     }
     if (x > TERM_X + 24.1 && x <= TERM_X + 26.2) {
       const t = ((TERM_X + 26.2) - x) / 2.1;
-      return TERM_Y + 0.14 + 0.18 * t;
+      return TERM_Y + 0.14 + 0.32 * t;
     }
   }
   /* Explanada asfaltada de dársenas de Terminal Playa del Cerro */

@@ -98,6 +98,10 @@ export function setF(g, e) {
     }
     return;
   }
+  if (g.rig && g.rig.skin === 'gian') {
+    g.fe = e;
+    return;
+  }
   if (g.fm && g.fe !== e) {
     g.fe = e;
     const frames = g.faceFrames || faceAtlas.frames;
@@ -414,17 +418,17 @@ function remapSkinnedGeometryToGameRig(srcMesh) {
   return markShared(geo);
 }
 
-function loadGigaChadGlb(retryCount = 0) {
-  if (_gigaGlb.loaded || _gigaGlb.loading) return;
+function loadSkinnedCharacterGlb(state, url, convertMatFn, mountFn, extraPartFn = null, retryCount = 0) {
+  if (state.loaded || state.loading) return;
   if (!THREE.GLTFLoader) {
-    if (retryCount < 25) setTimeout(() => loadGigaChadGlb(retryCount + 1), 250);
-    else console.warn('GLTFLoader no disponible para gigachad.glb');
+    if (retryCount < 25) setTimeout(() => loadSkinnedCharacterGlb(state, url, convertMatFn, mountFn, extraPartFn, retryCount + 1), 250);
+    else console.warn('GLTFLoader no disponible para ' + url);
     return;
   }
-  _gigaGlb.loading = true;
+  state.loading = true;
   const loader = new THREE.GLTFLoader();
   loader.load(
-    GIGACHAD_GLB_URL,
+    url,
     gl => {
       const parts = [];
       const matCache = new Map();
@@ -438,30 +442,32 @@ function loadGigaChadGlb(retryCount = 0) {
         const hasMorphs = morphCount > 0;
         const hasMorphNormals = !!(morphNrm && morphNrm.length > 0);
         const mat = Array.isArray(o.material)
-          ? o.material.map(m => convertGigaGlbMaterial(m, hasMorphs, hasMorphNormals, matCache))
-          : convertGigaGlbMaterial(o.material, hasMorphs, hasMorphNormals, matCache);
+          ? o.material.map(m => convertMatFn(m, hasMorphs, hasMorphNormals, matCache))
+          : convertMatFn(o.material, hasMorphs, hasMorphNormals, matCache);
         const morphDict = o.morphTargetDictionary ? Object.assign({}, o.morphTargetDictionary) : null;
-        parts.push({
+        const part = {
           name: o.name || '',
           geometry: geo,
           material: mat,
           morphCount,
           morphDict
-        });
+        };
+        if (extraPartFn) extraPartFn(o, part);
+        parts.push(part);
       });
-      _gigaGlb.parts = parts;
-      _gigaGlb.loaded = true;
-      _gigaGlb.loading = false;
-      const waiters = _gigaGlb.waiters.splice(0, _gigaGlb.waiters.length);
+      state.parts = parts;
+      state.loaded = true;
+      state.loading = false;
+      const waiters = state.waiters.splice(0, state.waiters.length);
       for (let i = 0; i < waiters.length; i++) {
-        mountGigaChadGlb(waiters[i]);
+        mountFn(waiters[i]);
       }
     },
     undefined,
     err => {
-      _gigaGlb.loading = false;
-      _gigaGlb.failed = true;
-      console.warn('Error cargando assets/models/gigachad.glb:', err);
+      state.loading = false;
+      state.failed = true;
+      console.warn('Error cargando ' + url + ':', err);
     }
   );
 }
@@ -490,7 +496,7 @@ function mountGigaChadGlb(g) {
   const rig = g.rig;
   if (!_gigaGlb.loaded) {
     if (_gigaGlb.waiters.indexOf(g) < 0) _gigaGlb.waiters.push(g);
-    loadGigaChadGlb();
+    loadSkinnedCharacterGlb(_gigaGlb, GIGACHAD_GLB_URL, convertGigaGlbMaterial, mountGigaChadGlb);
     return;
   }
   if (!rig.gigaMounted) {
@@ -595,59 +601,9 @@ function convertClassicGlbMaterial(sm, hasMorphs, hasMorphNormals, cache) {
   return mat;
 }
 
-function loadClassicPlayerGlb(retryCount = 0) {
-  if (_classicGlb.loaded || _classicGlb.loading) return;
-  if (!THREE.GLTFLoader) {
-    if (retryCount < 25) setTimeout(() => loadClassicPlayerGlb(retryCount + 1), 250);
-    else console.warn('GLTFLoader no disponible para classic_player.glb');
-    return;
-  }
-  _classicGlb.loading = true;
-  const loader = new THREE.GLTFLoader();
-  loader.load(
-    CLASSIC_GLB_URL,
-    gl => {
-      const parts = [];
-      const matCache = new Map();
-      gl.scene.updateMatrixWorld(true);
-      gl.scene.traverse(o => {
-        if (!o.isSkinnedMesh) return;
-        const geo = remapSkinnedGeometryToGameRig(o);
-        const morphPos = geo.morphAttributes && geo.morphAttributes.position;
-        const morphNrm = geo.morphAttributes && geo.morphAttributes.normal;
-        const morphCount = morphPos ? morphPos.length : 0;
-        const hasMorphs = morphCount > 0;
-        const hasMorphNormals = !!(morphNrm && morphNrm.length > 0);
-        const rawMats = Array.isArray(o.material) ? o.material : [o.material];
-        const isShirtPart = rawMats.some(m => m && (m.name === 'Mat_Brasil_Polo' || m.name === 'Mat_ClassicShirt'));
-        const mat = Array.isArray(o.material)
-          ? o.material.map(m => convertClassicGlbMaterial(m, hasMorphs, hasMorphNormals, matCache))
-          : convertClassicGlbMaterial(o.material, hasMorphs, hasMorphNormals, matCache);
-        const morphDict = o.morphTargetDictionary ? Object.assign({}, o.morphTargetDictionary) : null;
-        parts.push({
-          name: o.name || '',
-          geometry: geo,
-          material: mat,
-          isShirtPart,
-          morphCount,
-          morphDict
-        });
-      });
-      _classicGlb.parts = parts;
-      _classicGlb.loaded = true;
-      _classicGlb.loading = false;
-      const waiters = _classicGlb.waiters.splice(0, _classicGlb.waiters.length);
-      for (let i = 0; i < waiters.length; i++) {
-        mountClassicPlayerGlb(waiters[i]);
-      }
-    },
-    undefined,
-    err => {
-      _classicGlb.loading = false;
-      _classicGlb.failed = true;
-      console.warn('Error cargando ' + CLASSIC_GLB_URL + ':', err);
-    }
-  );
+function tagClassicShirtPart(o, part) {
+  const rawMats = Array.isArray(o.material) ? o.material : [o.material];
+  part.isShirtPart = rawMats.some(m => m && (m.name === 'Mat_Brasil_Polo' || m.name === 'Mat_ClassicShirt'));
 }
 
 function applyClassicExpression(g, e) {
@@ -676,7 +632,7 @@ function mountClassicPlayerGlb(g) {
   const rig = g.rig;
   if (!_classicGlb.loaded) {
     if (_classicGlb.waiters.indexOf(g) < 0) _classicGlb.waiters.push(g);
-    loadClassicPlayerGlb();
+    loadSkinnedCharacterGlb(_classicGlb, CLASSIC_GLB_URL, convertClassicGlbMaterial, mountClassicPlayerGlb, tagClassicShirtPart);
     return;
   }
   if (!rig.classicGlbMounted) {
@@ -726,6 +682,77 @@ function mountClassicPlayerGlb(g) {
     rig.headVisuals.visible = false;
   }
   applyClassicExpression(g, g.fe || 0);
+}
+
+/* ---------- Modelo 3D NPC Gian desde Blender (assets/models/gian.glb, 17 huesos) ---------- */
+const GIAN_GLB_URL = 'assets/models/gian.glb';
+const _gianGlb = {
+  loading: false,
+  loaded: false,
+  failed: false,
+  parts: null,
+  waiters: []
+};
+
+const GIAN_MAT_TUNING = {
+  Mat_Gian_EyeWhite:  { specular: 0x606670, shininess: 90 },
+  Mat_Gian_EyeDark:   { specular: 0x606670, shininess: 90 },
+  Mat_Gian_WhiteSole: { specular: 0x484e58, shininess: 36 },
+  Mat_Gian_Buttons:   { specular: 0x3e4450, shininess: 30 },
+  Mat_Gian_Skin:      { specular: 0x32261e, shininess: 18 },
+  Mat_Gian_Mouth:     { specular: 0x32261e, shininess: 18 },
+  Mat_Gian_Hair:      { specular: 0x26221e, shininess: 16 },
+  Mat_Gian_Shirt:     { specular: 0x1a1d24, shininess: 12 },
+  Mat_Gian_Pants:     { specular: 0x1a1d24, shininess: 12 },
+  Mat_Gian_ShoeUpper: { specular: 0x1a1d24, shininess: 14 }
+};
+
+function convertGianGlbMaterial(sm, _hasMorphs, _hasMorphNormals, cache) {
+  const nm = (sm && sm.name) ? sm.name : '';
+  const key = sm ? (sm.uuid + '|' + nm) : 'null';
+  if (cache.has(key)) return cache.get(key);
+
+  const tune = GIAN_MAT_TUNING[nm] || { specular: 0x22262e, shininess: 16 };
+  const mat = markShared(new THREE.MeshPhongMaterial({
+    color: sm && sm.color ? sm.color.clone() : 0xcccccc,
+    specular: tune.specular,
+    shininess: tune.shininess,
+    skinning: true,
+    side: sm && sm.side != null ? sm.side : THREE.FrontSide
+  }));
+  mat.name = nm;
+  cache.set(key, mat);
+  return mat;
+}
+
+function mountGianGlb(g) {
+  if (!g || !g.rig || !g.rig.gianGroup) return;
+  const rig = g.rig;
+  if (!_gianGlb.loaded) {
+    if (_gianGlb.waiters.indexOf(g) < 0) _gianGlb.waiters.push(g);
+    loadSkinnedCharacterGlb(_gianGlb, GIAN_GLB_URL, convertGianGlbMaterial, mountGianGlb);
+    return;
+  }
+  if (!rig.gianMounted) {
+    rig.gianMounted = true;
+    const parts = _gianGlb.parts || [];
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      const sm = new THREE.SkinnedMesh(part.geometry, part.material);
+      sm.name = part.name;
+      sm.frustumCulled = false;
+      sm.castShadow = !!(rig.baseOpts && rig.baseOpts.castShadow);
+      sm.receiveShadow = true;
+      sm.bind(rig.skeleton, _IDENTITY_BIND);
+      rig.gianGroup.add(sm);
+    }
+  }
+  const active = (rig.skin === 'gian');
+  rig.gianGroup.visible = active;
+  if (active) {
+    rig.mesh.visible = false;
+    rig.headVisuals.visible = false;
+  }
 }
 
 /* ---------- Clips de animación desde Blender (assets/models/humanoid_anims.glb, compartidos por todos los humanoides) ---------- */
@@ -1491,7 +1518,7 @@ function buildHeadVisuals(g, skinCol, o) {
 /* ---------- Creación del Humanoide Completo ---------- */
 export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts = null) {
   const o = opts || {};
-  const skinId = o.skin === 'gigachad' ? 'gigachad' : 'classic';
+  const skinId = o.skin === 'gigachad' ? 'gigachad' : (o.skin === 'gian' ? 'gian' : 'classic');
   const classicStyle = o.style === 'jacket' ? 'jacket' : 'casual';
   const g = new THREE.Group();
   g.rotation.order = 'YXZ';
@@ -1545,6 +1572,11 @@ export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts 
   classicGroup.visible = false;
   g.add(classicGroup);
 
+  const gianGroup = new THREE.Group();
+  gianGroup.name = 'GianGlbGroup';
+  gianGroup.visible = false;
+  g.add(gianGroup);
+
   /* 3. Contenedor de visuales de cabeza clásica */
   const headVisuals = new THREE.Group();
   bones.head.add(headVisuals);
@@ -1564,6 +1596,8 @@ export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts 
     classicGlbMounted: false,
     classicMorphMeshes: null,
     classicShirtMat: null,
+    gianGroup,
+    gianMounted: false,
     headVisuals,
     skin: skinId,
     style: classicStyle,
@@ -1580,6 +1614,8 @@ export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts 
   buildHeadVisuals(g, skinCol, Object.assign({}, o, { skin: skinId }));
   if (skinId === 'gigachad') {
     mountGigaChadGlb(g);
+  } else if (skinId === 'gian') {
+    mountGianGlb(g);
   } else if (useClassicGlb) {
     mountClassicPlayerGlb(g);
   }
@@ -1607,18 +1643,37 @@ export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts 
 
 export function setHumanoidSkin(g, skinId) {
   if (!g || !g.rig) return;
-  const nextSkin = skinId === 'gigachad' ? 'gigachad' : 'classic';
+  const nextSkin = skinId === 'gigachad' ? 'gigachad' : (skinId === 'gian' ? 'gian' : 'classic');
   const rig = g.rig;
   rig.skin = nextSkin;
   if (nextSkin === 'gigachad') {
     rig.mesh.visible = false;
     rig.headVisuals.visible = false;
     if (rig.classicGroup) rig.classicGroup.visible = false;
+    if (rig.gianGroup) rig.gianGroup.visible = false;
     rig.gigaGroup.visible = true;
     rig.baseScale = PERSON_SCALE * GIGACHAD_SCALE_MULT;
     mountGigaChadGlb(g);
+  } else if (nextSkin === 'gian') {
+    rig.gigaGroup.visible = false;
+    if (rig.classicGroup) rig.classicGroup.visible = false;
+    rig.baseScale = PERSON_SCALE;
+    if (rig.gianMounted) {
+      rig.mesh.visible = false;
+      rig.headVisuals.visible = false;
+      rig.gianGroup.visible = true;
+    } else {
+      rig.mesh.geometry = BODY_GEOS[rig.style || 'casual'];
+      rig.mesh.material = rig.classicMats;
+      rig.mesh.visible = true;
+      buildHeadVisuals(g, rig.baseSkinCol, Object.assign({}, rig.baseOpts || {}, { skin: nextSkin }));
+      mountGianGlb(g);
+    }
+    g.scale.setScalar(rig.baseScale);
+    return;
   } else {
     rig.gigaGroup.visible = false;
+    if (rig.gianGroup) rig.gianGroup.visible = false;
     rig.baseScale = PERSON_SCALE;
     if (rig.useClassicGlb) {
       if (rig.classicGlbMounted) {
@@ -1653,7 +1708,7 @@ export function setShirtColor(g, hex) {
   if (g.rig.classicShirtMat) {
     g.rig.classicShirtMat.color.setHex(hex);
   }
-  if (g.rig.skin === 'gigachad') return;
+  if (g.rig.skin === 'gigachad' || g.rig.skin === 'gian') return;
   const mats = g.rig.mesh.material;
   if (Array.isArray(mats) && mats.length > 1) {
     mats[1] = getSkinnedMat(hex);

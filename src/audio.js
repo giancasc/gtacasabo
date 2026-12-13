@@ -3,14 +3,15 @@ import { GameState, $, rnd, cl, registerResetHandler } from './state.js';
 
 export const ST = [
   { n: 'Apagada' },
-  { n: 'Candombe FM', b: 105, w: 'triangle', bs: [55, 0, 55, 62, 0, 55, 0, 73], ld: [330, 0, 392, 0, 440, 392, 0, 330, 294, 0, 330, 0, 392, 0, 330, 0], k: 'x..x..x.x..x.x..' },
-  { n: 'Rock del Plata', b: 128, w: 'sawtooth', bs: [82, 82, 98, 82, 110, 98, 82, 73], ld: [330, 0, 0, 392, 0, 330, 0, 0, 294, 0, 0, 330, 0, 247, 0, 0], k: 'x.x.x.x.x.x.x.x.' },
-  { n: 'Cumbia Villera', b: 96, w: 'square', bs: [110, 0, 147, 0, 110, 0, 165, 0], ld: [440, 494, 523, 494, 440, 0, 392, 0, 440, 494, 523, 587, 523, 0, 440, 0], k: 'x..xx..xx..xx..x' },
   { n: 'Black SUV', mp3: 'assets/audio/bsuv.mp3' },
   { n: 'Frutiger Aero x Cumbia', mp3: 'assets/audio/frut.mp3' },
   { n: 'Wachiturros · Tirate un paso', mp3: 'assets/audio/wach.mp3' },
   { n: '¿Quién va a cantar?', mp3: 'assets/audio/qvc.mp3' },
-  { n: 'Rada · Muriendo de plena', mp3: 'assets/audio/rada.mp3' }
+  { n: 'Rada · Muriendo de plena', mp3: 'assets/audio/rada.mp3' },
+  { n: 'Cosmic Kid · Cashback', mp3: 'assets/audio/cash.mp3' },
+  { n: 'Rvssian · Santa', mp3: 'assets/audio/sant.mp3' },
+  { n: 'Duki · Sudaca', mp3: 'assets/audio/suda.mp3' },
+  { n: 'YSY A · Siempre es Viernes', mp3: 'assets/audio/vier.mp3' }
 ];
 
 export const MENU_TRACK = {

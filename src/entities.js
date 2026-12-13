@@ -7016,9 +7016,9 @@ export function initEntities(deps) {
   const { runtime, world } = GameState;
 
   /* Jugador (en S directamente, visible en exterior e interior) */
-  const pm = person(0x6ab7ff, 0x223355, 0xe0ac69, S, {
+  const pm = person(0xffffff, 0x1565c0, 0xd29c74, S, {
     hair: 1,
-    hairCol: 0x1a1412,
+    hairCol: 0x1d1815,
     skin: GameState.O.skin || 'classic',
     useClassicGlb: true
   });

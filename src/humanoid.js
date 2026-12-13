@@ -518,8 +518,8 @@ function mountGigaChadGlb(g) {
   applyGigaChadExpression(g, g.fe || 0);
 }
 
-/* ---------- Modelo 3D Clásico del jugador desde Blender (assets/models/classic_player.glb, 17 huesos + 5 shape keys) ---------- */
-const CLASSIC_GLB_URL = 'assets/models/classic_player.glb';
+/* ---------- Modelo 3D Clásico del jugador desde Blender (assets/models/character_brasil.glb, 17 huesos + 5 shape keys) ---------- */
+const CLASSIC_GLB_URL = 'assets/models/character_brasil.glb';
 const _classicGlb = {
   loading: false,
   loaded: false,
@@ -530,7 +530,7 @@ const _classicGlb = {
 
 function convertClassicGlbMaterial(sm, hasMorphs, hasMorphNormals, cache) {
   const nm = (sm && sm.name) ? sm.name : '';
-  const isShirt = nm === 'Mat_ClassicShirt';
+  const isShirt = nm === 'Mat_Brasil_Polo' || nm === 'Mat_ClassicShirt';
   const key = (sm ? sm.uuid : 'null') + '|' + (hasMorphs ? 1 : 0) + '|' + (hasMorphNormals ? 1 : 0);
   if (!isShirt && cache.has(key)) return cache.get(key);
 
@@ -545,9 +545,9 @@ function convertClassicGlbMaterial(sm, hasMorphs, hasMorphNormals, cache) {
   const opts = {
     map,
     normalMap,
-    color: map ? 0xffffff : (sm && sm.color ? sm.color.getHex() : 0xcccccc),
-    specular: 0x383c44,
-    shininess: 22,
+    color: map ? 0xffffff : (sm && sm.color ? sm.color.clone() : 0xcccccc),
+    specular: 0x2a2e36,
+    shininess: 18,
     skinning: true,
     morphTargets: !!hasMorphs,
     morphNormals: !!hasMorphNormals,
@@ -555,56 +555,35 @@ function convertClassicGlbMaterial(sm, hasMorphs, hasMorphNormals, cache) {
   };
 
   if (isShirt) {
-    opts.color = 0x6ab7ff;
-    opts.specular = 0x242830;
+    opts.color = 0xffffff;
+    opts.specular = 0x20242c;
     opts.shininess = 14;
     if (normalMap) opts.normalScale = new THREE.Vector2(0.95, 0.95);
-  } else if (nm === 'Mat_ClassicJeans') {
-    opts.specular = 0x1e2430;
-    opts.shininess = 12;
-    if (normalMap) opts.normalScale = new THREE.Vector2(1.0, 1.0);
-  } else if (nm === 'Mat_ClassicSkin' || nm === 'Mat_ClassicFace') {
-    opts.specular = 0x4a3d33;
-    opts.shininess = 22;
-    if (normalMap) opts.normalScale = new THREE.Vector2(0.75, 0.75);
-  } else if (nm === 'Mat_ClassicEyes') {
-    opts.color = 0xffffff;
-    opts.emissive = 0x0e1014;
-    opts.specular = 0xffffff;
-    opts.shininess = 140;
-  } else if (nm === 'Mat_ClassicTeeth') {
-    opts.color = 0xffffff;
-    opts.emissive = 0x181816;
-    opts.specular = 0xffffff;
-    opts.shininess = 110;
-  } else if (nm === 'Mat_ClassicMouthInner') {
-    opts.color = 0x301012;
-    opts.specular = 0x180a0c;
-    opts.shininess = 10;
-  } else if (nm === 'Mat_ClassicHair' || nm === 'Mat_ClassicBrows') {
-    opts.specular = 0x3c3430;
-    opts.shininess = 24;
-    if (normalMap) opts.normalScale = new THREE.Vector2(0.75, 0.75);
-  } else if (nm === 'Mat_ClassicBelt') {
-    opts.color = 0x261a12;
-    opts.specular = 0x483c34;
-    opts.shininess = 34;
-  } else if (nm === 'Mat_ClassicBuckle') {
-    opts.color = 0xc6ccd6;
-    opts.specular = 0xe8eef6;
-    opts.shininess = 115;
-  } else if (nm === 'Mat_SneakerUpper') {
-    opts.specular = 0x2c3240;
+  } else if (nm === 'Mat_Brasil_RoyalBlue' || nm === 'Mat_Brasil_Shorts') {
+    opts.specular = 0x1e2838;
+    opts.shininess = 14;
+  } else if (nm === 'Mat_Brasil_CapNavy') {
+    opts.specular = 0x1c2230;
+    opts.shininess = 14;
+  } else if (nm === 'Mat_Brasil_Skin' || nm === 'Mat_Brasil_Face') {
+    opts.specular = 0x3d3026;
     opts.shininess = 20;
-    if (normalMap) opts.normalScale = new THREE.Vector2(0.75, 0.75);
-  } else if (nm === 'Mat_SneakerAccent') {
-    opts.color = 0xeef1f6;
-    opts.specular = 0x40444c;
-    opts.shininess = 30;
-  } else if (nm === 'Mat_SneakerSole') {
-    opts.color = 0x181a20;
-    opts.specular = 0x1a1c22;
+  } else if (nm === 'Mat_Brasil_Hair') {
+    opts.specular = 0x2e2824;
+    opts.shininess = 20;
+  } else if (nm === 'Mat_Brasil_ChainSilver') {
+    opts.emissive = 0x1c2026;
+    opts.specular = 0xf2f6fa;
+    opts.shininess = 130;
+  } else if (nm === 'Mat_Brasil_Socks') {
+    opts.specular = 0x181a1e;
     opts.shininess = 10;
+  } else if (nm === 'Mat_Brasil_SneakerUpper' || nm === 'Mat_Brasil_SneakerWhite') {
+    opts.specular = 0x383e48;
+    opts.shininess = 28;
+  } else if (nm === 'Mat_Brasil_SneakerDark') {
+    opts.specular = 0x1a1e26;
+    opts.shininess = 14;
   }
 
   const mat = new THREE.MeshPhongMaterial(opts);
@@ -640,7 +619,7 @@ function loadClassicPlayerGlb(retryCount = 0) {
         const hasMorphs = morphCount > 0;
         const hasMorphNormals = !!(morphNrm && morphNrm.length > 0);
         const rawMats = Array.isArray(o.material) ? o.material : [o.material];
-        const isShirtPart = rawMats.some(m => m && m.name === 'Mat_ClassicShirt');
+        const isShirtPart = rawMats.some(m => m && (m.name === 'Mat_Brasil_Polo' || m.name === 'Mat_ClassicShirt'));
         const mat = Array.isArray(o.material)
           ? o.material.map(m => convertClassicGlbMaterial(m, hasMorphs, hasMorphNormals, matCache))
           : convertClassicGlbMaterial(o.material, hasMorphs, hasMorphNormals, matCache);
@@ -666,7 +645,7 @@ function loadClassicPlayerGlb(retryCount = 0) {
     err => {
       _classicGlb.loading = false;
       _classicGlb.failed = true;
-      console.warn('Error cargando assets/models/classic_player.glb:', err);
+      console.warn('Error cargando ' + CLASSIC_GLB_URL + ':', err);
     }
   );
 }
@@ -711,14 +690,14 @@ function mountClassicPlayerGlb(g) {
       if (part.isShirtPart) {
         if (Array.isArray(mat)) {
           mat = mat.map(m => {
-            if (m && m.name === 'Mat_ClassicShirt') {
+            if (m && (m.name === 'Mat_Brasil_Polo' || m.name === 'Mat_ClassicShirt')) {
               const cloned = m.clone();
               rig.classicShirtMat = cloned;
               return cloned;
             }
             return m;
           });
-        } else if (mat && mat.name === 'Mat_ClassicShirt') {
+        } else if (mat && (mat.name === 'Mat_Brasil_Polo' || mat.name === 'Mat_ClassicShirt')) {
           mat = mat.clone();
           rig.classicShirtMat = mat;
         }

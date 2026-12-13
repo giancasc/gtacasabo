@@ -61,8 +61,10 @@ export const worldRefs = {
   labels: []
 };
 
-const VC_DZ = 192; /* Desplazamiento hacia abajo (+Z): 4 manzanas (~50% de Villa del Cerro) */
-export const WORLD_BOUNDS = { minX: -215, maxX: 585, minZ: -215, maxZ: 296 + VC_DZ };
+const VC_DZ = 192; /* Desplazamiento base de Villa del Cerro (+Z) */
+const BEACH_DZ = VC_DZ + 144; /* Extensión Sur (+144 m = +3 manzanas): Rambla/Playa en z = 504 */
+const RAMBLA_ROAD_Z = 168 + BEACH_DZ; /* 504: Calle costera Rambla Suiza / Playa del Cerro */
+export const WORLD_BOUNDS = { minX: -215, maxX: 585, minZ: -215, maxZ: 296 + BEACH_DZ };
 let _worldFrame = 0;
 let _labelsTrack = false;
 let _batching = false;
@@ -259,11 +261,11 @@ const PARK_Y = 1.6;
 const WATER_Y = 0.28;
 const BEACH_STAIRS_X = [298, 360, 422];
 const TERM_X = 162;
-const TERM_Z = 338;
-const TERM_Y = RAMBLA_Y;
+const TERM_Z = 455;
+const TERM_Y = 11.2;
 const RAMBLA_GURVICH_CURVE = [
-  [-166, 152], [-152, 196], [-114, 240], [-54, 282],
-  [18, 318], [96, 346], [162, 360], [216, 360]
+  [-166, 168], [-156, 236], [-126, 304], [-72, 368],
+  [-4, 422], [74, 468], [148, 498], [216, RAMBLA_ROAD_Z]
 ];
 
 /* Terrazas niveladas para edificios/complejos (se completan en initWorld con MX/MZ/DX/DZ) */
@@ -297,7 +299,7 @@ const SIDEWALK_TILE_REPEAT_M = SIDEWALK_TILE_SIZE * 2; /* 2×2 baldosas por text
 const SIDEWALK_CURB_JOINT_M = 1.20; /* Junta transversal del cordón cada ~1.2 m */
 const SIDEWALK_CORNER_R = 2.50;  /* Radio de esquina redondeada estilo Montevideo en Villa del Cerro */
 const MANSION_FENCE_R = 17.4;    /* Radio del cerco perimetral intacto de la Mansión Privada */
-const RAMBLA_SOUTH_Z = 173.4 + VC_DZ; /* Límite Norte de la vereda de piedritas de la Rambla */
+const RAMBLA_SOUTH_Z = 173.4 + BEACH_DZ; /* Límite Norte de la vereda de piedritas de la Rambla */
 /* Cota base de la Mansión Privada (para escalinata en onSlab) */
 let _mansionBaseY = 0;
 /* Parámetros del Bowl de Skate (hueco + relieve/rampa curva elevada al Norte) */
@@ -339,10 +341,10 @@ export function explanadaEastX(z) {
   return 472 + 64 * Math.pow(t, 0.72) + 4.5 * Math.sin(z * 0.055 + 0.4) + 2.2 * Math.cos(z * 0.11);
 }
 
-/* Curva costera suave de Rambla José Gurvich (x = -166..216, empalma con Rambla Suiza en z = 360) */
+/* Curva costera suave de Rambla José Gurvich (x = -166..216, empalma con Rambla Suiza en z = RAMBLA_ROAD_Z) */
 export function ramblaCurveZ(x) {
-  if (x <= -166) return 152;
-  if (x >= 216) return 360;
+  if (x <= -166) return 168;
+  if (x >= 216) return RAMBLA_ROAD_Z;
   const pts = RAMBLA_GURVICH_CURVE;
   for (let i = 0; i < pts.length - 1; i++) {
     const x0 = pts[i][0], x1 = pts[i + 1][0];
@@ -359,10 +361,10 @@ export function ramblaCurveZ(x) {
         (2 * zPrev - 5 * z0 + 4 * z1 - zNext) * t2 +
         (-zPrev + 3 * z0 - 3 * z1 + zNext) * t3
       );
-      return Math.min(360, z);
+      return Math.min(RAMBLA_ROAD_Z, z);
     }
   }
-  return 360;
+  return RAMBLA_ROAD_Z;
 }
 
 /* Perfil unificado de Playa del Cerro + extensión curva hacia el oeste bajo Terminal y Rambla José Gurvich */
@@ -381,7 +383,7 @@ export function swBeachParams(x) {
 function islandCoastDist(x, z) {
   const dCasabo = sdBox(x, z, 18, 2, 206, 186);
   const dCerro = Math.hypot(x - FORT_X, z - FORT_Z) - 112;
-  const dVilla = sdBox(x, z, 338, 145, 130, 325);
+  const dVilla = sdBox(x, z, 338, 217, 130, 397);
 
   /* Expansión costera Suroeste: Parque Carlos Vaz Ferreira + Rambla José Gurvich + Terminal Playa del Cerro */
   const swXClamped = Math.max(-176, Math.min(224, x));
@@ -429,16 +431,18 @@ function rawTerrainHeight(x, z) {
   const fd = Math.hypot(fdx, fdz);
   const fang = Math.atan2(fdz, fdx);
 
-  /* Meseta superior de la Fortaleza + cono elevado y macizo amplio siguiendo el mapa topográfico al 200% */
+  /* Meseta superior de la Fortaleza + cono elevado y macizo Sur expandido suavemente hasta la calle de la playa (z = 504) */
   let cerro = 0;
   if (fd <= FORT_R) {
     cerro = FORT_Y;
   } else {
     const ridge = 1 + 0.05 * Math.cos(fang * 3 + 0.6) + 0.03 * Math.sin(fang * 5 - 1.1);
+    const southFrac = Math.max(0, fdz / Math.max(1, fd));
     const dirStretch = 1.0 + 0.14 * (fdx > 0 ? 1.0 : 0.5) + 0.10 * (fdz > 0 ? 1.0 : 0.0);
+    const massifSouthBoost = 1.0 + 0.54 * southFrac * southFrac;
     const dOut = fd - FORT_R;
     const effPeak = dOut / (84 * ridge * dirStretch);
-    const effMassif = dOut / (178 * ridge * dirStretch);
+    const effMassif = dOut / (178 * ridge * dirStretch * massifSouthBoost);
     cerro = FORT_Y * (0.58 * Math.exp(-effPeak * effPeak * 1.15) + 0.42 * Math.exp(-effMassif * effMassif * 1.05));
   }
 
@@ -480,16 +484,16 @@ function rawTerrainHeight(x, z) {
   }
   h = Math.max(0, h);
 
-  /* Perfil costero Sur completo: Rambla José Gurvich + Terminal Playa del Cerro + Rambla Suiza (7.2m) -> Parque (1.6m) -> Playa curva -> Agua */
+  /* Perfil costero Sur completo: Rambla José Gurvich + Rambla Suiza (z = 504, 7.2m) -> Parque (1.6m) -> Playa curva -> Agua */
   if (x > -176 && x < 492) {
     const bp = swBeachParams(x);
     const dzShore = z - bp.zRoad;
-    if (dzShore > -40) {
+    if (dzShore > -36) {
       if (x >= 200) {
-        /* Frente clásico de Villa del Cerro y Playa del Cerro (idéntico al original para x >= 224) */
-        const zc = z - VC_DZ;
+        /* Frente clásico de Villa del Cerro y Playa del Cerro (movido +144m al Sur en BEACH_DZ) */
+        const zc = z - BEACH_DZ;
         const coastX = smoothstep(200, 220, x) * (1 - smoothstep(464, 492, x));
-        const coastZ = smoothstep(128, 163, zc);
+        const coastZ = smoothstep(138, 165, zc);
         const blend = coastX * coastZ;
         if (blend > 0.001) {
           let ch;
@@ -509,11 +513,11 @@ function rawTerrainHeight(x, z) {
           h = h * (1 - blend) + ch * blend;
         }
       }
-      /* Tramo Suroeste: Rambla José Gurvich, zona Terminal Playa del Cerro y playa curva oeste (x = -174..224) */
+      /* Tramo Suroeste: Rambla José Gurvich y playa curva oeste (transición compacta para que el Cerro llegue hasta la calle) */
       if (x < 224) {
         const swEastFade = 1 - smoothstep(200, 224, x);
         const swWestFade = smoothstep(-174, -156, x);
-        const roadShelfZ = smoothstep(-34, -4, dzShore);
+        const roadShelfZ = smoothstep(-22, -3, dzShore);
         const hasBeach = smoothstep(-108, -78, x);
         const shelfBlend = swEastFade * swWestFade * roadShelfZ;
         if (shelfBlend > 0.001) {
@@ -521,7 +525,6 @@ function rawTerrainHeight(x, z) {
           if (hasBeach > 0.001 && dzShore > 13.2) {
             let beachH;
             if (dzShore <= 21.0) {
-              /* Bajada suave de la Rambla hacia la franja verde/arena de la playa oeste */
               beachH = RAMBLA_Y + (PARK_Y - RAMBLA_Y) * smoothstep(13.2, 21.0, dzShore);
             } else if (z <= bp.sandStart) {
               beachH = PARK_Y;
@@ -935,20 +938,20 @@ export function onSlab(x, z) {
   }
 
   /* Escaleras suaves de bajada desde la Rambla de ladrillos al parque verde de la Playa del Cerro */
-  if (z >= 181.0 + VC_DZ && z <= 192.8 + VC_DZ) {
+  if (z >= 181.0 + BEACH_DZ && z <= 192.8 + BEACH_DZ) {
     for (let si = 0; si < BEACH_STAIRS_X.length; si++) {
       if (Math.abs(x - BEACH_STAIRS_X[si]) <= 2.6) {
-        const t = Math.max(0, Math.min(1, (z - (181.2 + VC_DZ)) / 11.4));
+        const t = Math.max(0, Math.min(1, (z - (181.2 + BEACH_DZ)) / 11.4));
         return (RAMBLA_Y + 0.14) * (1 - t) + PARK_Y * t;
       }
     }
   }
   /* Vereda de piedritas y cemento de la Rambla del Cerro */
-  if (x >= 210 && x <= 464 && z >= 173.4 + VC_DZ && z <= 181.6 + VC_DZ) {
+  if (x >= 210 && x <= 464 && z >= 173.4 + BEACH_DZ && z <= 181.6 + BEACH_DZ) {
     return RAMBLA_Y + 0.14;
   }
   /* Cancha azul de fútbol/básquet en la zona verde oeste (al pie del Cerro) */
-  if (x >= 261 && x <= 291 && z >= 194.5 + VC_DZ && z <= 211.5 + VC_DZ) {
+  if (x >= 261 && x <= 291 && z >= 194.5 + BEACH_DZ && z <= 211.5 + BEACH_DZ) {
     return PARK_Y + 0.12;
   }
 

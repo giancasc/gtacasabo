@@ -34,6 +34,8 @@ let _skidWasOn = false;
 let _wheelieSparkT = 0;
 let _curFov = 62;
 let _camInited = false;
+let _camDist = null;
+let _camY = null;
 let _aimT = 0;
 
 /* Parámetros físicos por tipo de vehículo */
@@ -331,6 +333,8 @@ export function initPhysics(deps = {}) {
     _skidVfxT = 0;
     _wheelieSparkT = 0;
     _camInited = false;
+    _camDist = null;
+    _camY = null;
     _curFov = 62;
     _aimT = 0;
     const P = GameState.P;
@@ -1343,6 +1347,8 @@ export function updatePhysics(dt) {
       pm.rotation.set(0, P.a, 0);
     }
     _camInited = false;
+    _camDist = null;
+    _camY = null;
     return;
   }
 
@@ -2699,6 +2705,8 @@ export function updatePhysics(dt) {
         Cam.position.y - 0.18 + sinPitch * 14,
         Cam.position.z + Math.cos(input.camYaw) * 14 * cosPitch
       );
+      _camDist = null;
+      _camY = null;
     } else {
       const eyeY = P.y + 1.66 * PERSON_SCALE;
       Cam.position.set(
@@ -2711,6 +2719,8 @@ export function updatePhysics(dt) {
         eyeY - 0.18 + sinPitch * 12,
         Cam.position.z + Math.cos(input.camYaw) * 12 * cosPitch
       );
+      _camDist = 0.2;
+      _camY = eyeY;
       if (!runtime.fpCamPos) runtime.fpCamPos = new THREE.Vector3();
       if (!runtime.fpCamDir) runtime.fpCamDir = new THREE.Vector3();
       runtime.fpCamPos.copy(Cam.position);
@@ -2734,17 +2744,20 @@ export function updatePhysics(dt) {
     const intShoulder = 0.55 + 0.15 * aimCamK;
     const intRightX = -Math.cos(input.camYaw) * intShoulder;
     const intRightZ = Math.sin(input.camYaw) * intShoulder;
+    const intTargetY = Math.max(P.y + 0.65, P.y + (1.85 - 0.22 * aimCamK) - Math.sin(pitch) * (1.2 - 0.35 * aimCamK));
     SCRATCH.camTarget.set(
       cl(P.x - Math.sin(input.camYaw) * intDist + intRightX, r.x - r.w / 2 + 0.8, r.x + r.w / 2 - 0.8),
-      Math.max(P.y + 0.65, P.y + (1.85 - 0.22 * aimCamK) - Math.sin(pitch) * (1.2 - 0.35 * aimCamK)),
+      intTargetY,
       cl(P.z - Math.cos(input.camYaw) * intDist + intRightZ, 2000 - r.d / 2 + 0.8, 2000 + r.d / 2 - 0.8)
     );
     SCRATCH.lk.set(P.x + intRightX, P.y + 1.45 * PERSON_SCALE + Math.sin(pitch) * 1.2, P.z + intRightZ);
-    if (!_camInited || Cam.position.distanceTo(SCRATCH.camTarget) > 35) {
-      Cam.position.copy(SCRATCH.camTarget);
+    if (!_camInited || _camY == null || Cam.position.distanceTo(SCRATCH.camTarget) > 35) {
+      _camY = intTargetY;
     } else {
-      Cam.position.lerp(SCRATCH.camTarget, camK);
+      _camY += (intTargetY - _camY) * camK;
     }
+    _camDist = intDist;
+    Cam.position.set(SCRATCH.camTarget.x, _camY, SCRATCH.camTarget.z);
     _camInited = true;
     if (fx.shake > 0.005) {
       const amp = fx.shake * fx.shake * 0.35;
@@ -2770,31 +2783,58 @@ export function updatePhysics(dt) {
     }
     const pitch = input.camPitch || 0;
     const yBase = v ? (v.type === 'bus' ? 4.4 : 2.45) : (1.85 - 0.25 * aimCamK);
-    const yOff = Math.max(0.55, yBase * (0.68 + 0.32 * (safeDist / baseDist)) - Math.sin(pitch) * safeDist * 0.75);
     const shoulder = v ? 0 : (0.55 + 0.15 * aimCamK);
     const rightX = -Math.cos(input.camYaw) * shoulder;
     const rightZ = Math.sin(input.camYaw) * shoulder;
-    const camX = P.x + backX * safeDist + rightX;
-    const camZ = P.z + backZ * safeDist + rightZ;
-    const minCamY = (G.inside < 0 && !SH.open && SH.t <= 0) ? (onSlab(camX, camZ) + 0.65) : -1e9;
-    SCRATCH.camTarget.set(
-      camX,
-      Math.max(P.y + yOff, minCamY),
-      camZ
-    );
-    SCRATCH.lk.set(P.x + rightX, P.y + (v ? (v.type === 'bus' ? 2.1 : 1.5) : 1.55 * PERSON_SCALE) + Math.sin(pitch) * 1.6, P.z + rightZ);
+    const useSpringFollow = !!(v || SH.open || SH.t > 0 || P.exitingVeh);
 
-    if (SH.s && e > 0) {
-      SCRATCH.v1.set(SH.s.cam[0], SH.s.cam[1], SH.s.cam[2]);
-      SCRATCH.v2.set(SH.s.look[0], SH.s.look[1], SH.s.look[2]);
-      SCRATCH.camTarget.lerp(SCRATCH.v1, e);
-      SCRATCH.lk.lerp(SCRATCH.v2, e);
-    }
+    if (useSpringFollow) {
+      const yOff = Math.max(0.55, yBase * (0.68 + 0.32 * (safeDist / baseDist)) - Math.sin(pitch) * safeDist * 0.75);
+      const camX = P.x + backX * safeDist + rightX;
+      const camZ = P.z + backZ * safeDist + rightZ;
+      const minCamY = (G.inside < 0 && !SH.open && SH.t <= 0) ? (onSlab(camX, camZ) + 0.65) : -1e9;
+      SCRATCH.camTarget.set(
+        camX,
+        Math.max(P.y + yOff, minCamY),
+        camZ
+      );
+      SCRATCH.lk.set(P.x + rightX, P.y + (v ? (v.type === 'bus' ? 2.1 : 1.5) : 1.55 * PERSON_SCALE) + Math.sin(pitch) * 1.6, P.z + rightZ);
 
-    if (!_camInited || Cam.position.distanceTo(SCRATCH.camTarget) > 35) {
-      Cam.position.copy(SCRATCH.camTarget);
+      if (SH.s && e > 0) {
+        SCRATCH.v1.set(SH.s.cam[0], SH.s.cam[1], SH.s.cam[2]);
+        SCRATCH.v2.set(SH.s.look[0], SH.s.look[1], SH.s.look[2]);
+        SCRATCH.camTarget.lerp(SCRATCH.v1, e);
+        SCRATCH.lk.lerp(SCRATCH.v2, e);
+      }
+
+      if (!_camInited || Cam.position.distanceTo(SCRATCH.camTarget) > 35) {
+        Cam.position.copy(SCRATCH.camTarget);
+      } else {
+        Cam.position.lerp(SCRATCH.camTarget, camK);
+      }
+      _camDist = cl(Math.hypot(Cam.position.x - (P.x + rightX), Cam.position.z - (P.z + rightZ)), 1.25, 12);
+      _camY = Cam.position.y;
     } else {
-      Cam.position.lerp(SCRATCH.camTarget, camK);
+      const farReset = !_camInited || _camDist == null || _camY == null ||
+        Math.hypot(Cam.position.x - (P.x + backX * safeDist + rightX), Cam.position.z - (P.z + backZ * safeDist + rightZ)) > 35;
+      if (farReset) {
+        _camDist = safeDist;
+      } else {
+        const distK = (safeDist < _camDist && safeDist < baseDist - 0.05) ? (1 - Math.exp(-24 * dt)) : camK;
+        _camDist += (safeDist - _camDist) * distK;
+      }
+      const yOff = Math.max(0.55, yBase * (0.68 + 0.32 * (_camDist / baseDist)) - Math.sin(pitch) * _camDist * 0.75);
+      const camX = P.x + backX * _camDist + rightX;
+      const camZ = P.z + backZ * _camDist + rightZ;
+      const minCamY = (G.inside < 0 && !SH.open && SH.t <= 0) ? (onSlab(camX, camZ) + 0.65) : -1e9;
+      const targetY = Math.max(P.y + yOff, minCamY);
+      if (farReset) {
+        _camY = targetY;
+      } else {
+        _camY = Math.max(_camY + (targetY - _camY) * camK, minCamY);
+      }
+      Cam.position.set(camX, _camY, camZ);
+      SCRATCH.lk.set(P.x + rightX, P.y + 1.55 * PERSON_SCALE + Math.sin(pitch) * 1.6, P.z + rightZ);
     }
     _camInited = true;
 

@@ -302,6 +302,7 @@ const MANSION_FENCE_R = 17.4;    /* Radio del cerco perimetral intacto de la Man
 const RAMBLA_SOUTH_Z = 173.4 + BEACH_DZ; /* Límite Norte de la vereda de piedritas de la Rambla */
 /* Cota base de la Mansión Privada (para escalinata en onSlab) */
 let _mansionBaseY = 0;
+let _uHouseDriveY = NaN;
 /* Parámetros del Bowl de Skate (hueco + relieve/rampa curva elevada al Norte) */
 const BOWL_X = 475, BOWL_Z = 90.5, BOWL_RX = 6.8, BOWL_RZ = 4.4;
 let _bowlRimY = 4.8;
@@ -1057,6 +1058,9 @@ export function onSlab(x, z) {
   }
   if (!Number.isNaN(insidePadY)) {
     return insidePadY + 0.2;
+  }
+  if (!Number.isNaN(_uHouseDriveY) && x >= 505.7 && x <= 510.3 && z >= 125.55 && z <= 138.05) {
+    return Math.max(h, _uHouseDriveY);
   }
   return h;
 }
@@ -4303,6 +4307,10 @@ export function initWorld(deps) {
   const U_HOUSE_X = 508, U_HOUSE_Z = 144;
   const U_HOUSE_Y = rawTerrainHeight(U_HOUSE_X, U_HOUSE_Z);
   addPad(U_HOUSE_X, U_HOUSE_Z, 14, 10.5, U_HOUSE_Y, 9, false);
+  world.uHousePos = {
+    x: U_HOUSE_X, z: U_HOUSE_Z,
+    saveiroX: U_HOUSE_X, saveiroZ: U_HOUSE_Z - 13.0, saveiroA: Math.PI
+  };
 
   /* Terraza compacta de Terminal Playa del Cerro (asentada en ladera media-baja a 11.2m sin cortar el Cerro) */
   addPad(TERM_X, TERM_Z + 2, 32, 13.5, TERM_Y, 10, false);
@@ -7062,6 +7070,7 @@ export function initWorld(deps) {
     /* Casa grande (Quinta de dos plantas) centrada dentro de la calle en U (x = 456..552, z = 120..168) */
     const hx = U_HOUSE_X, hz = U_HOUSE_Z;
     const hy = getTerrainHeight(hx, hz);
+    _uHouseDriveY = hy + 0.19;
     foundation(hx, hz, 22.5, 16.5, hy, 5.0, 0x7b776e);
 
     /* Sendero / entrada pavimentada desde la calle norte de la U (z = 120) hasta el pórtico */

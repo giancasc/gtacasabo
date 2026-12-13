@@ -1,7 +1,8 @@
 /* ===== src/entities/init.js — initEntities: creación del jugador, NPCs, vehículos y registro de hooks ===== */
 import {
   DEALERSHIP_BI, DEALERSHIP_BJ, EVX, EVZ, GameState, LAMBO_ANG, LAMBO_X, LAMBO_Z, MANSION_BI,
-  MANSION_BJ, O, PERSON_SCALE, P_, SX0, SZ0, YKX, YKZ, YK_ANG, cl, pick, registerResetHandler, rnd
+  MANSION_BJ, O, PERSON_SCALE, P_, SAVEIRO_ANG, SAVEIRO_X, SAVEIRO_Z, SX0, SZ0, YKX, YKZ, YK_ANG,
+  cl, pick, registerResetHandler, rnd
 } from '../state.js';
 import {
   GL, INTERIORS_ROOT, M, S, UNIT_BOX, UNIT_CRATE, UNIT_SPH, W2, WORLD_ROOT, hl, markShared,
@@ -258,8 +259,14 @@ export function initEntities(deps) {
   /* Rolls-Royce estacionado en el spawn */
   const rolls = spawnVeh('rolls', O + 4 * P_ + 9.0, O + 3 * P_ + 16, Math.PI);
   runtime.rolls = rolls;
-  /* VW Saveiro G5 blanca al piso con subwoofer gigante estacionada junto al spawn */
-  const saveiro = spawnVeh('saveiro', O + 4 * P_ + 10.8, O + 3 * P_ + 11.8, -Math.PI * 0.78);
+  /* VW Saveiro G5 blanca al piso con subwoofer gigante estacionada en la entrada de la quinta junto a la Explanada */
+  const uhp = world.uHousePos;
+  const saveiro = spawnVeh(
+    'saveiro',
+    uhp ? uhp.saveiroX : SAVEIRO_X,
+    uhp ? uhp.saveiroZ : SAVEIRO_Z,
+    uhp ? uhp.saveiroA : SAVEIRO_ANG
+  );
   runtime.saveiro = saveiro;
   for (let n = 0; n < 14; n++) {
     const t = pick(['car', 'car', 'car', 'moto', 'truck', 'car']);
@@ -656,10 +663,11 @@ export function initEntities(deps) {
       runtime.rolls.vx = 0;
       runtime.rolls.vz = 0;
     }
+    const uhpR = world.uHousePos;
     if (runtime.saveiro) {
-      runtime.saveiro.x = O + 4 * P_ + 10.8;
-      runtime.saveiro.z = O + 3 * P_ + 11.8;
-      runtime.saveiro.a = -Math.PI * 0.78;
+      runtime.saveiro.x = uhpR ? uhpR.saveiroX : SAVEIRO_X;
+      runtime.saveiro.z = uhpR ? uhpR.saveiroZ : SAVEIRO_Z;
+      runtime.saveiro.a = uhpR ? uhpR.saveiroA : SAVEIRO_ANG;
       runtime.saveiro.v = 0;
       runtime.saveiro.vx = 0;
       runtime.saveiro.vz = 0;

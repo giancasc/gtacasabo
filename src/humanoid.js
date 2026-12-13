@@ -807,6 +807,252 @@ function loadHumanoidAnimsGlb(retryCount = 0) {
   );
 }
 
+/* ---------- Clips de apuntado realista desde Blender 3.6 (assets/models/weapon_aim_anims.glb) ---------- */
+const WEAPON_AIM_ANIMS_GLB_URL = 'assets/models/weapon_aim_anims.glb';
+const _aimLib = {
+  loading: false,
+  loaded: false,
+  failed: false,
+  clips: Object.create(null)
+};
+
+/* Huesos del tren superior usados en la máscara de apuntado (incluye simulación de clavículas en upperArmL/R) */
+const AIM_UPPER_BONES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]; // spine, chest, neck, head, armL(3), armR(3)
+const AIM_PITCH_UP_RAD = 38 * Math.PI / 180;
+const AIM_PITCH_DN_RAD = 34 * Math.PI / 180;
+const _qAim0 = new THREE.Quaternion();
+const _qAim1 = new THREE.Quaternion();
+const _qAim2 = new THREE.Quaternion();
+const _vAim0 = new THREE.Vector3();
+const _vAim1 = new THREE.Vector3();
+const _vAim2 = new THREE.Vector3();
+const _vBindTmp = new THREE.Vector3();
+
+function compileAimClip(clip) {
+  const rotTracks = new Array(BONE_DEFS.length).fill(null);
+  const posTracks = new Array(BONE_DEFS.length).fill(null);
+  const tracks = clip.tracks || [];
+  for (let i = 0; i < tracks.length; i++) {
+    const tr = tracks[i];
+    if (!tr || !tr.name || !tr.times || !tr.times.length) continue;
+    const dot = tr.name.lastIndexOf('.');
+    if (dot < 0) continue;
+    const rawNode = tr.name.slice(0, dot);
+    const prop = tr.name.slice(dot + 1);
+    const slash = rawNode.lastIndexOf('/');
+    const boneName = slash >= 0 ? rawNode.slice(slash + 1) : rawNode;
+    const idx = BONE_INDEX[boneName];
+    if (idx == null) continue;
+    if (prop === 'quaternion' && tr.values && tr.values.length >= tr.times.length * 4) {
+      rotTracks[idx] = { times: tr.times, values: tr.values };
+    } else if (prop === 'position' && (idx === 5 || idx === 8) && tr.values && tr.values.length >= tr.times.length * 3) {
+      posTracks[idx] = { times: tr.times, values: tr.values };
+    }
+  }
+  return {
+    name: clip.name,
+    duration: clip.duration > 1e-4 ? clip.duration : 1.0,
+    rotTracks,
+    posTracks
+  };
+}
+
+function loadWeaponAimAnimsGlb(retryCount = 0) {
+  if (_aimLib.loaded || _aimLib.loading) return;
+  if (!THREE.GLTFLoader) {
+    if (retryCount < 25) setTimeout(() => loadWeaponAimAnimsGlb(retryCount + 1), 250);
+    else console.warn('GLTFLoader no disponible para weapon_aim_anims.glb');
+    return;
+  }
+  _aimLib.loading = true;
+  const loader = new THREE.GLTFLoader();
+  loader.load(
+    WEAPON_AIM_ANIMS_GLB_URL,
+    gl => {
+      const anims = gl && gl.animations ? gl.animations : [];
+      for (let i = 0; i < anims.length; i++) {
+        const compiled = compileAimClip(anims[i]);
+        _aimLib.clips[compiled.name] = compiled;
+      }
+      _aimLib.loaded = true;
+      _aimLib.loading = false;
+    },
+    undefined,
+    err => {
+      _aimLib.loading = false;
+      _aimLib.failed = true;
+      console.warn('Error cargando assets/models/weapon_aim_anims.glb:', err);
+    }
+  );
+}
+
+export function resetShoulderPositions(g, dt = 0.016) {
+  if (!g || !g.rig) return;
+  const { boneList, bindPos } = g.rig;
+  const k = 1 - Math.exp(-16 * Math.min(dt || 0.016, 0.05));
+  for (let s = 0; s < 2; s++) {
+    const idx = s === 0 ? 5 : 8;
+    const b = boneList[idx];
+    const bp = bindPos[idx];
+    if (!b || !bp) continue;
+    if (Math.abs(b.position.x - bp[0]) > 1e-5 || Math.abs(b.position.y - bp[1]) > 1e-5 || Math.abs(b.position.z - bp[2]) > 1e-5) {
+      b.position.x += (bp[0] - b.position.x) * k;
+      b.position.y += (bp[1] - b.position.y) * k;
+      b.position.z += (bp[2] - b.position.z) * k;
+    }
+  }
+}
+
+/* Superpone las animaciones de apuntado de Blender 3.6 sobre el tren superior (cabeza, hombros y brazos)
+   mezclando porte listo (hip), apuntado ADS (center) y aim-offset vertical (up/down) con respiración viva */
+export function applyWeaponAim(g, weaponKey, opts = {}, dt = 0.016) {
+  if (!g || !g.rig || g.rig.ragdoll) return false;
+  if (!_aimLib.loaded) {
+    if (!_aimLib.loading && !_aimLib.failed) loadWeaponAimAnimsGlb();
+    return false;
+  }
+
+  const wkey = (weaponKey === 'esc' || weaponKey === 'ak' || weaponKey === 'smg') ? weaponKey : 'pist';
+  const cHip = _aimLib.clips['Aim_' + wkey + '_hip'];
+  const cCenter = _aimLib.clips['Aim_' + wkey + '_center'];
+  if (!cHip || !cCenter) return false;
+  const cUp = _aimLib.clips['Aim_' + wkey + '_up'];
+  const cDown = _aimLib.clips['Aim_' + wkey + '_down'];
+
+  const rawAimT = cl(opts.aimT != null ? opts.aimT : 0, 0, 1);
+  const weight = cl(opts.weight != null ? opts.weight : 1, 0, 1);
+  if (weight <= 1e-4) return true;
+
+  /* Curvas escalonadas orgánicas: hombros se arman primero -> brazos encuadran -> cabeza apoya cheek-weld */
+  const sArm = rawAimT * rawAimT * (3 - 2 * rawAimT);
+  const shU = cl(rawAimT * 1.18, 0, 1);
+  const sShoulder = shU * shU * (3 - 2 * shU);
+  const hdU = cl((rawAimT - 0.10) / 0.90, 0, 1);
+  const sHead = hdU * hdU * (3 - 2 * hdU);
+
+  const pitch = cl(opts.pitch || 0, -AIM_PITCH_DN_RAD, AIM_PITCH_UP_RAD);
+  const pitchClip = pitch >= 0 ? cUp : cDown;
+  const pitchAmt = pitch >= 0
+    ? cl(pitch / AIM_PITCH_UP_RAD, 0, 1)
+    : cl(-pitch / AIM_PITCH_DN_RAD, 0, 1);
+
+  const timeSec = opts.time || 0;
+  const tHip = ((timeSec % cHip.duration) + cHip.duration) % cHip.duration;
+  const tCen = ((timeSec % cCenter.duration) + cCenter.duration) % cCenter.duration;
+  const tPit = pitchClip ? (((timeSec % pitchClip.duration) + pitchClip.duration) % pitchClip.duration) : 0;
+
+  const isMoving = !!opts.isMoving;
+  const hipPitchInfluence = opts.hipPitch ? cl(opts.hipPitch, 0, 1) : 0;
+  const { boneList, bindPos } = g.rig;
+
+  /* Restaurar escala de pecho para evitar distorsión con la respiración procedural */
+  const ch = boneList[2];
+  if (ch && (ch.scale.x !== 1 || ch.scale.y !== 1 || ch.scale.z !== 1)) {
+    ch.scale.set(1, 1, 1);
+  }
+
+  for (let k = 0; k < AIM_UPPER_BONES.length; k++) {
+    const idx = AIM_UPPER_BONES[k];
+    const bone = boneList[idx];
+    const trHip = cHip.rotTracks[idx];
+    const trCen = cCenter.rotTracks[idx];
+    if (!trHip && !trCen) continue;
+
+    /* Determinar factor hip->ADS según zona anatómica */
+    const isHeadZone = idx === 3 || idx === 4;
+    const isTorsoZone = idx === 1 || idx === 2;
+    const isLeftArm = idx >= 8 && idx <= 10;
+    const mixAim = isHeadZone ? sHead : (isTorsoZone ? sShoulder : sArm);
+
+    /* Peso de capa sobre la animación base (Idle/Walk/Run):
+       - Al caminar/correr, spine conserva parte de la oscilación natural de cadera/paso
+       - En Glock/Uzi sin apuntar, el brazo izquierdo (armR) queda libre para Walk/Idle */
+    let layerW = weight;
+    if (isLeftArm && !trHip) {
+      layerW = weight * sArm;
+      if (layerW <= 1e-4) continue;
+    } else if (idx === 1) {
+      layerW = weight * (isMoving ? (0.35 + 0.35 * sShoulder) : (0.55 + 0.40 * sShoulder));
+    } else if (idx === 2) {
+      layerW = weight * (isMoving ? (0.55 + 0.38 * sShoulder) : (0.70 + 0.28 * sShoulder));
+    } else if (isHeadZone) {
+      layerW = weight * (0.25 + 0.75 * Math.max(sHead, hipPitchInfluence * 0.65));
+    }
+
+    /* Muestrear pose ADS (center mezclada con up/down según pitch de cámara) */
+    if (trCen) {
+      sampleTrackQuat(trCen, tCen, _qAim1);
+      if (pitchClip && pitchAmt > 1e-4) {
+        const trPit = pitchClip.rotTracks[idx];
+        if (trPit) {
+          sampleTrackQuat(trPit, tPit, _qAim2);
+          _qAim1.slerp(_qAim2, pitchAmt);
+        }
+      }
+    }
+
+    if (trHip && trCen) {
+      sampleTrackQuat(trHip, tHip, _qAim0);
+      /* Si dispara desde la cadera o en 1ª persona sin ADS, inclinar sutilmente con el pitch */
+      if (hipPitchInfluence > 1e-4 && pitchClip && pitchAmt > 1e-4 && mixAim < 0.99) {
+        const trPit = pitchClip.rotTracks[idx];
+        if (trPit) {
+          sampleTrackQuat(trPit, tPit, _qAim2);
+          _qAim0.slerp(_qAim2, pitchAmt * hipPitchInfluence * 0.65);
+        }
+      }
+      _qAim0.slerp(_qAim1, mixAim);
+      bone.quaternion.slerp(_qAim0, layerW);
+    } else if (trCen) {
+      bone.quaternion.slerp(_qAim1, layerW);
+    } else if (trHip) {
+      sampleTrackQuat(trHip, tHip, _qAim0);
+      bone.quaternion.slerp(_qAim0, layerW);
+    }
+  }
+
+  /* Simulación de clavículas (micro-desplazamiento local de upperArmL y upperArmR) */
+  const posK = 1 - Math.exp(-18 * Math.min(dt || 0.016, 0.05));
+  for (let s = 0; s < 2; s++) {
+    const idx = s === 0 ? 5 : 8;
+    const bone = boneList[idx];
+    const bp = bindPos[idx];
+    if (!bone || !bp) continue;
+    _vBindTmp.set(bp[0], bp[1], bp[2]);
+
+    const pHip = cHip.posTracks[idx];
+    const pCen = cCenter.posTracks[idx];
+    const pPit = (pitchClip && pitchAmt > 1e-4) ? pitchClip.posTracks[idx] : null;
+
+    if (!pHip && !pCen) {
+      bone.position.lerp(_vBindTmp, posK);
+      continue;
+    }
+
+    if (pCen) {
+      sampleTrackPos(pCen, tCen, _vAim1);
+      if (pPit) {
+        sampleTrackPos(pPit, tPit, _vAim2);
+        _vAim1.lerp(_vAim2, pitchAmt);
+      }
+    } else {
+      _vAim1.copy(_vBindTmp);
+    }
+
+    if (pHip) {
+      sampleTrackPos(pHip, tHip, _vAim0);
+    } else {
+      _vAim0.copy(_vBindTmp);
+    }
+
+    _vAim0.lerp(_vAim1, sShoulder);
+    _vBindTmp.lerp(_vAim0, weight);
+    bone.position.lerp(_vBindTmp, posK);
+  }
+
+  return true;
+}
+
 /* ---------- Recoil visual realista (resorte amortiguado por arma y pose) ---------- */
 const WEAPON_RECOIL_PROFILES = {
   pist: { backImp: 0.34, pitchImp: 0.77, rollImp: 0.19, maxBack: 0.026, maxPitch: 0.062, maxRoll: 0.022, stiffness: 290, damping: 27, armScale: 0.85 },
@@ -882,7 +1128,7 @@ export function stepWeaponRecoil(g, weaponKey, dt, opts = {}) {
   }
 
   const b = g.rig.bones;
-  const twoHanded = weaponKey === 'esc' || weaponKey === 'ak';
+  const twoHanded = weaponKey === 'esc' || weaponKey === 'ak' || (weaponKey === 'pist' && !!opts.aiming);
   const fpAds = !!opts.fpAds;
 
   /* En 3ª persona o desde la cadera, los brazos absorben el golpe sin torcer el agarre */
@@ -1345,6 +1591,9 @@ export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts 
 
   if (!_animLib.loaded && !_animLib.loading && !_animLib.failed) {
     loadHumanoidAnimsGlb();
+  }
+  if (!_aimLib.loaded && !_aimLib.loading && !_aimLib.failed) {
+    loadWeaponAimAnimsGlb();
   }
 
   g.scale.setScalar(baseScale);

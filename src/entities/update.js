@@ -3,7 +3,7 @@ import { GUN, GameState, O, PERSON_SCALE, P_, SZ0, after, cl, isMatchDay, pick }
 import { BlobShadows, FrustumCull, R, W2 } from '../graphics.js';
 import { onSlab, out, worldRefs } from '../world.js';
 import { hit } from '../physics.js';
-import { animateHumanoid, applyBoxingGuard, resetWeaponRecoil, stepWeaponRecoil } from '../humanoid.js';
+import { animateHumanoid, applyBoxingGuard, applyWeaponAim, resetShoulderPositions, resetWeaponRecoil, stepWeaponRecoil } from '../humanoid.js';
 import { RagdollSystem } from '../ragdoll.js';
 import { updateBallistics, updateCrosshairAim } from '../ballistics.js';
 import {
@@ -391,56 +391,68 @@ export function updateEntities(dt) {
     if (!P.cur && GUN[P.hold]) P.hold = 'fist';
     if (P.hold === 'palanca' && !(P.inv.palanca > 0) && !(runtime.palancaSmokeT > 0)) P.hold = 'fist';
     if (!sit && !SEAT.on && !pRag && !P.enteringVeh) {
+      const wantAimPose = !!(P.cur && input.aiming && !SH.open && !G.busy && !runtime.mOpen && !runtime.phO);
+      entCtx._aimPoseT += ((wantAimPose ? 1 : 0) - entCtx._aimPoseT) * (1 - Math.exp(-13 * dt));
+      if (entCtx._aimPoseT < 1e-4) entCtx._aimPoseT = 0;
       const lockL = !!P.cur;
-      const lockR = !!(P.cur === 'esc' || P.cur === 'ak' || runtime.eqT > 0 || runtime.phO || P.pc > 0 || runtime.palancaSmokeT > 0);
+      const lockR = !!(
+        P.cur === 'esc' || P.cur === 'ak' ||
+        ((P.cur === 'pist' || P.cur === 'smg') && (wantAimPose || entCtx._aimPoseT > 0.02)) ||
+        runtime.eqT > 0 || runtime.phO || P.pc > 0 || runtime.palancaSmokeT > 0
+      );
+      const movingNow = mvg || Math.hypot(P.vx || 0, P.vz || 0) > 0.35;
       if (!mvg && P.pc <= 0 && !(P._landT > 0) && !(P._pivotT > 0) && Math.hypot(P.vx || 0, P.vz || 0) <= 0.25 && P.y <= onSlab(P.x, P.z) + 0.08) {
         idle(pm, dt, false, lockL, lockR);
       } else if (Math.abs(P._turnAnim || 0) < 0.05 && !(P._pivotT > 0)) {
         pm.hg.rotation.y *= Math.exp(-13 * dt);
       }
-      const wantAimPose = !!(P.cur && input.aiming && !SH.open && !G.busy && !runtime.mOpen && !runtime.phO);
-      entCtx._aimPoseT += ((wantAimPose ? 1 : 0) - entCtx._aimPoseT) * (1 - Math.exp(-14 * dt));
-      if (entCtx._aimPoseT < 1e-4) entCtx._aimPoseT = 0;
       const b = pm.rig.bones;
       if (P.cur) {
         const aT = entCtx._aimPoseT;
-        const aimPitch = (input.fp || aT > 0.01 || input.firing || P.pc > 0) ? cl(input.camPitch || 0, -0.55, 0.72) : 0;
-        const lr = (a, b_) => a + (b_ - a) * aT;
-        if (P.cur === 'esc' || P.cur === 'ak') {
-          /* Escopeta / AK-47: al apuntar, codo más flexionado para apoyar la culata en el hombro derecho y alinear la mira */
-          const fpAk = !!(input.fp && P.cur === 'ak');
-          b.upperArmL.rotation.set(lr(-0.82, fpAk ? -0.76 : -0.62) - aimPitch * (fpAk ? 0.90 : 0.85), lr(0.14, fpAk ? 0.24 : 0.0), lr(-0.08, fpAk ? -0.22 : 0.02));
-          b.lowerArmL.rotation.set(lr(-0.76, -1.76), 0, lr(0, 0.02));
-          b.handL.rotation.set(lr(0, 0.81), 0, lr(0, -0.16));
-          b.upperArmR.rotation.set(lr(-1.18, fpAk ? -1.52 : -1.38) - aimPitch * (fpAk ? 0.90 : 0.85), lr(-0.62, 0.0), lr(0.16, fpAk ? -0.58 : -0.64));
-          b.lowerArmR.rotation.set(lr(-0.34, -0.26), lr(-0.28, 0), lr(0, -0.26));
-          b.handR.rotation.set(0, 0, 0);
-        } else if (P.cur === 'smg') {
-          /* Uzi Silenciada: al apuntar, codo flexionado acercando la culata al hombro derecho */
-          const baseYaw = input.fp ? 0.14 : 0.04;
-          b.upperArmL.rotation.set(lr(-1.42, -0.58) - aimPitch * 0.90, lr(baseYaw, 0.0), lr(0, 0.04));
-          b.lowerArmL.rotation.set(lr(-0.18, -1.78), 0, lr(0, 0.04));
-          b.handL.rotation.set(lr(0, 0.79), 0, lr(0, -0.06));
-        } else {
-          /* Glock: al apuntar, codo más flexionado acercando el arma a la línea de mira */
-          const baseYaw = input.fp ? 0.14 : 0.04;
-          b.upperArmL.rotation.set(lr(-1.42, -0.82) - aimPitch * 0.90, lr(baseYaw, 0.0), lr(0, 0.05));
-          b.lowerArmL.rotation.set(lr(-0.18, -1.32), 0, lr(0, 0.05));
-          b.handL.rotation.set(lr(0, 0.57), 0, lr(0, -0.08));
-        }
-        if (aT > 0) {
-          /* Inclinar cabeza y cuello hacia la derecha (+Z en rig orientado a +Z) para mirar por la mira */
-          const invA = 1 - aT;
-          b.neck.rotation.x = b.neck.rotation.x * invA + (0.07 - aimPitch * 0.35) * aT;
-          b.neck.rotation.y = b.neck.rotation.y * invA;
-          b.neck.rotation.z = b.neck.rotation.z * invA + 0.14 * aT;
-          b.head.rotation.x = b.head.rotation.x * invA + (0.06 - aimPitch * 0.45) * aT;
-          b.head.rotation.y = b.head.rotation.y * invA;
-          b.head.rotation.z = b.head.rotation.z * invA + 0.22 * aT;
-        } else {
-          const headResetK = Math.exp(-14 * dt);
-          if (Math.abs(b.neck.rotation.z) > 1e-4) b.neck.rotation.z *= headResetK;
-          if (Math.abs(b.head.rotation.z) > 1e-4) b.head.rotation.z *= headResetK;
+        const aimPitch = (input.fp || aT > 0.01 || input.firing || P.pc > 0) ? cl(input.camPitch || 0, -0.59, 0.66) : 0;
+        const appliedBlenderAim = applyWeaponAim(pm, P.cur, {
+          aimT: aT,
+          pitch: aimPitch,
+          time: time.elapsed || 0,
+          isMoving: movingNow,
+          hipPitch: (input.fp || input.firing) ? 1.0 : 0.0,
+          fp: !!input.fp
+        }, dt);
+        if (!appliedBlenderAim) {
+          /* Fallback procedural breve mientras carga weapon_aim_anims.glb */
+          const lr = (a, b_) => a + (b_ - a) * aT;
+          if (P.cur === 'esc' || P.cur === 'ak') {
+            const fpAk = !!(input.fp && P.cur === 'ak');
+            b.upperArmL.rotation.set(lr(-0.82, fpAk ? -0.76 : -0.62) - aimPitch * (fpAk ? 0.90 : 0.85), lr(0.14, fpAk ? 0.24 : 0.0), lr(-0.08, fpAk ? -0.22 : 0.02));
+            b.lowerArmL.rotation.set(lr(-0.76, -1.76), 0, lr(0, 0.02));
+            b.handL.rotation.set(lr(0, 0.81), 0, lr(0, -0.16));
+            b.upperArmR.rotation.set(lr(-1.18, fpAk ? -1.52 : -1.38) - aimPitch * (fpAk ? 0.90 : 0.85), lr(-0.62, 0.0), lr(0.16, fpAk ? -0.58 : -0.64));
+            b.lowerArmR.rotation.set(lr(-0.34, -0.26), lr(-0.28, 0), lr(0, -0.26));
+            b.handR.rotation.set(0, 0, 0);
+          } else if (P.cur === 'smg') {
+            const baseYaw = input.fp ? 0.14 : 0.04;
+            b.upperArmL.rotation.set(lr(-1.42, -0.58) - aimPitch * 0.90, lr(baseYaw, 0.0), lr(0, 0.04));
+            b.lowerArmL.rotation.set(lr(-0.18, -1.78), 0, lr(0, 0.04));
+            b.handL.rotation.set(lr(0, 0.79), 0, lr(0, -0.06));
+          } else {
+            const baseYaw = input.fp ? 0.14 : 0.04;
+            b.upperArmL.rotation.set(lr(-1.42, -0.82) - aimPitch * 0.90, lr(baseYaw, 0.0), lr(0, 0.05));
+            b.lowerArmL.rotation.set(lr(-0.18, -1.32), 0, lr(0, 0.05));
+            b.handL.rotation.set(lr(0, 0.57), 0, lr(0, -0.08));
+          }
+          if (aT > 0) {
+            const invA = 1 - aT;
+            b.neck.rotation.x = b.neck.rotation.x * invA + (0.07 - aimPitch * 0.35) * aT;
+            b.neck.rotation.y = b.neck.rotation.y * invA;
+            b.neck.rotation.z = b.neck.rotation.z * invA + 0.14 * aT;
+            b.head.rotation.x = b.head.rotation.x * invA + (0.06 - aimPitch * 0.45) * aT;
+            b.head.rotation.y = b.head.rotation.y * invA;
+            b.head.rotation.z = b.head.rotation.z * invA + 0.22 * aT;
+          } else {
+            const headResetK = Math.exp(-14 * dt);
+            if (Math.abs(b.neck.rotation.z) > 1e-4) b.neck.rotation.z *= headResetK;
+            if (Math.abs(b.head.rotation.z) > 1e-4) b.head.rotation.z *= headResetK;
+          }
         }
         if (entCtx._recoilWeapon !== P.cur) {
           resetWeaponRecoil(pm);
@@ -475,12 +487,12 @@ export function updateEntities(dt) {
         });
       } else {
         resetWeaponRecoil(pm);
+        resetShoulderPositions(pm, dt);
         entCtx._recoilWeapon = null;
         const wantGuard = !!(P.hold === 'fist' && input.aiming && !(P.pc > 0) && !SH.open && !G.busy && !runtime.mOpen && !runtime.phO && !(runtime.eqT > 0));
         entCtx._guardPoseT += ((wantGuard ? 1 : 0) - entCtx._guardPoseT) * (1 - Math.exp(-16 * dt));
         if (entCtx._guardPoseT < 1e-4) entCtx._guardPoseT = 0;
         if (entCtx._guardPoseT > 0 && !(P.pc > 0)) {
-          const movingNow = mvg || Math.hypot(P.vx || 0, P.vz || 0) > 0.35;
           applyBoxingGuard(pm, entCtx._guardPoseT, input.camPitch || 0, time.elapsed || 0, movingNow);
         }
         const headResetK = Math.exp(-14 * dt);
@@ -489,6 +501,7 @@ export function updateEntities(dt) {
       }
     } else {
       resetWeaponRecoil(pm);
+      resetShoulderPositions(pm, dt);
       entCtx._recoilWeapon = null;
       entCtx._aimPoseT = 0;
       entCtx._guardPoseT = 0;

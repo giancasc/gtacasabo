@@ -1987,6 +1987,19 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       ]
     },
 
+    /* Ruta 3B: Rambla José Gurvich (avenida costera Suroeste que bordea Parque Vaz Ferreira hasta Terminal Playa del Cerro y Rambla Suiza) */
+    {
+      name: 'rambla_gurvich',
+      width: 12.4,
+      closed: false,
+      segs: 10,
+      guardrails: false,
+      pts: [
+        [-162, 108], [-166, 152], [-152, 196], [-114, 240],
+        [-54, 282], [18, 318], [96, 346], [162, 360], [216, 360]
+      ]
+    },
+
     /* Ruta 4A: Bulevar Sinuoso Norte (desde NO hasta borde Norte de la Rotonda) */
     {
       name: 'bulevar_norte',
@@ -2296,21 +2309,27 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     const rockMix = smoothstep(0.06, 0.24, slope);
     if (rockMix > 0.01) tmpCol.lerp(slope > 0.22 ? colCliff : colRock, rockMix * 0.9);
 
-    /* Pintar parque verde costero y arena de la Playa del Cerro */
-    if (vx > 224 && vx < 484 && vz > 181 + VC_DZ) {
-      const vzc = vz - VC_DZ;
-      const cxM = smoothstep(224, 254, vx) * (1 - smoothstep(462, 484, vx));
-      if (vzc <= 223) {
+    /* Pintar parque verde costero y arena de la Playa del Cerro + extensión curva hacia el oeste */
+    const bpCol = (vx > -105 && vx < 484) ? swBeachParams(vx) : null;
+    if (bpCol && vz > bpCol.zRoad + 13.0) {
+      const cxM = smoothstep(-105, -60, vx) * (1 - smoothstep(462, 484, vx));
+      if (vz <= bpCol.sandStart - 1.0) {
         tmpCol.lerp(colParkGrass, cxM * 0.85);
       } else {
-        const sandMix = smoothstep(222, 229, vzc) * cxM;
+        const sandMix = smoothstep(bpCol.sandStart - 2.0, bpCol.sandStart + 5.0, vz) * cxM;
         tmpCol.lerp(colSand, sandMix);
-        const wetMix = smoothstep(264, 275, vzc) * cxM;
+        const wetMix = smoothstep(bpCol.waterStart - 12.0, bpCol.waterStart - 1.0, vz) * cxM;
         if (wetMix > 0.01) tmpCol.lerp(colWetSand, wetMix);
-        const seaMix = smoothstep(277, 292, vzc) * cxM;
+        const seaMix = smoothstep(bpCol.waterStart + 1.0, bpCol.waterStart + 16.0, vz) * cxM;
         if (seaMix > 0.01) tmpCol.lerp(colSeabed, seaMix);
       }
     } else {
+      /* Pintar Parque Carlos Vaz Ferreira (césped verde vibrante entre circunvalacion_so y Rambla José Gurvich) */
+      if (vx > -162 && vx < 82 && vz > 162 && bpCol && vz < bpCol.zRoad - 6) {
+        const pMix = smoothstep(-160, -138, vx) * (1 - smoothstep(48, 82, vx)) *
+          smoothstep(162, 182, vz) * (1 - smoothstep(bpCol.zRoad - 18, bpCol.zRoad - 6, vz));
+        if (pMix > 0.01) tmpCol.lerp(colParkGrass, pMix * 0.72);
+      }
       /* Pintar Parque Débora Céspedes (césped verde) y Explanada del Cerro / Skatepark (hormigón al sur) */
       if (vx > 458 && vz > -24 && vz < 118) {
         const expMaxX = explanadaEastX(vz);
@@ -3683,13 +3702,31 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
   /* Guardar trazas viales y límites en GameState.world para el minimapa y mapa HD */
   GameState.world.worldBounds = WORLD_BOUNDS;
   GameState.world.mapBounds = { minX: -255, maxX: 625, minZ: -255, maxZ: 335 + VC_DZ };
+  const swBeachCurve = [];
+  for (let bx = -96; bx <= 464; bx += 16) {
+    const bpM = swBeachParams(bx);
+    swBeachCurve.push({ x: bx, zRoad: bpM.zRoad, parkStart: bpM.parkStart, sandStart: bpM.sandStart, waterStart: bpM.waterStart });
+  }
   GameState.world.mapBeach = {
     x0: 210, x1: 464,
     promZ0: 173.4 + VC_DZ, promZ1: 181.6 + VC_DZ,
     parkZ0: 181.6 + VC_DZ, parkZ1: 224 + VC_DZ,
     sandZ0: 224 + VC_DZ, sandZ1: 274 + VC_DZ,
     waterZ0: 274 + VC_DZ, waterZ1: 335 + VC_DZ,
-    court: { x: 276, z: 203 + VC_DZ, w: 28, d: 16 }
+    court: { x: 276, z: 203 + VC_DZ, w: 28, d: 16 },
+    swCurve: swBeachCurve,
+    volleyballCourts: [
+      { x: 56, z: 376, w: 16, d: 8, rot: 0.30 },
+      { x: 326, z: 244 + VC_DZ, w: 16, d: 8, rot: 0 }
+    ]
+  };
+  GameState.world.mapTerminalPlaya = {
+    x: TERM_X, z: TERM_Z, w: 64, d: 28,
+    bays: [
+      { x: TERM_X - 17, z: TERM_Z + 5.5, a: 0.52 },
+      { x: TERM_X,      z: TERM_Z + 5.5, a: 0.52 },
+      { x: TERM_X + 17, z: TERM_Z + 5.5, a: 0.52 }
+    ]
   };
   /* Polígono de la zona de Las Explanadas (para minimapa y mapa HD) */
   const expPoly = [[461, -24]];
@@ -4239,6 +4276,9 @@ export function initWorld(deps) {
   const U_HOUSE_X = 508, U_HOUSE_Z = 144;
   const U_HOUSE_Y = rawTerrainHeight(U_HOUSE_X, U_HOUSE_Z);
   addPad(U_HOUSE_X, U_HOUSE_Z, 14, 10.5, U_HOUSE_Y, 9, false);
+
+  /* Terraza nivelada de Terminal Playa del Cerro (junto a Rambla José Gurvich y Rambla Suiza) */
+  addPad(TERM_X, TERM_Z, 34, 15.5, TERM_Y, 18, false);
 
   /* Ampliar límite exterior para poder recorrer Villa del Cerro sin paredes invisibles */
   GameState.G.lim = Math.max(GameState.G.lim || 195, WORLD_BOUNDS.maxX, WORLD_BOUNDS.maxZ);
@@ -7423,8 +7463,8 @@ export function initWorld(deps) {
       for (let gz = -238; gz <= 508; gz += 11) {
         const rx = gx + rnd(-4.2, 4.2);
         const rz = gz + rnd(-4.2, 4.2);
-        /* Preservar el frente de arena limpia de la Playa del Cerro */
-        if (rx > 224 && rx < 462 && rz > 181 + VC_DZ) continue;
+        /* Preservar el frente de arena limpia de la Playa del Cerro y su extensión curva hacia el oeste */
+        if (rx > -95 && rx < 462 && rz > ramblaCurveZ(Math.max(-95, Math.min(216, rx))) + 13.0) continue;
         const cd = islandCoastDist(rx, rz);
         if (cd < 2.2 || cd > 22.0) continue;
         const rq = queryRoad(rx, rz);

@@ -606,7 +606,7 @@ export function initEntities(deps) {
       resetHumanoidPose(n.m);
       n.dn = 0; n.vx = n.vz = 0; n.m.visible = true; n.m.rotation.x = 0;
       if (n._gianNpc) {
-        n.x = n.hx; n.z = n.hz; n.ph = 0;
+        n.x = n.hx; n.z = n.hz; n.ph = 0; n.pauseT = 0; n.dir = 1;
         const gyR = onSlab(n.x, n.z);
         n.m.position.set(n.x, gyR, n.z);
         n.m.rotation.y = n.face;

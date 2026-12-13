@@ -5,7 +5,7 @@ import {
 import { FrustumCull } from '../graphics.js';
 import { onSlab } from '../world.js';
 import { hit, rayWall } from '../physics.js';
-import { animateHumanoid, bubble, resetShirtColor, setF } from '../humanoid.js';
+import { animateHumanoid, applyWeaponAim, bubble, resetShirtColor, resetShoulderPositions, setF, stepWeaponRecoil, triggerWeaponRecoil } from '../humanoid.js';
 import { RagdollSystem } from '../ragdoll.js';
 import { fireEnemyBullet } from '../ballistics.js';
 import { _idleParams, _punchParams, _runParams, _walkParams, animStep, entCtx } from './shared.js';
@@ -113,7 +113,9 @@ export function offTick(o, dt) {
     if (o.punchT > 0) o.punchT = Math.max(0, o.punchT - dt);
 
     const stopRange = P.want >= 2 ? 12 : 0.96;
-    if (l > stopRange && !(o.punchT > 0)) {
+    const copArmed = P.want >= 2;
+    const copMoving = l > stopRange && !(o.punchT > 0);
+    if (copMoving) {
       const spd = P.want >= 3 ? 6.9 : 6.1;
       o.x += (dx / l) * spd * dt;
       o.z += (dz / l) * spd * dt;
@@ -121,22 +123,36 @@ export function offTick(o, dt) {
       o.x = cl(o.x, -188, 188);
       o.z = cl(o.z, -188, 188);
       o.ph = (o.ph || 0) + dt * 10.5;
-      animateHumanoid(o.m, 'run', { ph: o.ph, speed: spd, lockArmR: P.want >= 2 }, dt);
-      if (P.want >= 2) {
-        o.m.rig.bones.upperArmR.rotation.x = -1.35;
-        o.m.rig.bones.lowerArmR.rotation.x = -0.25;
-      }
+      animateHumanoid(o.m, 'run', { ph: o.ph, speed: spd, lockArmL: copArmed, lockArmR: copArmed }, dt);
     } else if (o.punchT > 0) {
       animateHumanoid(o.m, 'punch', { u: 1 - o.punchT / 0.42, side: o.punchSide || 0 }, dt);
     } else {
-      animateHumanoid(o.m, 'idle', { lockArmR: P.want >= 2 }, dt);
-      if (P.want >= 2) {
-        o.m.rig.bones.upperArmR.rotation.x = -1.38;
-        o.m.rig.bones.lowerArmR.rotation.x = -0.25;
-      }
+      animateHumanoid(o.m, 'idle', { lockArmL: copArmed, lockArmR: copArmed }, dt);
     }
 
-    o.m.position.set(o.x, onSlab(o.x, o.z), o.z);
+    const copGroundY = onSlab(o.x, o.z);
+    if (copArmed && !(o.punchT > 0)) {
+      const copEyeY = copGroundY + 1.45 * PERSON_SCALE;
+      const tgtAimY = P.veh ? (P.y + 0.95) : (P.y + 1.25 * PERSON_SCALE);
+      const copPitch = cl(Math.atan2(tgtAimY - copEyeY, Math.max(l, 0.8)), -0.52, 0.58);
+      o._aimT = (o._aimT || 0) + dt;
+      const appliedCopAim = applyWeaponAim(o.m, 'pist', {
+        aimT: copMoving ? 0.78 : 1.0,
+        pitch: copPitch,
+        time: o._aimT,
+        isMoving: copMoving,
+        weight: 0.92
+      }, dt);
+      if (!appliedCopAim) {
+        o.m.rig.bones.upperArmR.rotation.x = copMoving ? -1.35 : -1.38;
+        o.m.rig.bones.lowerArmR.rotation.x = -0.25;
+      }
+      stepWeaponRecoil(o.m, 'pist', dt, { aiming: true });
+    } else {
+      resetShoulderPositions(o.m, dt);
+    }
+
+    o.m.position.set(o.x, copGroundY, o.z);
 
     if (!G.busy && !SH.open) {
       if (P.want === 1) {
@@ -169,8 +185,7 @@ export function offTick(o, dt) {
           const los = rayWall(o.x, o.z, dx / l, dz / l, l, 1.2) >= l - 1.2;
           if (los) {
             o.shotCd = P.want >= 3 ? 0.95 : 1.45;
-            o.m.rig.bones.upperArmR.rotation.x = -1.45;
-            o.m.rig.bones.lowerArmR.rotation.x = -0.2;
+            triggerWeaponRecoil(o.m, 'pist', true);
             const copYaw = Math.atan2(dx, dz);
             const copOrigin = SCRATCH.v1.set(
               o.x + Math.sin(copYaw) * 0.65,

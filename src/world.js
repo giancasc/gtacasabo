@@ -4,17 +4,12 @@ import {
   rnd, pick, currentWeekday, ownsFlashlight, registerResetHandler
 } from './state.js';
 import {
-  R, S, Cam, WORLD_ROOT, INTERIORS_ROOT, hemi, sun, plight, iL,
+  R, S, Cam, WORLD_ROOT, INTERIORS_ROOT, hemi, sun, plight, iL, sk, cD, cN, cS,
   M, winMat, lampMat, hl, peuGlow, rg, markShared,
   UNIT_BOX, UNIT_BOX_GROUND, UNIT_CYL_6, UNIT_SPH, UNIT_CONE,
   GraphicsController, FrustumCull, onGraphicsApply
 } from './graphics.js';
 import { HOUSE_DEFS, HOUSE_BY_ID, HOUSE_INTERIOR_DEFS } from './housesData.js';
-import {
-  initStreetLampPool, updateStreetLampLights,
-  makeSunTexture, makeMoonTexture, createSkyDome,
-  updateTimeOfDayLighting, updateCelestialVisuals, applyWeatherLighting
-} from './lighting.js';
 
 let _curRoot = WORLD_ROOT;
 let _say = () => {};
@@ -22,6 +17,14 @@ let _sms = () => {};
 let _fade = fn => fn();
 let _invalidateHG = () => {};
 let _personFn = null;
+
+const _topDay = new THREE.Color(0x1a56b8);
+const _topNight = new THREE.Color(0x020512);
+const _topSunset = new THREE.Color(0x282756);
+const _skyTop = new THREE.Color();
+const _skyGrayTop = new THREE.Color();
+const _skyFlash = new THREE.Color(0xdce8ff);
+const _zombiePlaneBg = new THREE.Color(0x0a0d12);
 
 export const worldRefs = {
   road: null,
@@ -34,8 +37,6 @@ export const worldRefs = {
   st: null,
   skyDome: null,
   skyUniforms: null,
-  seaWaterMat: null,
-  outerSeaMat: null,
   lintLight: null,
   stadiumLights: [],
   feriaRads: [],
@@ -1395,14 +1396,77 @@ export function fSet(on) {
   if (on) _say('🛍 ¡Abrió la feria en la plaza!');
 }
 
-/* Sincronización del domo celeste con clima (delegado al sistema centralizado de src/lighting.js) */
+/* Sincronización del domo celeste con clima (nubes/niebla/relámpagos, sin alocaciones) */
 export function updateSkyDomeWeather(cloudFrac, fogFrac, flashAmt) {
-  applyWeatherLighting(worldRefs, cloudFrac, fogFrac, GameState.W.rn || 0, flashAmt);
+  const u = worldRefs.skyUniforms;
+  if (!u) return;
+  const wc = cloudFrac || 0;
+  const wf = fogFrac || 0;
+  const fl = flashAmt || 0;
+  u.uHorizonColor.value.copy(sk);
+  const wMix = Math.min(0.88, wc * 0.72 + wf * 0.45);
+  _skyGrayTop.copy(sk).multiplyScalar(0.75);
+  u.uTopColor.value.lerp(_skyGrayTop, wMix);
+  if (fl > 0.01) {
+    const fm = Math.min(0.45, fl * 0.38);
+    u.uTopColor.value.lerp(_skyFlash, fm);
+    u.uHorizonColor.value.lerp(_skyFlash, fm);
+  }
+  u.uGroundColor.value.copy(u.uHorizonColor.value).multiplyScalar(0.42);
+  u.uSunGlow.value *= Math.max(0, 1 - wc * 0.9);
 }
 
-/* Ciclo solar/lunar, colores 24h, emisivos y domo celeste */
+/* Ciclo solar / emisivos / domo celeste */
 export function skyU() {
-  updateTimeOfDayLighting(worldRefs);
+  const { G, P, time } = GameState;
+  const a = (time.T - 6) / 12 * Math.PI;
+  const s = Math.sin(a);
+  const d = Math.max(0, s);
+  const k = Math.min(1, d * 3);
+  const n = 1 - k;
+  const sunset = d > 0.01 && d < 0.38 ? (1 - Math.abs(d - 0.17) / 0.21) : 0;
+  sk.copy(cN).lerp(cD, k);
+  if (d > 0.02 && d < 0.35) sk.lerp(cS, 0.55 * (1 - Math.abs(d - 0.17) / 0.18));
+  const isZombiePlane = G.inside === 10;
+  S.background = isZombiePlane ? _zombiePlaneBg : sk;
+  S.fog.color.copy(isZombiePlane ? _zombiePlaneBg : sk);
+  if (worldRefs.skyDome) {
+    worldRefs.skyDome.visible = !GameState.O.perf && !isZombiePlane;
+  }
+
+  if (worldRefs.skyUniforms) {
+    const u = worldRefs.skyUniforms;
+    _skyTop.copy(_topNight).lerp(_topDay, k);
+    if (sunset > 0) _skyTop.lerp(_topSunset, sunset * 0.65);
+    u.uTopColor.value.copy(_skyTop);
+    u.uHorizonColor.value.copy(sk);
+    u.uGroundColor.value.copy(sk).multiplyScalar(0.42);
+    u.uSunDir.value.set(Math.cos(a) * 90, s * 100, 35).normalize();
+    u.uSunGlow.value = sunset * 0.65;
+  }
+
+  time.night = n;
+  if (Cam && sun) {
+    const ind = G.inside >= 0;
+    hemi.intensity = ind ? 0 : 0.18 + 0.6 * k;
+    sun.intensity = ind ? 0 : Math.min(1.25, d * 2.2);
+    const sx = Math.round(P.x * 0.5) * 2;
+    const sz = Math.round(P.z * 0.5) * 2;
+    const sy = Math.max(0, Math.round(P.y * 0.5) * 2);
+    sun.position.set(sx + Math.cos(a) * 90, sy + s * 100 + 8, sz + 35);
+    sun.target.position.set(sx, sy, sz);
+    plight.intensity = 0;
+    GraphicsController.syncSunShadowActive(!ind && sun.intensity > 0.02);
+  }
+  winMat.emissive.setRGB(n, n * 0.78, n * 0.4);
+  lampMat.emissive.setRGB(n, n * 0.9, n * 0.6);
+  /* Las ópticas de vehículos (hl, tailMat, peuGlow) se controlan por vehículo en updateVehicleLights() */
+  hl.emissive.setRGB(0, 0, 0);
+  peuGlow.emissive.setRGB(0, 0, 0);
+  const hgm = worldRefs.houseGlassMats;
+  for (let i = 0; i < hgm.length; i++) {
+    hgm[i].emissive.setRGB(n * 0.72, n * 0.56, n * 0.28);
+  }
 }
 
 /* Texturas procedurales */
@@ -2242,31 +2306,27 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
   worldRefs.terrain = terrainGroup;
 
   /* Fondo marino exterior + gran lámina de agua rodeando todo el mapa (Río de la Plata y Bahía) */
-  const outerSeaMat = new THREE.MeshLambertMaterial({ color: 0x1e4a62 });
   const outerPlane = new THREE.Mesh(
     new THREE.PlaneGeometry(3200, 3200),
-    outerSeaMat
+    new THREE.MeshLambertMaterial({ color: 0x1e4a62 })
   );
   outerPlane.rotation.x = -Math.PI / 2;
   outerPlane.position.set(185, -2.35, 165);
   outerPlane.receiveShadow = true;
   WORLD_ROOT.add(outerPlane);
-  worldRefs.outerSeaMat = outerSeaMat;
 
-  const seaWaterMat = markShared(new THREE.MeshLambertMaterial({
-    color: 0x3b7c96,
-    transparent: true,
-    opacity: 0.86
-  }));
   const seaWaterMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(3000, 3000),
-    seaWaterMat
+    markShared(new THREE.MeshLambertMaterial({
+      color: 0x3b7c96,
+      transparent: true,
+      opacity: 0.86
+    }))
   );
   seaWaterMesh.rotation.x = -Math.PI / 2;
   seaWaterMesh.position.set(185, WATER_Y, 165);
   seaWaterMesh.receiveShadow = true;
   WORLD_ROOT.add(seaWaterMesh);
-  worldRefs.seaWaterMat = seaWaterMat;
 
   /* 4. Mallas 3D de calles curvas (3 vértices de ancho = borde-centro-borde, 100% pegadas a onSlab) */
   const roadPos = [], roadUv = [], roadIdx = [];
@@ -3803,14 +3863,91 @@ function buildFeria(feriaY) {
   fSet(0);
 }
 
+function makeMoonTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const halo = g.createRadialGradient(64, 64, 18, 64, 64, 64);
+  halo.addColorStop(0, 'rgba(230,240,255,0.95)');
+  halo.addColorStop(0.42, 'rgba(200,220,255,0.38)');
+  halo.addColorStop(1, 'rgba(180,205,255,0)');
+  g.fillStyle = halo;
+  g.fillRect(0, 0, 128, 128);
+  g.save();
+  g.beginPath();
+  g.arc(64, 64, 24, 0, Math.PI * 2);
+  g.fillStyle = '#f4f7ff';
+  g.fill();
+  g.clip();
+  g.fillStyle = 'rgba(155,170,195,0.32)';
+  g.beginPath(); g.arc(56, 58, 7, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.arc(73, 68, 9, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.arc(62, 76, 5, 0, Math.PI * 2); g.fill();
+  g.restore();
+  const t = markShared(new THREE.CanvasTexture(c));
+  t.encoding = THREE.sRGBEncoding;
+  return t;
+}
+
 function buildSkyAndHills() {
   const rn = Math.random, PI = Math.PI;
 
-  const { skyDome, skyUniforms } = createSkyDome();
+  const skyUniforms = {
+    uTopColor:     { value: new THREE.Color(0x1a56b8) },
+    uHorizonColor: { value: new THREE.Color(0x8ec5ff) },
+    uGroundColor:  { value: new THREE.Color(0x3a4f66) },
+    uSunDir:       { value: new THREE.Vector3(0, 1, 0) },
+    uSunGlow:      { value: 0.0 }
+  };
+  const skyGeo = markShared(new THREE.SphereGeometry(100, 24, 14));
+  const skyMat = markShared(new THREE.ShaderMaterial({
+    uniforms: skyUniforms,
+    side: THREE.BackSide,
+    depthWrite: false,
+    depthTest: false,
+    fog: false,
+    vertexShader: `
+      varying vec3 vDir;
+      void main() {
+        vDir = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uTopColor;
+      uniform vec3 uHorizonColor;
+      uniform vec3 uGroundColor;
+      uniform vec3 uSunDir;
+      uniform float uSunGlow;
+      varying vec3 vDir;
+      void main() {
+        vec3 dir = normalize(vDir);
+        float h = dir.y;
+        vec3 col;
+        if (h >= 0.0) {
+          float t = pow(clamp(h, 0.0, 1.0), 0.55);
+          col = mix(uHorizonColor, uTopColor, t);
+        } else {
+          float t = clamp(-h * 4.0, 0.0, 1.0);
+          col = mix(uHorizonColor, uGroundColor, t);
+        }
+        if (uSunGlow > 0.001) {
+          float sd = max(0.0, dot(dir, normalize(uSunDir)));
+          float glow = pow(sd, 5.0) * (1.0 - clamp(abs(h) * 2.5, 0.0, 1.0)) * uSunGlow;
+          col += vec3(1.0, 0.48, 0.22) * glow;
+        }
+        gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <encodings_fragment>
+      }
+    `
+  }));
+  const skyDome = new THREE.Mesh(skyGeo, skyMat);
+  skyDome.frustumCulled = false;
+  skyDome.renderOrder = -100;
   WORLD_ROOT.add(skyDome);
   worldRefs.skyDome = skyDome;
   worldRefs.skyUniforms = skyUniforms;
-  initStreetLampPool();
 
   const spr = (t, o) => new THREE.Sprite(new THREE.SpriteMaterial(Object.assign({ map: t, transparent: true, depthWrite: false, fog: false }, o)));
   const ct = markShared(rg('rgba(255,255,255,.9)', 'rgba(255,255,255,0)'));
@@ -3823,13 +3960,13 @@ function buildSkyAndHills() {
     WORLD_ROOT.add(m);
     worldRefs.cls.push(m);
   }
-  const sn = spr(makeSunTexture());
-  sn.scale.set(74, 74, 1);
+  const sn = spr(markShared(rg('rgba(255,244,200,1)', 'rgba(255,200,100,0)')));
+  sn.scale.set(70, 70, 1);
   WORLD_ROOT.add(sn);
   worldRefs.sn = sn;
 
   const moon = spr(makeMoonTexture(), { opacity: 0 });
-  moon.scale.set(52, 52, 1);
+  moon.scale.set(44, 44, 1);
   WORLD_ROOT.add(moon);
   worldRefs.moon = moon;
 
@@ -8191,14 +8328,18 @@ export function initWorld(deps) {
       for (const l of worldRefs.dealershipLights) l.visible = false;
       for (const l of worldRefs.armoryLights) l.visible = false;
     }
-    updateStreetLampLights(GameState.P.x, GameState.P.z, GameState.G.inside < 0, !!pf);
     updateWorldChunks(GameState.P.x, GameState.P.z, !!pf, true);
   });
 }
 
 export function updateWorld(dt) {
   const { G, time, W, P, LIGHT, runtime, world } = GameState;
-  const k = 1 - (time.night || 0);
+  const PI = Math.PI;
+  const a = (time.T - 6) / 12 * PI;
+  const s = Math.sin(a);
+  const d = Math.max(0, s);
+  const k = Math.min(1, d * 3);
+  const wc = W.cl || 0;
   const wind = W.w || 0;
   const isOut = G.inside < 0;
 
@@ -8252,9 +8393,33 @@ export function updateWorld(dt) {
       m.position.x += dt * (1.5 + 9 * wind);
       if (m.position.x > 580) m.position.x = -300;
     }
+    worldRefs.cloudMat.opacity = Math.min(1, (0.15 + 0.55 * k) * (1 + wc * 1.3));
+    worldRefs.cloudMat.color.setScalar(1 - 0.5 * wc);
   }
-  updateCelestialVisuals(worldRefs, isOut, perfOn);
-  updateStreetLampLights(P.x, P.z, isOut, perfOn);
+
+  const skyDist = Math.min(270, (Cam.far || 270) * 0.88);
+  SCRATCH.dv.set(Math.cos(a) * 90, s * 100, 35).normalize();
+
+  if (worldRefs.sn) {
+    worldRefs.sn.position.copy(Cam.position).addScaledVector(SCRATCH.dv, skyDist);
+    worldRefs.sn.material.opacity = Math.min(1, d * 4) * (1 - wc * 0.75);
+    worldRefs.sn.visible = isOut && worldRefs.sn.material.opacity > 0.01;
+  }
+  if (worldRefs.moon) {
+    worldRefs.moon.position.copy(Cam.position).addScaledVector(SCRATCH.dv, -skyDist);
+    const moonElev = -SCRATCH.dv.y;
+    const moonOp = Math.min(1, Math.max(0, (moonElev + 0.08) * 3.5)) * (1 - k * 0.85) * (1 - wc * 0.85);
+    worldRefs.moon.material.opacity = moonOp;
+    worldRefs.moon.visible = isOut && moonOp > 0.01;
+  }
+  if (worldRefs.st && !perfOn) {
+    worldRefs.st.position.copy(Cam.position);
+    const stScale = Math.min(1, ((Cam.far || 290) * 0.86) / 290);
+    worldRefs.st.scale.setScalar(stScale);
+    const stOp = (1 - k) * (1 - wc) * (isOut ? 1 : 0);
+    worldRefs.st.material.opacity = stOp;
+    worldRefs.st.visible = stOp > 0.01;
+  }
 
   if (worldRefs.lintLight) {
     const lintOn = !!(LIGHT.on && ownsFlashlight());

@@ -10,7 +10,6 @@ import { RagdollSystem } from './ragdoll.js';
 import { initActivities, updateActivities } from './activities.js';
 import { initIntro, startNewGameIntro, skipIntro, updateIntro } from './intro.js';
 import { initWeather, updateWeather } from './weather.js';
-import { getLightingDebugInfo } from './lighting.js';
 import { initAudio, snd, playThunder, updateAudio, updateAudioAlways } from './audio.js';
 import {
   initUI, isMenuVisible, say, fade, sms, closeShop,
@@ -151,21 +150,7 @@ window.__GAME = {
   graphics: GraphicsController,
   renderer: R,
   systems,
-  ragdoll: RagdollSystem,
-  setTime(hour) {
-    const h = Number(hour);
-    if (!Number.isFinite(h)) return 'Uso: __GAME.setTime(0..24)';
-    GameState.time.T = ((h % 24) + 24) % 24;
-    GameState.time.pT = GameState.time.T;
-    skyU();
-    updateWorld(0);
-    updateWeather(0);
-    GraphicsController.requestShadowUpdate();
-    GraphicsController.markDirty();
-    const info = getLightingDebugInfo();
-    return `${info.time} — ${info.phase} (${info.source}, exp ${info.exposure})`;
-  },
-  lightingInfo: getLightingDebugInfo
+  ragdoll: RagdollSystem
 };
 
 requestAnimationFrame(loop);

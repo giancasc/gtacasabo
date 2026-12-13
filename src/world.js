@@ -8198,12 +8198,7 @@ export function initWorld(deps) {
 
 export function updateWorld(dt) {
   const { G, time, W, P, LIGHT, runtime, world } = GameState;
-  const PI = Math.PI;
-  const a = (time.T - 6) / 12 * PI;
-  const s = Math.sin(a);
-  const d = Math.max(0, s);
-  const k = Math.min(1, d * 3);
-  const wc = W.cl || 0;
+  const k = 1 - (time.night || 0);
   const wind = W.w || 0;
   const isOut = G.inside < 0;
 

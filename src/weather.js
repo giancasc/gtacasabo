@@ -1,7 +1,8 @@
 /* ===== src/weather.js — Clima dinámico, lluvia, viento, relámpagos y niebla ===== */
 import { GameState, $, registerResetHandler } from './state.js';
-import { S, Cam, WORLD_ROOT, sun, hemi, sk } from './graphics.js';
-import { worldRefs, updateSkyDomeWeather } from './world.js';
+import { Cam, WORLD_ROOT } from './graphics.js';
+import { worldRefs } from './world.js';
+import { applyWeatherLighting } from './lighting.js';
 
 export const TG = {
   sol:      { cl: 0,   rn: 0,   w: 0.15, fg: 0 },
@@ -36,7 +37,6 @@ let rp, rl, rgGeo, rm;
 let lp_, ll, lgGeo, lm;
 let bolt;
 let ltE = null;
-const gray = new THREE.Color();
 let fT = 0;
 let _lastLtOp = -1;
 let _lastRoadShade = -1;
@@ -86,8 +86,8 @@ export function initWeather(deps = {}) {
 }
 
 export function updateWeather(dt) {
-  const { G, W, time } = GameState;
-  const rn = Math.random, PI = Math.PI;
+  const { G, W } = GameState;
+  const rn = Math.random;
 
   W.tt -= dt;
   if (W.tt <= 0) {
@@ -123,26 +123,7 @@ export function updateWeather(dt) {
   W.fl = Math.max(0, W.fl - dt * 3.2);
 
   const perf = !!GameState.O.perf;
-  const day = Math.min(1, Math.max(0, Math.sin((time.T - 6) / 12 * PI)) * 3);
-  gray.setRGB(0.5, 0.53, 0.58).multiplyScalar(0.12 + 0.88 * day);
-  sk.lerp(gray, Math.min(0.85, W.cl * 0.65 + W.fg * 0.4));
-  if (G.inside === 10) {
-    S.fog.color.setHex(0x0a0d12);
-    S.fog.near = 12;
-    S.fog.far = 58;
-  } else {
-    S.fog.color.copy(sk);
-    S.fog.far = Cam.far * 0.78 * (1 - 0.65 * W.fg - 0.15 * W.rn);
-    S.fog.near = Math.max(2, Cam.far * 0.18 * (1 - 0.85 * W.fg));
-  }
-  if (worldRefs.skyDome && worldRefs.skyDome.visible) {
-    updateSkyDomeWeather(W.cl, W.fg, G.inside < 0 ? W.fl : 0);
-  }
-
-  if (G.inside < 0) {
-    sun.intensity *= 1 - 0.65 * W.cl;
-    hemi.intensity = hemi.intensity * (1 - 0.15 * W.cl) + W.fl * 2.2;
-  }
+  applyWeatherLighting(worldRefs, W.cl, W.fg, W.rn, G.inside < 0 ? W.fl : 0);
   const roadShade = 1 - 0.35 * W.rn;
   if (worldRefs.road && Math.abs(roadShade - _lastRoadShade) > 0.005) {
     _lastRoadShade = roadShade;

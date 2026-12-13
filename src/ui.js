@@ -1005,10 +1005,11 @@ function nextMatchStr() {
 function getQuickGpsPlaces() {
   const base = dedupeLandmarks(GameState.world.LM || []);
   const home = GameState.home;
-  if (home && home.assigned) {
-    return [{ x: home.x, z: home.z, n: '🏠 Mi Casa' }].concat(base);
-  }
-  return base;
+  const gian = GameState.runtime.gianNpc;
+  const prefix = [];
+  if (home && home.assigned) prefix.push({ x: home.x, z: home.z, n: '🏠 Mi Casa' });
+  if (gian) prefix.push({ x: gian.x, z: gian.z, n: '🧑 Gian' });
+  return prefix.length ? prefix.concat(base) : base;
 }
 
 function phDraw() {

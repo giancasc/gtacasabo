@@ -1,21 +1,24 @@
-/* ===== src/visor.js — Visor aéreo libre del mapa GTA Casabó con capturas a capturas/ ===== */
+/* ===== src/visor.js — Visor aéreo libre y Editor 3D del mapa GTA Casabó ===== */
 import './three-globals.js';
 import {
   GameState,
   DEALERSHIP_BI, DEALERSHIP_BJ, LAMBO_X, LAMBO_Z, LAMBO_ANG,
   YKX, YKZ, YK_ANG, EVX, EVZ, SAVEIRO_X, SAVEIRO_Z, SAVEIRO_ANG,
-  O, P_, cl, pick, rnd
+  O, P_, cl
 } from './state.js';
 import {
   R, S, Cam, sun, WORLD_ROOT, M, GL, hl,
-  GraphicsController, FrustumCull, BlobShadows, onResize
+  GraphicsController, FrustumCull, BlobShadows, onResize, disposeObj
 } from './graphics.js';
 import {
-  initWorld, updateWorld, skyU, onSlab, getTerrainHeight, worldRefs
+  initWorld, updateWorld, skyU, onSlab, getTerrainHeight, worldRefs,
+  setWorldEditorMode
 } from './world.js';
 import { person, bx, wheel, spawnVeh, loadVehicleModels } from './entities.js';
 import { wrapLowPoly, updateVehicleDetailHook, setVehicleShadowFlag } from './entities/builders.js';
 import { updateVehicleLights } from './entities/vehicleLights.js';
+import { loadMapOverrides, getMapOverrides, createSeededRng } from './mapOverrides.js';
+import { createVisorEditor } from './visorEditor.js';
 
 const $ = id => document.getElementById(id);
 
@@ -33,6 +36,7 @@ const ui = {
   btnHud: $('btn-hud'),
   btnHudRestore: $('btn-hud-restore'),
   btnPanel: $('btn-panel'),
+  btnTopdown: $('btn-topdown'),
   panel: $('v-panel'),
   selTp: $('sel-tp'),
   tpQuick: $('tp-quick'),
@@ -77,19 +81,24 @@ const camState = {
   pitch: -0.35,
   keys: new Set(),
   dragging: false,
+  panning: false,
   dragDist: 0,
   lastX: 0,
   lastY: 0,
-  btn: 0
+  btn: 0,
+  topDown: false,
+  saved3D: null
 };
 
 let serverCaptureReady = false;
+let serverOverridesReady = false;
 let isCapturing = false;
 let toastTimer = null;
 let fpsFrames = 0;
 let fpsAcc = 0;
 let lastNow = performance.now();
 let _visorFrame = 0;
+let editor = null;
 
 /* ---------- Utilidades ---------- */
 function formatHour(h) {
@@ -123,8 +132,113 @@ function dataUrlToUint8Array(dataUrl) {
   return bytes;
 }
 
+/* ---------- Vehículos Editables ---------- */
+const VEH_LABELS = {
+  lambo: 'Lamborghini Huracán',
+  bentley: 'Bentley Continental GT',
+  rolls: 'Rolls-Royce',
+  saveiro: 'VW Saveiro G5',
+  yukon: 'Black SUV Mercedes',
+  electric: 'Superauto Eléctrico',
+  bus: 'Ómnibus Cutcsa 561',
+  moto: 'Moto',
+  truck: 'Camioneta / Camión',
+  car: 'Auto Estacionado'
+};
+
+function registerEditableVehicle(w, vid, isCustom = false, customSpec = null) {
+  if (!w || !w.m) return null;
+  const ov = getMapOverrides();
+  const objMod = (ov && ov.objects && ov.objects.modified) || {};
+  const objDel = new Set((ov && ov.objects && ov.objects.deleted) || []);
+
+  const origX = w.x, origZ = w.z, origRotY = w.a || 0;
+  const isDel = !isCustom && objDel.has(vid);
+  const mod = !isCustom ? objMod[vid] : null;
+  const fx = mod && Number.isFinite(+mod.x) ? +mod.x : (customSpec ? +customSpec.x : origX);
+  const fz = mod && Number.isFinite(+mod.z) ? +mod.z : (customSpec ? +customSpec.z : origZ);
+  const fdy = mod && Number.isFinite(+mod.dy) ? +mod.dy : (customSpec ? (+customSpec.dy || 0) : 0);
+  const frot = mod && Number.isFinite(+mod.rotY) ? +mod.rotY : (customSpec ? (+customSpec.rotY || 0) : origRotY);
+  const fsc = mod && Number.isFinite(+mod.scale) ? +mod.scale : (customSpec ? (+customSpec.scale || 1) : 1);
+
+  w._editorId = vid;
+  w._deleted = isDel;
+  w._dy = fdy;
+  w.x = fx;
+  w.z = fz;
+  w.a = frot;
+  w.m.userData.editableId = vid;
+  w.m.scale.setScalar(fsc);
+  placeStaticVehicle(w);
+  if (isDel) w.m.visible = false;
+
+  const rec = {
+    id: vid,
+    kind: 'vehicle',
+    subType: w.type || 'car',
+    label: VEH_LABELS[w.type] || ('Vehículo ' + (w.type || '')),
+    origX, origZ, origDy: 0, origRotY, origScale: 1,
+    x: fx, z: fz, dy: fdy, rotY: frot, scale: fsc,
+    radius: w.type === 'bus' ? 5.6 : 2.8,
+    halfW: 1.5, halfD: w.type === 'bus' ? 5.4 : 2.6, height: w.type === 'bus' ? 3.2 : 1.8,
+    deleted: isDel,
+    isCustom: !!isCustom,
+    isModified: !!mod,
+    group: w.m,
+    vehRef: w,
+    applyTransform(nx, nz, ndy, nrot, nscale, ndel) {
+      rec.x = nx; rec.z = nz; rec.dy = ndy || 0; rec.rotY = nrot || 0; rec.scale = nscale || 1; rec.deleted = !!ndel;
+      w.x = nx;
+      w.z = nz;
+      w.a = rec.rotY;
+      w._dy = rec.dy;
+      w._deleted = rec.deleted;
+      w.m.scale.setScalar(rec.scale);
+      placeStaticVehicle(w);
+      w.m.visible = !rec.deleted && settings.cars;
+    }
+  };
+  GameState.world.editableObjects.push(rec);
+  GameState.world.editableObjectMap.set(vid, rec);
+  return rec;
+}
+
+function spawnCustomVehicle(spec) {
+  if (!spec || !spec.id) return null;
+  const existing = GameState.world.editableObjectMap?.get(spec.id);
+  if (existing) {
+    existing.applyTransform(+spec.x || 0, +spec.z || 0, +spec.dy || 0, +spec.rotY || 0, +spec.scale || 1, false);
+    return existing;
+  }
+  const w = spawnVeh(spec.vehType || 'car', +spec.x || 0, +spec.z || 0, +spec.rotY || 0);
+  if (!w) return null;
+  const rec = registerEditableVehicle(w, spec.id, true, spec);
+  loadVehicleModels();
+  return rec;
+}
+
+function removeCustomVehicle(id) {
+  const map = GameState.world.editableObjectMap;
+  if (!map) return false;
+  const rec = map.get(id);
+  if (!rec || !rec.vehRef) return false;
+  const w = rec.vehRef;
+  if (w.m) disposeObj(w.m);
+  const vIdx = GameState.world.vehs.indexOf(w);
+  if (vIdx >= 0) GameState.world.vehs.splice(vIdx, 1);
+  map.delete(id);
+  const arr = GameState.world.editableObjects;
+  const eIdx = arr.indexOf(rec);
+  if (eIdx >= 0) arr.splice(eIdx, 1);
+  return true;
+}
+
+function repositionVehicles() {
+  for (const w of (GameState.world.vehs || [])) placeStaticVehicle(w);
+}
+
 /* ---------- Inicialización de Mundo y Autos Estacionados ---------- */
-function initVisorWorld() {
+async function initVisorWorld() {
   GameState.G.paused = 0;
   GameState.G.started = 1;
   GameState.G.inside = -1;
@@ -135,6 +249,9 @@ function initVisorWorld() {
   GameState.O.perf = 0;
   GameState.time.T = settings.hour;
   GameState.time.pT = settings.hour;
+
+  await loadMapOverrides();
+  setWorldEditorMode(true);
 
   initWorld({
     person,
@@ -162,28 +279,39 @@ function spawnStaticVehicles() {
 
   const lambo = spawnVeh('lambo', dp ? dp.lamboX : LAMBO_X, dp ? dp.lamboZ : LAMBO_Z, dp ? dp.lamboA : LAMBO_ANG);
   runtime.lambo = lambo;
+  registerEditableVehicle(lambo, 'veh_lambo');
 
-  spawnVeh('moto', O + 4 * P_ - 3, O + 3 * P_ + 20, 0);
+  const moto0 = spawnVeh('moto', O + 4 * P_ - 3, O + 3 * P_ + 20, 0);
+  registerEditableVehicle(moto0, 'veh_moto_0');
+
   runtime.bentley = spawnVeh('bentley', O + 4 * P_ + 3.4, O + 3 * P_ + 16, Math.PI);
+  registerEditableVehicle(runtime.bentley, 'veh_bentley');
+
   runtime.rolls = spawnVeh('rolls', O + 4 * P_ + 9.0, O + 3 * P_ + 16, Math.PI);
+  registerEditableVehicle(runtime.rolls, 'veh_rolls');
+
   runtime.saveiro = spawnVeh(
     'saveiro',
     uhp ? uhp.saveiroX : SAVEIRO_X,
     uhp ? uhp.saveiroZ : SAVEIRO_Z,
     uhp ? uhp.saveiroA : SAVEIRO_ANG
   );
+  registerEditableVehicle(runtime.saveiro, 'veh_saveiro');
 
-  /* Autos estacionados repartidos por las calles */
+  /* Autos estacionados deterministas repartidos por las calles */
+  const vRng = createSeededRng(202604);
+  let pSeq = 0;
   for (let n = 0; n < 16; n++) {
-    const t = pick(['car', 'car', 'car', 'moto', 'truck', 'car']);
-    const k = 1 + ((Math.random() * 6) | 0);
-    const h = Math.random() < 0.5;
-    const u = rnd(-170, 170);
-    const w = O + k * P_ + pick([-3.2, 3.2]);
+    const t = vRng.pick(['car', 'car', 'car', 'moto', 'truck', 'car']);
+    const k = 1 + ((vRng.next() * 6) | 0);
+    const h = vRng.next() < 0.5;
+    const u = vRng.rnd(-170, 170);
+    const w = O + k * P_ + vRng.pick([-3.2, 3.2]);
     const x = h ? u : w;
     const z = h ? w : u;
     if (x > 90 && z > 90) continue;
-    spawnVeh(t, x, z, h ? pick([1, -1]) * Math.PI / 2 : pick([0, Math.PI]));
+    const veh = spawnVeh(t, x, z, h ? vRng.pick([1, -1]) * Math.PI / 2 : vRng.pick([0, Math.PI]));
+    registerEditableVehicle(veh, 'veh_parked_' + (pSeq++));
   }
 
   /* Black SUV (Mercedes-Benz G-Class) en Concesionaria Mercedes */
@@ -208,11 +336,13 @@ function spawnStaticVehicles() {
   };
   world.vehs.push(yk);
   runtime.yk = yk;
+  registerEditableVehicle(yk, 'veh_yk');
   GameState.hooks?.syncDealership?.();
 
   /* Superauto Eléctrico en la Mansión Privada */
   const ev = spawnVeh('electric', mp ? mp.evX : EVX, mp ? mp.evZ : EVZ, mp ? mp.evA : 0, { locked: true });
   runtime.ev = ev;
+  registerEditableVehicle(ev, 'veh_ev');
 
   /* Ómnibus Cutcsa 561 en vías principales y terminales */
   const sampleBusPose = (routeName, frac, lane = 1, fallback) => {
@@ -238,15 +368,34 @@ function spawnStaticVehicles() {
     { route: 'vc_ns_1',           frac: 0.14, lane: 1,  fb: { x: 261,  z: -94, a: 0 } },
     { route: 'vc_ew_14',          frac: 0.50, lane: 1,  fb: { x: 336,  z: 507, a: Math.PI / 2 } }
   ];
+  let busSeq = 0;
   for (const cfg of busRoutes) {
     const pose = sampleBusPose(cfg.route, cfg.frac, cfg.lane, cfg.fb);
-    spawnVeh('bus', pose.x, pose.z, pose.a);
+    const b = spawnVeh('bus', pose.x, pose.z, pose.a);
+    registerEditableVehicle(b, 'veh_bus_' + (busSeq++));
   }
   if (world.mapTerminalPlaya?.bays) {
-    for (const bay of world.mapTerminalPlaya.bays) spawnVeh('bus', bay.x, bay.z, bay.a);
+    for (const bay of world.mapTerminalPlaya.bays) {
+      const b = spawnVeh('bus', bay.x, bay.z, bay.a);
+      registerEditableVehicle(b, 'veh_bus_' + (busSeq++));
+    }
   }
   if (world.mapTerminalCerro?.bays) {
-    for (const bay of world.mapTerminalCerro.bays) spawnVeh('bus', bay.x, bay.z, bay.a);
+    for (const bay of world.mapTerminalCerro.bays) {
+      const b = spawnVeh('bus', bay.x, bay.z, bay.a);
+      registerEditableVehicle(b, 'veh_bus_' + (busSeq++));
+    }
+  }
+
+  /* Vehículos custom agregados en map_overrides.json */
+  const ov = getMapOverrides();
+  const added = (ov && ov.objects && Array.isArray(ov.objects.added)) ? ov.objects.added : [];
+  for (let i = 0; i < added.length; i++) {
+    const sp = added[i];
+    if (sp && sp.kind === 'vehicle') {
+      const w = spawnVeh(sp.vehType || 'car', +sp.x || 0, +sp.z || 0, +sp.rotY || 0);
+      registerEditableVehicle(w, sp.id, true, sp);
+    }
   }
 
   for (const w of world.vehs) placeStaticVehicle(w);
@@ -255,7 +404,7 @@ function spawnStaticVehicles() {
 function placeStaticVehicle(w) {
   if (!w || !w.m) return;
   const vy = onSlab(w.x, w.z);
-  const liftY = w._liftY || 0;
+  const liftY = (w._liftY || 0) + (w._dy || 0);
   w._vy = vy;
   w.m.position.set(w.x, vy + liftY, w.z);
   w.m.rotation.y = w.a;
@@ -286,12 +435,12 @@ function updateVehiclesVisuals(dt) {
   for (let i = 0; i < vehs.length; i++) {
     const w = vehs[i];
     if (!w || !w.m) continue;
-    if (!settings.cars) {
+    if (!settings.cars || w._deleted) {
       if (w.m.visible) w.m.visible = false;
       continue;
     }
-    if (w._onLift || w._liftY) {
-      w.m.position.set(w.x, (w._vy != null ? w._vy : onSlab(w.x, w.z)) + (w._liftY || 0), w.z);
+    if (w._onLift || w._liftY || w._dy) {
+      w.m.position.set(w.x, (w._vy != null ? w._vy : onSlab(w.x, w.z)) + (w._liftY || 0) + (w._dy || 0), w.z);
       w.m.rotation.y = w.a;
     }
     const dist = Math.hypot(w.x - cx, w.z - cz);
@@ -309,7 +458,7 @@ function updateVehiclesVisuals(dt) {
     if (dist < 85) {
       const sx = w.type === 'bus' ? 3.0 : w.type === 'truck' ? 2.6 : w.type === 'yukon' ? 2.8 : (w.type === 'electric' || w.type === 'lambo' || w.type === 'rolls') ? 2.6 : w.type === 'saveiro' ? 2.2 : w.type === 'moto' ? 1.0 : 2.4;
       const sz = w.type === 'bus' ? 10.8 : w.type === 'truck' ? 5.6 : w.type === 'yukon' ? 5.6 : w.type === 'rolls' ? 5.4 : (w.type === 'electric' || w.type === 'lambo' || w.type === 'saveiro') ? 4.8 : w.type === 'moto' ? 2.1 : 4.6;
-      BlobShadows.add(w.x, (w._vy != null ? w._vy : onSlab(w.x, w.z)) + (w._liftY || 0), w.z, sx, sz, w.a);
+      BlobShadows.add(w.x, (w._vy != null ? w._vy : onSlab(w.x, w.z)) + (w._liftY || 0) + (w._dy || 0), w.z, sx, sz, w.a);
     }
   }
   BlobShadows.commit();
@@ -324,10 +473,11 @@ const CUSTOM_VIEWS = [
   { id: '__rotonda',    name: '🛣️ Rotonda de Casabó', pos: [-56, 30, -48], look: [-14, 2, -8] },
   { id: '__conce',      name: '🚙 Concesionaria Mercedes', pos: [-188, 22, -138], look: [-146, 5, -104] },
   { id: '__mansion',    name: '🏛️ Mansión Privada', pos: [242, 34, 198], look: [288, 12, 240] },
-  { id: '__explanada',  name: '🌊 Explanada del Cerro', pos: [445, 34, 125], look: [501, 6, 180] }
+  { id: '__explanada',  name: '🌊 Explanada del Cerro', pos: [445, 34, 125], look: [501, 6, 180] },
+  { id: '__terminal_c', name: '🚌 Terminal del Cerro / BROU', pos: [460, 85, -310], look: [515, 4, -220] }
 ];
 
-const QUICK_IDS = ['__panoramica', '__fortaleza', '__playa', '__rotonda', '__conce', '__mansion'];
+const QUICK_IDS = ['__panoramica', '__fortaleza', '__playa', '__rotonda', '__terminal_c', '__mansion'];
 let teleportEntries = [];
 
 function buildTeleportList() {
@@ -371,14 +521,59 @@ function buildTeleportList() {
 }
 
 function setCameraLookAt(px, py, pz, lx, ly, lz) {
+  if (camState.topDown) {
+    camState.topDown = false;
+    if (ui.btnTopdown) ui.btnTopdown.classList.remove('active');
+  }
   Cam.position.set(px, py, pz);
   const dx = lx - px;
   const dy = ly - py;
   const dz = lz - pz;
   const horiz = Math.hypot(dx, dz) || 1;
   camState.yaw = Math.atan2(-dx, -dz);
-  camState.pitch = cl(Math.atan2(dy, horiz), -1.52, 1.52);
+  camState.pitch = cl(Math.atan2(dy, horiz), -1.55, 1.52);
   applyCameraRotation();
+}
+
+function toggleTopDown() {
+  if (!camState.topDown) {
+    camState.saved3D = {
+      x: Cam.position.x,
+      y: Cam.position.y,
+      z: Cam.position.z,
+      yaw: camState.yaw,
+      pitch: camState.pitch
+    };
+    /* Proyectar el punto que mira la cámara hacia el suelo para centrar la vista cenital ahí */
+    const dir = new THREE.Vector3();
+    Cam.getWorldDirection(dir);
+    let tx = Cam.position.x, tz = Cam.position.z;
+    if (dir.y < -0.08) {
+      const t = cl((getTerrainHeight(tx, tz) - Cam.position.y) / dir.y, 10, 260);
+      tx = cl(Cam.position.x + dir.x * t, -420, 780);
+      tz = cl(Cam.position.z + dir.z * t, -480, 820);
+    }
+    const groundY = Math.max(0, getTerrainHeight(tx, tz));
+    Cam.position.set(tx, cl(Math.max(Cam.position.y, groundY + 115), groundY + 35, 420), tz);
+    camState.yaw = 0;
+    camState.pitch = -1.555;
+    camState.topDown = true;
+    applyCameraRotation();
+    if (ui.btnTopdown) ui.btnTopdown.classList.add('active');
+    showToast('🧭 Vista Cenital 90°', 'WASD desplaza N/S/E/O · Rueda hace zoom · T vuelve a 3D', null, false);
+  } else {
+    camState.topDown = false;
+    if (ui.btnTopdown) ui.btnTopdown.classList.remove('active');
+    if (camState.saved3D) {
+      const tx = Cam.position.x, tz = Cam.position.z;
+      const groundY = Math.max(0, getTerrainHeight(tx, tz));
+      camState.yaw = camState.saved3D.yaw;
+      camState.pitch = cl(camState.saved3D.pitch, -1.2, 0.6);
+      Cam.position.set(tx, cl(groundY + 55, groundY + 12, 320), tz + 45);
+      applyCameraRotation();
+    }
+  }
+  editor?.rebuildEditorVisuals();
 }
 
 function teleportTo(id) {
@@ -524,14 +719,21 @@ function updateFlight(dt) {
 
   const dist = settings.speed * mult * dt;
 
-  Cam.getWorldDirection(_fwd).normalize();
-  _right.crossVectors(_fwd, Cam.up).normalize();
-
-  const lenMove = Math.hypot(f, s, v) || 1;
-  const inv = 1 / lenMove;
-  Cam.position.addScaledVector(_fwd, f * inv * dist);
-  Cam.position.addScaledVector(_right, s * inv * dist);
-  Cam.position.y += v * inv * dist;
+  if (camState.topDown) {
+    /* En Vista Cenital 90°: W/S mueve Norte/Sur y A/D mueve Oeste/Este limpiamente */
+    const sy = Math.sin(camState.yaw), cy = Math.cos(camState.yaw);
+    Cam.position.x += (-sy * f + cy * s) * dist * 1.4;
+    Cam.position.z += (-cy * f - sy * s) * dist * 1.4;
+    Cam.position.y += v * dist * 1.3;
+  } else {
+    Cam.getWorldDirection(_fwd).normalize();
+    _right.crossVectors(_fwd, Cam.up).normalize();
+    const lenMove = Math.hypot(f, s, v) || 1;
+    const inv = 1 / lenMove;
+    Cam.position.addScaledVector(_fwd, f * inv * dist);
+    Cam.position.addScaledVector(_right, s * inv * dist);
+    Cam.position.y += v * inv * dist;
+  }
 
   Cam.position.x = cl(Cam.position.x, -450, 820);
   Cam.position.z = cl(Cam.position.z, -520, 860);
@@ -579,10 +781,14 @@ function downloadFallback(dataUrl, filename) {
   a.remove();
 }
 
-async function captureScreenshot() {
-  if (isCapturing) return;
+async function captureScreenshot(customFilename = null, keepBasesVisible = true) {
+  if (isCapturing) return null;
   isCapturing = true;
   document.body.classList.add('capturing');
+
+  /* Ocultar siempre los gizmos/nodos del editor durante cualquier captura */
+  const prevEdVis = editor ? editor.editorRoot.visible : false;
+  if (editor) editor.editorRoot.visible = false;
 
   const dim = getCaptureDimensions();
   const prevPR = R.getPixelRatio();
@@ -610,13 +816,14 @@ async function captureScreenshot() {
       Cam.aspect = prevAspect;
       Cam.updateProjectionMatrix();
     }
+    if (editor) editor.editorRoot.visible = prevEdVis;
     syncWorldToCamera(0);
     R.render(S, Cam);
     document.body.classList.remove('capturing');
   }
 
   triggerShutterFlash();
-  const filename = `casabo_${getTimestampSlug()}_${getCurrentZoneSlug()}.png`;
+  const filename = customFilename || `casabo_${getTimestampSlug()}_${getCurrentZoneSlug()}.png`;
 
   try {
     const bytes = dataUrlToUint8Array(dataUrl);
@@ -632,15 +839,25 @@ async function captureScreenshot() {
     const info = await resp.json();
     if (!info || !info.ok) throw new Error('Respuesta inválida');
     serverCaptureReady = true;
-    updateServerBadge(true);
-    showToast('📸 Captura guardada en capturas/', info.relPath || ('capturas/' + filename), dataUrl, true);
+    updateServerBadge();
+    const relPath = info.relPath || ('capturas/' + filename);
+    if (!customFilename) {
+      showToast('📸 Captura guardada en capturas/', relPath, dataUrl, true);
+    }
+    return relPath;
   } catch (err) {
     console.warn('No se pudo guardar directo en capturas/, usando descarga:', err);
     downloadFallback(dataUrl, filename);
     showToast('⚠️ Descargada por navegador', filename + ' (abrí con abrir_visor.bat para guardar en capturas/)', dataUrl, false);
+    return 'capturas/' + filename;
   } finally {
     isCapturing = false;
   }
+}
+
+async function captureBaseScreenshot(baseLabel) {
+  const filename = `base_${slugify(baseLabel)}_${getTimestampSlug()}.png`;
+  return captureScreenshot(filename, true);
 }
 
 async function openCapturasFolder() {
@@ -652,10 +869,13 @@ async function openCapturasFolder() {
   }
 }
 
-function updateServerBadge(ok) {
-  ui.srvStatus.classList.toggle('ok', !!ok);
+function updateServerBadge() {
+  const ok = serverCaptureReady && serverOverridesReady;
+  ui.srvStatus.classList.toggle('ok', ok);
   ui.srvStatus.classList.toggle('warn', !ok);
-  ui.srvStatus.textContent = ok ? '📁 capturas/ listo' : '⚠️ Sin endpoint capturas/';
+  if (ok) ui.srvStatus.textContent = '🟢 Guardado + capturas listo';
+  else if (serverCaptureReady) ui.srvStatus.textContent = '⚠️ Reiniciá abrir_visor.bat (JSON)';
+  else ui.srvStatus.textContent = '⚠️ Sin servidor local';
 }
 
 async function checkServerPing() {
@@ -664,10 +884,12 @@ async function checkServerPing() {
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
     serverCaptureReady = !!(data && data.ok && data.capturas);
-    updateServerBadge(serverCaptureReady);
+    serverOverridesReady = !!(data && data.ok && data.mapOverrides);
+    updateServerBadge();
   } catch (_) {
     serverCaptureReady = false;
-    updateServerBadge(false);
+    serverOverridesReady = false;
+    updateServerBadge();
   }
 }
 
@@ -675,9 +897,6 @@ async function checkServerPing() {
 function toggleHud(force) {
   const next = force !== undefined ? !!force : !document.body.classList.contains('hud-hidden');
   document.body.classList.toggle('hud-hidden', next);
-  if (next && document.pointerLockElement === ui.canvas) {
-    /* Mantener pointerLock si ya estaba volando */
-  }
 }
 
 function setSpeed(val) {
@@ -688,39 +907,89 @@ function setSpeed(val) {
 }
 
 function bindEvents() {
-  /* Mouse: clic para PointerLock, arrastrar para rotar sin lock */
+  /* Mouse:
+     - Modo Editor (defecto): Clic izq. edita/selecciona; Clic der. rota cámara; Medio o Shift+Der. panea
+     - Modo Vuelo (Tab): Clic izq. PointerLock, arrastrar rota */
   ui.canvas.addEventListener('pointerdown', e => {
+    const isEditor = editor && editor.state.mode === 'editor';
+    if (isEditor && e.button === 0) {
+      editor.onPointerDown(e);
+      return;
+    }
+    if (e.button === 1 || (isEditor && e.button === 2 && e.shiftKey)) {
+      e.preventDefault();
+      camState.panning = true;
+      camState.lastX = e.clientX;
+      camState.lastY = e.clientY;
+      document.body.classList.add('camera-orbit');
+      return;
+    }
     if (e.button !== 0 && e.button !== 2) return;
     camState.dragging = true;
     camState.dragDist = 0;
     camState.lastX = e.clientX;
     camState.lastY = e.clientY;
     camState.btn = e.button;
+    if (isEditor) document.body.classList.add('camera-orbit');
+  });
+
+  ui.canvas.addEventListener('dblclick', e => {
+    if (editor && editor.state.mode === 'editor') editor.onDoubleClick(e);
   });
 
   window.addEventListener('pointermove', e => {
     if (document.pointerLockElement === ui.canvas) {
       camState.yaw -= e.movementX * 0.0022;
-      camState.pitch = cl(camState.pitch - e.movementY * 0.0022, -1.52, 1.52);
+      camState.pitch = cl(camState.pitch - e.movementY * 0.0022, -1.55, 1.52);
       applyCameraRotation();
       return;
     }
-    if (!camState.dragging) return;
-    const dx = e.clientX - camState.lastX;
-    const dy = e.clientY - camState.lastY;
-    camState.lastX = e.clientX;
-    camState.lastY = e.clientY;
-    camState.dragDist += Math.hypot(dx, dy);
-    camState.yaw -= dx * 0.0032;
-    camState.pitch = cl(camState.pitch - dy * 0.0032, -1.52, 1.52);
-    applyCameraRotation();
+    if (camState.panning) {
+      const dx = e.clientX - camState.lastX;
+      const dy = e.clientY - camState.lastY;
+      camState.lastX = e.clientX;
+      camState.lastY = e.clientY;
+      const panScale = Math.max(0.08, Cam.position.y * 0.0032);
+      const sy = Math.sin(camState.yaw), cy = Math.cos(camState.yaw);
+      Cam.position.x = cl(Cam.position.x - (cy * dx - sy * dy) * panScale, -450, 820);
+      Cam.position.z = cl(Cam.position.z - (-sy * dx - cy * dy) * panScale, -520, 860);
+      return;
+    }
+    if (camState.dragging) {
+      const dx = e.clientX - camState.lastX;
+      const dy = e.clientY - camState.lastY;
+      camState.lastX = e.clientX;
+      camState.lastY = e.clientY;
+      camState.dragDist += Math.hypot(dx, dy);
+      camState.yaw -= dx * 0.0032;
+      if (!camState.topDown) {
+        camState.pitch = cl(camState.pitch - dy * 0.0032, -1.55, 1.52);
+      }
+      applyCameraRotation();
+      return;
+    }
+    if (editor && editor.state.mode === 'editor') {
+      editor.onPointerMove(e);
+    }
   });
 
   window.addEventListener('pointerup', e => {
-    if (!camState.dragging) return;
-    camState.dragging = false;
-    if (e.target === ui.canvas && camState.btn === 0 && camState.dragDist < 5 && document.pointerLockElement !== ui.canvas) {
-      try { ui.canvas.requestPointerLock(); } catch (_) {}
+    if (camState.panning) {
+      camState.panning = false;
+      document.body.classList.remove('camera-orbit');
+      return;
+    }
+    if (camState.dragging) {
+      camState.dragging = false;
+      document.body.classList.remove('camera-orbit');
+      const isFlight = !editor || editor.state.mode === 'flight';
+      if (isFlight && e.target === ui.canvas && camState.btn === 0 && camState.dragDist < 5 && document.pointerLockElement !== ui.canvas) {
+        try { ui.canvas.requestPointerLock(); } catch (_) {}
+      }
+      return;
+    }
+    if (editor && editor.state.mode === 'editor') {
+      editor.onPointerUp(e);
     }
   });
 
@@ -733,12 +1002,35 @@ function bindEvents() {
 
   ui.canvas.addEventListener('wheel', e => {
     e.preventDefault();
+    const isEditor = editor && editor.state.mode === 'editor';
+    if (camState.topDown) {
+      const floorY = Math.max(4, getTerrainHeight(Cam.position.x, Cam.position.z) + 12);
+      const factor = e.deltaY > 0 ? 1.16 : 0.86;
+      Cam.position.y = cl(Cam.position.y * factor, floorY, 440);
+      return;
+    }
+    if (isEditor && !e.altKey) {
+      const step = Math.max(4, Math.min(36, Cam.position.y * 0.16)) * (e.deltaY < 0 ? 1 : -1);
+      Cam.getWorldDirection(_fwd).normalize();
+      Cam.position.addScaledVector(_fwd, step);
+      Cam.position.x = cl(Cam.position.x, -450, 820);
+      Cam.position.z = cl(Cam.position.z, -520, 860);
+      const floorY = Math.max(-2, getTerrainHeight(Cam.position.x, Cam.position.z) + 0.6);
+      Cam.position.y = cl(Cam.position.y, floorY, 450);
+      return;
+    }
     const factor = e.deltaY < 0 ? 1.15 : 0.87;
     setSpeed(settings.speed * factor);
   }, { passive: false });
 
   /* Teclado */
   window.addEventListener('keydown', e => {
+    if (editor && editor.onKeyDown(e)) return;
+
+    const activeTag = document.activeElement?.tagName;
+    const isTextInput = (activeTag === 'INPUT' && document.activeElement.type !== 'checkbox' && document.activeElement.type !== 'range') || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
+    if (isTextInput) return;
+
     if (e.code === 'F2' || e.code === 'KeyP') {
       e.preventDefault();
       captureScreenshot();
@@ -749,8 +1041,6 @@ function bindEvents() {
       toggleHud();
       return;
     }
-    const activeTag = document.activeElement?.tagName;
-    if (activeTag === 'INPUT' && document.activeElement.type !== 'checkbox' && document.activeElement.type !== 'range') return;
 
     camState.keys.add(e.code);
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
@@ -854,6 +1144,7 @@ function tick(now) {
 
   updateFlight(dt);
   syncWorldToCamera(dt);
+  editor?.tickEditor();
 
   if (R.shadowMap.enabled && sun.castShadow && (_visorFrame++ & 1) === 0) {
     R.shadowMap.needsUpdate = true;
@@ -866,9 +1157,24 @@ function tick(now) {
   }
 }
 
-/* ---------- Arranque ---------- */
-initVisorWorld();
+/* ---------- Arranque Asíncrono ---------- */
+await initVisorWorld();
 buildTeleportList();
+editor = createVisorEditor({
+  canvas: ui.canvas,
+  showToast,
+  setCameraLookAt,
+  captureScreenshot,
+  captureBaseScreenshot,
+  spawnCustomVehicle,
+  removeCustomVehicle,
+  repositionVehicles,
+  toggleTopDown,
+  isTopDown: () => camState.topDown,
+  onModeChange(mode) {
+    if (mode === 'flight' && camState.topDown) toggleTopDown();
+  }
+});
 bindEvents();
 applyVisorEnvironment(true);
 teleportTo('__panoramica');
@@ -877,8 +1183,10 @@ checkServerPing();
 window.__VISOR = {
   cam: Cam,
   settings,
+  editor,
   capture: captureScreenshot,
-  teleportTo
+  teleportTo,
+  toggleTopDown
 };
 
 requestAnimationFrame(tick);

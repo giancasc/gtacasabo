@@ -94,6 +94,10 @@ export function normalizeBase(b, idx = 0) {
     accentColor: b?.accentColor || BASE_CATEGORIES[cat].accent,
     notes: String(b?.notes || ''),
     screenshot: b?.screenshot ? String(b.screenshot) : '',
+    areaM2: Number.isFinite(+b?.areaM2) ? +b.areaM2 : null,
+    frontAngleDeg: Number.isFinite(+b?.frontAngleDeg) ? +b.frontAngleDeg : null,
+    frontCardinal: b?.frontCardinal ? String(b.frontCardinal) : null,
+    frontVector: Array.isArray(b?.frontVector) ? b.frontVector : null,
     nearestRoad: b?.nearestRoad || null,
     cornersWorld: Array.isArray(b?.cornersWorld) ? b.cornersWorld : []
   };

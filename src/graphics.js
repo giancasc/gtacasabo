@@ -78,6 +78,7 @@ export function M(c) {
   let m = mats[c];
   if (!m) {
     m = markShared(new THREE.MeshLambertMaterial({ color: c }));
+    m.userData.isPlainLambert = true;
     mats[c] = m;
   }
   return m;

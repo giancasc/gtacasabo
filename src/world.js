@@ -6,7 +6,7 @@ import {
 import {
   R, S, Cam, WORLD_ROOT, INTERIORS_ROOT, hemi, sun, plight, iL, sk, cD, cN, cS,
   M, winMat, lampMat, hl, peuGlow, rg, markShared, disposeObj,
-  UNIT_BOX, UNIT_BOX_GROUND, UNIT_CYL_6, UNIT_SPH, UNIT_CONE,
+  UNIT_BOX, UNIT_BOX_GROUND, UNIT_CYL, UNIT_CYL_6, UNIT_SPH, UNIT_CONE,
   GraphicsController, FrustumCull, onGraphicsApply
 } from './graphics.js';
 import { HOUSE_DEFS, HOUSE_BY_ID, HOUSE_INTERIOR_DEFS } from './housesData.js';
@@ -24,6 +24,15 @@ let _worldObjectFactory = null;
 
 export function setWorldEditorMode(on) {
   _editorMode = !!on;
+  if (_editorMode) {
+    for (let i = 0; i < _landmarkCullList.length; i++) {
+      const e = _landmarkCullList[i];
+      if (!e.deleted) {
+        e.outer.visible = true;
+        e.lastVis = true;
+      }
+    }
+  }
 }
 
 let _curRoot = WORLD_ROOT;
@@ -98,6 +107,110 @@ const WORLD_CHUNK_INV = 1 / WORLD_CHUNK_SIZE;
 const _worldChunks = [];
 const _worldChunkMap = new Map();
 
+/* Batching + frustum/distance/shadow culling para landmarks movibles (buildMovableLandmark) */
+const _landmarkCullList = [];
+const _landmarkInstMat = markShared(new THREE.MeshLambertMaterial({ color: 0xffffff }));
+const _UNIT_CYL_18 = markShared(new THREE.CylinderGeometry(1, 1, 1, 18));
+const _lmBox = new THREE.Box3();
+const _lmSphere = new THREE.Sphere();
+
+function batchStaticLandmarkMeshes(inner) {
+  const plainBuckets = new Map();
+  const exactBuckets = new Map();
+  const children = inner.children;
+  for (let i = 0; i < children.length; i++) {
+    const m = children[i];
+    if (!m || !m.isMesh || m.isInstancedMesh || m.isSkinnedMesh) continue;
+    if (!m.visible || m.children.length > 0) continue;
+    if (m.userData && m.userData.noBatch) continue;
+    const mat = m.material;
+    if (!mat || Array.isArray(mat) || !m.geometry) continue;
+    const cs = m.castShadow ? 1 : 0;
+    const rs = m.receiveShadow ? 1 : 0;
+    if (mat.userData && mat.userData.isPlainLambert) {
+      const key = m.geometry.uuid + '|' + cs + '|' + rs;
+      let list = plainBuckets.get(key);
+      if (!list) { list = []; plainBuckets.set(key, list); }
+      list.push(m);
+    } else {
+      const key = m.geometry.uuid + '|' + mat.uuid + '|' + cs + '|' + rs;
+      let list = exactBuckets.get(key);
+      if (!list) { list = []; exactBuckets.set(key, list); }
+      list.push(m);
+    }
+  }
+  const flushBuckets = (buckets, useInstanceColor) => {
+    for (const list of buckets.values()) {
+      if (list.length < 2) continue;
+      const first = list[0];
+      const mat = useInstanceColor ? _landmarkInstMat : first.material;
+      const im = new THREE.InstancedMesh(first.geometry, mat, list.length);
+      im.castShadow = first.castShadow;
+      im.receiveShadow = first.receiveShadow;
+      for (let i = 0; i < list.length; i++) {
+        const o = list[i];
+        o.updateMatrix();
+        im.setMatrixAt(i, o.matrix);
+        if (useInstanceColor) im.setColorAt(i, o.material.color);
+        inner.remove(o);
+      }
+      im.instanceMatrix.needsUpdate = true;
+      if (useInstanceColor && im.instanceColor) im.instanceColor.needsUpdate = true;
+      if (typeof im.computeBoundingBox === 'function') im.computeBoundingBox();
+      if (typeof im.computeBoundingSphere === 'function') im.computeBoundingSphere();
+      im.frustumCulled = true;
+      inner.add(im);
+    }
+  };
+  flushBuckets(plainBuckets, true);
+  flushBuckets(exactBuckets, false);
+}
+
+function computeLandmarkCullBounds(entry) {
+  const o = entry.outer;
+  o.updateMatrixWorld(true);
+  _lmBox.setFromObject(o);
+  const ox = o.position.x, oy = o.position.y, oz = o.position.z;
+  const minR = entry.baseRadius * Math.abs(o.scale.x || 1) + 6;
+  if (!_lmBox.isEmpty() && Number.isFinite(_lmBox.min.x)) {
+    entry.minX = Math.min(_lmBox.min.x, ox - minR);
+    entry.minY = _lmBox.min.y;
+    entry.minZ = Math.min(_lmBox.min.z, oz - minR);
+    entry.maxX = Math.max(_lmBox.max.x, ox + minR);
+    entry.maxY = _lmBox.max.y;
+    entry.maxZ = Math.max(_lmBox.max.z, oz + minR);
+    _lmBox.min.set(entry.minX, entry.minY, entry.minZ);
+    _lmBox.max.set(entry.maxX, entry.maxY, entry.maxZ);
+    _lmBox.getBoundingSphere(_lmSphere);
+    entry.cx = _lmSphere.center.x;
+    entry.cy = _lmSphere.center.y;
+    entry.cz = _lmSphere.center.z;
+    entry.r = _lmSphere.radius + 2;
+  } else {
+    entry.cx = ox;
+    entry.cy = oy + 4;
+    entry.cz = oz;
+    entry.r = minR;
+    entry.minX = ox - minR; entry.maxX = ox + minR;
+    entry.minY = oy - 2; entry.maxY = oy + 18;
+    entry.minZ = oz - minR; entry.maxZ = oz + minR;
+  }
+  entry.lastVis = null;
+  entry.lastCast = null;
+}
+
+function attachAsyncLandmarkMesh(landmarkId, mesh, castShadow) {
+  mesh.userData.editableId = landmarkId;
+  const outer = worldRefs.editableObjectGroups.get(landmarkId);
+  const entry = outer && outer.userData ? outer.userData._cullEntry : null;
+  if (!entry) return;
+  if (castShadow && entry.castMeshes.indexOf(mesh) < 0) {
+    entry.castMeshes.push(mesh);
+    if (entry.lastCast !== null) mesh.castShadow = entry.lastCast;
+  }
+  computeLandmarkCullBounds(entry);
+}
+
 function registerWorldChunkMesh(gx, gz, mesh, minX, minY, minZ, maxX, maxY, maxZ, baseCastShadow, isClutter = false) {
   if (_inLandmarkGroup) return;
   const key = gx + ',' + gz;
@@ -162,7 +275,8 @@ function expandChunkBounds(chunkKey, x, y, z, pad = 14) {
 
 function updateWorldChunks(px, pz, perfOn, refreshFrustum = false) {
   const n = _worldChunks.length;
-  if (!n) return;
+  const ln = _landmarkCullList.length;
+  if (!n && !ln) return;
   if (refreshFrustum) FrustumCull.update(Cam);
 
   const camX = Cam.position.x;
@@ -213,6 +327,44 @@ function updateWorldChunks(px, pz, perfOn, refreshFrustum = false) {
       const cs = ch.castMeshes;
       for (let j = 0; j < cs.length; j++) {
         cs[j].castShadow = inShadow;
+      }
+    }
+  }
+
+  if (ln && !_editorMode) {
+    const armHostile = !!(worldRefs.armory && worldRefs.armory.vendor && worldRefs.armory.vendor.hostile);
+    for (let i = 0; i < ln; i++) {
+      const e = _landmarkCullList[i];
+      if (e.deleted) {
+        if (e.outer.visible) e.outer.visible = false;
+        continue;
+      }
+      const dxC = camX < e.minX ? e.minX - camX : (camX > e.maxX ? camX - e.maxX : 0);
+      const dzC = camZ < e.minZ ? e.minZ - camZ : (camZ > e.maxZ ? camZ - e.maxZ : 0);
+      const dP = Math.hypot(px - e.cx, pz - e.cz);
+      const nearPlayer = dP <= e.r + 32;
+      const keepVendor = armHostile && e.id === 'landmark_armory';
+      const inMain = nearPlayer || keepVendor ||
+        ((dxC * dxC + dzC * dzC <= maxViewD2) && FrustumCull.intersects(e.cx, e.cy, e.cz, e.r));
+
+      let inShadow = false;
+      if (wantShadow && e.castMeshes.length) {
+        const sdx = px < e.minX ? e.minX - px : (px > e.maxX ? px - e.maxX : 0);
+        const sdz = pz < e.minZ ? e.minZ - pz : (pz > e.maxZ ? pz - e.maxZ : 0);
+        inShadow = sdx <= shRange && sdz <= shRange;
+      }
+
+      const vis = inMain || inShadow;
+      if (vis !== e.lastVis) {
+        e.lastVis = vis;
+        e.outer.visible = vis;
+      }
+      if (inShadow !== e.lastCast) {
+        e.lastCast = inShadow;
+        const cm = e.castMeshes;
+        for (let j = 0; j < cm.length; j++) {
+          cm[j].castShadow = inShadow;
+        }
       }
     }
   }
@@ -1171,12 +1323,13 @@ export function B(w, h, d, c, x, y, z, col, cast = true) {
 }
 
 export function cyl(r, h, c, x, y, z, col, seg = 12) {
-  const geo = seg <= 8 ? UNIT_CYL_6 : new THREE.CylinderGeometry(r, r, h, seg);
+  const geo = seg <= 8 ? UNIT_CYL_6 : (seg <= 14 ? UNIT_CYL : _UNIT_CYL_18);
   const m = new THREE.Mesh(geo, M(c));
   if (seg <= 8) {
     m.scale.set(r * 2, h, r * 2);
     m.position.set(x, y, z);
   } else {
+    m.scale.set(r, h, r);
     m.position.set(x, y + h / 2, z);
   }
   m.castShadow = true;
@@ -4646,6 +4799,9 @@ export function initWorld(deps) {
   _invalidateHG = deps.invalidateHG || (() => {});
   _labelsTrack = true;
   _batching = true;
+  _worldChunks.length = 0;
+  _worldChunkMap.clear();
+  _landmarkCullList.length = 0;
 
   const { world } = GameState;
   const { colliders, LM, shops, sp, DOORS, R_, GT, sl, hb, hr, tr, cr, pl, lp, wn, dw, ex } = world;
@@ -4946,11 +5102,18 @@ export function initWorld(deps) {
       _inLandmarkGroup = prevInLm;
     }
 
-    /* Reparentar cualquier mesh que el constructor haya agregado directo a WORLD_ROOT */
+    /* Reparentar cualquier mesh que el constructor haya agregado directo a WORLD_ROOT (dejando luces fuera para evitar recompilación de shaders al hacer culling) */
+    const detachedLights = [];
     if (WORLD_ROOT.children.length > prevChildLen) {
       const addedChildren = WORLD_ROOT.children.slice(prevChildLen);
       for (let i = 0; i < addedChildren.length; i++) {
-        if (addedChildren[i] !== outer) inner.add(addedChildren[i]);
+        const ch = addedChildren[i];
+        if (ch === outer) continue;
+        if (ch.isLight) {
+          detachedLights.push({ light: ch, origX: ch.position.x, origY: ch.position.y, origZ: ch.position.z });
+          continue;
+        }
+        inner.add(ch);
       }
     }
     /* Convertir techos cónicos y faroles emitidos dentro del landmark en meshes locales del grupo */
@@ -4977,10 +5140,29 @@ export function initWorld(deps) {
       inner.add(m);
     }
 
-    /* Etiquetar todos los sub-meshes con editableId para raycast directo en el visor */
+    /* Agrupar meshes estáticos repetitivos del landmark en InstancedMeshes para reducir draw calls */
+    batchStaticLandmarkMeshes(inner);
+
+    /* Etiquetar todos los sub-meshes con editableId para raycast directo en el visor y registrar shadow casters */
+    const castMeshes = [];
     outer.traverse(ch => {
-      if (ch.isMesh) ch.userData.editableId = id;
+      if (ch.isMesh) {
+        ch.userData.editableId = id;
+        if (ch.castShadow) castMeshes.push(ch);
+      }
     });
+    outer.userData.isSpatialChunk = !isDel;
+    outer.userData._detachedLights = detachedLights;
+
+    const cullEntry = {
+      id, outer, baseRadius: radius, deleted: isDel, castMeshes,
+      minX: 0, minY: 0, minZ: 0, maxX: 0, maxY: 0, maxZ: 0,
+      cx: tx, cy: targetY + 4, cz: tz, r: radius * scale + 6,
+      lastVis: null, lastCast: null
+    };
+    outer.userData._cullEntry = cullEntry;
+    computeLandmarkCullBounds(cullEntry);
+    _landmarkCullList.push(cullEntry);
 
     const xfPt = (px, pz) => {
       const lx = (px - baseX) * scale;
@@ -4995,8 +5177,14 @@ export function initWorld(deps) {
       DOORS.length = doorStart;
       GT.length = gtStart;
       world.radQueue.length = radStart;
+      for (let i = 0; i < detachedLights.length; i++) detachedLights[i].light.intensity = 0;
     } else if (mod) {
       const dYWorld = targetY - baseY;
+      for (let i = 0; i < detachedLights.length; i++) {
+        const dl = detachedLights[i];
+        const p = xfPt(dl.origX, dl.origZ);
+        dl.light.position.set(p[0], targetY + (dl.origY - baseY) * scale, p[1]);
+      }
       for (let i = colStart; i < colliders.length; i++) {
         const c = colliders[i];
         const p1 = xfPt(c[0], c[1]), p2 = xfPt(c[2], c[1]), p3 = xfPt(c[2], c[3]), p4 = xfPt(c[0], c[3]);
@@ -5052,6 +5240,20 @@ export function initWorld(deps) {
         outer.rotation.y = rec.rotY;
         outer.scale.setScalar(rec.scale);
         outer.visible = !rec.deleted;
+        outer.userData.isSpatialChunk = !rec.deleted;
+        cullEntry.deleted = rec.deleted;
+        if (detachedLights.length) {
+          const cos = Math.cos(rec.rotY), sin = Math.sin(rec.rotY);
+          const curY = gy + rec.dy;
+          for (let i = 0; i < detachedLights.length; i++) {
+            const dl = detachedLights[i];
+            const lx = (dl.origX - baseX) * rec.scale;
+            const lz = (dl.origZ - baseZ) * rec.scale;
+            dl.light.position.set(nx + lx * cos + lz * sin, curY + (dl.origY - baseY) * rec.scale, nz - lx * sin + lz * cos);
+            if (rec.deleted) dl.light.intensity = 0;
+          }
+        }
+        computeLandmarkCullBounds(cullEntry);
       }
     });
     return rec;
@@ -5565,6 +5767,7 @@ export function initWorld(deps) {
     const beacon = new THREE.Mesh(UNIT_SPH, markShared(new THREE.MeshBasicMaterial({ color: 0xfff5c0 })));
     beacon.scale.set(1.35, 1.35, 1.35);
     beacon.position.set(fx, fy + 15.3, fz);
+    beacon.userData.noBatch = true;
     WORLD_ROOT.add(beacon);
     worldRefs.lighthouseBeacon = beacon;
     const faroRoof = new THREE.Mesh(new THREE.ConeGeometry(2.5, 2.2, 14), whiteTrimMat);
@@ -6137,11 +6340,13 @@ export function initWorld(deps) {
       const outerCyl = new THREE.Mesh(colOuterGeo, blackMat);
       outerCyl.position.set(wx, by + 0.22 + MAX_LIFT * 0.29, wz);
       outerCyl.scale.set(1, MAX_LIFT * 0.58, 1);
+      outerCyl.userData.noBatch = true;
       WORLD_ROOT.add(outerCyl);
 
       const innerCyl = new THREE.Mesh(colInnerGeo, chromeMat);
       innerCyl.position.set(wx, by + 0.22 + MAX_LIFT * 0.5, wz);
       innerCyl.scale.set(1, MAX_LIFT, 1);
+      innerCyl.userData.noBatch = true;
       WORLD_ROOT.add(innerCyl);
 
       const colOrig = [wx - 1.05, wz - 1.05, wx + 1.05, wz + 1.05];
@@ -6359,10 +6564,6 @@ export function initWorld(deps) {
           });
           for (const om of origMats) om.dispose();
 
-          const aGx = Math.floor(cx * WORLD_CHUNK_INV);
-          const aGz = Math.floor(cz * WORLD_CHUNK_INV);
-          const minX = cx - 9, maxX = cx + 9, minY = by - 1, maxY = by + 8, minZ = cz - 8, maxZ = cz + 8;
-
           if (opaqueItems.length) {
             const g = markShared(mergeColoredGeometries(opaqueItems));
             const mat = markShared(new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: THREE.FrontSide }));
@@ -6370,7 +6571,7 @@ export function initWorld(deps) {
             m.castShadow = true;
             m.receiveShadow = true;
             holder.add(m);
-            registerWorldChunkMesh(aGx, aGz, m, minX, minY, minZ, maxX, maxY, maxZ, true, false);
+            attachAsyncLandmarkMesh('landmark_armory', m, true);
           }
           if (glassItems.length) {
             const g = markShared(mergeColoredGeometries(glassItems));
@@ -6381,7 +6582,7 @@ export function initWorld(deps) {
             m.castShadow = false;
             m.receiveShadow = true;
             holder.add(m);
-            registerWorldChunkMesh(aGx, aGz, m, minX, minY, minZ, maxX, maxY, maxZ, false, false);
+            attachAsyncLandmarkMesh('landmark_armory', m, false);
           }
           if (emissiveItems.length) {
             const g = markShared(mergeColoredGeometries(emissiveItems));
@@ -6390,7 +6591,7 @@ export function initWorld(deps) {
             m.castShadow = false;
             m.receiveShadow = false;
             holder.add(m);
-            registerWorldChunkMesh(aGx, aGz, m, minX, minY, minZ, maxX, maxY, maxZ, false, false);
+            attachAsyncLandmarkMesh('landmark_armory', m, false);
           }
           updateWorldChunks(GameState.P.x, GameState.P.z, !!GameState.O.perf, true);
           GraphicsController.markDirty();
@@ -6606,31 +6807,58 @@ export function initWorld(deps) {
     counterItemsGroup.position.set(cx, by + 1.07, cz + 2.2);
     WORLD_ROOT.add(counterItemsGroup);
 
-    /* Cargar los GLB reales de las 4 armas para exhibidores y para la escopeta del vendedor */
+    /* Cargar los GLB reales de las 4 armas fusionados en 1-2 draw calls c/u para exhibidores y escopeta del vendedor */
+    const armoryWepOpaqueMat = markShared(new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }));
+    const armoryWepEmissiveMat = markShared(new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true }));
     const loadArmoryWeapons = (tries = 0) => {
       if (typeof THREE.GLTFLoader === 'undefined') {
         if (tries < 60) setTimeout(() => loadArmoryWeapons(tries + 1), 150);
         return;
       }
       const loader = new THREE.GLTFLoader();
+      const identityMat = new THREE.Matrix4();
       for (const ws of weaponSpecs) {
         loader.load(
           ws.url,
           gl => {
-            const root = gl.scene;
-            root.traverse(o => {
-              if (!o.isMesh) return;
-              markShared(o.geometry);
-              const mats = Array.isArray(o.material) ? o.material : [o.material];
-              const conv = mats.map(sm => {
-                if (!sm) return M(0x222222);
-                const hasEm = sm.emissive && (sm.emissive.r + sm.emissive.g + sm.emissive.b > 0.05);
-                if (hasEm) return markShared(new THREE.MeshBasicMaterial({ color: sm.emissive.clone() }));
-                return markShared(new THREE.MeshLambertMaterial({ color: sm.color ? sm.color.clone() : new THREE.Color(0xffffff) }));
-              });
-              o.material = Array.isArray(o.material) ? conv : conv[0];
-              o.castShadow = false;
+            const rawRoot = gl.scene;
+            rawRoot.updateMatrixWorld(true);
+            const opaqueItems = [];
+            const emissiveItems = [];
+            const origMats = new Set();
+            rawRoot.traverse(o => {
+              if (!o.isMesh || !o.geometry) return;
+              const sm = Array.isArray(o.material) ? o.material[0] : o.material;
+              if (Array.isArray(o.material)) {
+                for (let k = 0; k < o.material.length; k++) if (o.material[k]) origMats.add(o.material[k]);
+              } else if (sm) {
+                origMats.add(sm);
+              }
+              const geom = o.geometry.clone();
+              if (!o.matrixWorld.equals(identityMat)) geom.applyMatrix4(o.matrixWorld);
+              o.geometry.dispose();
+              const hasEm = !!(sm && sm.emissive && (sm.emissive.r + sm.emissive.g + sm.emissive.b > 0.05));
+              if (hasEm) {
+                emissiveItems.push({ geom, color: sm.emissive.clone() });
+              } else {
+                opaqueItems.push({ geom, color: sm && sm.color ? sm.color.clone() : new THREE.Color(0x222222) });
+              }
             });
+            for (const om of origMats) om.dispose();
+
+            const root = new THREE.Group();
+            if (opaqueItems.length) {
+              const g = markShared(mergeColoredGeometries(opaqueItems));
+              const m = new THREE.Mesh(g, armoryWepOpaqueMat);
+              m.castShadow = false;
+              root.add(m);
+            }
+            if (emissiveItems.length) {
+              const g = markShared(mergeColoredGeometries(emissiveItems));
+              const m = new THREE.Mesh(g, armoryWepEmissiveMat);
+              m.castShadow = false;
+              root.add(m);
+            }
             armoryWeaponTemplates[ws.key] = root;
 
             const disp = armoryDisplays.find(d => d.gunKey === ws.key);
@@ -6638,6 +6866,7 @@ export function initWorld(deps) {
               const wallClone = root.clone(true);
               wallClone.scale.setScalar(ws.wallScale);
               wallClone.rotation.set(0, ws.rotY, 0);
+              wallClone.traverse(ch => { if (ch.isMesh) ch.userData.editableId = 'landmark_armory'; });
               disp.modelSlot.add(wallClone);
             }
 
@@ -8430,10 +8659,6 @@ export function initWorld(deps) {
               });
               for (const om of origMats) om.dispose();
 
-              const tGx = Math.floor(tx * WORLD_CHUNK_INV);
-              const tGz = Math.floor(tz * WORLD_CHUNK_INV);
-              const minX = tx - 28, maxX = tx + 28, minY = ty - 1, maxY = ty + 9, minZ = tz - 14, maxZ = tz + 8;
-
               if (opaqueItems.length) {
                 const g = markShared(mergeColoredGeometries(opaqueItems));
                 const mat = markShared(new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: THREE.FrontSide }));
@@ -8441,7 +8666,7 @@ export function initWorld(deps) {
                 m.castShadow = true;
                 m.receiveShadow = true;
                 tHolder.add(m);
-                registerWorldChunkMesh(tGx, tGz, m, minX, minY, minZ, maxX, maxY, maxZ, true, false);
+                attachAsyncLandmarkMesh('landmark_term_playa', m, true);
               }
               if (glassItems.length) {
                 const g = markShared(mergeColoredGeometries(glassItems));
@@ -8452,7 +8677,7 @@ export function initWorld(deps) {
                 m.castShadow = false;
                 m.receiveShadow = true;
                 tHolder.add(m);
-                registerWorldChunkMesh(tGx, tGz, m, minX, minY, minZ, maxX, maxY, maxZ, false, false);
+                attachAsyncLandmarkMesh('landmark_term_playa', m, false);
               }
               if (emissiveItems.length) {
                 const g = markShared(mergeColoredGeometries(emissiveItems));
@@ -8461,7 +8686,7 @@ export function initWorld(deps) {
                 m.castShadow = false;
                 m.receiveShadow = false;
                 tHolder.add(m);
-                registerWorldChunkMesh(tGx, tGz, m, minX, minY, minZ, maxX, maxY, maxZ, false, false);
+                attachAsyncLandmarkMesh('landmark_term_playa', m, false);
               }
               updateWorldChunks(GameState.P.x, GameState.P.z, !!GameState.O.perf, true);
               GraphicsController.markDirty();
@@ -8712,10 +8937,6 @@ export function initWorld(deps) {
               });
               for (const om of origMats) om.dispose();
 
-              const tGx = Math.floor(tx * WORLD_CHUNK_INV);
-              const tGz = Math.floor(tz * WORLD_CHUNK_INV);
-              const minX = tx - 62, maxX = tx + 62, minY = ty - 1, maxY = ty + 11, minZ = tz - 58, maxZ = tz + 58;
-
               if (opaqueItems.length) {
                 const g = markShared(mergeColoredGeometries(opaqueItems));
                 const mat = markShared(new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: THREE.FrontSide }));
@@ -8723,7 +8944,7 @@ export function initWorld(deps) {
                 m.castShadow = true;
                 m.receiveShadow = true;
                 tcHolder.add(m);
-                registerWorldChunkMesh(tGx, tGz, m, minX, minY, minZ, maxX, maxY, maxZ, true, false);
+                attachAsyncLandmarkMesh('landmark_term_cerro', m, true);
               }
               if (glassItems.length) {
                 const g = markShared(mergeColoredGeometries(glassItems));
@@ -8734,7 +8955,7 @@ export function initWorld(deps) {
                 m.castShadow = false;
                 m.receiveShadow = true;
                 tcHolder.add(m);
-                registerWorldChunkMesh(tGx, tGz, m, minX, minY, minZ, maxX, maxY, maxZ, false, false);
+                attachAsyncLandmarkMesh('landmark_term_cerro', m, false);
               }
               if (emissiveItems.length) {
                 const g = markShared(mergeColoredGeometries(emissiveItems));
@@ -8743,7 +8964,7 @@ export function initWorld(deps) {
                 m.castShadow = false;
                 m.receiveShadow = false;
                 tcHolder.add(m);
-                registerWorldChunkMesh(tGx, tGz, m, minX, minY, minZ, maxX, maxY, maxZ, false, false);
+                attachAsyncLandmarkMesh('landmark_term_cerro', m, false);
               }
               updateWorldChunks(GameState.P.x, GameState.P.z, !!GameState.O.perf, true);
               GraphicsController.markDirty();
@@ -10890,6 +11111,8 @@ export function removeCustomWorldObject(id) {
   const rec = map.get(id);
   if (!rec) return false;
   if (rec.group) {
+    const cIdx = _landmarkCullList.findIndex(e => e.outer === rec.group || e.id === id);
+    if (cIdx >= 0) _landmarkCullList.splice(cIdx, 1);
     disposeObj(rec.group);
     worldRefs.editableObjectGroups.delete(id);
   } else if (rec.applyTransform) {

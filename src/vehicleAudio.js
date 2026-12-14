@@ -1488,11 +1488,11 @@ class EngineVoice {
   }
 
   dispose(now) {
+    const dlp = this.distLp;
+    const pn = this.pan;
     if (this.useWorklet && this.worklet) {
       try { this.params.masterGain.setTargetAtTime(0, now, 0.035); } catch (_) {}
       const w = this.worklet;
-      const dlp = this.distLp;
-      const pn = this.pan;
       setTimeout(() => {
         try { w.disconnect(); } catch (_) {}
         try { dlp.disconnect(); } catch (_) {}
@@ -1500,6 +1500,10 @@ class EngineVoice {
       }, 360);
     } else if (this.fallback) {
       this.fallback.dispose(now);
+      setTimeout(() => {
+        try { dlp.disconnect(); } catch (_) {}
+        try { if (pn) pn.disconnect(); } catch (_) {}
+      }, 380);
     }
   }
 }

@@ -520,27 +520,27 @@ export function initEntities(deps) {
     }
   }
 
-  /* Pasajeros en andenes bajo cubierta azul, glorieta de acceso Sur y galería trasera de Terminal del Cerro */
+  /* Pasajeros en andenes bajo cubierta azul, glorieta Este (Ramón Tabárez) y galería trasera de Terminal del Cerro */
   if (world.mapTerminalCerro) {
     const tc = world.mapTerminalCerro;
     const cerroSpots = [
-      /* Ala Larga (esperando ómnibus hacia el ESE) */
-      { ox: -10.67, oz:  21.72, face:  1.27, pace: 0.0 },
-      { ox:  -7.75, oz:  13.20, face:  1.27, pace: 1.8 },
-      { ox:  -4.53, oz:   1.64, face:  1.27, pace: 0.0 },
-      { ox:  -1.70, oz:  -6.91, face:  1.27, pace: 1.6 },
-      { ox:   1.61, oz: -18.44, face:  1.27, pace: 0.0 },
-      { ox:   4.93, oz: -28.93, face:  1.27, pace: 1.8 },
-      { ox:   7.66, oz: -38.55, face:  1.27, pace: 0.0 },
-      /* Ala Corta (mirando hacia Av. Carlos María Ramírez / Turquía) */
-      { ox: -25.24, oz:  21.89, face: -0.56, pace: 0.0 },
-      { ox: -35.10, oz:  15.97, face: -0.56, pace: 1.5 },
-      { ox: -40.87, oz:  12.01, face: -0.56, pace: 0.0 },
-      /* Glorieta peatonal Sur y galería trasera de servicios */
-      { ox: -16.00, oz:  35.00, face:  0.20, pace: 1.2 },
-      { ox: -13.40, oz:  33.80, face:  2.80, pace: 0.0 },
-      { ox: -15.70, oz:   3.98, face:  2.84, pace: 2.0 },
-      { ox:  -8.39, oz: -19.93, face: -0.30, pace: 2.0 }
+      /* Ala Larga (mirando al Norte hacia dársenas ANDÉN 1-6) */
+      { ox:  21.72, oz: 10.67, face:  2.84, pace: 0.0 },
+      { ox:  13.20, oz:  7.75, face:  2.84, pace: 1.8 },
+      { ox:   1.64, oz:  4.53, face:  2.84, pace: 0.0 },
+      { ox:  -6.91, oz:  1.70, face:  2.84, pace: 1.6 },
+      { ox: -18.44, oz: -1.61, face:  2.84, pace: 0.0 },
+      { ox: -28.93, oz: -4.93, face:  2.84, pace: 1.8 },
+      { ox: -38.55, oz: -7.66, face:  2.84, pace: 0.0 },
+      /* Ala Corta (mirando al SE hacia Av. Carlos María Ramírez y Ramón Tabárez) */
+      { ox:  21.89, oz: 25.24, face:  1.01, pace: 0.0 },
+      { ox:  15.97, oz: 35.10, face:  1.01, pace: 1.5 },
+      { ox:  12.01, oz: 40.87, face:  1.01, pace: 0.0 },
+      /* Glorieta peatonal Este y galería trasera de servicios */
+      { ox:  35.00, oz: 16.00, face:  1.50, pace: 1.2 },
+      { ox:  33.80, oz: 13.40, face: -1.60, pace: 0.0 },
+      { ox:   3.98, oz: 15.70, face: -1.87, pace: 2.0 },
+      { ox: -19.93, oz:  8.39, face:  1.27, pace: 2.0 }
     ];
     for (let wi = 0; wi < cerroSpots.length; wi++) {
       const ws = cerroSpots[wi];

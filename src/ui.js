@@ -2112,9 +2112,9 @@ function drawRoadsLayer(ctx, toX, toZ, scale, drawLines) {
     if (termC) {
       /* Playa de hormigón de estacionamiento diagonal */
       fillPoly2D(termC.apronPoly, '#aba79c', '#7c7970', Math.max(0.8, 0.7 * scale));
-      /* Isletas verdes del giro en U Sur y curva NE */
-      fillPoly2D(termC.southIsland, '#4f9a45', '#c7c2b6', Math.max(0.9, 0.8 * scale));
-      fillPoly2D(termC.neIsland,    '#4f9a45', '#c7c2b6', Math.max(0.9, 0.8 * scale));
+      /* Isletas verdes de la curva Este (Ramón Tabárez) y curva NO (Turquía) */
+      fillPoly2D(termC.eastIsland, '#4f9a45', '#c7c2b6', Math.max(0.9, 0.8 * scale));
+      fillPoly2D(termC.nwIsland,   '#4f9a45', '#c7c2b6', Math.max(0.9, 0.8 * scale));
       /* 8 dársenas diagonales en espina de pescado */
       if (termC.diagBays) {
         for (let bi = 0; bi < termC.diagBays.length; bi++) {
@@ -2151,8 +2151,8 @@ function drawRoadsLayer(ctx, toX, toZ, scale, drawLines) {
       }
       /* Gran cubierta azul cobalto facetada en V/L */
       fillPoly2D(termC.roofPoly, '#0c6fd8', '#06458f', Math.max(1.2, 1.15 * scale));
-      /* Ícono azul de bus STM sobre la proa de la terminal */
-      const ix = toX(termC.x - 10), iz = toZ(termC.z + 20);
+      /* Ícono azul de bus STM sobre la proa Este de la terminal */
+      const ix = toX(termC.x + 22), iz = toZ(termC.z + 12);
       const ir = Math.max(5.5, 6.4 * scale);
       ctx.fillStyle = '#0c6fd8';
       ctx.strokeStyle = '#ffffff';

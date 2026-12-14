@@ -7847,7 +7847,7 @@ export function initWorld(deps) {
         makeZebra(408.0, -208.5, 9.6, 3.6, 0);
 
         /* Colliders precisos (servicios, feria, pilares, mamparas, canteros, fotogalería; andenes y pasillos libres) */
-        colliders.push([tx + 7.6,  tz - 16.0, tx + 25.2, tz - 8.4]);   /* Bloque principal Control STM / Baños / Locales */
+        colliders.push([tx + 7.6,  tz - 15.5, tx + 23.7, tz - 8.2]);   /* Bloque principal Control STM / Baños / Locales */
         colliders.push([tx - 29.2, tz - 16.0, tx - 12.8, tz - 9.2]);   /* Módulo Oeste Recarga STM / Kiosco */
         colliders.push([tx - 33.7, tz + 3.1,  tx - 8.9,  tz + 6.1]);   /* Feria Permanente fila Norte */
         colliders.push([tx - 33.7, tz + 13.7, tx - 8.9,  tz + 16.7]);  /* Feria Permanente fila Sur */
@@ -8017,18 +8017,18 @@ export function initWorld(deps) {
         tcSignNorth.rotation.y = Math.PI;
         WORLD_ROOT.add(tcSignNorth);
         /* Carteles de módulos de servicios y Feria Permanente */
-        const tcSignSvcM = makeStmSign('CONTROL STM · BAÑOS · LOCALES', '', 11.8, 0.44, false);
-        tcSignSvcM.position.set(tx + 16.4, ty + 4.01, tz - 7.95);
+        const tcSignSvcM = makeStmSign('CONTROL STM · BAÑOS · LOCALES', '', 11.4, 0.44, false);
+        tcSignSvcM.position.set(tx + 15.65, ty + 4.01, tz - 7.75);
         WORLD_ROOT.add(tcSignSvcM);
         const tcSignSvcW = makeStmSign('RECARGA STM · KIOSCO · CAFÉ', '', 10.8, 0.44, false);
         tcSignSvcW.position.set(tx - 21.0, ty + 3.91, tz - 8.75);
         WORLD_ROOT.add(tcSignSvcW);
-        const tcSignFeriaE = makeStmSign('FERIA PERMANENTE DEL CERRO', '', 5.8, 0.42, false);
-        tcSignFeriaE.position.set(tx - 7.82, ty + 3.89, tz + 9.9);
+        const tcSignFeriaE = makeStmSign('FERIA PERMANENTE DEL CERRO', '', 5.4, 0.42, false);
+        tcSignFeriaE.position.set(tx - 7.62, ty + 3.89, tz + 9.9);
         tcSignFeriaE.rotation.y = Math.PI * 0.5;
         WORLD_ROOT.add(tcSignFeriaE);
-        const tcSignFeriaW = makeStmSign('FERIA PERMANENTE DEL CERRO', '', 5.8, 0.42, false);
-        tcSignFeriaW.position.set(tx - 34.68, ty + 3.89, tz + 9.9);
+        const tcSignFeriaW = makeStmSign('FERIA PERMANENTE DEL CERRO', '', 5.4, 0.42, false);
+        tcSignFeriaW.position.set(tx - 34.98, ty + 3.89, tz + 9.9);
         tcSignFeriaW.rotation.y = -Math.PI * 0.5;
         WORLD_ROOT.add(tcSignFeriaW);
 

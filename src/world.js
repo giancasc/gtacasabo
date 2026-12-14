@@ -5,11 +5,26 @@ import {
 } from './state.js';
 import {
   R, S, Cam, WORLD_ROOT, INTERIORS_ROOT, hemi, sun, plight, iL, sk, cD, cN, cS,
-  M, winMat, lampMat, hl, peuGlow, rg, markShared,
+  M, winMat, lampMat, hl, peuGlow, rg, markShared, disposeObj,
   UNIT_BOX, UNIT_BOX_GROUND, UNIT_CYL_6, UNIT_SPH, UNIT_CONE,
   GraphicsController, FrustumCull, onGraphicsApply
 } from './graphics.js';
 import { HOUSE_DEFS, HOUSE_BY_ID, HOUSE_INTERIOR_DEFS } from './housesData.js';
+import {
+  getMapOverrides, createSeededRng, sampleEditableRoute,
+  signedDistToBase2D, buildConcreteBaseGroup, getBaseCentroidAndBounds, deepClone
+} from './mapOverrides.js';
+
+let _editorMode = false;
+let _inLandmarkGroup = false;
+let _cachedRoadTex = null;
+let _baseTerrainPads = [];
+let _liveConcreteBases = [];
+let _worldObjectFactory = null;
+
+export function setWorldEditorMode(on) {
+  _editorMode = !!on;
+}
 
 let _curRoot = WORLD_ROOT;
 let _say = () => {};
@@ -60,7 +75,12 @@ export const worldRefs = {
   graffitiMesh: null,
   clutterMesh: null,
   lighthouseBeacon: null,
-  labels: []
+  labels: [],
+  roadTerrainGroup: null,
+  basesGroup: null,
+  customObjectsGroup: null,
+  houseTemplates: {},
+  editableObjectGroups: new Map()
 };
 
 const VC_DZ = 192; /* Desplazamiento base de Villa del Cerro (+Z) */
@@ -79,6 +99,7 @@ const _worldChunks = [];
 const _worldChunkMap = new Map();
 
 function registerWorldChunkMesh(gx, gz, mesh, minX, minY, minZ, maxX, maxY, maxZ, baseCastShadow, isClutter = false) {
+  if (_inLandmarkGroup) return;
   const key = gx + ',' + gz;
   let ch = _worldChunkMap.get(key);
   if (!ch) {
@@ -116,6 +137,27 @@ function registerWorldChunkMesh(gx, gz, mesh, minX, minY, minZ, maxX, maxY, maxZ
   ch.lastVis = null;
   ch.lastCast = null;
   ch.lastPerf = null;
+}
+
+function expandChunkBounds(chunkKey, x, y, z, pad = 14) {
+  if (!chunkKey) return;
+  const ch = _worldChunkMap.get(chunkKey);
+  if (!ch) return;
+  let dirty = false;
+  if (x - pad < ch.minX) { ch.minX = x - pad; dirty = true; }
+  if (x + pad > ch.maxX) { ch.maxX = x + pad; dirty = true; }
+  if (y - pad < ch.minY) { ch.minY = y - pad; dirty = true; }
+  if (y + pad > ch.maxY) { ch.maxY = y + pad; dirty = true; }
+  if (z - pad < ch.minZ) { ch.minZ = z - pad; dirty = true; }
+  if (z + pad > ch.maxZ) { ch.maxZ = z + pad; dirty = true; }
+  if (dirty) {
+    ch.cx = (ch.minX + ch.maxX) * 0.5;
+    ch.cy = (ch.minY + ch.maxY) * 0.5;
+    ch.cz = (ch.minZ + ch.maxZ) * 0.5;
+    ch.radius = Math.hypot(ch.maxX - ch.cx, ch.maxY - ch.cy, ch.maxZ - ch.cz);
+    ch.lastMain = null;
+    ch.lastVis = null;
+  }
 }
 
 function updateWorldChunks(px, pz, perfOn, refreshFrustum = false) {
@@ -846,9 +888,19 @@ export function getTerrainHeight(x, z) {
 
   let h = rawTerrainHeight(x, z);
 
-  /* Nivelado suave en las terrazas de complejos/edificios principales */
+  /* Nivelado suave en las terrazas de complejos/edificios principales y bases de cemento */
   for (let i = 0; i < _terrainPads.length; i++) {
     const p = _terrainPads[i];
+    if (p.baseRef) {
+      const sd = signedDistToBase2D(x, z, p.baseRef);
+      if (sd <= 0) {
+        if (p.blend > 0) h = p.y;
+      } else if (sd < p.blend) {
+        const w = 1 - smoothstep(0, p.blend, sd);
+        h = h * (1 - w) + p.y * w;
+      }
+      continue;
+    }
     const ax = Math.abs(x - p.x);
     const az = Math.abs(z - p.z);
     if (ax <= p.rx && az <= p.rz) {
@@ -1092,6 +1144,17 @@ export function onSlab(x, z) {
   let rqDist = Infinity;
   let rqHalfW = 0;
   let rqBlend = 0;
+  /* Bases de cemento editables (piso caminable y manejable en el juego y visor) */
+  if (_liveConcreteBases.length) {
+    for (let bi = 0; bi < _liveConcreteBases.length; bi++) {
+      const cb = _liveConcreteBases[bi];
+      if (x < cb.minX || x > cb.maxX || z < cb.minZ || z > cb.maxZ) continue;
+      if (signedDistToBase2D(x, z, cb.base) <= 0.05) {
+        return cb.topY;
+      }
+    }
+  }
+
   let rqRoadY = 0;
   let rqHasSidewalk = false;
   let rqInCornerSpandrel = false;
@@ -1114,6 +1177,17 @@ export function onSlab(x, z) {
   let insidePadY = NaN;
   for (let i = 0; i < _terrainPads.length; i++) {
     const p = _terrainPads[i];
+    if (p.baseRef) {
+      const sd = signedDistToBase2D(x, z, p.baseRef);
+      if (sd <= 0) {
+        if (Number.isNaN(insidePadY)) insidePadY = p.y;
+        if (rqBlend < 1 && p.blend > 0) h = p.y;
+      } else if (rqBlend < 1 && sd < p.blend) {
+        const w = 1 - smoothstep(0, p.blend, sd);
+        h = h * (1 - w) + p.y * w;
+      }
+      continue;
+    }
     const ax = Math.abs(x - p.x);
     const az = Math.abs(z - p.z);
     if (ax <= p.rx && az <= p.rz) {
@@ -1256,6 +1330,7 @@ function inst(geo, list, mat, cast = true, isClutter = false) {
         d.updateMatrix();
         m.setMatrixAt(i, d.matrix);
         m.setColorAt(i, c.set(o.c));
+        o._instRef = { mesh: m, index: i, chunkKey: b.gx + ',' + b.gz };
         const hr = Math.hypot(gEx * sx, gEz * sz);
         if (o.x - hr < minX) minX = o.x - hr;
         if (o.x + hr > maxX) maxX = o.x + hr;
@@ -1283,6 +1358,7 @@ function inst(geo, list, mat, cast = true, isClutter = false) {
     d.updateMatrix();
     m.setMatrixAt(i, d.matrix);
     m.setColorAt(i, c.set(o.c));
+    o._instRef = { mesh: m, index: i, chunkKey: null };
   }
   m.castShadow = cast;
   m.receiveShadow = true;

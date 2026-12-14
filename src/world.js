@@ -265,25 +265,25 @@ const BEACH_STAIRS_X = [298, 360, 422];
 const TERM_X = 162;
 const TERM_Z = 455;
 const TERM_Y = 11.2;
-const TERM_CERRO_X = 476;
-const TERM_CERRO_Z = -228;
+const TERM_CERRO_X = 472;
+const TERM_CERRO_Z = -226;
 const TERM_CERRO_Y = 2.6;
-/* Geometría photogramétrica calibrada de Terminal del Cerro (1:1 con Cutcsa 561 de 10.20m x 2.30m) */
-const TC_C0X = -14.0, TC_C0Z = 27.5;
-const TC_ULX = 0.29237, TC_ULZ = -0.95630;
-const TC_NLX = 0.95630, TC_NLZ = 0.29237;
-const TC_USX = -0.84805, TC_USZ = -0.52992;
-const TC_NSX = -0.52992, TC_NSZ = 0.84805;
+/* Geometría photogramétrica calibrada de Terminal del Cerro (rotada 90° izquierda, alineada a Av. Carlos María Ramírez z=-168) */
+const TC_C0X = 27.5, TC_C0Z = 14.0;
+const TC_ULX = -0.95630, TC_ULZ = -0.29237;
+const TC_NLX =  0.29237, TC_NLZ = -0.95630;
+const TC_USX = -0.52992, TC_USZ =  0.84805;
+const TC_NSX =  0.84805, TC_NSZ =  0.52992;
 const TC_PLAT_POLY = [
-  [-45.07, 12.68], [-27.52, 23.65], [-21.63, 29.33], [-15.0, 33.4], [-11.1, 33.41],
-  [12.43, -43.89], [4.2, -46.41], [-16.32, 20.73], [-16.2, 23.3], [-19.29, 19.36],
-  [-23.28, 16.87], [-40.83, 5.9]
+  [12.68, 45.07], [23.65, 27.52], [29.33, 21.63], [33.4, 15.0], [33.41, 11.1],
+  [-43.89, -12.43], [-46.41, -4.2], [20.73, 16.32], [23.3, 16.2], [19.36, 19.29],
+  [16.87, 23.28], [5.9, 40.83]
 ];
-const TC_SOUTH_ISLAND_POLY = [
-  [0.1, 33.38], [2.06, 26.97], [9.46, 32.16], [9.07, 39.26], [5.01, 43.98], [0.72, 44.34], [-1.1, 40.02]
+const TC_EAST_ISLAND_POLY = [
+  [33.38, -0.1], [26.97, -2.06], [32.16, -9.46], [39.26, -9.07], [43.98, -5.01], [44.34, -0.72], [40.02, 1.1]
 ];
-const TC_NE_ISLAND_POLY = [
-  [18.81, -27.82], [22.68, -36.05], [29.97, -36.96], [35.49, -31.09], [33.59, -23.83], [26.54, -22.32]
+const TC_NW_ISLAND_POLY = [
+  [-27.82, -18.81], [-36.05, -22.68], [-36.96, -29.97], [-31.09, -35.49], [-23.83, -33.59], [-22.32, -26.54]
 ];
 function pointInPoly2D(px, pz, poly) {
   let inside = false;
@@ -324,7 +324,8 @@ const SIDEWALK_EXCLUDED_ROUTES = new Set([
   'empalme_fortaleza_villa',
   'tc_carril_bus',
   'tc_carril_corto',
-  'tc_lazo_este'
+  'tc_lazo_norte',
+  'tc_acceso_castellino'
 ]);
 const SIDEWALK_CURB_W = 0.30;    /* Borde superior plano de cemento liso */
 const SIDEWALK_TILE_W = 2.20;    /* Franja de baldosas de cubitos (4 × 0.55 m) */
@@ -977,12 +978,12 @@ export function onSlab(x, z) {
     return TERM_Y + 0.14;
   }
 
-  /* Terminal del Cerro calibrada (planta facetada en V/L azul + glorieta + galería trasera + playa diagonal de ómnibus) */
+  /* Terminal del Cerro calibrada (rotada 90° izq., alineada geográficamente con Av. Carlos María Ramírez, Turquía, Pedro Castellino y Ramón Tabárez) */
   {
     const lx = x - TERM_CERRO_X;
     const lz = z - TERM_CERRO_Z;
-    if (lx >= -60.0 && lx <= 66.0 && lz >= -54.0 && lz <= 54.0) {
-      /* 1. Andén elevado bajo la cubierta azul (Ala Larga + Proa + Ala Corta): y = TERM_CERRO_Y + 0.44 */
+    if (lx >= -60.0 && lx <= 62.0 && lz >= -56.0 && lz <= 56.0) {
+      /* 1. Andén elevado bajo la cubierta azul (Ala Larga + Proa Este + Ala Corta): y = TERM_CERRO_Y + 0.44 */
       if (pointInPoly2D(lx, lz, TC_PLAT_POLY)) {
         return TERM_CERRO_Y + 0.44;
       }
@@ -992,8 +993,8 @@ export function onSlab(x, z) {
       const sS = dx * TC_USX + dz * TC_USZ;
       const tS = dx * TC_NSX + dz * TC_NSZ;
       /* 2. Rampas accesibles entre plazoleta/galería (+0.24) y andén elevado (+0.44) */
-      if (lx >= -18.2 && lx <= -11.6 && lz >= 32.2 && lz <= 35.4) {
-        const t = (35.4 - lz) / 3.2;
+      if (lx >= 32.2 && lx <= 35.4 && lz >= 11.6 && lz <= 18.2) {
+        const t = (35.4 - lx) / 3.2;
         return TERM_CERRO_Y + 0.24 + 0.20 * t;
       }
       if (sL >= 7.0 && sL <= 74.0 && tL >= -5.6 && tL < -4.2) {
@@ -1008,8 +1009,8 @@ export function onSlab(x, z) {
         const t = (36.4 - sS) / 2.2;
         return TERM_CERRO_Y + 0.24 + 0.20 * t;
       }
-      /* 3. Plazoleta semicircular de acceso bajo la Glorieta Sur (+0.26) */
-      const gx = (lx + 14.8) / 6.5, gz = (lz - 34.4) / 5.6;
+      /* 3. Plazoleta semicircular de acceso bajo la Glorieta Este (+0.26) */
+      const gx = (lx - 34.4) / 5.6, gz = (lz - 14.8) / 6.5;
       if (gx * gx + gz * gz <= 1.0) {
         return TERM_CERRO_Y + 0.26;
       }
@@ -1018,11 +1019,11 @@ export function onSlab(x, z) {
           (sS >= 8.0 && sS <= 36.0 && tS >= -7.2 && tS < -4.1)) {
         return TERM_CERRO_Y + 0.24;
       }
-      /* 5. Isletas verdes con cordón en el giro en U Sur y curva NE (+0.35) */
-      if (pointInPoly2D(lx, lz, TC_SOUTH_ISLAND_POLY) || pointInPoly2D(lx, lz, TC_NE_ISLAND_POLY)) {
+      /* 5. Isletas verdes con cordón en curva Este y curva NO (+0.35) */
+      if (pointInPoly2D(lx, lz, TC_EAST_ISLAND_POLY) || pointInPoly2D(lx, lz, TC_NW_ISLAND_POLY)) {
         return TERM_CERRO_Y + 0.35;
       }
-      /* 6. Playa de hormigón de estacionamiento diagonal a 45°/60° (totalmente manejable y a ras de asfalto) */
+      /* 6. Playa de hormigón de estacionamiento diagonal al Norte del Ala Larga (a ras del asfalto) */
       if (sL >= 2.0 && sL <= 66.5 && tL >= 15.0 && tL <= 36.5) {
         return TERM_CERRO_Y + 0.165;
       }
@@ -2296,16 +2297,18 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     { name: 'vc_u_este',  width: 10.4, closed: false, segs: 6, guardrails: false, pts: [[552, 120], [552, 144], [552, 168]] },
     { name: 'vc_u_sur',   width: 10.4, closed: false, segs: 6, guardrails: false, pts: [[456, 168], [504, 168], [552, 168]] },
 
-    /* === EXTENSIÓN NORESTE: TERMINAL DEL CERRO CALIBRADA + PLAYA DIAGONAL + LOTE BROU (x = 408..600, z = -288..-168) === */
-    /* Prolongación de Av. Carlos María Ramírez (vc_ew_0 en z = -168) hacia el Este pasando Terminal y lote BROU */
-    { name: 'vc_tc_ramirez',    width: 10.4, closed: false, segs: 6, guardrails: false, pts: [[456, -168], [504, -168], [552, -168], [600, -168]] },
-    /* Prolongación Norte de Calle Turquía (vc_ns_4 en x = 408) hasta Pedro Castellino (z = -288) */
+    /* === EXTENSIÓN NORESTE: TERMINAL DEL CERRO (ROTADA 90° IZQ.) + CALLES REALES MONTEVIDEO + LOTE BROU (x = 408..600, z = -288..-168) === */
+    /* Prolongación de Av. Dr. Carlos María Ramírez (vc_ew_0 en z = -168, calle superior de Villa del Cerro) pasando Terminal y lote BROU */
+    { name: 'vc_tc_ramirez',    width: 10.4, closed: false, segs: 6, guardrails: false, pts: [[456, -168], [496, -168], [536, -168], [600, -168]] },
+    /* Prolongación Norte de Calle Turquía (vc_ns_4 en x = 408) hasta Dr. Pedro Castellino (borde Oeste de la Terminal) */
     { name: 'vc_tc_turquia',    width: 10.4, closed: false, segs: 6, guardrails: false, pts: [[408, -168], [408, -228], [408, -288]] },
-    /* Calle Dr. Pedro Castellino (borde Norte trasero de la Terminal del Cerro y del lote BROU) */
-    { name: 'vc_tc_castellino', width: 10.4, closed: false, segs: 6, guardrails: false, pts: [[408, -288], [456, -288], [504, -288], [552, -288], [600, -288]] },
-    /* Calle Ramón Tabárez (borde Este del lote reservado para el Banco BROU) */
-    { name: 'vc_tc_tabarez',    width: 10.4, closed: false, segs: 6, guardrails: false, pts: [[600, -168], [600, -228], [600, -288]] },
-    /* Carril interno de andenes del Ala Larga (entra desde Carlos María Ramírez, sube por el Ala Larga y sale a Pedro Castellino) */
+    /* Calle Dr. Pedro Castellino (borde Norte trasero de la playa diagonal de ómnibus y lote BROU) */
+    { name: 'vc_tc_castellino', width: 10.4, closed: false, segs: 6, guardrails: false, pts: [[408, -288], [474, -288], [536, -288], [600, -288]] },
+    /* Calle Ramón Tabárez (x = 536: calle real divisoria entre la Terminal del Cerro y el Banco BROU esq. Carlos María Ramírez) */
+    { name: 'vc_tc_tabarez',    width: 10.4, closed: false, segs: 6, guardrails: false, pts: [[536, -168], [536, -228], [536, -288]] },
+    /* Borde Este del lote reservado del Banco BROU (x = 600) */
+    { name: 'vc_tc_este',       width: 10.4, closed: false, segs: 6, guardrails: false, pts: [[600, -168], [600, -228], [600, -288]] },
+    /* Carril interno de andenes del Ala Larga (entra desde Ramón Tabárez, corre E->O por el borde Norte del Ala Larga y sale a Turquía) */
     {
       name: 'tc_carril_bus',
       width: 9.6,
@@ -2313,12 +2316,12 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       segs: 6,
       guardrails: false,
       pts: [
-        [460.0, -168.0], [462.0, -182.5], [468.99, -190.52],
-        [473.52, -205.34], [482.29, -234.03], [491.06, -262.72],
-        [492.94, -273.65], [488.5, -277.0], [492.0, -288.0]
+        [536.0, -212.0], [517.5, -212.0], [509.48, -218.99],
+        [494.66, -223.52], [465.97, -232.29], [437.28, -241.06],
+        [426.35, -242.94], [423.0, -238.5], [408.0, -242.0]
       ]
     },
-    /* Carril de acceso por Ala Corta desde Calle Turquía hacia la esquina Sur */
+    /* Carril de salida/acceso por Ala Corta directo a Av. Carlos María Ramírez (conexión real con Egipto / Ramírez) */
     {
       name: 'tc_carril_corto',
       width: 9.0,
@@ -2326,20 +2329,31 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       segs: 6,
       guardrails: false,
       pts: [
-        [408.0, -206.0], [426.7, -211.94], [440.27, -203.47], [452.51, -192.87], [462.0, -182.5]
+        [492.0, -168.0], [488.06, -176.7], [496.53, -190.27], [507.13, -202.51], [517.5, -212.0]
       ]
     },
-    /* Lazo curvo perimetral Este rodeando la playa diagonal de ómnibus e isletas verdes */
+    /* Lazo curvo perimetral Norte rodeando la playa diagonal de 8 dársenas e isletas verdes (desde Ramón Tabárez hasta curva NO/Turquía) */
     {
-      name: 'tc_lazo_este',
+      name: 'tc_lazo_norte',
       width: 9.4,
       closed: false,
       segs: 6,
       guardrails: false,
       pts: [
-        [460.0, -168.0], [471.0, -180.0], [481.96, -180.28], [493.38, -185.15],
-        [502.7, -198.51], [512.4, -221.69], [518.39, -241.3], [518.19, -257.04],
-        [511.54, -268.49], [500.65, -273.91], [488.5, -277.0]
+        [536.0, -212.0], [520.0, -221.0], [519.72, -231.96], [514.85, -243.38],
+        [501.49, -252.7], [478.31, -262.4], [458.7, -268.39], [442.96, -268.19],
+        [431.51, -261.54], [426.09, -250.65], [423.0, -238.5]
+      ]
+    },
+    /* Conexión directa desde el lazo Norte hacia Calle Dr. Pedro Castellino (acceso norte de líneas barriales) */
+    {
+      name: 'tc_acceso_castellino',
+      width: 9.2,
+      closed: false,
+      segs: 6,
+      guardrails: false,
+      pts: [
+        [478.31, -262.4], [474.0, -276.0], [474.0, -288.0]
       ]
     }
   ];
@@ -2931,7 +2945,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       }
 
       /* Faroles: en rutas con vereda van junto al borde del cordón (hw + 0.42) apoyados sobre +0.30 m */
-      const isTcYardRoute = rt.name === 'tc_carril_bus' || rt.name === 'tc_carril_corto' || rt.name === 'tc_lazo_este';
+      const isTcYardRoute = rt.name === 'tc_carril_bus' || rt.name === 'tc_carril_corto' || rt.name === 'tc_lazo_norte' || rt.name === 'tc_acceso_castellino';
       if (!isTcYardRoute && accumLen >= nextLampDist && p.x > -186 && p.x < 614 && p.z > -302 && p.z < 186 + BEACH_DZ) {
         nextLampDist = accumLen + 28;
         let side = (i & 1) ? 1 : -1;
@@ -3235,6 +3249,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
   const vcTcTurquiaHw = (rawRoutes.find(rt => rt.name === 'vc_tc_turquia')?.width || 10.4) * 0.5;
   const vcTcCastellinoHw = (rawRoutes.find(rt => rt.name === 'vc_tc_castellino')?.width || 10.4) * 0.5;
   const vcTcTabarezHw = (rawRoutes.find(rt => rt.name === 'vc_tc_tabarez')?.width || 10.4) * 0.5;
+  const vcTcEsteHw = (rawRoutes.find(rt => rt.name === 'vc_tc_este')?.width || 10.4) * 0.5;
   sampledRoutes.vcGrid = { nsX: vcNsX, nsHw: vcNsHw, ewZ: vcEwZ, ewHw: vcEwHw };
 
   {
@@ -3272,19 +3287,27 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       nSE.wHw = vcUSurHw;
       nSE.nHw = vcUEsteHw;
     }
-    /* Extensión Noreste: Terminal del Cerro calibrada + playa diagonal + lote BROU (x = 408..600, z = -288..-168) */
+    /* Extensión Noreste: Terminal del Cerro (x=408..536) + Ramón Tabárez (x=536) + lote BROU (x=536..600) */
     getNode(408, -168).nHw = vcTcTurquiaHw;
     getNode(456, -168).eHw = vcTcRamirezHw;
     {
       const nNW = getNode(408, -288);
       nNW.eHw = vcTcCastellinoHw;
       nNW.sHw = vcTcTurquiaHw;
+      const nTabN = getNode(536, -288);
+      nTabN.wHw = vcTcCastellinoHw;
+      nTabN.eHw = vcTcCastellinoHw;
+      nTabN.sHw = vcTcTabarezHw;
+      const nTabS = getNode(536, -168);
+      nTabS.wHw = vcTcRamirezHw;
+      nTabS.eHw = vcTcRamirezHw;
+      nTabS.nHw = vcTcTabarezHw;
       const nNE = getNode(600, -288);
       nNE.wHw = vcTcCastellinoHw;
-      nNE.sHw = vcTcTabarezHw;
+      nNE.sHw = vcTcEsteHw;
       const nSE = getNode(600, -168);
       nSE.wHw = vcTcRamirezHw;
-      nSE.nHw = vcTcTabarezHw;
+      nSE.nHw = vcTcEsteHw;
     }
 
     /* Ancho disponible en un cuadrante (sx, sz) de un nodo (respeta el cerco intacto de la Mansión) */
@@ -3548,7 +3571,8 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     const nsSpecs = vcNsX.map((x, i) => ({ x, hw: vcNsHw[i], zList: vcEwZ, name: 'vc_ns_' + i }));
     nsSpecs.push({ x: 552, hw: vcUEsteHw, zList: [120, 168], name: 'vc_u_este' });
     nsSpecs.push({ x: 408, hw: vcTcTurquiaHw, zList: [-288, -168], name: 'vc_tc_turquia' });
-    nsSpecs.push({ x: 600, hw: vcTcTabarezHw, zList: [-288, -168], name: 'vc_tc_tabarez' });
+    nsSpecs.push({ x: 536, hw: vcTcTabarezHw, zList: [-288, -168], name: 'vc_tc_tabarez' });
+    nsSpecs.push({ x: 600, hw: vcTcEsteHw,    zList: [-288, -168], name: 'vc_tc_este' });
     for (const sp of nsSpecs) {
       for (let j = 0; j < sp.zList.length - 1; j++) {
         const zA = sp.zList[j], zB = sp.zList[j + 1];
@@ -3581,8 +3605,8 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     const ewSpecs = vcEwZ.map((z, j) => ({ z, hw: vcEwHw[j], xList: vcNsX, name: 'vc_ew_' + j }));
     ewSpecs.push({ z: 120, hw: vcUNorteHw, xList: [456, 552], name: 'vc_u_norte' });
     ewSpecs.push({ z: 168, hw: vcUSurHw, xList: [456, 552], name: 'vc_u_sur' });
-    ewSpecs.push({ z: -168, hw: vcTcRamirezHw, xList: [456, 600], name: 'vc_tc_ramirez' });
-    ewSpecs.push({ z: -288, hw: vcTcCastellinoHw, xList: [408, 600], name: 'vc_tc_castellino' });
+    ewSpecs.push({ z: -168, hw: vcTcRamirezHw,    xList: [456, 536, 600], name: 'vc_tc_ramirez' });
+    ewSpecs.push({ z: -288, hw: vcTcCastellinoHw, xList: [408, 536, 600], name: 'vc_tc_castellino' });
     for (const sp of ewSpecs) {
       for (let i = 0; i < sp.xList.length - 1; i++) {
         const xA = sp.xList[i], xB = sp.xList[i + 1];
@@ -3922,66 +3946,67 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
   };
   GameState.world.mapTerminalCerro = {
     x: TERM_CERRO_X, z: TERM_CERRO_Z, y: TERM_CERRO_Y,
-    /* 8 Cutcsa 561 manejables calibrados (6 en hilera diagonal 45°/60° + 2 en andenes bajo cubierta azul) */
+    /* 8 Cutcsa 561 manejables calibrados (6 en hilera diagonal Norte + 2 en andenes bajo cubierta azul) */
     bays: [
-      { x: 489.80, z: -204.55, a: -2.3911, kind: 'diag' },
-      { x: 491.32, z: -209.52, a: -2.3911, kind: 'diag' },
-      { x: 492.84, z: -214.49, a: -2.3911, kind: 'diag' },
-      { x: 494.36, z: -219.47, a: -2.3911, kind: 'diag' },
-      { x: 495.88, z: -224.44, a: -2.3911, kind: 'diag' },
-      { x: 497.40, z: -229.41, a: -2.3911, kind: 'diag' },
-      { x: 478.25, z: -231.61, a:  2.8449, kind: 'platform_long' },
-      { x: 439.92, z: -206.69, a:  1.0123, kind: 'platform_short' }
+      { x: 495.45, z: -239.80, a: -0.8203, kind: 'diag' },
+      { x: 490.48, z: -241.32, a: -0.8203, kind: 'diag' },
+      { x: 485.51, z: -242.84, a: -0.8203, kind: 'diag' },
+      { x: 480.53, z: -244.36, a: -0.8203, kind: 'diag' },
+      { x: 475.56, z: -245.88, a: -0.8203, kind: 'diag' },
+      { x: 470.59, z: -247.40, a: -0.8203, kind: 'diag' },
+      { x: 468.39, z: -228.25, a: -1.8675, kind: 'platform_long' },
+      { x: 493.31, z: -189.92, a: -0.5585, kind: 'platform_short' }
     ],
     diagBays: [
-      { x: 489.80, z: -204.55, a: -2.3911 },
-      { x: 491.32, z: -209.52, a: -2.3911 },
-      { x: 492.84, z: -214.49, a: -2.3911 },
-      { x: 494.36, z: -219.47, a: -2.3911 },
-      { x: 495.88, z: -224.44, a: -2.3911 },
-      { x: 497.40, z: -229.41, a: -2.3911 },
-      { x: 498.92, z: -234.39, a: -2.3911 },
-      { x: 500.44, z: -239.36, a: -2.3911 }
+      { x: 495.45, z: -239.80, a: -0.8203 },
+      { x: 490.48, z: -241.32, a: -0.8203 },
+      { x: 485.51, z: -242.84, a: -0.8203 },
+      { x: 480.53, z: -244.36, a: -0.8203 },
+      { x: 475.56, z: -245.88, a: -0.8203 },
+      { x: 470.59, z: -247.40, a: -0.8203 },
+      { x: 465.61, z: -248.92, a: -0.8203 },
+      { x: 460.64, z: -250.44, a: -0.8203 }
     ],
     roofPoly: [
-      [430.25, -214.8], [447.21, -204.2], [453.84, -195.93], [460.8, -196.0],
-      [466.91, -191.26], [473.4, -220.02], [474.99, -221.1], [481.57, -242.62],
-      [480.86, -244.4], [489.34, -272.14], [479.97, -275.0], [471.49, -247.27],
-      [471.05, -245.83], [464.47, -224.32], [464.03, -222.88], [459.41, -207.77],
-      [459.5, -205.2], [456.58, -209.19], [452.51, -211.74], [435.13, -222.6]
+      [485.2, -180.25], [495.8, -197.21], [504.07, -203.84], [504.0, -210.8],
+      [508.74, -216.91], [479.98, -223.4], [478.9, -224.99], [457.38, -231.57],
+      [455.6, -230.86], [427.86, -239.34], [425.0, -229.97], [452.73, -221.49],
+      [454.17, -221.05], [475.68, -214.47], [477.12, -214.03], [492.23, -209.41],
+      [494.8, -209.5], [490.81, -206.58], [488.26, -202.51], [477.4, -185.13]
     ],
     modRoofs: [
-      [[450.12, -217.57], [454.01, -230.29], [460.61, -228.27], [456.72, -215.55]],
-      [[452.68, -231.42], [457.16, -246.06], [465.29, -243.57], [460.81, -228.94]],
-      [[456.79, -246.9],  [461.41, -262.01], [470.11, -259.35], [465.49, -244.24]],
-      [[462.38, -262.45], [466.85, -277.08], [474.79, -274.65], [470.32, -260.02]]
+      [[482.43, -200.12], [469.71, -204.01], [471.73, -210.61], [484.45, -206.72]],
+      [[468.58, -202.68], [453.94, -207.16], [456.43, -215.29], [471.06, -210.81]],
+      [[453.1, -206.79],  [437.99, -211.41], [440.65, -220.11], [455.76, -215.49]],
+      [[437.55, -212.38], [422.92, -216.85], [425.35, -224.79], [439.98, -220.32]]
     ],
     yardMain: [
-      [464.7, -194.97], [454.0, -183.5], [466.0, -178.5], [478.5, -177.8], [492.0, -181.5],
-      [506.5, -196.5], [522.0, -242.0], [524.0, -260.5], [513.5, -275.5],
-      [493.5, -280.2], [479.5, -276.5], [488.24, -271.95]
+      [505.03, -214.7], [516.5, -204.0], [521.5, -216.0], [522.2, -228.5], [518.5, -242.0],
+      [503.5, -256.5], [458.0, -272.0], [439.5, -274.0], [424.5, -263.5],
+      [419.8, -243.5], [423.5, -229.5], [428.05, -238.24]
     ],
     yardShort: [
-      [427.76, -217.41], [422.25, -208.59], [448.0, -185.0], [464.0, -178.8],
-      [466.0, -194.5], [455.22, -200.02]
+      [482.59, -177.76], [491.66, -172.09], [515.0, -198.0], [521.2, -214.0],
+      [505.5, -216.0], [499.98, -205.22]
     ],
     apronPoly: [
-      [477.66, -200.42], [494.91, -256.84], [502.96, -257.52], [513.05, -246.06],
-      [507.72, -225.21], [496.07, -204.2], [485.34, -195.45]
+      [499.58, -227.66], [443.16, -244.91], [442.48, -252.96], [453.94, -263.05],
+      [474.79, -257.72], [495.8, -246.07], [504.55, -235.34]
     ],
-    southIsland: [
-      [476.1, -194.62], [478.06, -201.03], [485.46, -195.84], [485.07, -188.74],
-      [481.01, -184.02], [476.72, -183.66], [474.9, -187.98]
+    eastIsland: [
+      [505.38, -226.1], [498.97, -228.06], [504.16, -235.46], [511.26, -235.07],
+      [515.98, -231.01], [516.34, -226.72], [512.02, -224.9]
     ],
-    neIsland: [
-      [494.81, -255.82], [498.68, -264.05], [505.97, -264.96], [511.49, -259.09],
-      [509.59, -251.83], [502.54, -250.32]
+    nwIsland: [
+      [444.18, -244.81], [435.95, -248.68], [435.04, -255.97], [440.91, -261.49],
+      [448.17, -259.59], [449.68, -252.54]
     ],
     wedgeLawn: [
-      [437.94, -224.26], [457.02, -212.34], [453.26, -214.67], [457.0, -238.5], [430.5, -226.5]
+      [475.74, -187.94], [487.66, -207.02], [485.33, -203.26], [461.5, -207.0], [473.5, -180.5]
     ],
-    glorieta: { x: 461.2, z: -193.6, r: 4.15 },
-    brouLot: { x0: 550.0, x1: 592.3, z0: -280.3, z1: -175.7 }
+    glorieta: { x: 506.4, z: -211.2, r: 4.15 },
+    /* Lote reservado real del Banco BROU (Ramón Tabárez esq. Av. Carlos María Ramírez, lado Este de Ramón Tabárez) */
+    brouLot: { x0: 543.7, x1: 592.3, z0: -280.3, z1: -175.7 }
   };
   GameState.world.mapVazPlaza = { x: -68, z: 268, r: 7.4 };
   /* Polígono de la zona de Las Explanadas (para minimapa y mapa HD) */
@@ -7878,11 +7903,11 @@ export function initWorld(deps) {
         LM.push({ n: 'Terminal Playa del Cerro', x: tx, z: tz });
       }
 
-      /* 5. TERMINAL DEL CERRO CALIBRADA (planta real azul en V/L facetada + playa diagonal de 8 dársenas + lazo curvo + lote BROU al Este) */
+      /* 5. TERMINAL DEL CERRO CALIBRADA (rotada 90° izq., alineada geográficamente sobre Av. Carlos María Ramírez, Turquía, Pedro Castellino y Ramón Tabárez + lote BROU) */
       {
         const tx = TERM_CERRO_X, tz = TERM_CERRO_Z, ty = TERM_CERRO_Y;
         const baseY = ty + 0.14;
-        const rotLong = 1.2741; /* Local +X -> UL (+0.2924, -0.9563 NNE), Local +Z -> +NL (+0.9563, +0.2924 ESE) */
+        const rotLong = 2.8449; /* Local +X -> UL (-0.9563, -0.2924 WNW), Local +Z -> +NL (+0.2924, -0.9563 NNE) */
 
         /* 5A. Demarcaciones de dársenas de ascenso sobre el carril del Ala Larga (ANDÉN 1..6 + SOLO BUS) */
         {
@@ -7933,12 +7958,12 @@ export function initWorld(deps) {
             map: tex, transparent: true, depthWrite: false,
             polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
           })));
-          mesh.position.set(481.76, baseY + 0.025, -233.67);
+          mesh.position.set(466.33, baseY + 0.025, -231.76);
           mesh.renderOrder = 2;
           WORLD_ROOT.add(mesh);
         }
 
-        /* 5B. Demarcación de las 8 dársenas diagonales a 60° (espina de pescado) sobre la playa de hormigón */
+        /* 5B. Demarcación de las 8 dársenas diagonales a 60° (espina de pescado) sobre la playa Norte de hormigón */
         {
           const cv = document.createElement('canvas');
           cv.width = 1024; cv.height = 512;
@@ -7947,27 +7972,23 @@ export function initWorld(deps) {
           const lenM = 44.0, widM = 13.5;
           const pxX = 1024 / lenM;
           const pxY = 512 / widM;
-          /* Línea borde delantero y trasero de la playa de espera */
           g.fillStyle = 'rgba(242,192,55,0.82)';
           g.fillRect(16, 22, 992, 10);
           g.fillRect(16, 480, 992, 10);
-          /* 8 cajones diagonales calibrados (10.8m x 3.2m a -60° en el plano de la playa) */
           for (let i = 0; i < 8; i++) {
-            const sRel = (12.0 + i * 5.20) - 30.2; /* centrado en s = 30.2 */
+            const sRel = (12.0 + i * 5.20) - 30.2;
             const cx = (sRel + lenM * 0.5) * pxX;
             const cy = 256;
             g.save();
             g.translate(cx, cy);
-            g.rotate(-Math.PI / 3); /* coincide exacto con dirección NW (-43°) de los Cutcsa 561 */
+            g.rotate(-Math.PI / 3);
             const bw = 10.8 * pxX;
             const bh = 3.15 * pxY;
             g.strokeStyle = 'rgba(248,250,252,0.88)';
             g.lineWidth = 4;
             g.strokeRect(-bw * 0.5, -bh * 0.5, bw, bh);
-            /* Tope amarillo delantero */
             g.fillStyle = 'rgba(242,192,55,0.92)';
             g.fillRect(bw * 0.5 - 14, -bh * 0.44, 10, bh * 0.88);
-            /* Número de dársena */
             g.fillStyle = 'rgba(255,255,255,0.82)';
             g.font = 'bold 34px sans-serif';
             g.textAlign = 'center';
@@ -7985,12 +8006,12 @@ export function initWorld(deps) {
             map: tex, transparent: true, depthWrite: false,
             polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
           })));
-          mesh.position.set(495.12, baseY + 0.036, -221.95);
+          mesh.position.set(478.05, baseY + 0.036, -245.12);
           mesh.renderOrder = 2;
           WORLD_ROOT.add(mesh);
         }
 
-        /* 5C. Sendas peatonales (cebras) en Av. Carlos María Ramírez y Calle Turquía */
+        /* 5C. Sendas peatonales (cebras) en Av. Carlos María Ramírez (Egipto y Ala Corta), Ramón Tabárez (Glorieta/BROU) y Turquía */
         const makeZebra = (cx, cz, w, d, rotY = 0) => {
           const cv = document.createElement('canvas');
           cv.width = 256; cv.height = 128;
@@ -8010,48 +8031,50 @@ export function initWorld(deps) {
           m.renderOrder = 2;
           WORLD_ROOT.add(m);
         };
-        makeZebra(450.0, -168.0, 9.6, 3.6, Math.PI / 2);
-        makeZebra(472.0, -168.0, 9.6, 3.6, Math.PI / 2);
-        makeZebra(408.0, -216.0, 9.6, 3.6, 0);
+        makeZebra(456.0, -168.0, 9.6, 3.6, Math.PI / 2); /* Cruce Egipto / Carlos María Ramírez */
+        makeZebra(482.0, -168.0, 9.6, 3.6, Math.PI / 2); /* Cruce peatonal Ala Corta / Ramírez */
+        makeZebra(524.0, -168.0, 9.6, 3.6, Math.PI / 2); /* Cruce esquina Ramón Tabárez / Ramírez */
+        makeZebra(536.0, -198.0, 9.6, 3.6, 0);           /* Cruce Glorieta Terminal <-> Lote BROU sobre Ramón Tabárez */
+        makeZebra(408.0, -228.0, 9.6, 3.6, 0);           /* Cruce sobre Calle Turquía */
 
-        /* 5D. Colliders precisos generados 1:1 desde el modelo calibrado (columnas glorieta, pilares, mamparas, tótems, módulos traseros y muro mural; playa y andenes libres) */
+        /* 5D. Colliders precisos generados 1:1 desde el modelo calibrado v4 (rotado 90° izq.) */
         const tcColliders = [
-          /* Columnas glorieta acceso Sur */
-          [464.07, -192.05, 464.57, -191.55], [460.95, -190.25, 461.45, -189.75],
-          [457.83, -192.05, 458.33, -191.55], [457.83, -195.65, 458.33, -195.15],
-          [460.95, -197.45, 461.45, -196.95], [464.07, -195.65, 464.57, -195.15],
+          /* Columnas glorieta acceso Este */
+          [509.75, -211.45, 510.25, -210.95], [507.95, -208.33, 508.45, -207.83],
+          [504.35, -208.33, 504.85, -207.83], [502.55, -211.45, 503.05, -210.95],
+          [504.35, -214.57, 504.85, -214.07], [507.95, -214.57, 508.45, -214.07],
           /* Pilares Ala Larga */
-          [461.70, -205.07, 462.54, -204.23], [464.33, -213.67, 465.17, -212.83],
-          [466.96, -222.28, 467.80, -221.44], [469.59, -230.89, 470.43, -230.05],
-          [472.22, -239.49, 473.06, -238.65], [474.85, -248.10, 475.69, -247.26],
-          [477.49, -256.71, 478.33, -255.87], [480.12, -265.31, 480.96, -264.47],
-          [482.31, -272.49, 483.15, -271.65],
+          [494.93, -212.54, 495.77, -211.70], [486.33, -215.17, 487.17, -214.33],
+          [477.72, -217.80, 478.56, -216.96], [469.11, -220.43, 469.95, -219.59],
+          [460.51, -223.06, 461.35, -222.22], [451.90, -225.69, 452.74, -224.85],
+          [443.29, -228.33, 444.13, -227.49], [434.69, -230.96, 435.53, -230.12],
+          [427.51, -233.15, 428.35, -232.31],
           /* Pilares Ala Corta y Proa */
-          [453.65, -207.05, 454.45, -206.25], [446.70, -211.39, 447.50, -210.59],
-          [439.74, -215.74, 440.54, -214.94], [433.81, -219.45, 434.61, -218.65],
-          [461.06, -198.45, 461.86, -197.65], [456.34, -202.30, 457.14, -201.50],
+          [492.95, -204.45, 493.75, -203.65], [488.61, -197.50, 489.41, -196.70],
+          [484.26, -190.54, 485.06, -189.74], [480.55, -184.61, 481.35, -183.81],
+          [501.55, -211.86, 502.35, -211.06], [497.70, -207.14, 498.50, -206.34],
           /* Mamparas de vidrio en andenes */
-          [462.92, -217.51, 463.68, -215.95], [463.39, -219.04, 464.15, -217.48], [463.86, -220.57, 464.62, -219.01],
-          [468.19, -234.72, 468.94, -233.16], [468.65, -236.25, 469.41, -234.69], [469.12, -237.78, 469.88, -236.22],
-          [473.45, -251.94, 474.21, -250.37], [473.92, -253.47, 474.67, -251.90], [474.38, -255.00, 475.14, -253.43],
-          [478.42, -268.19, 479.18, -266.63], [478.89, -269.72, 479.64, -268.16], [479.35, -271.25, 480.11, -269.69],
-          [451.66, -210.94, 453.54, -209.60], [449.88, -212.05, 451.76, -210.71],
-          [444.70, -215.28, 446.58, -213.94], [442.92, -216.40, 444.80, -215.05],
+          [482.49, -213.68, 484.05, -212.92], [480.96, -214.15, 482.52, -213.39], [479.43, -214.62, 480.99, -213.86],
+          [465.28, -218.94, 466.84, -218.19], [463.75, -219.41, 465.31, -218.65], [462.22, -219.88, 463.78, -219.12],
+          [448.06, -224.21, 449.63, -223.45], [446.53, -224.67, 448.10, -223.92], [445.00, -225.14, 446.57, -224.38],
+          [431.81, -229.18, 433.37, -228.42], [430.28, -229.64, 431.84, -228.89], [428.75, -230.11, 430.31, -229.35],
+          [489.06, -203.54, 490.40, -201.66], [487.95, -201.76, 489.29, -199.88],
+          [484.72, -196.58, 486.06, -194.70], [483.60, -194.80, 484.95, -192.92],
           /* Tótems STM */
-          [467.26, -210.11, 467.94, -209.43], [471.36, -223.49, 472.04, -222.81],
-          [475.45, -236.88, 476.13, -236.20], [479.54, -250.27, 480.22, -249.59],
-          [483.64, -263.66, 484.32, -262.98], [443.72, -209.87, 444.40, -209.19],
-          /* 4 Módulos traseros de techo azul (Control STM, Baños, Locales, Módulo Norte) */
-          [450.95, -221.71, 457.02, -216.47], [452.14, -225.60, 458.21, -220.36], [453.33, -229.49, 459.40, -224.25],
-          [453.59, -238.39, 461.92, -229.93], [455.67, -245.18, 464.00, -236.72],
-          [457.72, -254.09, 466.65, -245.25], [459.87, -261.12, 468.80, -252.28],
-          [463.26, -267.19, 470.75, -260.97], [464.65, -271.72, 472.14, -265.49], [466.03, -276.25, 473.52, -270.02],
-          /* Muro largo mural detrás del patio abierto NO */
-          [430.43, -227.57, 432.46, -226.29], [432.33, -228.43, 434.35, -227.14], [434.22, -229.28, 436.25, -228.00],
-          [436.11, -230.14, 438.14, -228.86], [438.00, -231.00, 440.03, -229.72], [439.90, -231.86, 441.92, -230.57],
-          [441.79, -232.71, 443.82, -231.43], [443.68, -233.57, 445.71, -232.29], [445.58, -234.43, 447.60, -233.14],
-          [447.47, -235.28, 449.50, -234.00], [449.36, -236.14, 451.39, -234.86], [451.25, -237.00, 453.28, -235.72],
-          [453.15, -237.86, 455.17, -236.57], [455.04, -238.71, 457.07, -237.43]
+          [489.89, -217.94, 490.57, -217.26], [476.51, -222.04, 477.19, -221.36],
+          [463.12, -226.13, 463.80, -225.45], [449.73, -230.22, 450.41, -229.54],
+          [436.34, -234.32, 437.02, -233.64], [490.13, -194.40, 490.81, -193.72],
+          /* 4 Módulos traseros de techo azul (lado Sur frente a Av. Carlos María Ramírez) */
+          [478.29, -207.02, 483.53, -200.95], [474.40, -208.21, 479.64, -202.14], [470.51, -209.40, 475.75, -203.33],
+          [461.61, -211.92, 470.07, -203.59], [454.82, -214.00, 463.28, -205.67],
+          [445.91, -216.65, 454.75, -207.72], [438.88, -218.80, 447.72, -209.87],
+          [432.81, -220.75, 439.03, -213.26], [428.28, -222.14, 434.51, -214.65], [423.75, -223.52, 429.98, -216.03],
+          /* Muro largo mural detrás del patio abierto SO */
+          [472.43, -182.46, 473.71, -180.43], [471.57, -184.35, 472.86, -182.33], [470.72, -186.25, 472.00, -184.22],
+          [469.86, -188.14, 471.14, -186.11], [469.00, -190.03, 470.28, -188.00], [468.14, -191.92, 469.43, -189.90],
+          [467.29, -193.82, 468.57, -191.79], [466.43, -195.71, 467.71, -193.68], [465.57, -197.60, 466.86, -195.58],
+          [464.72, -199.50, 466.00, -197.47], [463.86, -201.39, 465.14, -199.36], [463.00, -203.28, 464.28, -201.25],
+          [462.14, -205.17, 463.43, -203.15], [461.29, -207.07, 462.57, -205.04]
         ];
         for (let ci = 0; ci < tcColliders.length; ci++) colliders.push(tcColliders[ci]);
 
@@ -8105,7 +8128,7 @@ export function initWorld(deps) {
 
               const tGx = Math.floor(tx * WORLD_CHUNK_INV);
               const tGz = Math.floor(tz * WORLD_CHUNK_INV);
-              const minX = tx - 62, maxX = tx + 68, minY = ty - 1, maxY = ty + 11, minZ = tz - 58, maxZ = tz + 56;
+              const minX = tx - 62, maxX = tx + 62, minY = ty - 1, maxY = ty + 11, minZ = tz - 58, maxZ = tz + 58;
 
               if (opaqueItems.length) {
                 const g = markShared(mergeColoredGeometries(opaqueItems));
@@ -8145,7 +8168,7 @@ export function initWorld(deps) {
         };
         loadTerminalCerroGlb();
 
-        /* 5F. Cartelería STM prolija en glorieta de acceso Sur, cenefas principales y módulos traseros */
+        /* 5F. Cartelería STM prolija en glorieta Este (hacia Ramón Tabárez), cenefas principales y módulos traseros */
         const makeStmSign = (title, subtitle, wM, hM, showBusIcon = true) => {
           const scv = document.createElement('canvas');
           scv.width = 1024; scv.height = 144;
@@ -8187,20 +8210,19 @@ export function initWorld(deps) {
           m.rotation.y = ry;
           WORLD_ROOT.add(m);
         };
-        placeSign('TERMINAL DEL CERRO', 'ACCESO PEATONAL · STM', 461.2, 5.90, -189.78, 0.0, 4.4, 0.54, true);
-        placeSign('TERMINAL DEL CERRO', 'ANDENES 1 - 6 · CUTCSA · COETC · UCOT', 478.36, 8.20, -231.57, 1.2741, 14.8, 0.72, true);
-        placeSign('TERMINAL DEL CERRO', 'STM MONTEVIDEO · AV. CARLOS MARÍA RAMÍREZ', 439.50, 8.20, -208.83, -0.5585, 11.4, 0.72, true);
-        placeSign('CONTROL STM · RECARGA', '', 457.93, 5.74, -222.14, 1.2741, 8.2, 0.42, false);
-        placeSign('BAÑOS · SERVICIOS STM', '', 462.31, 5.94, -236.48, 1.2741, 9.4, 0.42, false);
+        placeSign('TERMINAL DEL CERRO', 'ACCESO RAMÓN TABÁREZ · STM', 510.22, 5.90, -211.20, 1.5708, 4.4, 0.54, true);
+        placeSign('TERMINAL DEL CERRO', 'ANDENES 1 - 6 · CUTCSA · COETC · UCOT', 468.43, 8.20, -228.36, 2.8449, 14.8, 0.72, true);
+        placeSign('TERMINAL DEL CERRO', 'STM MONTEVIDEO · AV. CARLOS MARÍA RAMÍREZ', 491.17, 8.20, -189.50, 1.0123, 11.4, 0.72, true);
+        placeSign('CONTROL STM · RECARGA', '', 477.86, 5.74, -207.93, 2.8449, 8.2, 0.42, false);
+        placeSign('BAÑOS · SERVICIOS STM', '', 463.52, 5.94, -212.31, 2.8449, 9.4, 0.42, false);
 
-        /* 5G. Mural barrial pintado sobre el muro largo detrás del patio abierto NO (visible en Foto 1) */
+        /* 5G. Mural barrial pintado sobre el muro largo detrás del patio abierto SO */
         {
           const mcv = document.createElement('canvas');
           mcv.width = 1024; mcv.height = 192;
           const mg = mcv.getContext('2d');
           mg.fillStyle = '#ece9e1';
           mg.fillRect(0, 0, 1024, 192);
-          /* Franjas murales geométricas y silueta del Cerro de Montevideo + Sol uruguayo */
           mg.fillStyle = '#146bc7';
           mg.fillRect(0, 134, 1024, 58);
           mg.fillStyle = '#2da0e8';
@@ -8211,10 +8233,8 @@ export function initWorld(deps) {
           mg.lineTo(540, 134); mg.quadraticCurveTo(730, 52, 960, 134);
           mg.closePath();
           mg.fill();
-          /* Sol de mayo mural */
           mg.fillStyle = '#f2c037';
           mg.beginPath(); mg.arc(510, 58, 34, 0, Math.PI * 2); mg.fill();
-          /* Bloques artísticos de color estilo mural montevideano */
           const cols = ['#d94e34', '#f2b705', '#1b8a5a', '#1565c0', '#8e3b8a', '#e67e22'];
           for (let k = 0; k < 14; k++) {
             mg.fillStyle = cols[k % cols.length];
@@ -8236,12 +8256,12 @@ export function initWorld(deps) {
             new THREE.PlaneGeometry(28.49, 2.45),
             markShared(new THREE.MeshLambertMaterial({ map: mTex }))
           );
-          muralMesh.position.set(443.85, baseY + 1.42, -232.28);
-          muralMesh.rotation.y = 0.4252;
+          muralMesh.position.set(467.72, baseY + 1.42, -193.85);
+          muralMesh.rotation.y = 1.9960;
           WORLD_ROOT.add(muralMesh);
         }
 
-        /* 5H. Arboleda densa alta detrás del muro mural y módulos azules (esquina NO) + arbolitos del corredor + palmeras de la isleta NE */
+        /* 5H. Arboleda densa alta SO (sobre Av. Carlos María Ramírez y Turquía) + arbolitos del corredor + palmeras en isleta NO */
         const tcBigTree = (ax, az, kind, sc = 1.0) => {
           const gy = ty + 0.14;
           if (kind === 'ombu') {
@@ -8279,37 +8299,34 @@ export function initWorld(deps) {
             colliders.push([ax - 0.32, az - 0.32, ax + 0.32, az + 0.32]);
           }
         };
-        /* Gran arboleda densa NO detrás del muro mural y galería azul */
+        /* Gran arboleda densa SO entre Turquía, Av. Carlos María Ramírez, muro mural y galería azul */
         for (const [ax, az, sp, sc] of [
-          [423, -272, 'ombu', 1.16], [432, -273, 'eucalyptus', 1.12], [442, -273, 'ombu', 1.18],
-          [452, -272, 'eucalyptus', 1.08], [462, -272, 'ombu', 1.05],
-          [422, -262, 'eucalyptus', 1.10], [431, -263, 'ombu', 1.22], [441, -263, 'ombu', 1.16],
-          [450, -262, 'eucalyptus', 1.12], [459, -261, 'ombu', 1.10],
-          [423, -252, 'ombu', 1.15], [432, -253, 'eucalyptus', 1.15], [441, -253, 'ombu', 1.20],
-          [451, -252, 'ombu', 1.12], [458, -250, 'eucalyptus', 1.05],
-          [423, -241, 'eucalyptus', 1.08], [432, -242, 'ombu', 1.15], [441, -242, 'ombu', 1.12],
-          [449, -243, 'eucalyptus', 1.06], [423, -231, 'ombu', 1.05], [430, -232, 'eucalyptus', 1.02]
+          [427, -182, 'eucalyptus', 1.12], [427, -192, 'ombu', 1.18], [428, -202, 'eucalyptus', 1.08], [428, -212, 'ombu', 1.05],
+          [437, -181, 'ombu', 1.20], [437, -191, 'ombu', 1.16], [438, -200, 'eucalyptus', 1.12], [439, -209, 'ombu', 1.10],
+          [447, -182, 'eucalyptus', 1.15], [447, -191, 'ombu', 1.20], [448, -201, 'ombu', 1.12], [450, -208, 'eucalyptus', 1.05],
+          [458, -182, 'ombu', 1.15], [458, -191, 'ombu', 1.12], [457, -199, 'eucalyptus', 1.06],
+          [468, -181, 'eucalyptus', 1.02], [467, -190, 'ombu', 1.08]
         ]) tcBigTree(ax, az, sp, sc);
-        /* Arbolitos ordenados en el pasillo trasero y patio abierto tras Ala Corta */
+        /* Arbolitos ordenados en el pasillo trasero y patio abierto */
         for (const [ax, az, sc] of [
-          [458.05, -214.26, 0.72], [462.29, -228.12, 0.72], [466.97, -243.42, 0.72],
-          [471.64, -258.72, 0.72], [475.45, -271.16, 0.72],
-          [440.5, -220.5, 0.85], [449.5, -223.5, 0.90], [455.0, -215.5, 0.78]
+          [485.74, -208.05, 0.72], [471.88, -212.29, 0.72], [456.58, -216.97, 0.72],
+          [441.28, -221.64, 0.72], [428.84, -225.45, 0.72],
+          [479.5, -190.5, 0.85], [476.5, -199.5, 0.90], [484.5, -205.0, 0.78]
         ]) tcBigTree(ax, az, 'small', sc);
-        /* Palmeras y arbolito en la isleta verde NE (visibles en Foto 1 y Foto 2) */
-        tcBigTree(501.65, -255.88, 'palm', 0.88);
-        tcBigTree(505.45, -259.18, 'palm', 0.92);
-        tcBigTree(506.65, -255.48, 'small', 0.75);
+        /* Palmeras y arbolito en la isleta verde NO */
+        tcBigTree(444.12, -251.65, 'palm', 0.88);
+        tcBigTree(440.82, -255.45, 'palm', 0.92);
+        tcBigTree(444.52, -256.45, 'small', 0.75);
 
-        /* 5I. Iluminación cálida nocturna bajo la cubierta azul en V/L y glorieta */
+        /* 5I. Iluminación cálida nocturna bajo la cubierta azul y glorieta Este */
         worldRefs.terminalCerroLights.length = 0;
         for (const [lx, lz, lyOff, dist, inten] of [
-          [465.78, -208.76, 4.4, 30, 1.25],
-          [471.63, -227.88, 4.4, 30, 1.25],
-          [477.47, -247.01, 4.4, 30, 1.25],
-          [483.32, -266.13, 4.4, 30, 1.25],
-          [445.46, -209.89, 4.4, 28, 1.20],
-          [461.20, -193.60, 3.0, 22, 1.15]
+          [491.24, -215.78, 4.4, 30, 1.25],
+          [472.12, -221.63, 4.4, 30, 1.25],
+          [452.99, -227.47, 4.4, 30, 1.25],
+          [433.87, -233.32, 4.4, 30, 1.25],
+          [490.11, -195.46, 4.4, 28, 1.20],
+          [506.40, -211.20, 3.0, 22, 1.15]
         ]) {
           const tl = new THREE.PointLight(0xfff1d2, 0, dist, 1.5);
           tl.position.set(lx, baseY + lyOff, lz);
@@ -8318,16 +8335,16 @@ export function initWorld(deps) {
           worldRefs.terminalCerroLights.push(tl);
         }
 
-        /* Faroles urbanos en las isletas verdes y borde exterior de la playa de ómnibus */
+        /* Faroles urbanos en las isletas verdes y borde Norte de la playa de ómnibus */
         for (const [fx, fz] of [
-          [480.5, -191.0], [503.0, -257.5],
-          [526.0, -206.0], [530.0, -238.0], [522.0, -268.0], [452.0, -176.5]
+          [508.5, -230.0], [442.5, -254.0],
+          [495.0, -264.0], [460.0, -276.0], [428.0, -270.0], [520.0, -196.0]
         ]) {
           pl.push({ x: fx, y: baseY + 0.14, z: fz, sx: 0.22, sy: 6.2, sz: 0.22, c: 0x37474f });
           lp.push({ x: fx, y: baseY + 6.55, z: fz, sx: 0.46, sy: 0.46, sz: 0.46, c: 0xfff3c0 });
         }
 
-        LM.push({ n: 'Terminal del Cerro', x: tx - 6, z: tz + 6 });
+        LM.push({ n: 'Terminal del Cerro', x: tx + 10, z: tz + 6 });
       }
     }
   }

@@ -346,7 +346,7 @@ export function initEntities(deps) {
     }
   }
 
-  /* 4 Ómnibus Cutcsa 561 estacionados en las dársenas de Terminal del Cerro (Ala Norte y Ala Este, manejables) */
+  /* 8 Ómnibus Cutcsa 561 calibrados en Terminal del Cerro (6 en playa diagonal + 2 en andenes, manejables) */
   if (world.mapTerminalCerro && world.mapTerminalCerro.bays) {
     for (let bi = 0; bi < world.mapTerminalCerro.bays.length; bi++) {
       const bay = world.mapTerminalCerro.bays[bi];
@@ -520,27 +520,27 @@ export function initEntities(deps) {
     }
   }
 
-  /* Pasajeros en andenes, paseo peatonal, feria permanente y fotogalería de Terminal del Cerro */
+  /* Pasajeros en andenes bajo cubierta azul, glorieta de acceso Sur y galería trasera de Terminal del Cerro */
   if (world.mapTerminalCerro) {
     const tc = world.mapTerminalCerro;
     const cerroSpots = [
-      /* Ala Norte (esperando ómnibus hacia el norte) */
-      { ox: -29.5, oz: -23.6, face: Math.PI + 0.15, pace: 0.0 },
-      { ox: -21.5, oz: -23.2, face: Math.PI - 0.10, pace: 2.0 },
-      { ox: -5.0,  oz: -23.5, face: Math.PI + 0.08, pace: 0.0 },
-      { ox:  4.5,  oz: -23.3, face: Math.PI - 0.12, pace: 1.8 },
-      { ox: 15.5,  oz: -23.6, face: Math.PI + 0.05, pace: 0.0 },
-      /* Ala Este (esperando ómnibus hacia el este) */
-      { ox: 34.0,  oz: -2.0,  face: Math.PI * 0.5 + 0.1, pace: 0.0 },
-      { ox: 34.0,  oz:  8.0,  face: Math.PI * 0.5 - 0.1, pace: 0.0 },
-      { ox: 34.0,  oz: 15.0,  face: Math.PI * 0.5,       pace: 0.0 },
-      /* Feria Permanente y paseo peatonal Romeo Bezzoso Tabárez */
-      { ox: -27.0, oz:  9.8,  face: 0.2,     pace: 2.2 },
-      { ox: -17.5, oz: 10.2,  face: -0.3,    pace: 2.4 },
-      { ox: -12.0, oz:  8.4,  face: Math.PI, pace: 0.0 },
-      /* Fotogalería a cielo abierto y paso central */
-      { ox:  7.5,  oz: 12.5,  face: 0.9,     pace: 0.0 },
-      { ox: -2.5,  oz: -10.5, face: Math.PI, pace: 1.6 }
+      /* Ala Larga (esperando ómnibus hacia el ESE) */
+      { ox: -10.67, oz:  21.72, face:  1.27, pace: 0.0 },
+      { ox:  -7.75, oz:  13.20, face:  1.27, pace: 1.8 },
+      { ox:  -4.53, oz:   1.64, face:  1.27, pace: 0.0 },
+      { ox:  -1.70, oz:  -6.91, face:  1.27, pace: 1.6 },
+      { ox:   1.61, oz: -18.44, face:  1.27, pace: 0.0 },
+      { ox:   4.93, oz: -28.93, face:  1.27, pace: 1.8 },
+      { ox:   7.66, oz: -38.55, face:  1.27, pace: 0.0 },
+      /* Ala Corta (mirando hacia Av. Carlos María Ramírez / Turquía) */
+      { ox: -25.24, oz:  21.89, face: -0.56, pace: 0.0 },
+      { ox: -35.10, oz:  15.97, face: -0.56, pace: 1.5 },
+      { ox: -40.87, oz:  12.01, face: -0.56, pace: 0.0 },
+      /* Glorieta peatonal Sur y galería trasera de servicios */
+      { ox: -16.00, oz:  35.00, face:  0.20, pace: 1.2 },
+      { ox: -13.40, oz:  33.80, face:  2.80, pace: 0.0 },
+      { ox: -15.70, oz:   3.98, face:  2.84, pace: 2.0 },
+      { ox:  -8.39, oz: -19.93, face: -0.30, pace: 2.0 }
     ];
     for (let wi = 0; wi < cerroSpots.length; wi++) {
       const ws = cerroSpots[wi];

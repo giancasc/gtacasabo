@@ -2032,82 +2032,25 @@ function drawRoadsLayer(ctx, toX, toZ, scale, drawLines) {
       ctx.fillRect(ix - ir * 0.34, iz + ir * 0.14, ir * 0.18, ir * 0.14);
       ctx.fillRect(ix + ir * 0.16, iz + ir * 0.14, ir * 0.18, ir * 0.14);
     }
-    /* Terminal del Cerro (planta real en L sobre Av. Carlos María Ramírez, Pedro Castellino y Turquía + lote BROU) */
+    /* Terminal del Cerro calibrada (base asfaltada y patio verde NO debajo de rutas; cubierta azul, playa diagonal e isletas se pintan sobre rutas) */
     const termC = GameState.world && GameState.world.mapTerminalCerro;
-    if (termC) {
-      /* Plazoleta peatonal interior + paseo Romeo Bezzoso Tabárez */
-      ctx.fillStyle = '#cfc9bc';
-      ctx.fillRect(toX(termC.x - 38.2), toZ(termC.z - 26.8), 75.5 * scale, 54.6 * scale);
-      /* Bloques de servicios y locales comerciales */
-      ctx.fillStyle = '#a8654c';
-      ctx.fillRect(toX(termC.x + 7.8), toZ(termC.z - 15.8), 17.2 * scale, 7.2 * scale);
-      ctx.fillRect(toX(termC.x - 29.0), toZ(termC.z - 15.8), 16.0 * scale, 6.4 * scale);
-      /* Feria permanente (dos hileras de puestos) */
-      ctx.fillStyle = '#c65d42';
-      ctx.fillRect(toX(termC.x - 33.5), toZ(termC.z + 3.2), 24.5 * scale, 2.8 * scale);
-      ctx.fillStyle = '#2d76ad';
-      ctx.fillRect(toX(termC.x - 33.5), toZ(termC.z + 13.8), 24.5 * scale, 2.8 * scale);
-      /* Gran cubierta en L de los andenes (Ala Norte + codo curvo NE + Ala Este) */
-      ctx.fillStyle = '#b4c0cc';
+    const fillPoly2D = (poly, fill, stroke, lw) => {
+      if (!poly || poly.length < 3) return;
       ctx.beginPath();
-      ctx.moveTo(toX(termC.x - 36.5), toZ(termC.z - 29.4));
-      ctx.lineTo(toX(termC.x + 22.0), toZ(termC.z - 29.4));
-      ctx.arc(toX(termC.x + 22.0), toZ(termC.z - 11.5), 17.9 * scale, -Math.PI * 0.5, 0, false);
-      ctx.lineTo(toX(termC.x + 39.9), toZ(termC.z + 20.0));
-      ctx.lineTo(toX(termC.x + 27.3), toZ(termC.z + 20.0));
-      ctx.lineTo(toX(termC.x + 27.3), toZ(termC.z - 16.8));
-      ctx.lineTo(toX(termC.x - 36.5), toZ(termC.z - 16.8));
-      ctx.closePath();
-      ctx.fill();
-      /* Franja azul STM + línea amarilla de andén */
-      ctx.strokeStyle = '#1565c0';
-      ctx.lineWidth = Math.max(1.5, 2.2 * scale);
-      ctx.beginPath();
-      ctx.moveTo(toX(termC.x - 36.2), toZ(termC.z - 28.4));
-      ctx.lineTo(toX(termC.x + 22.0), toZ(termC.z - 28.4));
-      ctx.arc(toX(termC.x + 22.0), toZ(termC.z - 11.5), 16.9 * scale, -Math.PI * 0.5, 0, false);
-      ctx.lineTo(toX(termC.x + 38.9), toZ(termC.z + 19.8));
-      ctx.stroke();
-      ctx.strokeStyle = '#f2c037';
-      ctx.lineWidth = Math.max(0.8, 0.85 * scale);
-      ctx.beginPath();
-      ctx.moveTo(toX(termC.x - 36.2), toZ(termC.z - 26.5));
-      ctx.lineTo(toX(termC.x + 22.0), toZ(termC.z - 26.5));
-      ctx.arc(toX(termC.x + 22.0), toZ(termC.z - 11.5), 15.0 * scale, -Math.PI * 0.5, 0, false);
-      ctx.lineTo(toX(termC.x + 37.0), toZ(termC.z + 19.8));
-      ctx.stroke();
-      /* Dársenas de ómnibus */
-      if (termC.bays) {
-        ctx.strokeStyle = '#d9e0e8';
-        ctx.lineWidth = Math.max(0.8, 0.65 * scale);
-        for (let bi = 0; bi < termC.bays.length; bi++) {
-          const bay = termC.bays[bi];
-          ctx.save();
-          ctx.translate(toX(bay.x), toZ(bay.z));
-          ctx.rotate(-bay.a);
-          ctx.strokeRect(-1.8 * scale, -5.4 * scale, 3.6 * scale, 10.8 * scale);
-          ctx.fillStyle = '#2d8bd8';
-          ctx.fillRect(-1.3 * scale, -4.4 * scale, 2.6 * scale, 8.8 * scale);
-          ctx.restore();
-        }
+      for (let pi = 0; pi < poly.length; pi++) {
+        const px = toX(poly[pi][0]), pz = toZ(poly[pi][1]);
+        if (pi === 0) ctx.moveTo(px, pz); else ctx.lineTo(px, pz);
       }
-      /* Ícono azul de bus STM sobre el codo principal */
-      const ix = toX(termC.x + 20), iz = toZ(termC.z - 20);
-      const ir = Math.max(5.5, 6.4 * scale);
-      ctx.fillStyle = '#1565c0';
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = Math.max(1.2, 1.1 * scale);
-      ctx.beginPath();
-      ctx.arc(ix, iz, ir, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(ix - ir * 0.44, iz - ir * 0.44, ir * 0.88, ir * 0.84);
-      ctx.fillStyle = '#1565c0';
-      ctx.fillRect(ix - ir * 0.34, iz - ir * 0.34, ir * 0.68, ir * 0.36);
-      ctx.fillStyle = '#f2c037';
-      ctx.fillRect(ix - ir * 0.34, iz + ir * 0.14, ir * 0.18, ir * 0.14);
-      ctx.fillRect(ix + ir * 0.16, iz + ir * 0.14, ir * 0.18, ir * 0.14);
+      ctx.closePath();
+      if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+      if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw || 1; ctx.stroke(); }
+    };
+    if (termC) {
+      /* Explanada asfaltada completa de la playa de ómnibus (conecta limpio con los lazos viales) */
+      fillPoly2D(termC.yardMain, '#383c42');
+      fillPoly2D(termC.yardShort, '#383c42');
+      /* Patio abierto verde NO detrás del Ala Corta */
+      fillPoly2D(termC.wedgeLawn, '#4f8c42');
     }
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -2164,6 +2107,67 @@ function drawRoadsLayer(ctx, toX, toZ, scale, drawLines) {
       ctx.strokeStyle = '#b8b2a6';
       ctx.lineWidth = Math.max(1, 0.8 * scale);
       ctx.stroke();
+    }
+    /* Terminal del Cerro calibrada (sobre rutas: playa de hormigón + 8 dársenas diagonales, isletas verdes, módulos azules y cubierta azul cobalto) */
+    if (termC) {
+      /* Playa de hormigón de estacionamiento diagonal */
+      fillPoly2D(termC.apronPoly, '#aba79c', '#7c7970', Math.max(0.8, 0.7 * scale));
+      /* Isletas verdes del giro en U Sur y curva NE */
+      fillPoly2D(termC.southIsland, '#4f9a45', '#c7c2b6', Math.max(0.9, 0.8 * scale));
+      fillPoly2D(termC.neIsland,    '#4f9a45', '#c7c2b6', Math.max(0.9, 0.8 * scale));
+      /* 8 dársenas diagonales en espina de pescado */
+      if (termC.diagBays) {
+        for (let bi = 0; bi < termC.diagBays.length; bi++) {
+          const bay = termC.diagBays[bi];
+          ctx.save();
+          ctx.translate(toX(bay.x), toZ(bay.z));
+          ctx.rotate(-bay.a);
+          ctx.strokeStyle = 'rgba(245,248,252,0.85)';
+          ctx.lineWidth = Math.max(0.7, 0.6 * scale);
+          ctx.strokeRect(-1.55 * scale, -5.3 * scale, 3.1 * scale, 10.6 * scale);
+          if (bi < 6) {
+            ctx.fillStyle = '#edf1f5';
+            ctx.fillRect(-1.15 * scale, -4.8 * scale, 2.3 * scale, 9.6 * scale);
+          }
+          ctx.restore();
+        }
+      }
+      /* 4 módulos traseros de techo azul/celeste */
+      if (termC.modRoofs) {
+        const modCols = ['#4d7b99', '#1273db', '#1588b8', '#1273db'];
+        for (let mi = 0; mi < termC.modRoofs.length; mi++) {
+          fillPoly2D(termC.modRoofs[mi], modCols[mi % modCols.length], '#08478f', Math.max(0.8, 0.65 * scale));
+        }
+      }
+      /* Glorieta gris hexagonal en la proa Sur */
+      if (termC.glorieta) {
+        ctx.fillStyle = '#bfc5cc';
+        ctx.strokeStyle = '#5c6670';
+        ctx.lineWidth = Math.max(0.9, 0.7 * scale);
+        ctx.beginPath();
+        ctx.arc(toX(termC.glorieta.x), toZ(termC.glorieta.z), termC.glorieta.r * scale, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      /* Gran cubierta azul cobalto facetada en V/L */
+      fillPoly2D(termC.roofPoly, '#0c6fd8', '#06458f', Math.max(1.2, 1.15 * scale));
+      /* Ícono azul de bus STM sobre la proa de la terminal */
+      const ix = toX(termC.x - 10), iz = toZ(termC.z + 20);
+      const ir = Math.max(5.5, 6.4 * scale);
+      ctx.fillStyle = '#0c6fd8';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(1.2, 1.1 * scale);
+      ctx.beginPath();
+      ctx.arc(ix, iz, ir, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(ix - ir * 0.44, iz - ir * 0.44, ir * 0.88, ir * 0.84);
+      ctx.fillStyle = '#0c6fd8';
+      ctx.fillRect(ix - ir * 0.34, iz - ir * 0.34, ir * 0.68, ir * 0.36);
+      ctx.fillStyle = '#f2c037';
+      ctx.fillRect(ix - ir * 0.34, iz + ir * 0.14, ir * 0.18, ir * 0.14);
+      ctx.fillRect(ix + ir * 0.16, iz + ir * 0.14, ir * 0.18, ir * 0.14);
     }
     /* Playa del Cerro, extensión curva oeste, Rambla de ladrillos, parque verde, cancha azul y canchas de vóley */
     const bch = GameState.world.mapBeach;

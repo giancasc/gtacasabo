@@ -5317,8 +5317,8 @@ export function initWorld(deps) {
     shops.push({ x, z: z - 7, t: 'lele' });
   };
 
-  const kiosk = (x, z) => {
-    const by = getTerrainHeight(x, z);
+  let _kioskSeq = 0;
+  const kioskRaw = (x, z, by) => {
     foundation(x + 0.4, z, 8.2, 8.2, by, 3.5, 0x989a9c);
     if (_vcBlockFootprints) {
       _vcBlockFootprints.push({
@@ -5328,7 +5328,7 @@ export function initWorld(deps) {
         capY: by + 0.17
       });
     }
-    const wallCol = pick([0xff7043, 0x26a69a, 0x42a5f5, 0xffca28]);
+    const wallCol = wPick([0xff7043, 0x26a69a, 0x42a5f5, 0xffca28]);
     B(6.8, 0.18, 7.2, 0xb0bec5, x + 0.3, by + 0.2, z, false);
     B(6, 3.6, 6.4, wallCol, x, by + 0.2, z, true);
     B(6.4, 0.38, 6.8, 0x263238, x, by + 3.75, z, false);
@@ -5341,7 +5341,7 @@ export function initWorld(deps) {
     B(1.08, 0.14, 5.1, 0xd7ccc8, x + 3.85, by + 1.32, z, false);
     B(0.95, 2.0, 1.0, 0x1e88e5, x + 3.45, by + 0.2, z - 2.95, true);
     B(0.1, 1.45, 0.78, 0xb3e5fc, x + 3.94, by + 0.55, z - 2.95, false);
-    const k = _personFn(0xffffff, 0x37474f, 0xf1c27d, WORLD_ROOT);
+    const k = _personFn(0xffffff, 0x37474f, 0xf1c27d, _curRoot);
     const a = new THREE.Group();
     const ar = new THREE.Mesh(UNIT_BOX, M(0xffffff));
     ar.scale.set(0.15, 0.6, 0.15);
@@ -5358,6 +5358,14 @@ export function initWorld(deps) {
       x: x + 5.1, z, t: 'kiosk', npc: k, items: ['alf', 'mate', 'gas', 'bot', 'bate', 'chal'],
       cam: [x + 9.2, by + 1.9, z + 3.4], look: [x + 3.0, by + 1.5 * PERSON_SCALE, z],
       hi: ['¡Buenas, vecino! Bienvenido al kiosco. ¿Qué te sirvo hoy?', '¡Epa, pasá! Tengo de todo, mirá lo que hay.']
+    });
+  };
+  const kiosk = (x, z, customOpts = null) => {
+    const id = customOpts?.id || ('kiosk_' + (_kioskSeq++));
+    const by = getTerrainHeight(x, z);
+    return buildMovableLandmark(id, 'Kiosco', x, z, by, 5.2, () => kioskRaw(x, z, by), {
+      kind: 'kiosk', subType: 'kiosk', halfW: 4.5, halfD: 4.5, height: 4.2,
+      isCustom: !!customOpts, parentGroup: customOpts?.parentGroup
     });
   };
 
@@ -6768,17 +6776,64 @@ export function initWorld(deps) {
     sp.push([cx, cz, 0x37474f]);
   };
 
-  /* ===== 4. COLOCAR TODOS LOS EDIFICIOS EMBLEMÁTICOS ===== */
-  fortress(FORT_Y);
-  balcon(BALCON_X, BALCON_Z, BALCON_Y);
-  mansionEstate(MANSION_X, MANSION_Z, _mansionBaseY);
-  mercedesDealership(DEAL_X, DEAL_Z, DEALERSHIP_Y);
-  plaza(FERIA_X, FERIA_Z, 'PLAZA', FERIA_Y);
-  plaza(PLAZA2_X, PLAZA2_Z, 'PLAZA', PLAZA2_Y);
-  liceo(LICEO_X, LICEO_Z, LICEO_Y);
-  pizza(PIZZA_X, PIZZA_Z, PIZZA_Y);
-  electro(ELECTRO_X, ELECTRO_Z, ELECTRO_Y);
-  armoryBuilding(ARM_X, ARM_Z, ARM_Y);
+  /* ===== 4. COLOCAR TODOS LOS EDIFICIOS EMBLEMÁTICOS (MOVIBLES EN VISOR Y JUEGO) ===== */
+  buildMovableLandmark('landmark_fortress', 'Fortaleza del Cerro', FORT_X, FORT_Z, FORT_Y, 34, () => fortress(FORT_Y), { fixedY: FORT_Y, height: 18 });
+  buildMovableLandmark('landmark_balcon', 'Balcón del Cerro', BALCON_X, BALCON_Z, BALCON_Y, 18, () => balcon(BALCON_X, BALCON_Z, BALCON_Y), { fixedY: BALCON_Y, height: 6 });
+  buildMovableLandmark('landmark_mansion', 'Mansión Privada', MANSION_X, MANSION_Z, _mansionBaseY, 19, () => mansionEstate(MANSION_X, MANSION_Z, _mansionBaseY), {
+    height: 12,
+    onTransformPos(xfPt, rotY) {
+      const mp = xfPt(MANSION_X, MANSION_Z);
+      const evp = xfPt(MANSION_X - 8.7, MANSION_Z - 9.5);
+      world.mansionPos = { x: mp[0], z: mp[1], frontDir: -1, evX: evp[0], evZ: evp[1], evA: Math.PI + rotY };
+    }
+  });
+  buildMovableLandmark('landmark_dealership', 'Concesionaria Mercedes', DEAL_X, DEAL_Z, DEALERSHIP_Y, 19, () => mercedesDealership(DEAL_X, DEAL_Z, DEALERSHIP_Y), {
+    height: 11,
+    onTransformPos(xfPt, rotY) {
+      const dp = xfPt(DEAL_X, DEAL_Z);
+      const lp_ = xfPt(DEAL_X - 3.2, DEAL_Z - 7.8);
+      const yp = xfPt(DEAL_X - 3.2, DEAL_Z + 7.8);
+      world.dealershipPos = { x: dp[0], z: dp[1], lamboX: lp_[0], lamboZ: lp_[1], lamboA: -Math.PI / 2 - 0.25 + rotY, ykX: yp[0], ykZ: yp[1], ykA: -Math.PI / 2 + 0.25 + rotY };
+    }
+  });
+  buildMovableLandmark('landmark_plaza_feria', 'Plaza de la Feria', FERIA_X, FERIA_Z, FERIA_Y, 19, () => plaza(FERIA_X, FERIA_Z, 'PLAZA', FERIA_Y), {
+    height: 5,
+    onTransformPos(xfPt) { const fp = xfPt(FERIA_X, FERIA_Z); world.feriaPos = { x: fp[0], z: fp[1] }; }
+  });
+  buildMovableLandmark('landmark_plaza_oeste', 'Plaza Oeste', PLAZA2_X, PLAZA2_Z, PLAZA2_Y, 18, () => plaza(PLAZA2_X, PLAZA2_Z, 'PLAZA', PLAZA2_Y), { height: 5 });
+  buildMovableLandmark('landmark_liceo', 'Liceo', LICEO_X, LICEO_Z, LICEO_Y, 19, () => liceo(LICEO_X, LICEO_Z, LICEO_Y), { height: 9 });
+  buildMovableLandmark('landmark_pizza', 'Pizzería Lele', PIZZA_X, PIZZA_Z, PIZZA_Y, 9, () => pizza(PIZZA_X, PIZZA_Z, PIZZA_Y), { height: 8 });
+  buildMovableLandmark('landmark_electro', 'Electrónica Tecno Casabó', ELECTRO_X, ELECTRO_Z, ELECTRO_Y, 10, () => electro(ELECTRO_X, ELECTRO_Z, ELECTRO_Y), { height: 7 });
+  buildMovableLandmark('landmark_armory', 'Armería', ARM_X, ARM_Z, ARM_Y, 10, () => armoryBuilding(ARM_X, ARM_Z, ARM_Y), { height: 7 });
+
+  /* Isla central ajardinada de la Rotonda de Casabó (movible como landmark sin duplicarse al reconstruir calles) */
+  {
+    const rotY0 = getTerrainHeight(ROTONDA_X, ROTONDA_Z);
+    const rotRadius = ROTONDA_R - 5.2;
+    buildMovableLandmark('landmark_rotonda', 'Rotonda de Casabó', ROTONDA_X, ROTONDA_Z, rotY0, rotRadius + 1, () => {
+      cyl(rotRadius, 0.65, 0xb8b2a6, ROTONDA_X, rotY0, ROTONDA_Z, false, 24);
+      cyl(ROTONDA_R - 5.9, 0.76, 0x4f9a45, ROTONDA_X, rotY0, ROTONDA_Z, false, 24);
+      cyl(3.8, 0.92, 0xd8d1c2, ROTONDA_X, rotY0, ROTONDA_Z, false, 18);
+      cyl(2.2, 1.35, 0x9e978b, ROTONDA_X, rotY0 + 0.6, ROTONDA_Z, false, 14);
+      GameState.world.circleColliders = GameState.world.circleColliders || [];
+      GameState.world.circleColliders.push({ x: ROTONDA_X, z: ROTONDA_Z, r: rotRadius });
+      B(1.6, 3.6, 1.6, 0xd8d2c6, ROTONDA_X, rotY0 + 1.8, ROTONDA_Z, false);
+      B(1.1, 2.4, 1.1, 0xeae4d8, ROTONDA_X, rotY0 + 5.4, ROTONDA_Z, false);
+      cyl(0.14, 5.2, 0xdddddd, ROTONDA_X, rotY0 + 7.6, ROTONDA_Z, false, 8);
+      B(2.5, 1.4, 0.1, 0x6ab7ff, ROTONDA_X + 1.3, rotY0 + 11.2, ROTONDA_Z, false);
+      for (let fk = 0; fk < 8; fk++) {
+        const fa = (fk / 8) * Math.PI * 2;
+        const fx = ROTONDA_X + Math.cos(fa) * 5.2;
+        const fz = ROTONDA_Z + Math.sin(fa) * 5.2;
+        B(1.2, 0.45, 1.2, (fk & 1) ? 0xe53935 : 0xffca28, fx, rotY0 + 0.75, fz, false, false);
+        if ((fk & 1) === 0) {
+          pl.push({ x: fx, y: rotY0 + 0.75, z: fz, sx: 0.18, sy: 3.6, sz: 0.18, c: 0x37474f });
+          lp.push({ x: fx, y: rotY0 + 4.5, z: fz, sx: 0.36, sy: 0.36, sz: 0.36, c: 0xfff3c0 });
+        }
+      }
+      LM.push({ n: 'Rotonda de Casabó', x: ROTONDA_X, z: ROTONDA_Z });
+    }, { height: 12 });
+  }
 
   /* Puertas de Estadio y Supermercado en exterior */
   const gate = (gx, gz, w, d, c, name, k, hh, by) => {
@@ -6789,25 +6844,33 @@ export function initWorld(deps) {
     LM.push({ n: name, x: gx, z: gz });
     return { x: gx + w / 2 + 1.8, z: gz, k };
   };
-  GT.push(
-    gate(EST_X, EST_Z, 10, 7, 0x1565c0, 'ESTADIO', 'est', 7, EST_Y),
-    gate(SUP_X, SUP_Z, 8, 6, 0x2e7d32, 'SUPERMERCADO', 'sup', 5, SUP_Y)
-  );
-  B(10.2, 0.7, 7.2, 0xd32f2f, EST_X, EST_Y + 4.6, EST_Z, false);
-  B(10.2, 0.7, 7.2, 0xffd600, EST_X, EST_Y + 1.2, EST_Z, false);
-  /* Detalles exteriores de Estadio (boleterías y reflectores) y Supermercado (toldo y changuitos) */
-  B(2.4, 2.6, 2.2, 0x1565c0, EST_X + 6.8, EST_Y + 0.2, EST_Z - 4.4, true);
-  B(2.4, 2.6, 2.2, 0xffd600, EST_X + 6.8, EST_Y + 0.2, EST_Z + 4.4, true);
-  B(2.0, 0.22, 6.2, 0x43a047, SUP_X + 4.8, SUP_Y + 3.2, SUP_Z, false);
-  B(1.6, 1.1, 3.2, 0xb0bec5, SUP_X + 4.5, SUP_Y + 0.2, SUP_Z - 4.8, true);
+  buildMovableLandmark('landmark_estadio', 'Estadio', EST_X, EST_Z, EST_Y, 10, () => {
+    GT.push(gate(EST_X, EST_Z, 10, 7, 0x1565c0, 'ESTADIO', 'est', 7, EST_Y));
+    B(10.2, 0.7, 7.2, 0xd32f2f, EST_X, EST_Y + 4.6, EST_Z, false);
+    B(10.2, 0.7, 7.2, 0xffd600, EST_X, EST_Y + 1.2, EST_Z, false);
+    B(2.4, 2.6, 2.2, 0x1565c0, EST_X + 6.8, EST_Y + 0.2, EST_Z - 4.4, true);
+    B(2.4, 2.6, 2.2, 0xffd600, EST_X + 6.8, EST_Y + 0.2, EST_Z + 4.4, true);
+  }, { height: 8 });
+  buildMovableLandmark('landmark_super', 'Supermercado', SUP_X, SUP_Z, SUP_Y, 8, () => {
+    GT.push(gate(SUP_X, SUP_Z, 8, 6, 0x2e7d32, 'SUPERMERCADO', 'sup', 5, SUP_Y));
+    B(2.0, 0.22, 6.2, 0x43a047, SUP_X + 4.8, SUP_Y + 3.2, SUP_Z, false);
+    B(1.6, 1.1, 3.2, 0xb0bec5, SUP_X + 4.5, SUP_Y + 0.2, SUP_Z - 4.8, true);
+  }, { height: 6 });
 
   /* Paradas de ómnibus panorámicas (Casabó y Villa del Cerro), apoyadas limpiamente sobre onSlab */
-  const busStop = (bx, bz, rotZ = 0) => {
+  let _busStopSeq = 0;
+  const busStop = (bx, bz, rotZ = 0, customOpts = null) => {
+    const id = customOpts?.id || ('busStop_' + (_busStopSeq++));
     const by = Math.max(getTerrainHeight(bx, bz), onSlab(bx, bz) - 0.10);
-    B(rotZ ? 1.8 : 4.2, 0.14, rotZ ? 4.2 : 1.8, 0xb0bec5, bx, by + 0.1, bz, false);
-    B(rotZ ? 0.18 : 3.8, 2.4, rotZ ? 3.8 : 0.18, 0x1565c0, bx + (rotZ ? -0.75 : 0), by + 0.2, bz + (rotZ ? 0 : -0.75), true);
-    B(rotZ ? 2.0 : 4.4, 0.18, rotZ ? 4.4 : 2.0, 0x1976d2, bx, by + 2.6, bz, false);
-    B(rotZ ? 0.65 : 2.6, 0.48, rotZ ? 2.6 : 0.65, 0x8d6e63, bx, by + 0.25, bz, true);
+    return buildMovableLandmark(id, 'Parada de Ómnibus', bx, bz, by, 3.2, () => {
+      B(rotZ ? 1.8 : 4.2, 0.14, rotZ ? 4.2 : 1.8, 0xb0bec5, bx, by + 0.1, bz, false);
+      B(rotZ ? 0.18 : 3.8, 2.4, rotZ ? 3.8 : 0.18, 0x1565c0, bx + (rotZ ? -0.75 : 0), by + 0.2, bz + (rotZ ? 0 : -0.75), true);
+      B(rotZ ? 2.0 : 4.4, 0.18, rotZ ? 4.4 : 2.0, 0x1976d2, bx, by + 2.6, bz, false);
+      B(rotZ ? 0.65 : 2.6, 0.48, rotZ ? 2.6 : 0.65, 0x8d6e63, bx, by + 0.25, bz, true);
+    }, {
+      kind: 'busStop', subType: 'busStop', halfW: rotZ ? 1.2 : 2.3, halfD: rotZ ? 2.3 : 1.2, height: 3.0,
+      isCustom: !!customOpts, parentGroup: customOpts?.parentGroup
+    });
   };
   busStop(-46, -12, 0);
   busStop(255, -14, 1);
@@ -6815,6 +6878,7 @@ export function initWorld(deps) {
   busStop(273, 56 + VC_DZ, 1);
 
   /* ===== VILLA DEL CERRO (ZONA ESTE CUADRICULADA, ESTILO CLÁSICO DE MANZANAS) ===== */
+  _activeRng = _rngVc;
   const vcGrid = sampledRoutes.vcGrid;
   const getVcBlockInnerBounds = (vi, vj) => ({
     x0: vcGrid.nsX[vi] + vcGrid.nsHw[vi] + SIDEWALK_TOTAL_W,
@@ -6822,9 +6886,11 @@ export function initWorld(deps) {
     z0: vcGrid.ewZ[vj] + vcGrid.ewHw[vj] + SIDEWALK_TOTAL_W,
     z1: vcGrid.ewZ[vj + 1] - vcGrid.ewHw[vj + 1] - SIDEWALK_TOTAL_W
   });
-  plaza(VC_PLAZA_X, VC_PLAZA_Z, 'PLAZA VILLA DEL CERRO', VC_PLAZA_Y, getVcBlockInnerBounds(1, 6));
+  buildMovableLandmark('landmark_plaza_vc', 'Plaza Villa del Cerro', VC_PLAZA_X, VC_PLAZA_Z, VC_PLAZA_Y, 18, () => {
+    plaza(VC_PLAZA_X, VC_PLAZA_Z, 'PLAZA VILLA DEL CERRO', VC_PLAZA_Y, getVcBlockInnerBounds(1, 6));
+  }, { height: 5 });
   /* Cancha barrial del Cerro (336, 96 + VC_DZ) encajada dentro de sus 4 veredas perimetrales */
-  {
+  buildMovableLandmark('landmark_cancha_vc', 'Cancha Villa del Cerro', VC_CANCHA_X, VC_CANCHA_Z, VC_CANCHA_Y, 18, () => {
     const cx = VC_CANCHA_X, cz = VC_CANCHA_Z, by = VC_CANCHA_Y;
     const cb = getVcBlockInnerBounds(2, 9);
     foundation((cb.x0 + cb.x1) * 0.5, (cb.z0 + cb.z1) * 0.5, (cb.x1 - cb.x0) + 0.08, (cb.z1 - cb.z0) + 0.08, by, 3.4, 0xa9a8a2);
@@ -6838,7 +6904,7 @@ export function initWorld(deps) {
     B(22, 1.3, 2.4, 0x9e9e9e, cx, by + 0.2, cz + 14.5, true);
     LM.push({ n: 'Cancha Villa del Cerro', x: cx, z: cz });
     sp.push([cx, cz, 0x2e7d32]);
-  }
+  }, { height: 4 });
 
   /* Manzanas cuadriculadas 5x14 de Villa del Cerro (encajadas exactamente en sus 4 veredas perimetrales) */
   const vcKiosks = new Set(['0,2', '1,3', '2,1', '1,5', '3,4', '4,2', '4,5', '1,7', '3,8', '4,9', '1,11', '3,12']);
@@ -6881,11 +6947,11 @@ export function initWorld(deps) {
         if (((vi + vj) & 1) === 0) {
           /* Manzana con kiosco + 7 casas compactas (casa_01..casa_02) */
           for (const s of [-1, 1]) {
-            placeVcHouse(pick(vcSmallPool), cx - 10.8, cz + s * 11.4, 0, s);
+            placeVcHouse(wPick(vcSmallPool), cx - 10.8, cz + s * 11.4, 0, s);
             placeVcHouse('casa_01', cx, cz + s * 11.4, 0, s);
-            placeVcHouse(pick(vcSmallPool), cx + 10.8, cz + s * 11.4, 0, s);
+            placeVcHouse(wPick(vcSmallPool), cx + 10.8, cz + s * 11.4, 0, s);
           }
-          placeVcHouse(pick(vcSmallPool), cx - 11.5, cz, 1, -1);
+          placeVcHouse(wPick(vcSmallPool), cx - 11.5, cz, 1, -1);
           tree(cx - 2.4, cz - 2.0);
           tree(cx - 2.4, cz + 2.0);
         } else {
@@ -6894,7 +6960,7 @@ export function initWorld(deps) {
             placeVcHouse((s < 0 ? 'casa_03' : 'casa_04'), cx - 8.2, cz + s * 11.2, 0, s);
             placeVcHouse((s < 0 ? 'casa_04' : 'casa_03'), cx + 8.2, cz + s * 11.2, 0, s);
           }
-          placeVcHouse(pick(vcSmallPool), cx - 11.4, cz, 1, -1);
+          placeVcHouse(wPick(vcSmallPool), cx - 11.4, cz, 1, -1);
           tree(cx - 2.0, cz);
         }
         continue;
@@ -6904,25 +6970,25 @@ export function initWorld(deps) {
       if (pat === 0) {
         /* Manzana compacta de barrio: hasta 8 casas chicas (casa_01..casa_02) */
         for (const s of [-1, 1]) {
-          placeVcHouse(pick(vcSmallPool), cx - 10.8, cz + s * 11.4, 0, s);
+          placeVcHouse(wPick(vcSmallPool), cx - 10.8, cz + s * 11.4, 0, s);
           placeVcHouse('casa_01', cx, cz + s * 11.4, 0, s);
-          placeVcHouse(pick(vcSmallPool), cx + 10.8, cz + s * 11.4, 0, s);
-          placeVcHouse(pick(vcSmallPool), cx + s * 11.5, cz, 1, s);
+          placeVcHouse(wPick(vcSmallPool), cx + 10.8, cz + s * 11.4, 0, s);
+          placeVcHouse(wPick(vcSmallPool), cx + s * 11.5, cz, 1, s);
         }
         tree(cx - 2.2, cz - 1.8);
         tree(cx + 2.2, cz + 1.8);
       } else if (pat === 1) {
         /* Manzana residencial media N-S: 4 casas (casa_03..casa_06) */
         for (const s of [-1, 1]) {
-          placeVcHouse(pick(vcMedPool), cx - 8.2, cz + s * 9.6, 0, s);
-          placeVcHouse(pick(vcMedPool), cx + 8.2, cz + s * 9.6, 0, s);
+          placeVcHouse(wPick(vcMedPool), cx - 8.2, cz + s * 9.6, 0, s);
+          placeVcHouse(wPick(vcMedPool), cx + 8.2, cz + s * 9.6, 0, s);
         }
         tree(cx - 3.0, cz);
         tree(cx + 3.0, cz);
       } else if (pat === 2) {
         /* Manzana residencial media E-O: 4 casas (casa_03..casa_06) */
         for (const s of [-1, 1]) {
-          placeVcHouse(pick(vcMedPool), cx + s * 9.6, cz - 8.2, 1, s);
+          placeVcHouse(wPick(vcMedPool), cx + s * 9.6, cz - 8.2, 1, s);
           if (vi === 2 && vj === 13 && s === 1) {
             /* Cuadra 3 de abajo hacia la derecha frente a la playa: puerta especial del vendedor de Palanca */
             const pHx = cx + 9.6;
@@ -6989,7 +7055,7 @@ export function initWorld(deps) {
               houseZ: cHz
             };
           } else {
-            placeVcHouse(pick(vcMedPool), cx + s * 9.6, cz + 8.2, 1, s);
+            placeVcHouse(wPick(vcMedPool), cx + s * 9.6, cz + 8.2, 1, s);
           }
         }
         tree(cx, cz - 3.0);
@@ -6997,8 +7063,8 @@ export function initWorld(deps) {
       } else if (pat === 3) {
         /* Manzana chalets y dúplex: 2 casa_07 en diagonal + 2 casa_04..casa_06 */
         placeVcHouse('casa_07', cx - 8.4, cz - 9.4, 0, -1);
-        placeVcHouse(pick(vcChaletPool), cx + 8.4, cz - 9.4, 0, -1);
-        placeVcHouse(pick(vcChaletPool), cx - 8.4, cz + 9.4, 0, 1);
+        placeVcHouse(wPick(vcChaletPool), cx + 8.4, cz - 9.4, 0, -1);
+        placeVcHouse(wPick(vcChaletPool), cx - 8.4, cz + 9.4, 0, 1);
         placeVcHouse('casa_07', cx + 8.4, cz + 9.4, 0, 1);
         tree(cx - 3.4, cz);
         tree(cx + 3.4, cz);
@@ -7022,8 +7088,8 @@ export function initWorld(deps) {
       } else {
         /* Manzana quinta mixta: 1 casa_08 al Norte + 2 casas medianas (casa_04..casa_06) al Sur */
         placeVcHouse('casa_08', cx, cz - 8.6, 0, -1);
-        placeVcHouse(pick(vcChaletPool), cx - 8.2, cz + 9.8, 0, 1);
-        placeVcHouse(pick(vcChaletPool), cx + 8.2, cz + 9.8, 0, 1);
+        placeVcHouse(wPick(vcChaletPool), cx - 8.2, cz + 9.8, 0, 1);
+        placeVcHouse(wPick(vcChaletPool), cx + 8.2, cz + 9.8, 0, 1);
         tree(cx - 12.8, cz - 8.6);
         tree(cx + 12.8, cz - 8.6);
       }
@@ -7953,6 +8019,7 @@ export function initWorld(deps) {
     const hx = U_HOUSE_X, hz = U_HOUSE_Z;
     const hy = getTerrainHeight(hx, hz);
     _uHouseDriveY = hy + 0.19;
+    buildMovableLandmark('landmark_u_house', 'Quinta Calle en U', hx, hz, hy, 14, () => {
     foundation(hx, hz, 22.5, 16.5, hy, 5.0, 0x7b776e);
 
     /* Sendero / entrada pavimentada desde la calle norte de la U (z = 120) hasta el pórtico */
@@ -8006,6 +8073,14 @@ export function initWorld(deps) {
     }
     /* Registro en mapa HD/minimapa (huella de la casa grande) */
     hb.push({ x: hx, y: hy + 0.36, z: hz + 0.4, sx: 18.6, sy: 0.2, sz: 11.4, c: 0xefe3ce });
+    }, {
+      height: 11,
+      onTransformPos(xfPt, rotY) {
+        const up = xfPt(hx, hz);
+        const sp_ = xfPt(hx, hz - 13.0);
+        world.uHousePos = { x: up[0], z: up[1], saveiroX: sp_[0], saveiroZ: sp_[1], saveiroA: Math.PI + rotY };
+      }
+    });
 
     /* Múltiples especies de árboles distintos dentro y alrededor de la calle en U */
     const uPine = (tx, tz, sc = 1.0) => {
@@ -8322,7 +8397,7 @@ export function initWorld(deps) {
       buildBeachVolleyball(326, 244 + BEACH_DZ, 0);
 
       /* 4. TERMINAL PLAYA DEL CERRO (modelo Blender 3.6 .glb + dársenas pintadas + cartel + iluminación) */
-      {
+      buildMovableLandmark('landmark_term_playa', 'Terminal Playa del Cerro', TERM_X, TERM_Z, TERM_Y, 34, () => {
         const tx = TERM_X, tz = TERM_Z, ty = TERM_Y;
 
         /* Explanada asfaltada con dársenas diagonales pintadas conectada a Rambla José Gurvich */
@@ -8530,10 +8605,10 @@ export function initWorld(deps) {
         }
 
         LM.push({ n: 'Terminal Playa del Cerro', x: tx, z: tz });
-      }
+      }, { fixedY: TERM_Y, height: 10 });
 
       /* 5. TERMINAL DEL CERRO CALIBRADA (rotada 90° izq., alineada geográficamente sobre Av. Carlos María Ramírez, Turquía, Pedro Castellino y Ramón Tabárez + lote BROU) */
-      {
+      buildMovableLandmark('landmark_term_cerro', 'Terminal del Cerro', TERM_CERRO_X, TERM_CERRO_Z, TERM_CERRO_Y, 52, () => {
         const tx = TERM_CERRO_X, tz = TERM_CERRO_Z, ty = TERM_CERRO_Y;
         const baseY = ty + 0.14;
         const rotLong = 2.8449; /* Local +X -> UL (-0.9563, -0.2924 WNW), Local +Z -> +NL (+0.2924, -0.9563 NNE) */
@@ -8974,11 +9049,12 @@ export function initWorld(deps) {
         }
 
         LM.push({ n: 'Terminal del Cerro', x: tx + 10, z: tz + 6 });
-      }
+      }, { fixedY: TERM_CERRO_Y, height: 12 });
     }
   }
 
   /* ===== 5. DISTRIBUCIÓN ORGÁNICA DE CASAS Y KIOSCOS SIGUIENDO LAS RUTAS CURVAS ===== */
+  _activeRng = _rngCasabo;
   const placedLots = [];
   const spawnX0 = O + 4 * P_ + 6;
   const spawnZ0 = O + 3 * P_ + 10;
@@ -9114,7 +9190,7 @@ export function initWorld(deps) {
   const fallbackSmallIds = ['casa_04', 'casa_03', 'casa_02', 'casa_01'];
 
   const pickFittingHouse = (hx, hz, ax) => {
-    const firstId = pick(casaboModelBag);
+    const firstId = wPick(casaboModelBag);
     const tryOrder = [firstId];
     for (let i = 0; i < fallbackSmallIds.length; i++) {
       if (fallbackSmallIds[i] !== firstId) tryOrder.push(fallbackSmallIds[i]);
@@ -9152,7 +9228,7 @@ export function initWorld(deps) {
         const ax = facingX ? 1 : 0;
         const sg = facingX ? (nx * side > 0 ? -1 : 1) : (nz * side > 0 ? -1 : 1);
 
-        if (kioskCount < 9 && Math.random() < 0.09) {
+        if (kioskCount < 9 && wRand() < 0.09) {
           const kx = cur.x + nx * side * (roadHW + 7.4);
           const kz = cur.z + nz * side * (roadHW + 7.4);
           if (canPlaceLot(kx, kz, 4.5, 4.5) && canPlaceLot(kx + 2.5, kz, 4.5, 4.5)) {
@@ -9163,7 +9239,7 @@ export function initWorld(deps) {
           }
         }
 
-        const firstId = pick(casaboModelBag);
+        const firstId = wPick(casaboModelBag);
         const tryOrder = [firstId];
         for (let t = 0; t < fallbackSmallIds.length; t++) {
           if (fallbackSmallIds[t] !== firstId) tryOrder.push(fallbackSmallIds[t]);
@@ -9173,12 +9249,12 @@ export function initWorld(deps) {
           const def = HOUSE_BY_ID[id];
           const hw = (ax ? def.depth : def.width) * 0.5;
           const hd = (ax ? def.width : def.depth) * 0.5;
-          const off = roadHW + Math.max(hw, hd) + (rt.hasSidewalk ? 2.9 : 2.3) + rnd(0, 1.4);
+          const off = roadHW + Math.max(hw, hd) + (rt.hasSidewalk ? 2.9 : 2.3) + wRnd(0, 1.4);
           const hx = cur.x + nx * side * off;
           const hz = cur.z + nz * side * off;
           if (!canPlaceLot(hx, hz, hw, hd)) continue;
           placedLots.push({ x: hx, z: hz, hw, hd });
-          if (Math.random() < 0.13) {
+          if (wRand() < 0.13) {
             tree(hx, hz);
           } else {
             placeHouse(id, hx, hz, ax, sg);
@@ -9192,15 +9268,15 @@ export function initWorld(deps) {
   /* Segunda pasada: terrazas barriales interiores en lomas y entre avenidas */
   for (let gx = -162; gx <= 156; gx += 18) {
     for (let gz = -162; gz <= 156; gz += 18) {
-      const hx = gx + rnd(-4.5, 4.5);
-      const hz = gz + rnd(-4.5, 4.5);
+      const hx = gx + wRnd(-4.5, 4.5);
+      const hz = gz + wRnd(-4.5, 4.5);
       const rq = queryRoad(hx, hz);
       if (rq.dist > 44) continue; /* Mantener zonas naturales abiertas en laderas alejadas */
       const { ax, sg } = nearestRoadFacing(hx, hz);
       const fit = pickFittingHouse(hx, hz, ax);
       if (!fit) continue;
       placedLots.push({ x: hx, z: hz, hw: fit.hw, hd: fit.hd });
-      if (Math.random() < 0.24) {
+      if (wRand() < 0.24) {
         tree(hx, hz);
       } else {
         placeHouse(fit.id, hx, hz, ax, sg);
@@ -9219,10 +9295,11 @@ export function initWorld(deps) {
   world.houseStats = { counts: houseCounts, total: houseTotal, showcase: showcaseHouses };
 
   /* Arboleda natural y peñascos rocosos en las laderas del Cerro (como en las fotos de referencia) */
+  _activeRng = _rngNature;
   const rocks = [];
   for (let i = 0; i < 95; i++) {
-    const ang = rnd(0, Math.PI * 2);
-    const dist = rnd(FORT_R + 2.5, 54.5);
+    const ang = wRnd(0, Math.PI * 2);
+    const dist = wRnd(FORT_R + 2.5, 54.5);
     const rx = FORT_X + Math.cos(ang) * dist;
     const rz = FORT_Z + Math.sin(ang) * dist;
     /* Dejar libre la escalinata Este y la rampa vehicular Norte */
@@ -9233,13 +9310,13 @@ export function initWorld(deps) {
     const ry = getTerrainHeight(rx, rz);
     rocks.push({
       x: rx, y: ry + 0.15, z: rz,
-      sx: rnd(1.1, 2.9), sy: rnd(0.65, 1.55), sz: rnd(1.1, 2.7),
-      ry: rnd(0, Math.PI), c: pick([0x6e685c, 0x5c574d, 0x7a7467, 0x4f4b42, 0x666356])
+      sx: wRnd(1.1, 2.9), sy: wRnd(0.65, 1.55), sz: wRnd(1.1, 2.7),
+      ry: wRnd(0, Math.PI), c: wPick([0x6e685c, 0x5c574d, 0x7a7467, 0x4f4b42, 0x666356])
     });
   }
   for (let i = 0; i < 110; i++) {
-    const tx = rnd(-182, 182);
-    const tz = rnd(-182, 182);
+    const tx = wRnd(-182, 182);
+    const tz = wRnd(-182, 182);
     if (Math.hypot(tx - FORT_X, tz - FORT_Z) < 70) continue;
     const rq = queryRoad(tx, tz);
     if (rq.dist < rq.halfW + 3.2) continue;
@@ -9255,12 +9332,12 @@ export function initWorld(deps) {
     }
     if (blocked) continue;
     const ty = getTerrainHeight(tx, tz);
-    if (ty > 11.5 && Math.random() < 0.45) {
+    if (ty > 11.5 && wRand() < 0.45) {
       /* Peñasco rocoso en las faldas altas del Cerro */
       rocks.push({
         x: tx, y: ty + 0.4, z: tz,
-        sx: rnd(1.8, 3.8), sy: rnd(1.1, 2.3), sz: rnd(1.8, 3.6),
-        ry: rnd(0, Math.PI), c: pick([0x7a7468, 0x696359, 0x878175])
+        sx: wRnd(1.8, 3.8), sy: wRnd(1.1, 2.3), sz: wRnd(1.8, 3.6),
+        ry: wRnd(0, Math.PI), c: wPick([0x7a7468, 0x696359, 0x878175])
       });
     } else {
       tree(tx, tz, ty);
@@ -9272,8 +9349,8 @@ export function initWorld(deps) {
     const coastRockCols = [0x6e685c, 0x5c574d, 0x7a7467, 0x4f4b42, 0x666356, 0x847d70, 0x565249];
     /* Afloramientos rocosos naturales en la ladera Sur expandida del Cerro (z = 315..480) */
     for (let i = 0; i < 42; i++) {
-      const rx = rnd(68, 200);
-      const rz = rnd(314, 480);
+      const rx = wRnd(68, 200);
+      const rz = wRnd(314, 480);
       if (Math.abs(rx - TERM_X) < 38 && Math.abs(rz - TERM_Z) < 24) continue;
       const rq = queryRoad(rx, rz);
       if (rq.dist < rq.halfW + 3.5) continue;
@@ -9281,14 +9358,14 @@ export function initWorld(deps) {
       if (ry < 8.5) continue;
       rocks.push({
         x: rx, y: ry + 0.2, z: rz,
-        sx: rnd(1.5, 3.4), sy: rnd(0.8, 1.9), sz: rnd(1.5, 3.2),
-        ry: rnd(0, Math.PI), c: pick(coastRockCols)
+        sx: wRnd(1.5, 3.4), sy: wRnd(0.8, 1.9), sz: wRnd(1.5, 3.2),
+        ry: wRnd(0, Math.PI), c: wPick(coastRockCols)
       });
     }
     for (let gx = -238; gx <= 616; gx += 11) {
       for (let gz = -310; gz <= 652; gz += 11) {
-        const rx = gx + rnd(-4.2, 4.2);
-        const rz = gz + rnd(-4.2, 4.2);
+        const rx = gx + wRnd(-4.2, 4.2);
+        const rz = gz + wRnd(-4.2, 4.2);
         /* Preservar el frente de arena limpia de la Playa del Cerro y su extensión curva hacia el oeste */
         if (rx > -95 && rx < 462 && rz > ramblaCurveZ(Math.max(-95, Math.min(216, rx))) + 13.0) continue;
         const cd = islandCoastDist(rx, rz);
@@ -9300,27 +9377,27 @@ export function initWorld(deps) {
 
         /* Peñasco principal en el borde costero */
         const isShore = cd > 13.5;
-        const big = Math.random() < (isShore ? 0.52 : 0.38);
-        const sx = big ? rnd(2.2, 4.8) : rnd(1.1, 2.6);
-        const sy = big ? rnd(1.1, 2.5) : rnd(0.55, 1.45);
-        const sz = big ? rnd(2.0, 4.5) : rnd(1.0, 2.5);
+        const big = wRand() < (isShore ? 0.52 : 0.38);
+        const sx = big ? wRnd(2.2, 4.8) : wRnd(1.1, 2.6);
+        const sy = big ? wRnd(1.1, 2.5) : wRnd(0.55, 1.45);
+        const sz = big ? wRnd(2.0, 4.5) : wRnd(1.0, 2.5);
         rocks.push({
           x: rx, y: ry + sy * 0.22 - 0.25, z: rz,
           sx, sy, sz,
-          ry: rnd(0, Math.PI),
-          c: isShore ? pick([0x4f4b42, 0x5c574d, 0x47453f]) : pick(coastRockCols)
+          ry: wRnd(0, Math.PI),
+          c: isShore ? wPick([0x4f4b42, 0x5c574d, 0x47453f]) : wPick(coastRockCols)
         });
         /* Piedras satélite alrededor para formar afloramientos rocosos naturales */
-        if (Math.random() < 0.65) {
-          const ox = rx + rnd(-2.6, 2.6);
-          const oz = rz + rnd(-2.6, 2.6);
+        if (wRand() < 0.65) {
+          const ox = rx + wRnd(-2.6, 2.6);
+          const oz = rz + wRnd(-2.6, 2.6);
           const oy = getTerrainHeight(ox, oz);
           if (oy > WATER_Y - 0.55) {
             rocks.push({
               x: ox, y: oy + 0.08, z: oz,
-              sx: rnd(0.7, 1.7), sy: rnd(0.38, 0.95), sz: rnd(0.7, 1.6),
-              ry: rnd(0, Math.PI),
-              c: pick(coastRockCols)
+              sx: wRnd(0.7, 1.7), sy: wRnd(0.38, 0.95), sz: wRnd(0.7, 1.6),
+              ry: wRnd(0, Math.PI),
+              c: wPick(coastRockCols)
             });
           }
         }
@@ -9328,10 +9405,100 @@ export function initWorld(deps) {
     }
   }
 
+  /* Aplicar overrides a postes (pl/lp) y rocas (rocks) antes de instanciar */
+  const _editablePoleRecords = [];
+  for (let i = 0; i < pl.length; i++) {
+    const id = 'pole_' + i;
+    const pItem = pl[i];
+    const lItem = lp[i] || null;
+    const isDel = _objDelSet.has(id);
+    const mod = _objModMap[id];
+    const origX = pItem.x, origZ = pItem.z;
+    const origSx = pItem.sx || 0.2, origSy = pItem.sy || 5.2, origSz = pItem.sz || 0.2;
+    const lampDy = lItem ? (lItem.y - pItem.y) : (origSy + 0.25);
+    const origLSx = lItem ? (lItem.sx || 0.4) : 0.4;
+    const fx = (mod && Number.isFinite(+mod.x)) ? +mod.x : origX;
+    const fz = (mod && Number.isFinite(+mod.z)) ? +mod.z : origZ;
+    const fdy = (mod && Number.isFinite(+mod.dy)) ? +mod.dy : 0;
+    const frot = (mod && Number.isFinite(+mod.rotY)) ? +mod.rotY : 0;
+    const fsc = (mod && Number.isFinite(+mod.scale)) ? +mod.scale : 1;
+    if (mod || isDel) {
+      const py = (mod ? getTerrainHeight(fx, fz) : pItem.y) + fdy;
+      pItem.x = fx; pItem.z = fz; pItem.y = py;
+      pItem.sx = isDel ? 0 : origSx * fsc;
+      pItem.sy = isDel ? 0 : origSy * fsc;
+      pItem.sz = isDel ? 0 : origSz * fsc;
+      pItem.ry = frot;
+      if (lItem) {
+        lItem.x = fx; lItem.z = fz; lItem.y = py + lampDy * fsc;
+        lItem.sx = isDel ? 0 : origLSx * fsc;
+        lItem.sy = isDel ? 0 : origLSx * fsc;
+        lItem.sz = isDel ? 0 : origLSx * fsc;
+      }
+    }
+    _editablePoleRecords.push({
+      id, kind: 'pole', subType: 'pole', label: 'Poste / Farol',
+      origX, origZ, origDy: 0, origRotY: 0, origScale: 1,
+      x: fx, z: fz, dy: fdy, rotY: frot, scale: fsc,
+      radius: 1.2, halfW: 0.8, halfD: 0.8, height: origSy,
+      deleted: isDel, isCustom: false, isModified: !!mod,
+      pItem, lItem, origSx, origSy, origSz, lampDy, origLSx
+    });
+  }
+
+  const _editableRockRecords = [];
+  for (let i = 0; i < rocks.length; i++) {
+    const id = 'rock_' + i;
+    const rItem = rocks[i];
+    const isDel = _objDelSet.has(id);
+    const mod = _objModMap[id];
+    const origX = rItem.x, origZ = rItem.z, origRotY = rItem.ry || 0;
+    const origSx = rItem.sx, origSy = rItem.sy, origSz = rItem.sz;
+    const fx = (mod && Number.isFinite(+mod.x)) ? +mod.x : origX;
+    const fz = (mod && Number.isFinite(+mod.z)) ? +mod.z : origZ;
+    const fdy = (mod && Number.isFinite(+mod.dy)) ? +mod.dy : 0;
+    const frot = (mod && Number.isFinite(+mod.rotY)) ? +mod.rotY : origRotY;
+    const fsc = (mod && Number.isFinite(+mod.scale)) ? +mod.scale : 1;
+    if (mod || isDel) {
+      const py = (mod ? getTerrainHeight(fx, fz) + 0.15 : rItem.y) + fdy;
+      rItem.x = fx; rItem.z = fz; rItem.y = py; rItem.ry = frot;
+      rItem.sx = isDel ? 0 : origSx * fsc;
+      rItem.sy = isDel ? 0 : origSy * fsc;
+      rItem.sz = isDel ? 0 : origSz * fsc;
+    }
+    _editableRockRecords.push({
+      id, kind: 'rock', subType: 'rock', label: 'Roca',
+      origX, origZ, origDy: 0, origRotY, origScale: 1,
+      x: fx, z: fz, dy: fdy, rotY: frot, scale: fsc,
+      radius: Math.max(origSx, origSz) * 0.8, halfW: origSx * 0.7, halfD: origSz * 0.7, height: origSy * 1.4,
+      deleted: isDel, isCustom: false, isModified: !!mod,
+      rItem, origSx, origSy, origSz
+    });
+  }
+
+  /* Instanciar casas custom agregadas desde el visor antes de loadHouseModels() para cero draw calls extra */
+  const _nonHouseAdded = [];
+  for (let i = 0; i < _objAddedList.length; i++) {
+    const spObj = _objAddedList[i];
+    if (!spObj || !spObj.id) continue;
+    if (spObj.kind === 'house') {
+      placeHouse(spObj.modelId || 'casa_01', +spObj.x || 0, +spObj.z || 0, 0, 1, spObj.colorHex || null, {
+        id: spObj.id,
+        dy: +spObj.dy || 0,
+        rotY: +spObj.rotY || 0,
+        scale: +spObj.scale || 1,
+        colorHex: spObj.colorHex || null
+      });
+    } else if (spObj.kind !== 'vehicle') {
+      _nonHouseAdded.push(spObj);
+    }
+  }
+
   /* InstancedMeshes de ciudad */
   const wallTexMat = markShared(new THREE.MeshLambertMaterial({ map: wl }));
   const barkMat = markShared(new THREE.MeshLambertMaterial({ map: bark }));
   const foliageMat = markShared(new THREE.MeshLambertMaterial({ map: foliage }));
+  const rockFlatMat = markShared(new THREE.MeshLambertMaterial({ flatShading: true }));
   inst(UNIT_BOX_GROUND, sl, wallTexMat, false);
   inst(UNIT_BOX_GROUND, hb.filter(h => !h.isGlb), wallTexMat);
   inst(UNIT_BOX_GROUND, doorMats, null, false);
@@ -9343,7 +9510,232 @@ export function initWorld(deps) {
   inst(UNIT_SPH, cr, foliageMat, false);
   inst(UNIT_CYL_6, pl, null, false);
   inst(UNIT_SPH, lp, lampMat, false);
-  inst(UNIT_SPH, rocks, markShared(new THREE.MeshLambertMaterial({ flatShading: true })), false);
+  inst(UNIT_SPH, rocks, rockFlatMat, false);
+
+  /* Registrar árboles, postes y rocas instanciados con applyTransform a 60 FPS */
+  for (let i = 0; i < _editableTreeRecords.length; i++) {
+    const rec = _editableTreeRecords[i];
+    rec.applyTransform = (nx, nz, ndy, nrot, nscale, ndel) => {
+      rec.x = nx; rec.z = nz; rec.dy = ndy || 0; rec.rotY = nrot || 0; rec.scale = nscale || 1; rec.deleted = !!ndel;
+      const gy = getTerrainHeight(nx, nz) + rec.dy;
+      const sc = rec.deleted ? 0 : rec.scale;
+      const dm = SCRATCH.dummy;
+      if (rec.trItem && rec.trItem._instRef) {
+        const ref = rec.trItem._instRef;
+        dm.position.set(nx, gy, nz);
+        dm.rotation.set(0, rec.rotY, 0);
+        dm.scale.set(0.5 * sc, 2.4 * sc, 0.5 * sc);
+        dm.updateMatrix();
+        ref.mesh.setMatrixAt(ref.index, dm.matrix);
+        ref.mesh.instanceMatrix.needsUpdate = true;
+        expandChunkBounds(ref.chunkKey, nx, gy + 2, nz, 8);
+      }
+      if (rec.crItem && rec.crItem._instRef) {
+        const ref = rec.crItem._instRef;
+        dm.position.set(nx, gy + 3.4 * rec.scale, nz);
+        dm.rotation.set(0, rec.rotY, 0);
+        dm.scale.set(1.7 * sc, 1.6 * sc, 1.7 * sc);
+        dm.updateMatrix();
+        ref.mesh.setMatrixAt(ref.index, dm.matrix);
+        ref.mesh.instanceMatrix.needsUpdate = true;
+        expandChunkBounds(ref.chunkKey, nx, gy + 3.4, nz, 8);
+      }
+    };
+    registerEditableObject(rec);
+  }
+  for (let i = 0; i < _editablePoleRecords.length; i++) {
+    const rec = _editablePoleRecords[i];
+    rec.applyTransform = (nx, nz, ndy, nrot, nscale, ndel) => {
+      rec.x = nx; rec.z = nz; rec.dy = ndy || 0; rec.rotY = nrot || 0; rec.scale = nscale || 1; rec.deleted = !!ndel;
+      const gy = getTerrainHeight(nx, nz) + rec.dy;
+      const sc = rec.deleted ? 0 : rec.scale;
+      const dm = SCRATCH.dummy;
+      if (rec.pItem && rec.pItem._instRef) {
+        const ref = rec.pItem._instRef;
+        dm.position.set(nx, gy, nz);
+        dm.rotation.set(0, rec.rotY, 0);
+        dm.scale.set(rec.origSx * sc, rec.origSy * sc, rec.origSz * sc);
+        dm.updateMatrix();
+        ref.mesh.setMatrixAt(ref.index, dm.matrix);
+        ref.mesh.instanceMatrix.needsUpdate = true;
+        expandChunkBounds(ref.chunkKey, nx, gy + 3, nz, 8);
+      }
+      if (rec.lItem && rec.lItem._instRef) {
+        const ref = rec.lItem._instRef;
+        dm.position.set(nx, gy + rec.lampDy * rec.scale, nz);
+        dm.rotation.set(0, rec.rotY, 0);
+        dm.scale.set(rec.origLSx * sc, rec.origLSx * sc, rec.origLSx * sc);
+        dm.updateMatrix();
+        ref.mesh.setMatrixAt(ref.index, dm.matrix);
+        ref.mesh.instanceMatrix.needsUpdate = true;
+        expandChunkBounds(ref.chunkKey, nx, gy + rec.lampDy, nz, 8);
+      }
+    };
+    registerEditableObject(rec);
+  }
+  for (let i = 0; i < _editableRockRecords.length; i++) {
+    const rec = _editableRockRecords[i];
+    rec.applyTransform = (nx, nz, ndy, nrot, nscale, ndel) => {
+      rec.x = nx; rec.z = nz; rec.dy = ndy || 0; rec.rotY = nrot || 0; rec.scale = nscale || 1; rec.deleted = !!ndel;
+      const gy = getTerrainHeight(nx, nz) + 0.15 + rec.dy;
+      const sc = rec.deleted ? 0 : rec.scale;
+      const dm = SCRATCH.dummy;
+      if (rec.rItem && rec.rItem._instRef) {
+        const ref = rec.rItem._instRef;
+        dm.position.set(nx, gy, nz);
+        dm.rotation.set(0, rec.rotY, 0);
+        dm.scale.set(rec.origSx * sc, rec.origSy * sc, rec.origSz * sc);
+        dm.updateMatrix();
+        ref.mesh.setMatrixAt(ref.index, dm.matrix);
+        ref.mesh.instanceMatrix.needsUpdate = true;
+        expandChunkBounds(ref.chunkKey, nx, gy, nz, 8);
+      }
+    };
+    registerEditableObject(rec);
+  }
+
+  /* Fábrica viva para crear objetos custom (tanto al cargar overrides como en tiempo real en el Visor) */
+  const _pendingCustomHouses = [];
+  const hydrateCustomHouseMesh = (holder, modelId, colorHex) => {
+    const parts = worldRefs.houseTemplates[modelId];
+    if (!parts || !parts.length) return false;
+    while (holder.children.length) {
+      const ch = holder.children[0];
+      holder.remove(ch);
+    }
+    const def = HOUSE_BY_ID[modelId] || HOUSE_DEFS[0];
+    /* Base / cimiento local */
+    const fnd = new THREE.Mesh(UNIT_BOX_GROUND, wallTexMat);
+    fnd.position.set(0, -8.52, 0);
+    fnd.scale.set(def.width + 0.4, 8.7, def.depth + 0.4);
+    fnd.receiveShadow = true;
+    holder.add(fnd);
+    for (let pi = 0; pi < parts.length; pi++) {
+      const part = parts[pi];
+      const mat = part.isTint
+        ? new THREE.MeshLambertMaterial({ color: new THREE.Color(colorHex || def.palette[0]) })
+        : part.mat;
+      const m = new THREE.Mesh(part.geom, mat);
+      m.position.y = 0.2;
+      m.castShadow = part.cast;
+      m.receiveShadow = part.receive;
+      m.userData.editableId = holder.userData.editableId;
+      holder.add(m);
+    }
+    return true;
+  };
+
+  _worldObjectFactory = spec => {
+    const id = spec.id;
+    const x = +spec.x || 0;
+    const z = +spec.z || 0;
+    const dy = +spec.dy || 0;
+    const rotY = +spec.rotY || 0;
+    const scale = +spec.scale || 1;
+    const kind = spec.kind || 'house';
+
+    if (kind === 'kiosk') {
+      const rec = kiosk(x, z, { id, parentGroup: customObjectsGroup });
+      if (rec) {
+        rec.applyTransform(x, z, dy, rotY, scale, false);
+        rec.isCustom = true;
+      }
+      return rec;
+    }
+    if (kind === 'busStop') {
+      const rec = busStop(x, z, 0, { id, parentGroup: customObjectsGroup });
+      if (rec) {
+        rec.applyTransform(x, z, dy, rotY, scale, false);
+        rec.isCustom = true;
+      }
+      return rec;
+    }
+
+    const grp = new THREE.Group();
+    grp.name = id;
+    grp.userData.editableId = id;
+    let labelName = spec.label || 'Objeto';
+    let subType = spec.modelId || kind;
+    let radius = 3.0, halfW = 2.0, halfD = 2.0, height = 4.0;
+
+    if (kind === 'house') {
+      const def = HOUSE_BY_ID[spec.modelId] || HOUSE_DEFS[0];
+      subType = def.id;
+      labelName = spec.label || def.name;
+      radius = Math.hypot(def.width, def.depth) * 0.5;
+      halfW = def.width * 0.5;
+      halfD = def.depth * 0.5;
+      height = def.height;
+      const colorHex = spec.colorHex || def.palette[0];
+      if (!hydrateCustomHouseMesh(grp, def.id, colorHex)) {
+        const ph = new THREE.Mesh(UNIT_BOX_GROUND, M(parseInt(colorHex.slice(1), 16)));
+        ph.scale.set(def.width, def.height, def.depth);
+        ph.userData.editableId = id;
+        grp.add(ph);
+        _pendingCustomHouses.push({ holder: grp, modelId: def.id, colorHex });
+      }
+    } else if (kind === 'tree') {
+      labelName = 'Árbol';
+      radius = 2.0; halfW = 1.7; halfD = 1.7; height = 5.0;
+      const tM = new THREE.Mesh(UNIT_CYL_6, barkMat);
+      tM.scale.set(0.5, 2.4, 0.5);
+      tM.castShadow = true;
+      tM.userData.editableId = id;
+      const cM = new THREE.Mesh(UNIT_SPH, foliageMat);
+      cM.position.set(0, 3.4, 0);
+      cM.scale.set(1.7, 1.6, 1.7);
+      cM.userData.editableId = id;
+      grp.add(tM, cM);
+    } else if (kind === 'pole') {
+      labelName = 'Poste / Farol';
+      radius = 1.2; halfW = 0.8; halfD = 0.8; height = 5.6;
+      const pM = new THREE.Mesh(UNIT_CYL_6, M(0x37474f));
+      pM.scale.set(0.2, 5.4, 0.2);
+      pM.userData.editableId = id;
+      const lM = new THREE.Mesh(UNIT_SPH, lampMat);
+      lM.position.set(0, 5.65, 0);
+      lM.scale.set(0.42, 0.42, 0.42);
+      lM.userData.editableId = id;
+      grp.add(pM, lM);
+    } else if (kind === 'rock') {
+      labelName = 'Roca';
+      radius = 2.2; halfW = 1.9; halfD = 1.9; height = 1.8;
+      const rM = new THREE.Mesh(UNIT_SPH, rockFlatMat);
+      rM.material = markShared(new THREE.MeshLambertMaterial({ color: 0x6e685c, flatShading: true }));
+      rM.scale.set(2.1, 1.2, 1.9);
+      rM.position.y = 0.25;
+      rM.userData.editableId = id;
+      grp.add(rM);
+    }
+
+    const gy = getTerrainHeight(x, z) + dy;
+    grp.position.set(x, gy, z);
+    grp.rotation.y = rotY;
+    grp.scale.setScalar(scale);
+    customObjectsGroup.add(grp);
+    worldRefs.editableObjectGroups.set(id, grp);
+
+    const rec = registerEditableObject({
+      id, kind, subType, label: labelName,
+      origX: x, origZ: z, origDy: dy, origRotY: rotY, origScale: scale,
+      x, z, dy, rotY, scale, colorHex: spec.colorHex || null,
+      radius, halfW, halfD, height,
+      deleted: false, isCustom: true, isModified: false,
+      group: grp,
+      applyTransform(nx, nz, ndy, nrot, nscale, ndel) {
+        rec.x = nx; rec.z = nz; rec.dy = ndy || 0; rec.rotY = nrot || 0; rec.scale = nscale || 1; rec.deleted = !!ndel;
+        grp.position.set(nx, getTerrainHeight(nx, nz) + rec.dy, nz);
+        grp.rotation.y = rec.rotY;
+        grp.scale.setScalar(rec.scale);
+        grp.visible = !rec.deleted;
+      }
+    });
+    return rec;
+  };
+
+  for (let i = 0; i < _nonHouseAdded.length; i++) {
+    _worldObjectFactory(_nonHouseAdded[i]);
+  }
 
   /* Carga asíncrona única por modelo GLB -> sub-meshes fusionados + InstancedMeshes por chunks espaciales */
   worldRefs.houseGlassMats.length = 0;
@@ -9491,23 +9883,35 @@ export function initWorld(deps) {
             parts.push({ geom: markShared(g), mat: houseEmissiveMat, isTint: false, cast: false, receive: false });
           }
 
+          /* Guardar plantilla fusionada por modelo para spawneo instantáneo desde el Visor */
+          worldRefs.houseTemplates[def.id] = parts;
+          for (let hi = _pendingCustomHouses.length - 1; hi >= 0; hi--) {
+            const ph = _pendingCustomHouses[hi];
+            if (ph.modelId === def.id && hydrateCustomHouseMesh(ph.holder, def.id, ph.colorHex)) {
+              _pendingCustomHouses.splice(hi, 1);
+            }
+          }
+
           /* Instanciar cada parte fusionada por chunk espacial con culling y sombras solo en rango */
           for (const b of chunkBuckets.values()) {
             const items = b.items;
+            const cKey = b.gx + ',' + b.gz;
             for (let pi = 0; pi < parts.length; pi++) {
               const part = parts[pi];
               const instMesh = new THREE.InstancedMesh(part.geom, part.mat, items.length);
               for (let i = 0; i < items.length; i++) {
                 const p = items[i];
+                const sc = p.scale != null ? p.scale : 1;
                 dummy.position.set(p.x, p.y, p.z);
                 dummy.rotation.set(0, p.rotY, 0);
-                dummy.scale.set(1, 1, 1);
+                dummy.scale.set(sc, sc, sc);
                 dummy.updateMatrix();
                 instMesh.setMatrixAt(i, dummy.matrix);
                 if (part.isTint) {
                   tmpCol.set(p.colorHex).convertSRGBToLinear();
                   instMesh.setColorAt(i, tmpCol);
                 }
+                if (p._instRefs) p._instRefs.push({ mesh: instMesh, index: i, chunkKey: cKey });
               }
               instMesh.instanceMatrix.needsUpdate = true;
               if (part.isTint && instMesh.instanceColor) {

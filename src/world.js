@@ -4991,7 +4991,7 @@ export function initWorld(deps) {
     outer.add(inner);
 
     const movedXZ = Math.hypot(tx - baseX, tz - baseZ) > 0.05;
-    const targetY = (opts.fixedY != null && !movedXZ ? opts.fixedY : getTerrainHeight(tx, tz)) + dy;
+    const targetY = (!movedXZ ? baseY : getTerrainHeight(tx, tz)) + dy;
     outer.position.set(tx, targetY, tz);
     outer.rotation.y = rotY;
     outer.scale.setScalar(scale);
@@ -5126,7 +5126,7 @@ export function initWorld(deps) {
       applyTransform(nx, nz, ndy, nrot, nscale, ndel) {
         rec.x = nx; rec.z = nz; rec.dy = ndy || 0; rec.rotY = nrot || 0; rec.scale = nscale || 1; rec.deleted = !!ndel;
         const mv = Math.hypot(nx - baseX, nz - baseZ) > 0.05;
-        const gy = (opts.fixedY != null && !mv) ? opts.fixedY : getTerrainHeight(nx, nz);
+        const gy = !mv ? baseY : getTerrainHeight(nx, nz);
         outer.position.set(nx, gy + rec.dy, nz);
         outer.rotation.y = rec.rotY;
         outer.scale.setScalar(rec.scale);

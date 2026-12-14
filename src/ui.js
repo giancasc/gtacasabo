@@ -3396,8 +3396,12 @@ export function updateUI(dt) {
   /* Radio portátil y linterna */
   PR.x = P.x; PR.z = P.z;
   if (!ownsPortableRadio()) PR.st = 0;
-  if (LIGHT.on && ownsFlashlight()) plight.intensity = Math.max(plight.intensity, 1.7 * Math.PI);
-  else LIGHT.on = 0;
+  if (LIGHT.on && ownsFlashlight()) {
+    if (G.inside < 0) {
+      plight.visible = true;
+      plight.intensity = Math.max(plight.intensity, 1.7 * Math.PI);
+    }
+  } else LIGHT.on = 0;
 
   /* Zona más cercana (cada 6 frames) */
   const slowUiTick = (_uiFrame++ % 6) === 0;

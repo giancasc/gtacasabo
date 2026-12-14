@@ -114,6 +114,22 @@ const _UNIT_CYL_18 = markShared(new THREE.CylinderGeometry(1, 1, 1, 18));
 const _lmBox = new THREE.Box3();
 const _lmSphere = new THREE.Sphere();
 
+/* Pool compartido de 2 PointLights para landmarks exteriores (evita evaluar 7-13 luces por píxel en todo el mapa) */
+const LANDMARK_POINT_POOL_SIZE = 2;
+const _landmarkPointPool = [];
+const _landmarkPointSources = [];
+let _landmarkPoolVisible = false;
+
+function addLandmarkPointSource(x, y, z, color, intensity, distance, decay, activeRange) {
+  const src = {
+    x, y, z, origX: x, origY: y, origZ: z,
+    color, intensity, distance, decay, activeRange,
+    deleted: false
+  };
+  _landmarkPointSources.push(src);
+  return src;
+}
+
 function batchStaticLandmarkMeshes(inner) {
   const plainBuckets = new Map();
   const exactBuckets = new Map();
@@ -1468,9 +1484,10 @@ export function nearP(r) {
 export function setWorldVisible(v) {
   WORLD_ROOT.visible = v;
   INTERIORS_ROOT.visible = !v;
-  const dl = worldRefs.dealershipLights;
-  const showDeal = !!v && !GameState.O.perf;
-  for (let i = 0; i < dl.length; i++) dl[i].visible = showDeal;
+  if (!v) {
+    plight.visible = false;
+    plight.intensity = 0;
+  }
   GraphicsController.markDirty();
 }
 
@@ -1549,6 +1566,7 @@ export function inn(d) {
     sun.intensity = 0;
     hemi.intensity = 0;
     plight.intensity = 0;
+    plight.visible = false;
     GraphicsController.syncSunShadowActive(false);
     const r = world.R_[d.i];
     const isHouseInt = d.i === 8 || d.i === 9;
@@ -1585,6 +1603,7 @@ export function enterRoomInstant(d, spawnOverride) {
   sun.intensity = 0;
   hemi.intensity = 0;
   plight.intensity = 0;
+  plight.visible = false;
   GraphicsController.syncSunShadowActive(false);
   const r = world.R_[d.i];
   const isHouseInt = d.i === 8 || d.i === 9;
@@ -4800,6 +4819,23 @@ export function initWorld(deps) {
   _worldChunks.length = 0;
   _worldChunkMap.clear();
   _landmarkCullList.length = 0;
+  _landmarkPointSources.length = 0;
+  for (let i = 0; i < _landmarkPointPool.length; i++) {
+    if (_landmarkPointPool[i].parent) _landmarkPointPool[i].parent.remove(_landmarkPointPool[i]);
+  }
+  _landmarkPointPool.length = 0;
+  _landmarkPoolVisible = false;
+  for (let i = 0; i < LANDMARK_POINT_POOL_SIZE; i++) {
+    const pl_ = new THREE.PointLight(0xffffff, 0, 30, 0);
+    pl_.castShadow = false;
+    pl_.visible = false;
+    WORLD_ROOT.add(pl_);
+    _landmarkPointPool.push(pl_);
+  }
+  worldRefs.dealershipLights.length = 0;
+  worldRefs.armoryLights.length = 0;
+  worldRefs.terminalLights.length = 0;
+  worldRefs.terminalCerroLights.length = 0;
 
   const { world } = GameState;
   const { colliders, LM, shops, sp, DOORS, R_, GT, sl, hb, hr, tr, cr, pl, lp, wn, dw, ex } = world;
@@ -5088,6 +5124,7 @@ export function initWorld(deps) {
     const hrStart = hr.length;
     const plStart = pl.length;
     const lpStart = lp.length;
+    const lpSrcStart = _landmarkPointSources.length;
 
     _curRoot = inner;
     _batching = false;
@@ -5099,6 +5136,8 @@ export function initWorld(deps) {
       _batching = prevBatch;
       _inLandmarkGroup = prevInLm;
     }
+
+    const landmarkPtSources = _landmarkPointSources.slice(lpSrcStart);
 
     /* Reparentar cualquier mesh que el constructor haya agregado directo a WORLD_ROOT (dejando luces fuera para evitar recompilación de shaders al hacer culling) */
     const detachedLights = [];
@@ -5151,6 +5190,7 @@ export function initWorld(deps) {
     });
     outer.userData.isSpatialChunk = !isDel;
     outer.userData._detachedLights = detachedLights;
+    outer.userData._virtualLights = landmarkPtSources;
 
     const cullEntry = {
       id, outer, baseRadius: radius, deleted: isDel, castMeshes,
@@ -5176,12 +5216,20 @@ export function initWorld(deps) {
       GT.length = gtStart;
       world.radQueue.length = radStart;
       for (let i = 0; i < detachedLights.length; i++) detachedLights[i].light.intensity = 0;
+      for (let i = 0; i < landmarkPtSources.length; i++) landmarkPtSources[i].deleted = true;
     } else if (mod) {
       const dYWorld = targetY - baseY;
       for (let i = 0; i < detachedLights.length; i++) {
         const dl = detachedLights[i];
         const p = xfPt(dl.origX, dl.origZ);
         dl.light.position.set(p[0], targetY + (dl.origY - baseY) * scale, p[1]);
+      }
+      for (let i = 0; i < landmarkPtSources.length; i++) {
+        const vs = landmarkPtSources[i];
+        const p = xfPt(vs.origX, vs.origZ);
+        vs.x = p[0];
+        vs.y = targetY + (vs.origY - baseY) * scale;
+        vs.z = p[1];
       }
       for (let i = colStart; i < colliders.length; i++) {
         const c = colliders[i];
@@ -5240,7 +5288,7 @@ export function initWorld(deps) {
         outer.visible = !rec.deleted;
         outer.userData.isSpatialChunk = !rec.deleted;
         cullEntry.deleted = rec.deleted;
-        if (detachedLights.length) {
+        if (detachedLights.length || landmarkPtSources.length) {
           const cos = Math.cos(rec.rotY), sin = Math.sin(rec.rotY);
           const curY = gy + rec.dy;
           for (let i = 0; i < detachedLights.length; i++) {
@@ -5249,6 +5297,15 @@ export function initWorld(deps) {
             const lz = (dl.origZ - baseZ) * rec.scale;
             dl.light.position.set(nx + lx * cos + lz * sin, curY + (dl.origY - baseY) * rec.scale, nz - lx * sin + lz * cos);
             if (rec.deleted) dl.light.intensity = 0;
+          }
+          for (let i = 0; i < landmarkPtSources.length; i++) {
+            const vs = landmarkPtSources[i];
+            const lx = (vs.origX - baseX) * rec.scale;
+            const lz = (vs.origZ - baseZ) * rec.scale;
+            vs.x = nx + lx * cos + lz * sin;
+            vs.y = curY + (vs.origY - baseY) * rec.scale;
+            vs.z = nz - lx * sin + lz * cos;
+            vs.deleted = rec.deleted;
           }
         }
         computeLandmarkCullBounds(cullEntry);
@@ -6484,12 +6541,7 @@ export function initWorld(deps) {
       Bm(0.32, 0.12, 18.0, ledMat, cx + lx, by + 9.75, bcz + 0.5, false, false);
     }
     for (const [lx, lz] of [[cx - 7.8, cz + 2.8], [cx + 7.8, cz + 2.8]]) {
-      const pl_ = new THREE.PointLight(0xf2f7ff, 0, 34, 0);
-      pl_.position.set(dxR(lx, lz), by + 5.6, dzR(lx, lz));
-      pl_.castShadow = false;
-      pl_.userData.baseIntensity = 1.25 * Math.PI;
-      WORLD_ROOT.add(pl_);
-      worldRefs.dealershipLights.push(pl_);
+      addLandmarkPointSource(dxR(lx, lz), by + 5.6, dzR(lx, lz), 0xf2f7ff, 1.25 * Math.PI, 34, 0, 68);
     }
 
     LM.push({ n: 'Concesionaria Mercedes', x: cx - 15, z: cz });
@@ -6600,17 +6652,12 @@ export function initWorld(deps) {
     };
     loadArmoryGlb();
 
-    /* Iluminación cálida interior (controlada por intensity para evitar recompilación de shaders en Three.js r128) */
-    worldRefs.armoryLights.length = 0;
+    /* Iluminación cálida interior usando el pool compartido de landmarks */
     for (const [lx, ly, lz, col, inten, dist] of [
       [cx, by + 3.6, cz - 0.5, 0xfff2dc, 1.05, 16],
       [cx, by + 3.5, cz + 4.2, 0xffd78a, 1.15, 14]
     ]) {
-      const pl_ = new THREE.PointLight(col, 0, dist, 0);
-      pl_.position.set(lx, ly, lz);
-      pl_.userData.baseIntensity = inten * Math.PI;
-      WORLD_ROOT.add(pl_);
-      worldRefs.armoryLights.push(pl_);
+      addLandmarkPointSource(lx, ly, lz, col, inten * Math.PI, dist, 0, 48);
     }
 
     /* Vendedor detrás del mostrador */
@@ -8728,18 +8775,13 @@ export function initWorld(deps) {
           WORLD_ROOT.add(signPlane);
         }
 
-        /* Iluminación cálida bajo el techo de la terminal (controlada por cercanía en updateWorld) */
-        worldRefs.terminalLights.length = 0;
+        /* Iluminación cálida bajo el techo de la terminal (pool compartido de landmarks por cercanía) */
         for (const [lx, ly, lz] of [
           [tx - 14, ty + 4.3, tz - 5.2],
           [tx + 2,  ty + 4.3, tz - 5.2],
           [tx + 16, ty + 4.3, tz - 5.2]
         ]) {
-          const tl = new THREE.PointLight(0xfff1d2, 0, 22, 1.5);
-          tl.position.set(lx, ly, lz);
-          tl.userData.baseIntensity = 1.15;
-          WORLD_ROOT.add(tl);
-          worldRefs.terminalLights.push(tl);
+          addLandmarkPointSource(lx, ly, lz, 0xfff1d2, 1.15, 26, 1.5, 76);
         }
 
         /* Faroles de acceso en los extremos de la dársena de la terminal */
@@ -9119,8 +9161,7 @@ export function initWorld(deps) {
         tcBigTree(440.82, -255.45, 'palm', 0.92);
         tcBigTree(444.52, -256.45, 'small', 0.75);
 
-        /* 5I. Iluminación cálida nocturna bajo la cubierta azul y glorieta Este */
-        worldRefs.terminalCerroLights.length = 0;
+        /* 5I. Iluminación cálida nocturna bajo la cubierta azul y glorieta Este (pool compartido de landmarks) */
         for (const [lx, lz, lyOff, dist, inten] of [
           [491.24, -215.78, 4.4, 30, 1.25],
           [472.12, -221.63, 4.4, 30, 1.25],
@@ -9129,11 +9170,7 @@ export function initWorld(deps) {
           [490.11, -195.46, 4.4, 28, 1.20],
           [506.40, -211.20, 3.0, 22, 1.15]
         ]) {
-          const tl = new THREE.PointLight(0xfff1d2, 0, dist, 1.5);
-          tl.position.set(lx, baseY + lyOff, lz);
-          tl.userData.baseIntensity = inten;
-          WORLD_ROOT.add(tl);
-          worldRefs.terminalCerroLights.push(tl);
+          addLandmarkPointSource(lx, baseY + lyOff, lz, 0xfff1d2, inten, dist, 1.5, 120);
         }
 
         /* Faroles urbanos en las isletas verdes y borde Norte de la playa de ómnibus */
@@ -10758,11 +10795,17 @@ export function initWorld(deps) {
   /* Linterna SpotLight */
   const lintLight = new THREE.SpotLight(0xfff3d0, 0, 36, Math.PI / 6, 0.45, 0);
   lintLight.castShadow = false;
+  lintLight.visible = false;
   S.add(lintLight, lintLight.target);
   worldRefs.lintLight = lintLight;
 
   registerResetHandler(() => {
-    if (worldRefs.lintLight) worldRefs.lintLight.intensity = 0;
+    if (worldRefs.lintLight) {
+      worldRefs.lintLight.intensity = 0;
+      worldRefs.lintLight.visible = false;
+    }
+    plight.intensity = 0;
+    plight.visible = false;
     setStadiumLights(false);
     setMansionInteriorLights(false);
     setHouseInteriorActive(-1);
@@ -10804,10 +10847,11 @@ export function initWorld(deps) {
     for (const c of worldRefs.cls) c.visible = !pf;
     if (worldRefs.st && pf) worldRefs.st.visible = false;
     if (pf) {
-      for (const l of worldRefs.dealershipLights) l.visible = false;
-      for (const l of worldRefs.armoryLights) l.visible = false;
-      for (const l of worldRefs.terminalLights) l.visible = false;
-      for (const l of worldRefs.terminalCerroLights) l.visible = false;
+      _landmarkPoolVisible = false;
+      for (let i = 0; i < _landmarkPointPool.length; i++) {
+        _landmarkPointPool[i].visible = false;
+        _landmarkPointPool[i].intensity = 0;
+      }
     }
     updateWorldChunks(GameState.P.x, GameState.P.z, !!pf, true);
   });
@@ -10836,42 +10880,55 @@ export function updateWorld(dt) {
 
   const lintOn_ = !!(LIGHT.on && ownsFlashlight());
   const plVis = isOut && lintOn_;
-  plight.intensity = plVis ? 1.7 * Math.PI : 0;
+  if (plight.visible !== plVis) plight.visible = plVis;
+  const plTargetI = plVis ? 1.7 * Math.PI : 0;
+  if (plight.intensity !== plTargetI) plight.intensity = plTargetI;
   if (plVis) plight.position.set(P.x, P.y + 4, P.z);
-  {
-    const dl = worldRefs.dealershipLights;
-    const dxD = P.x - DEAL_X, dzD = P.z - DEAL_Z;
-    const showDeal = isOut && !perfOn && (dxD * dxD + dzD * dzD < 68 * 68);
-    for (let i = 0; i < dl.length; i++) {
-      const targetI = showDeal ? (dl[i].userData.baseIntensity || 1.25) : 0;
-      if (dl[i].intensity !== targetI) dl[i].intensity = targetI;
+
+  /* Pool compartido de 2 PointLights para landmarks (solo activo si hay una fuente cercana) */
+  const plPoolLen = _landmarkPointPool.length;
+  if (plPoolLen) {
+    let best0 = null, best0D2 = Infinity;
+    let best1 = null, best1D2 = Infinity;
+    if (isOut && !perfOn) {
+      const hyst = _landmarkPoolVisible ? 14 : 0;
+      for (let i = 0; i < _landmarkPointSources.length; i++) {
+        const src = _landmarkPointSources[i];
+        if (src.deleted) continue;
+        const dx = P.x - src.x, dz = P.z - src.z;
+        const d2 = dx * dx + dz * dz;
+        const rng = src.activeRange + hyst;
+        if (d2 > rng * rng) continue;
+        if (d2 < best0D2) {
+          best1 = best0; best1D2 = best0D2;
+          best0 = src; best0D2 = d2;
+        } else if (d2 < best1D2) {
+          best1 = src; best1D2 = d2;
+        }
+      }
     }
-  }
-  const al = worldRefs.armoryLights;
-  if (al && al.length) {
-    const dxA = P.x - ARM_X, dzA = P.z - ARM_Z;
-    const showArm = isOut && !perfOn && (dxA * dxA + dzA * dzA < 48 * 48);
-    for (let i = 0; i < al.length; i++) {
-      const targetI = showArm ? (al[i].userData.baseIntensity || 1.05) : 0;
-      if (al[i].intensity !== targetI) al[i].intensity = targetI;
+    const wantPoolVis = !!(isOut && !perfOn && best0);
+    if (wantPoolVis !== _landmarkPoolVisible) {
+      _landmarkPoolVisible = wantPoolVis;
+      for (let i = 0; i < plPoolLen; i++) {
+        _landmarkPointPool[i].visible = wantPoolVis;
+        if (!wantPoolVis) _landmarkPointPool[i].intensity = 0;
+      }
     }
-  }
-  const tl = worldRefs.terminalLights;
-  if (tl && tl.length) {
-    const dxT = P.x - TERM_X, dzT = P.z - TERM_Z;
-    const showTerm = isOut && !perfOn && (dxT * dxT + dzT * dzT < 76 * 76);
-    for (let i = 0; i < tl.length; i++) {
-      const targetI = showTerm ? (tl[i].userData.baseIntensity || 1.15) : 0;
-      if (tl[i].intensity !== targetI) tl[i].intensity = targetI;
-    }
-  }
-  const tcl = worldRefs.terminalCerroLights;
-  if (tcl && tcl.length) {
-    const dxTC = P.x - TERM_CERRO_X, dzTC = P.z - TERM_CERRO_Z;
-    const showTermC = isOut && !perfOn && (dxTC * dxTC + dzTC * dzTC < 135 * 135);
-    for (let i = 0; i < tcl.length; i++) {
-      const targetI = showTermC ? (tcl[i].userData.baseIntensity || 1.2) : 0;
-      if (tcl[i].intensity !== targetI) tcl[i].intensity = targetI;
+    if (wantPoolVis) {
+      for (let i = 0; i < plPoolLen; i++) {
+        const pl_ = _landmarkPointPool[i];
+        const src = i === 0 ? best0 : best1;
+        if (!src) {
+          if (pl_.intensity !== 0) pl_.intensity = 0;
+          continue;
+        }
+        pl_.position.set(src.x, src.y, src.z);
+        if (pl_.color.getHex() !== src.color) pl_.color.setHex(src.color);
+        if (pl_.distance !== src.distance) pl_.distance = src.distance;
+        if (pl_.decay !== src.decay) pl_.decay = src.decay;
+        if (pl_.intensity !== src.intensity) pl_.intensity = src.intensity;
+      }
     }
   }
 
@@ -10922,6 +10979,7 @@ export function updateWorld(dt) {
 
   if (worldRefs.lintLight) {
     const lintOn = !!(LIGHT.on && ownsFlashlight());
+    if (worldRefs.lintLight.visible !== lintOn) worldRefs.lintLight.visible = lintOn;
     const targetI = lintOn ? 2.6 * Math.PI : 0;
     if (worldRefs.lintLight.intensity !== targetI) worldRefs.lintLight.intensity = targetI;
     if (lintOn) {
@@ -11111,6 +11169,13 @@ export function removeCustomWorldObject(id) {
   if (rec.group) {
     const cIdx = _landmarkCullList.findIndex(e => e.outer === rec.group || e.id === id);
     if (cIdx >= 0) _landmarkCullList.splice(cIdx, 1);
+    const vLights = rec.group.userData && rec.group.userData._virtualLights;
+    if (vLights && vLights.length) {
+      for (let i = 0; i < vLights.length; i++) {
+        const vi = _landmarkPointSources.indexOf(vLights[i]);
+        if (vi >= 0) _landmarkPointSources.splice(vi, 1);
+      }
+    }
     disposeObj(rec.group);
     worldRefs.editableObjectGroups.delete(id);
   } else if (rec.applyTransform) {

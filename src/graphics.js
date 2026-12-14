@@ -24,6 +24,7 @@ S.background = sk;
 export const hemi = new THREE.HemisphereLight(0xcfe3ff, 0x556644, 0.7 * Math.PI);
 export const sun = new THREE.DirectionalLight(0xfff2d8, 1.1 * Math.PI);
 export const plight = new THREE.PointLight(0xffd9a0, 0, 45, 0);
+plight.visible = false;
 export const iL = new THREE.PointLight(0xfff0d8, 0, 40, 0);
 
 sun.castShadow = true;
@@ -36,12 +37,13 @@ sun.shadow.normalBias = 0.03;
   c.right = c.top = 55;
   c.far = 260;
 }
-S.add(hemi, sun, sun.target, plight, iL);
+S.add(hemi, sun, sun.target, plight);
 
 /* Raíces de mundo e interiores */
 export const WORLD_ROOT = new THREE.Group();
 export const INTERIORS_ROOT = new THREE.Group();
 INTERIORS_ROOT.visible = false;
+INTERIORS_ROOT.add(iL);
 S.add(WORLD_ROOT, INTERIORS_ROOT);
 
 export const W2 = new THREE.Group();

@@ -3,11 +3,12 @@ import { GameState, cl } from '../state.js';
 import { S, hl, peuGlow, tailMat } from '../graphics.js';
 import { _nightBackMats, _nightFrontMats } from './shared.js';
 
-/* ---------- Sistema simple de luces de faros (solo SpotLights saliendo de los faros, sin conos ni sprites) ---------- */
+/* ---------- Sistema simple de luces de faros (pool reducido de 3 SpotLights apagados de día) ---------- */
 const CAR_SPOT_POOL = [];
-for (let i = 0; i < 6; i++) {
+for (let i = 0; i < 3; i++) {
   const sl = new THREE.SpotLight(0xfff3d4, 0, 56, Math.PI / 4.3, 0.58, 0);
   sl.castShadow = false;
+  sl.visible = false;
   S.add(sl, sl.target);
   CAR_SPOT_POOL.push(sl);
 }
@@ -190,6 +191,7 @@ export function updateVehicleLights() {
   if (!active) {
     for (let i = 0; i < CAR_SPOT_POOL.length; i++) {
       if (CAR_SPOT_POOL[i].intensity !== 0) CAR_SPOT_POOL[i].intensity = 0;
+      if (CAR_SPOT_POOL[i].visible) CAR_SPOT_POOL[i].visible = false;
     }
     return;
   }
@@ -197,20 +199,19 @@ export function updateVehicleLights() {
   const perf = !!GameState.O.perf;
   const maxSpotD2 = perf ? (44 * 44) : (64 * 64);
   const maxSpots = perf ? 2 : CAR_SPOT_POOL.length;
+  for (let i = 0; i < CAR_SPOT_POOL.length; i++) {
+    const wantVis = i < maxSpots;
+    if (CAR_SPOT_POOL[i].visible !== wantVis) CAR_SPOT_POOL[i].visible = wantVis;
+  }
   let used = 0;
 
   if (pv && isVehicleLightsOn(pv, pv, SH, false)) {
     const spec = getVehicleHeadlightSpec(pv);
-    if (spec) {
+    if (spec && used < maxSpots) {
       if (spec.single) {
-        if (used < maxSpots) {
-          aimHeadlightSpot(CAR_SPOT_POOL[used++], pv, spec, 0, 48, 4.6 * nightAmt, Math.PI / 4.4);
-        }
-      } else if (used + 1 < maxSpots) {
-        aimHeadlightSpot(CAR_SPOT_POOL[used++], pv, spec, -spec.headX, 58, 3.8 * nightAmt, Math.PI / 4.2);
-        aimHeadlightSpot(CAR_SPOT_POOL[used++], pv, spec, spec.headX, 58, 3.8 * nightAmt, Math.PI / 4.2);
-      } else if (used < maxSpots) {
-        aimHeadlightSpot(CAR_SPOT_POOL[used++], pv, spec, 0, 56, 4.8 * nightAmt, Math.PI / 3.8);
+        aimHeadlightSpot(CAR_SPOT_POOL[used++], pv, spec, 0, 48, 4.6 * nightAmt, Math.PI / 4.4);
+      } else {
+        aimHeadlightSpot(CAR_SPOT_POOL[used++], pv, spec, 0, 58, 4.8 * nightAmt, Math.PI / 3.7);
       }
     }
   }
@@ -233,15 +234,10 @@ export function updateVehicleLights() {
     if (_vehSpotCands.length > 0) {
       _vehSpotCands.sort((a, b) => a.d2 - b.d2);
       for (let i = 0; i < _vehSpotCands.length && used < maxSpots; i++) {
-        const { w, d2 } = _vehSpotCands[i];
+        const { w } = _vehSpotCands[i];
         const spec = getVehicleHeadlightSpec(w);
         if (!spec) continue;
-        if (!spec.single && d2 < 24 * 24 && used + 1 < maxSpots) {
-          aimHeadlightSpot(CAR_SPOT_POOL[used++], w, spec, -spec.headX, 42, 3.1 * nightAmt, Math.PI / 4.3);
-          aimHeadlightSpot(CAR_SPOT_POOL[used++], w, spec, spec.headX, 42, 3.1 * nightAmt, Math.PI / 4.3);
-        } else {
-          aimHeadlightSpot(CAR_SPOT_POOL[used++], w, spec, 0, 40, 3.6 * nightAmt, Math.PI / 3.9);
-        }
+        aimHeadlightSpot(CAR_SPOT_POOL[used++], w, spec, 0, 44, 3.8 * nightAmt, Math.PI / 3.9);
       }
     }
   }

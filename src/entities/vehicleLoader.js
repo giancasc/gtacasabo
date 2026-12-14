@@ -1,7 +1,7 @@
 /* ===== src/entities/vehicleLoader.js — Carga asíncrona de modelos GLB de vehículos ===== */
 import { GameState } from '../state.js';
 import { M, hl, markShared, peuGlow, tailMat } from '../graphics.js';
-import { entCtx } from './shared.js';
+import { _nightBackMats, _nightFrontMats, entCtx } from './shared.js';
 import { attachGlbDetail, optimizeGlbMeshes, rigWheelObjects, splitMeshByPredicate } from './builders.js';
 import {
   BENTLEY_MODEL_URL, ELECTRIC_MODEL_URL, LAMBO_MODEL_URL, ROLLS_MODEL_URL, SAVEIRO_MODEL_URL,
@@ -450,32 +450,96 @@ export function loadVehicleModels() {
       applySaveiroModel(SAVEIRO_MODEL_URL);
     }
 
-    /* Vespa Scooter (todas las motos del mundo) */
-    loader.load('assets/models/vespa_scooter_optimized.glb', gl => {
+    /* Lifan Dynamic 125 (todas las motos del mundo; reemplaza vespa_scooter_optimized.glb) */
+    loader.load('assets/models/lifan_dynamic_125.glb', gl => {
       const root = gl.scene;
       const matMap = new Map();
       const convertMat = sm => {
-        if (!sm) return M(0xd32f2f);
+        if (!sm) return M(0x767c84);
         if (matMap.has(sm)) return matMap.get(sm);
+        const nm = sm.name || '';
         if (sm.map) { sm.map.colorSpace = THREE.SRGBColorSpace; markShared(sm.map); }
         if (sm.emissiveMap) { sm.emissiveMap.colorSpace = THREE.SRGBColorSpace; markShared(sm.emissiveMap); }
-        const isGlass = !!sm.transparent || (sm.opacity != null && sm.opacity < 0.98);
-        const colHex = sm.map ? 0xffffff : (sm.color ? sm.color.getHex() : 0xd32f2f);
-        const emHex = sm.emissive ? sm.emissive.getHex() : 0x000000;
-        const m = new THREE.MeshPhongMaterial({
-          map: sm.map || null,
-          emissiveMap: sm.emissiveMap || null,
-          emissive: emHex,
-          emissiveIntensity: sm.emissiveIntensity != null ? sm.emissiveIntensity : (emHex ? 1.0 : 0),
-          color: colHex,
-          specular: 0x666c78,
-          shininess: 72,
-          transparent: isGlass,
-          opacity: isGlass ? (sm.opacity != null ? sm.opacity : 0.45) : 1.0,
-          depthWrite: !isGlass,
-          side: isGlass ? THREE.DoubleSide : THREE.FrontSide
-        });
-        m.userData = { nc: isGlass };
+
+        if (nm === 'Mat_Headlight_Glow') {
+          const m = new THREE.MeshPhongMaterial({
+            color: 0xf6f8ff, emissive: 0xffecc8, emissiveIntensity: 0.0,
+            specular: 0xffffff, shininess: 120, side: THREE.FrontSide
+          });
+          m.name = nm;
+          markShared(m); _nightFrontMats.push(m); matMap.set(sm, m); return m;
+        }
+        if (nm === 'Mat_Taillight_Red') {
+          const m = new THREE.MeshPhongMaterial({
+            color: 0xc00e12, emissive: 0xe60808, emissiveIntensity: 0.0,
+            specular: 0xff7070, shininess: 105, side: THREE.FrontSide
+          });
+          m.name = nm;
+          markShared(m); _nightBackMats.push(m); matMap.set(sm, m); return m;
+        }
+        if (nm === 'Mat_Headlight_Glass') {
+          const m = new THREE.MeshPhongMaterial({
+            color: 0xdce8f6, specular: 0xffffff, shininess: 135,
+            transparent: true, opacity: 0.24, depthWrite: false, side: THREE.DoubleSide
+          });
+          m.name = nm;
+          m.userData = { nc: true };
+          markShared(m); matMap.set(sm, m); return m;
+        }
+
+        let m;
+        if (nm === 'Mat_Tank_Lifan' || nm === 'Mat_SidePanel_R' || nm === 'Mat_SidePanel_L') {
+          m = new THREE.MeshPhongMaterial({
+            map: sm.map || null, color: 0xffffff, specular: 0xd4dce6, shininess: 96, side: THREE.FrontSide
+          });
+        } else if (nm === 'Mat_Fender_Flames') {
+          m = new THREE.MeshPhongMaterial({
+            map: sm.map || null, color: 0xffffff, specular: 0x9aa4b4, shininess: 112, side: THREE.FrontSide
+          });
+        } else if (nm === 'Mat_Engine_Lifan') {
+          m = new THREE.MeshPhongMaterial({
+            map: sm.map || null, color: 0xffffff, specular: 0xeaf0f6, shininess: 108, side: THREE.FrontSide
+          });
+        } else if (nm === 'Mat_Plate_UY' || nm === 'Mat_Dashboard') {
+          m = new THREE.MeshPhongMaterial({
+            map: sm.map || null, color: 0xffffff, specular: 0x555c66, shininess: 48, side: THREE.FrontSide
+          });
+        } else if (nm === 'Mat_Nardo_Gray') {
+          m = new THREE.MeshPhongMaterial({ color: 0x767c84, specular: 0xd4dce6, shininess: 96, side: THREE.FrontSide });
+        } else if (nm === 'Mat_Red_Anodized') {
+          m = new THREE.MeshPhongMaterial({ color: 0xb21016, specular: 0xff8088, shininess: 128, side: THREE.FrontSide });
+        } else if (nm === 'Mat_Red_Metallic') {
+          m = new THREE.MeshPhongMaterial({ color: 0xca1418, specular: 0xff8888, shininess: 112, side: THREE.FrontSide });
+        } else if (nm === 'Mat_Fender_Black') {
+          m = new THREE.MeshPhongMaterial({ color: 0x0b0c0f, specular: 0x9aa4b4, shininess: 118, side: THREE.FrontSide });
+        } else if (nm === 'Mat_Frame_Black' || nm === 'Mat_Carbon_Black') {
+          m = new THREE.MeshPhongMaterial({ color: 0x16181c, specular: 0x48505c, shininess: 52, side: THREE.FrontSide });
+        } else if (nm === 'Mat_Seat_Black' || nm === 'Mat_Tire_Rubber' || nm === 'Mat_Rubber_Matte') {
+          m = new THREE.MeshPhongMaterial({ color: 0x17181b, specular: 0x262a30, shininess: 18, side: THREE.FrontSide });
+        } else if (nm === 'Mat_Grip_Gray') {
+          m = new THREE.MeshPhongMaterial({ color: 0x848688, specular: 0x424448, shininess: 22, side: THREE.FrontSide });
+        } else if (nm === 'Mat_Chrome') {
+          m = new THREE.MeshPhongMaterial({ color: 0xe2e8ee, specular: 0xffffff, shininess: 145, side: THREE.FrontSide });
+        } else if (nm === 'Mat_Alloy_Silver' || nm === 'Mat_Engine_Aluminum') {
+          m = new THREE.MeshPhongMaterial({ color: 0xc0c6cd, specular: 0xf0f4f8, shininess: 110, side: THREE.FrontSide });
+        } else if (nm === 'Mat_Dark_Metal') {
+          m = new THREE.MeshPhongMaterial({ color: 0x3a3e44, specular: 0x8e96a4, shininess: 88, side: THREE.FrontSide });
+        } else if (nm === 'Mat_Reflector_Amber' || nm === 'Mat_Turn_Amber') {
+          m = new THREE.MeshPhongMaterial({
+            color: 0xe08210, emissive: 0x502200, emissiveIntensity: 0.25,
+            specular: 0xffcc77, shininess: 95, side: THREE.FrontSide
+          });
+        } else {
+          m = new THREE.MeshPhongMaterial({
+            map: sm.map || null,
+            color: sm.map ? 0xffffff : (sm.color ? sm.color.getHex() : 0x767c84),
+            specular: 0x666c78,
+            shininess: 72,
+            side: THREE.FrontSide
+          });
+        }
+        m.name = nm;
+        m.userData = m.userData || { nc: false };
         markShared(m);
         matMap.set(sm, m);
         return m;
@@ -491,30 +555,24 @@ export function loadVehicleModels() {
       root.updateMatrixWorld(true);
       let bb = new THREE.Box3().setFromObject(root);
       let sz = bb.getSize(new THREE.Vector3());
-      if (sz.x > sz.z * 1.15) {
-        root.rotation.y = Math.PI / 2;
-        root.updateMatrixWorld(true);
-        bb = new THREE.Box3().setFromObject(root);
-        sz = bb.getSize(new THREE.Vector3());
-      }
       const refLen = sz.z > 0.01 ? sz.z : Math.max(sz.x, 0.01);
-      root.scale.multiplyScalar(1.95 / refLen);
+      root.scale.multiplyScalar(2.00 / refLen);
       root.updateMatrixWorld(true);
       bb = new THREE.Box3().setFromObject(root);
       root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
       const w = new THREE.Group();
       w.add(root);
-      const vf = root.getObjectByName('geo_FrontWheel');
-      const vb = root.getObjectByName('geo_BackWheel');
+      const wf = root.getObjectByName('Wheel_Front');
+      const wr = root.getObjectByName('Wheel_Rear');
       const vEntries = [];
-      if (vf) vEntries.push({ spin: [vf], isFront: true });
-      if (vb) vEntries.push({ spin: [vb], isFront: false });
+      if (wf) vEntries.push({ spin: [wf], isFront: true, radius: 0.31 });
+      if (wr) vEntries.push({ spin: [wr], isFront: false, radius: 0.31 });
       rigWheelObjects(w, vEntries);
       optimizeGlbMeshes(w);
       vespa.tpl = w;
       vespa.list.forEach(useVespa);
       vespa.list.length = 0;
-    }, undefined, e => console.warn('Vespa GLB load error:', e));
+    }, undefined, e => console.warn('Lifan Dynamic 125 GLB load error:', e));
 
     /* Cutcsa 561 (ómnibus Marcopolo Torino) */
     loader.load('assets/models/cutcsa_561.glb', gl => {

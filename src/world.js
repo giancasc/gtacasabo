@@ -10924,7 +10924,10 @@ export function updateWorld(dt) {
           continue;
         }
         pl_.position.set(src.x, src.y, src.z);
-        if (pl_.color.getHex() !== src.color) pl_.color.setHex(src.color);
+        if (pl_.userData._colorHex !== src.color) {
+          pl_.userData._colorHex = src.color;
+          pl_.color.setHex(src.color);
+        }
         if (pl_.distance !== src.distance) pl_.distance = src.distance;
         if (pl_.decay !== src.decay) pl_.decay = src.decay;
         if (pl_.intensity !== src.intensity) pl_.intensity = src.intensity;

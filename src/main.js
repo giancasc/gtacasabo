@@ -5,6 +5,7 @@ import {
 } from './state.js';
 import { R, S, Cam, sun, GraphicsController, FrustumCull } from './graphics.js';
 import { initWorld, exitNow, skyU, updateWorld } from './world.js';
+import { loadMapOverrides } from './mapOverrides.js';
 import { initPhysics, invalidateHG, updatePhysics } from './physics.js';
 import { initEntities, person, dmg, updateEntities } from './entities.js';
 import { RagdollSystem } from './ragdoll.js';
@@ -39,8 +40,9 @@ function handlePlayerFaint() {
   say('Te desmayaste... perdiste plata');
 }
 
-/* 1. Cargar opciones guardadas y migrar saves */
+/* 1. Cargar opciones guardadas, ediciones del mapa (map_overrides.json) y migrar saves */
 loadOptions();
+await loadMapOverrides();
 
 /* 2. Inicializar subsistemas en orden determinista */
 initAudio({ isMenuVisible });

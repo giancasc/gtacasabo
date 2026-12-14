@@ -10988,3 +10988,39 @@ export function updateWorld(dt) {
     }
   }
 }
+
+export function spawnCustomWorldObject(spec) {
+  if (!_worldObjectFactory || !spec || !spec.id) return null;
+  const existing = GameState.world.editableObjectMap?.get(spec.id);
+  if (existing) {
+    existing.applyTransform(
+      +spec.x || 0,
+      +spec.z || 0,
+      +spec.dy || 0,
+      +spec.rotY || 0,
+      +spec.scale || 1,
+      false
+    );
+    return existing;
+  }
+  return _worldObjectFactory(spec);
+}
+
+export function removeCustomWorldObject(id) {
+  const map = GameState.world.editableObjectMap;
+  if (!map) return false;
+  const rec = map.get(id);
+  if (!rec) return false;
+  if (rec.group) {
+    disposeObj(rec.group);
+    worldRefs.editableObjectGroups.delete(id);
+  } else if (rec.applyTransform) {
+    rec.applyTransform(rec.x, rec.z, rec.dy, rec.rotY, rec.scale, true);
+  }
+  map.delete(id);
+  const arr = GameState.world.editableObjects;
+  const idx = arr.indexOf(rec);
+  if (idx >= 0) arr.splice(idx, 1);
+  GraphicsController.markDirty();
+  return true;
+}

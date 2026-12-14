@@ -9,6 +9,7 @@ import {
   onGraphicsApply
 } from '../graphics.js';
 import { label, onSlab, spot } from '../world.js';
+import { getMapOverrides } from '../mapOverrides.js';
 import {
   animateHumanoid, attachAuto, attachToBone, disposeHumanoid, resetHumanoidPose, resetShirtColor,
   resetWeaponRecoil, setF, setHumanoidSkin
@@ -354,6 +355,55 @@ export function initEntities(deps) {
       const b = spawnVeh('bus', pose.x, pose.z, pose.a);
       b._spawnPose = pose;
       runtime.buses.push(b);
+    }
+  }
+
+  /* Aplicar overrides de vehículos guardados desde el Visor Aéreo (posiciones, borrados y vehículos nuevos) */
+  {
+    const ov = getMapOverrides();
+    const objMod = (ov && ov.objects && ov.objects.modified) || {};
+    const objDel = new Set((ov && ov.objects && ov.objects.deleted) || []);
+    const namedVehs = [
+      ['veh_lambo', runtime.lambo],
+      ['veh_bentley', runtime.bentley],
+      ['veh_rolls', runtime.rolls],
+      ['veh_saveiro', runtime.saveiro],
+      ['veh_yk', runtime.yk],
+      ['veh_ev', runtime.ev]
+    ];
+    if (Array.isArray(runtime.buses)) {
+      for (let bi = 0; bi < runtime.buses.length; bi++) {
+        namedVehs.push(['veh_bus_' + bi, runtime.buses[bi]]);
+      }
+    }
+    for (let ni = 0; ni < namedVehs.length; ni++) {
+      const [vid, w] = namedVehs[ni];
+      if (!w) continue;
+      w._editorId = vid;
+      if (objDel.has(vid)) {
+        if (w.m && w.m.parent) w.m.parent.remove(w.m);
+        const idx = world.vehs.indexOf(w);
+        if (idx >= 0) world.vehs.splice(idx, 1);
+        continue;
+      }
+      const mod = objMod[vid];
+      if (mod) {
+        if (Number.isFinite(+mod.x)) w.x = +mod.x;
+        if (Number.isFinite(+mod.z)) w.z = +mod.z;
+        if (Number.isFinite(+mod.rotY)) w.a = +mod.rotY;
+        if (w._spawnPose) {
+          w._spawnPose.x = w.x;
+          w._spawnPose.z = w.z;
+          w._spawnPose.a = w.a;
+        }
+      }
+    }
+    const addedObjs = (ov && ov.objects && Array.isArray(ov.objects.added)) ? ov.objects.added : [];
+    for (let ai = 0; ai < addedObjs.length; ai++) {
+      const spObj = addedObjs[ai];
+      if (!spObj || spObj.kind !== 'vehicle') continue;
+      const v = spawnVeh(spObj.vehType || 'car', +spObj.x || 0, +spObj.z || 0, +spObj.rotY || 0);
+      if (v) v._editorId = spObj.id;
     }
   }
 

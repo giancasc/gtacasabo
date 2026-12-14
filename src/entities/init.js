@@ -570,48 +570,6 @@ export function initEntities(deps) {
     }
   }
 
-  /* Pasajeros en andenes bajo cubierta azul, glorieta Este (Ramón Tabárez) y galería trasera de Terminal del Cerro */
-  if (world.mapTerminalCerro) {
-    const tc = world.mapTerminalCerro;
-    const cerroSpots = [
-      /* Ala Larga (mirando al Norte hacia dársenas ANDÉN 1-6) */
-      { ox:  21.72, oz: 10.67, face:  2.84, pace: 0.0 },
-      { ox:  13.20, oz:  7.75, face:  2.84, pace: 1.8 },
-      { ox:   1.64, oz:  4.53, face:  2.84, pace: 0.0 },
-      { ox:  -6.91, oz:  1.70, face:  2.84, pace: 1.6 },
-      { ox: -18.44, oz: -1.61, face:  2.84, pace: 0.0 },
-      { ox: -28.93, oz: -4.93, face:  2.84, pace: 1.8 },
-      { ox: -38.55, oz: -7.66, face:  2.84, pace: 0.0 },
-      /* Ala Corta (mirando al SE hacia Av. Carlos María Ramírez y Ramón Tabárez) */
-      { ox:  21.89, oz: 25.24, face:  1.01, pace: 0.0 },
-      { ox:  15.97, oz: 35.10, face:  1.01, pace: 1.5 },
-      { ox:  12.01, oz: 40.87, face:  1.01, pace: 0.0 },
-      /* Glorieta peatonal Este y galería trasera de servicios */
-      { ox:  35.00, oz: 16.00, face:  1.50, pace: 1.2 },
-      { ox:  33.80, oz: 13.40, face: -1.60, pace: 0.0 },
-      { ox:   3.98, oz: 15.70, face: -1.87, pace: 2.0 },
-      { ox: -19.93, oz:  8.39, face:  1.27, pace: 2.0 }
-    ];
-    for (let wi = 0; wi < cerroSpots.length; wi++) {
-      const ws = cerroSpots[wi];
-      const wx = tc.x + ws.ox;
-      const wz = tc.z + ws.oz;
-      const wm = person(
-        pick([0x1e88e5, 0xe53935, 0x43a047, 0xff7043, 0x8e24aa, 0xfdd835, 0xeeeeee, 0x37474f, 0x00897b]),
-        pick([0x263238, 0x1a237e, 0x3e2723, 0x333333, 0x455a64]),
-        pick([0xf1c27d, 0xc68642, 0x8d5524, 0xffdbac]),
-        WORLD_ROOT,
-        { style: wi % 2 === 0 ? 'jacket' : 'casual', varyBuild: true }
-      );
-      wm.position.set(wx, onSlab(wx, wz), wz);
-      wm.rotation.y = ws.face;
-      world.npcs.push({
-        m: wm, x: wx, z: wz, hx: wx, hz: wz, face: ws.face, pace: ws.pace,
-        ax: 0, dir: 1, ph: rnd(0, 6), dn: 0, vx: 0, vz: 0, _terminalWaiter: 1
-      });
-    }
-  }
-
   /* Cajas empujables */
   for (let n = 0; n < 24; n++) {
     const i = (Math.random() * 7) | 0, j = (Math.random() * 7) | 0;

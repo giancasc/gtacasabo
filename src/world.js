@@ -2061,6 +2061,15 @@ function push3DBeam(posArr, idxArr, vBase, x0, y0, z0, x1, y1, z1, halfW, halfH)
 }
 
 function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
+  if (worldRefs.roadTerrainGroup) {
+    disposeObj(worldRefs.roadTerrainGroup);
+    worldRefs.roadTerrainGroup = null;
+  }
+  const rtGroup = new THREE.Group();
+  rtGroup.name = 'roadTerrainGroup';
+  WORLD_ROOT.add(rtGroup);
+  worldRefs.roadTerrainGroup = rtGroup;
+
   _roadSegments.length = 0;
   _rgCells = null;
   _rgCols = 0;
@@ -2434,10 +2443,79 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     }
   ];
 
-  /* Proteger pads dinámicos de Mansión y Concesionaria al trazar las rutas */
+  /* Guardar snapshot original de rutas para poder restaurar cualquier calle individual */
+  if (!GameState.world.defaultRoutes) {
+    GameState.world.defaultRoutes = rawRoutes.map(rt => ({
+      name: rt.name,
+      width: rt.width,
+      closed: !!rt.closed,
+      segs: rt.segs || 8,
+      guardrails: !!rt.guardrails,
+      hasSidewalk: !SIDEWALK_EXCLUDED_ROUTES.has(rt.name),
+      curveMode: (rt.name.startsWith('vc_') ? 'fillet' : 'spline'),
+      defaultCornerRadius: 0,
+      cornerRadii: {},
+      pts: rt.pts.map(p => [Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100])
+    }));
+  }
+
+  /* Aplicar overrides de calles (eliminadas, modificadas y nuevas) */
+  const ov = getMapOverrides();
+  const ovRoutes = ov && ov.routes ? ov.routes : { modified: {}, added: [], deleted: [] };
+  const deletedRouteSet = new Set(ovRoutes.deleted || []);
+  const modifiedRouteMap = ovRoutes.modified || {};
+  const activeRawRoutes = [];
+  const vcGridIntactSet = new Set();
+
+  for (let i = 0; i < rawRoutes.length; i++) {
+    const baseRt = rawRoutes[i];
+    if (deletedRouteSet.has(baseRt.name)) continue;
+    const mod = modifiedRouteMap[baseRt.name];
+    if (mod && Array.isArray(mod.pts) && mod.pts.length >= 2) {
+      activeRawRoutes.push({
+        ...baseRt,
+        ...deepClone(mod),
+        name: baseRt.name,
+        _isModified: true
+      });
+    } else {
+      const defSw = !SIDEWALK_EXCLUDED_ROUTES.has(baseRt.name);
+      const isVcName =
+        baseRt.name.startsWith('vc_ns_') ||
+        baseRt.name.startsWith('vc_ew_') ||
+        baseRt.name.startsWith('vc_u_') ||
+        baseRt.name.startsWith('vc_tc_');
+      if (isVcName && defSw) vcGridIntactSet.add(baseRt.name);
+      activeRawRoutes.push({
+        ...baseRt,
+        hasSidewalk: defSw,
+        curveMode: isVcName ? 'fillet' : 'spline',
+        defaultCornerRadius: 0,
+        cornerRadii: {}
+      });
+    }
+  }
+  for (let i = 0; i < (ovRoutes.added || []).length; i++) {
+    const addedRt = ovRoutes.added[i];
+    if (!addedRt || !addedRt.name || !Array.isArray(addedRt.pts) || addedRt.pts.length < 2) continue;
+    activeRawRoutes.push({
+      width: 10.4,
+      closed: false,
+      segs: 8,
+      guardrails: false,
+      hasSidewalk: true,
+      curveMode: 'fillet',
+      defaultCornerRadius: 0,
+      cornerRadii: {},
+      ...deepClone(addedRt),
+      _isCustom: true
+    });
+  }
+
+  /* Proteger pads dinámicos de Mansión y Concesionaria al trazar rutas originales (respetando exactamente las editadas) */
   const dynamicPads = _terrainPads.filter(p => p.protectRoad);
-  const sampledRoutes = rawRoutes.map(rt => {
-    const safePts = rt.closed
+  const sampledRoutes = activeRawRoutes.map(rt => {
+    const safePts = (rt.closed || rt._isModified || rt._isCustom)
       ? rt.pts
       : rt.pts.map((pt, idx) => {
           /* Mantener fijos el primer y último punto para que los empalmes coincidan exacto */
@@ -2446,7 +2524,11 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
           for (const pad of dynamicPads) p = deflectFromPad(p, pad, rt.width * 0.55 + 3.5);
           return p;
         });
-    return { ...rt, samples: sampleCatmullRom(safePts, rt.segs, rt.closed) };
+    const useCustomSampler = rt._isModified || rt._isCustom || rt.curveMode === 'fillet' || rt.curveMode === 'straight';
+    return {
+      ...rt,
+      samples: useCustomSampler ? sampleEditableRoute(rt, safePts) : sampleCatmullRom(safePts, rt.segs, rt.closed)
+    };
   });
 
   /* 2. Calcular cotas suavizadas de cada segmento vial sobre el terreno */
@@ -2454,6 +2536,16 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     let h = rawTerrainHeight(x, z);
     for (let i = 0; i < _terrainPads.length; i++) {
       const p = _terrainPads[i];
+      if (p.baseRef) {
+        const sd = signedDistToBase2D(x, z, p.baseRef);
+        if (sd <= 0) {
+          h = p.y;
+        } else if (sd < p.blend) {
+          const w = 1 - smoothstep(0, p.blend, sd);
+          h = h * (1 - w) + p.y * w;
+        }
+        continue;
+      }
       const ex = Math.max(0, Math.abs(x - p.x) - p.rx);
       const ez = Math.max(0, Math.abs(z - p.z) - p.rz);
       const d = Math.hypot(ex, ez);
@@ -2467,7 +2559,10 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
 
   for (const rt of sampledRoutes) {
     const pts = rt.samples;
-    const ys = pts.map(p => evalBasePadHeight(p.x, p.z));
+    const ys = pts.map(p => {
+      const h = evalBasePadHeight(p.x, p.z);
+      return (rt._isModified || rt._isCustom) ? Math.max(WATER_Y + 0.55, h) : h;
+    });
     /* Suavizado longitudinal (5 pasadas) manteniendo fijos los extremos para empalmes exactos */
     for (let pass = 0; pass < 5; pass++) {
       const copy = ys.slice();
@@ -2476,12 +2571,8 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       }
     }
     const hw = rt.width * 0.5;
-    const hasSidewalk = !SIDEWALK_EXCLUDED_ROUTES.has(rt.name);
-    const isVcGrid =
-      rt.name.startsWith('vc_ns_') ||
-      rt.name.startsWith('vc_ew_') ||
-      rt.name.startsWith('vc_u_') ||
-      rt.name.startsWith('vc_tc_');
+    const hasSidewalk = rt.hasSidewalk !== undefined ? !!rt.hasSidewalk : !SIDEWALK_EXCLUDED_ROUTES.has(rt.name);
+    const isVcGrid = vcGridIntactSet.has(rt.name);
     const isRotonda = rt.name === 'rotonda';
     const isRambla = rt.name === 'vc_ew_14';
     rt.hasSidewalk = hasSidewalk;
@@ -2691,7 +2782,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     }
   }
   tGeo.dispose();
-  WORLD_ROOT.add(terrainGroup);
+  rtGroup.add(terrainGroup);
   worldRefs.terrain = terrainGroup;
 
   /* Fondo marino exterior + gran lámina de agua rodeando todo el mapa (Río de la Plata y Bahía) */
@@ -2702,7 +2793,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
   outerPlane.rotation.x = -Math.PI / 2;
   outerPlane.position.set(185, -2.35, 165);
   outerPlane.receiveShadow = true;
-  WORLD_ROOT.add(outerPlane);
+  rtGroup.add(outerPlane);
 
   const seaWaterMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(3000, 3000),
@@ -2715,7 +2806,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
   seaWaterMesh.rotation.x = -Math.PI / 2;
   seaWaterMesh.position.set(185, WATER_Y, 165);
   seaWaterMesh.receiveShadow = true;
-  WORLD_ROOT.add(seaWaterMesh);
+  rtGroup.add(seaWaterMesh);
 
   /* 4. Mallas 3D de calles curvas (3 vértices de ancho = borde-centro-borde, 100% pegadas a onSlab) */
   const roadPos = [], roadUv = [], roadIdx = [];
@@ -3310,23 +3401,27 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
   /* ===== 4B. VEREDAS Y ESQUINAS REDONDEADAS DE LA CUADRÍCULA DE VILLA DEL CERRO + CALLE EN U ===== */
   const vcNsX = [216, 264, 312, 360, 408, 456];
   const vcEwZ = [-168, -120, -72, -24, 24, 72, 120, 168, 216, 264, 312, 360, 408, 456, 504];
-  const vcNsHw = vcNsX.map((_, i) => {
-    const r = rawRoutes.find(rt => rt.name === 'vc_ns_' + i);
-    return r ? r.width * 0.5 : 5.2;
-  });
-  const vcEwHw = vcEwZ.map((_, j) => {
-    const r = rawRoutes.find(rt => rt.name === 'vc_ew_' + j);
-    return r ? r.width * 0.5 : 5.1;
-  });
-  const vcUNorteHw = (rawRoutes.find(rt => rt.name === 'vc_u_norte')?.width || 10.4) * 0.5;
-  const vcUEsteHw = (rawRoutes.find(rt => rt.name === 'vc_u_este')?.width || 10.4) * 0.5;
-  const vcUSurHw = (rawRoutes.find(rt => rt.name === 'vc_u_sur')?.width || 10.4) * 0.5;
-  const vcTcRamirezHw = (rawRoutes.find(rt => rt.name === 'vc_tc_ramirez')?.width || 10.4) * 0.5;
-  const vcTcTurquiaHw = (rawRoutes.find(rt => rt.name === 'vc_tc_turquia')?.width || 10.4) * 0.5;
-  const vcTcCastellinoHw = (rawRoutes.find(rt => rt.name === 'vc_tc_castellino')?.width || 10.4) * 0.5;
-  const vcTcTabarezHw = (rawRoutes.find(rt => rt.name === 'vc_tc_tabarez')?.width || 10.4) * 0.5;
-  const vcTcEsteHw = (rawRoutes.find(rt => rt.name === 'vc_tc_este')?.width || 10.4) * 0.5;
-  sampledRoutes.vcGrid = { nsX: vcNsX, nsHw: vcNsHw, ewZ: vcEwZ, ewHw: vcEwHw };
+  const intactHw = (name, fallback = 0) => {
+    if (!vcGridIntactSet.has(name)) return 0;
+    const r = activeRawRoutes.find(rt => rt.name === name);
+    return r ? r.width * 0.5 : fallback;
+  };
+  const vcNsHw = vcNsX.map((_, i) => intactHw('vc_ns_' + i, 5.2));
+  const vcEwHw = vcEwZ.map((_, j) => intactHw('vc_ew_' + j, 5.1));
+  const vcUNorteHw = intactHw('vc_u_norte', 5.2);
+  const vcUEsteHw = intactHw('vc_u_este', 5.2);
+  const vcUSurHw = intactHw('vc_u_sur', 5.2);
+  const vcTcRamirezHw = intactHw('vc_tc_ramirez', 5.2);
+  const vcTcTurquiaHw = intactHw('vc_tc_turquia', 5.2);
+  const vcTcCastellinoHw = intactHw('vc_tc_castellino', 5.2);
+  const vcTcTabarezHw = intactHw('vc_tc_tabarez', 5.2);
+  const vcTcEsteHw = intactHw('vc_tc_este', 5.2);
+  sampledRoutes.vcGrid = {
+    nsX: vcNsX,
+    nsHw: vcNsHw.map(v => v || 5.2),
+    ewZ: vcEwZ,
+    ewHw: vcEwHw.map(v => v || 5.1)
+  };
 
   {
     const nodeMap = new Map();
@@ -3650,6 +3745,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     nsSpecs.push({ x: 536, hw: vcTcTabarezHw, zList: [-288, -168], name: 'vc_tc_tabarez' });
     nsSpecs.push({ x: 600, hw: vcTcEsteHw,    zList: [-288, -168], name: 'vc_tc_este' });
     for (const sp of nsSpecs) {
+      if (sp.hw <= 0) continue;
       for (let j = 0; j < sp.zList.length - 1; j++) {
         const zA = sp.zList[j], zB = sp.zList[j + 1];
         const ndA = getNode(sp.x, zA), ndB = getNode(sp.x, zB);
@@ -3684,6 +3780,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     ewSpecs.push({ z: -168, hw: vcTcRamirezHw,    xList: [456, 536, 600], name: 'vc_tc_ramirez' });
     ewSpecs.push({ z: -288, hw: vcTcCastellinoHw, xList: [408, 536, 600], name: 'vc_tc_castellino' });
     for (const sp of ewSpecs) {
+      if (sp.hw <= 0) continue;
       for (let i = 0; i < sp.xList.length - 1; i++) {
         const xA = sp.xList[i], xB = sp.xList[i + 1];
         const ndA = getNode(xA, sp.z), ndB = getNode(xB, sp.z);
@@ -3891,7 +3988,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
   });
   const roadMesh = new THREE.Mesh(roadGeo, roadMat);
   roadMesh.receiveShadow = true;
-  WORLD_ROOT.add(roadMesh);
+  rtGroup.add(roadMesh);
   worldRefs.road = roadMesh;
 
   /* Malla de banquinas / cordones clásicos (solo las 4 rutas excluidas de la Fortaleza) */
@@ -3902,7 +3999,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     curbGeo.computeVertexNormals();
     const curbMesh = new THREE.Mesh(curbGeo, markShared(new THREE.MeshPhongMaterial({ color: 0x8f8c84, specular: 0x101010, shininess: 6 })));
     curbMesh.receiveShadow = true;
-    WORLD_ROOT.add(curbMesh);
+    rtGroup.add(curbMesh);
   }
 
   /* Mallas 3D unificadas de veredas: cordón/borde de cemento + baldosas de cubitos (2 draw calls totales) */
@@ -3915,7 +4012,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     const swCurbMat = markShared(new THREE.MeshPhongMaterial({ map: swCurbTex, specular: 0x101010, shininess: 6 }));
     const sidewalkCurbMesh = new THREE.Mesh(swCurbGeo, swCurbMat);
     sidewalkCurbMesh.receiveShadow = true;
-    WORLD_ROOT.add(sidewalkCurbMesh);
+    rtGroup.add(sidewalkCurbMesh);
     worldRefs.sidewalkCurb = sidewalkCurbMesh;
   }
   if (swTilePos.length) {
@@ -3927,7 +4024,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     const swTileMat = markShared(new THREE.MeshPhongMaterial({ map: swTileTex, specular: 0x101010, shininess: 6 }));
     const sidewalkTileMesh = new THREE.Mesh(swTileGeo, swTileMat);
     sidewalkTileMesh.receiveShadow = true;
-    WORLD_ROOT.add(sidewalkTileMesh);
+    rtGroup.add(sidewalkTileMesh);
     worldRefs.sidewalkTile = sidewalkTileMesh;
   }
 
@@ -3949,7 +4046,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
   }));
   lineMesh.renderOrder = 1;
-  WORLD_ROOT.add(lineMesh);
+  rtGroup.add(lineMesh);
 
   /* Guardarraíles metálicos continuos e inclinados + postes con reflector */
   if (railPos.length) {
@@ -3960,35 +4057,13 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     const railMesh = new THREE.Mesh(railGeo, new THREE.MeshLambertMaterial({ color: 0xd0d6dc }));
     railMesh.castShadow = true;
     railMesh.receiveShadow = true;
-    WORLD_ROOT.add(railMesh);
+    rtGroup.add(railMesh);
   }
+  const prevRootGR = _curRoot;
+  _curRoot = rtGroup;
   inst(UNIT_BOX_GROUND, guardrailPosts, null, true);
   inst(UNIT_BOX_GROUND, guardrailCaps, null, false);
-
-  /* Isla central ajardinada de la Rotonda de Casabó (hitbox circular exacta, sin esquinas cuadradas) */
-  const ry = getTerrainHeight(ROTONDA_X, ROTONDA_Z);
-  const rotRadius = ROTONDA_R - 5.2;
-  cyl(rotRadius, 0.65, 0xb8b2a6, ROTONDA_X, ry, ROTONDA_Z, false, 24);
-  cyl(ROTONDA_R - 5.9, 0.76, 0x4f9a45, ROTONDA_X, ry, ROTONDA_Z, false, 24);
-  cyl(3.8, 0.92, 0xd8d1c2, ROTONDA_X, ry, ROTONDA_Z, false, 18);
-  cyl(2.2, 1.35, 0x9e978b, ROTONDA_X, ry + 0.6, ROTONDA_Z, false, 14);
-  GameState.world.circleColliders = GameState.world.circleColliders || [];
-  GameState.world.circleColliders.push({ x: ROTONDA_X, z: ROTONDA_Z, r: rotRadius });
-  B(1.6, 3.6, 1.6, 0xd8d2c6, ROTONDA_X, ry + 1.8, ROTONDA_Z, false);
-  B(1.1, 2.4, 1.1, 0xeae4d8, ROTONDA_X, ry + 5.4, ROTONDA_Z, false);
-  cyl(0.14, 5.2, 0xdddddd, ROTONDA_X, ry + 7.6, ROTONDA_Z, false, 8);
-  B(2.5, 1.4, 0.1, 0x6ab7ff, ROTONDA_X + 1.3, ry + 11.2, ROTONDA_Z, false);
-  for (let fk = 0; fk < 8; fk++) {
-    const fa = (fk / 8) * Math.PI * 2;
-    const fx = ROTONDA_X + Math.cos(fa) * 5.2;
-    const fz = ROTONDA_Z + Math.sin(fa) * 5.2;
-    B(1.2, 0.45, 1.2, (fk & 1) ? 0xe53935 : 0xffca28, fx, ry + 0.75, fz, false, false);
-    if ((fk & 1) === 0) {
-      GameState.world.pl.push({ x: fx, y: ry + 0.75, z: fz, sx: 0.18, sy: 3.6, sz: 0.18, c: 0x37474f });
-      GameState.world.lp.push({ x: fx, y: ry + 4.5, z: fz, sx: 0.36, sy: 0.36, sz: 0.36, c: 0xfff3c0 });
-    }
-  }
-  GameState.world.LM.push({ n: 'Rotonda de Casabó', x: ROTONDA_X, z: ROTONDA_Z });
+  _curRoot = prevRootGR;
 
   /* Guardar trazas viales y límites en GameState.world para el minimapa y mapa HD */
   GameState.world.worldBounds = WORLD_BOUNDS;
@@ -4098,9 +4173,112 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     closed: !!rt.closed,
     pts: rt.samples.map(p => [p.x, p.z])
   }));
+  GameState.world.activeRoutes = activeRawRoutes.map(rt => ({
+    name: rt.name,
+    width: rt.width,
+    closed: !!rt.closed,
+    segs: rt.segs || 8,
+    guardrails: !!rt.guardrails,
+    hasSidewalk: rt.hasSidewalk !== undefined ? !!rt.hasSidewalk : !SIDEWALK_EXCLUDED_ROUTES.has(rt.name),
+    curveMode: rt.curveMode || 'spline',
+    defaultCornerRadius: rt.defaultCornerRadius || 0,
+    cornerRadii: rt.cornerRadii ? deepClone(rt.cornerRadii) : {},
+    pts: rt.pts.map(p => [Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100]),
+    isCustom: !!rt._isCustom,
+    isModified: !!rt._isModified
+  }));
   GameState.world.mapRotonda = { x: ROTONDA_X, z: ROTONDA_Z, r: ROTONDA_R - 5.2 };
 
   return sampledRoutes;
+}
+
+/* Sincronizar pads de terreno de bases de cemento + reconstruir mallas de bases y calles en vivo */
+export function syncConcreteBasePads() {
+  _terrainPads.length = 0;
+  for (let i = 0; i < _baseTerrainPads.length; i++) {
+    _terrainPads.push(_baseTerrainPads[i]);
+  }
+  const ov = getMapOverrides();
+  const bases = (ov && Array.isArray(ov.bases)) ? ov.bases : [];
+  for (let i = 0; i < bases.length; i++) {
+    const b = bases[i];
+    if (!b || b.flattenTerrain === false) continue;
+    if (!_editorMode && !b.visibleInGame) continue;
+    const cb = getBaseCentroidAndBounds(b);
+    const cx = b.shape === 'poly' ? cb.cx : b.x;
+    const cz = b.shape === 'poly' ? cb.cz : b.z;
+    const baseY = b.autoY !== false ? (Math.max(0.8, rawTerrainHeight(cx, cz)) + (b.yOffset || 0)) : b.y;
+    _terrainPads.push({
+      x: cx,
+      z: cz,
+      rx: cb.spanW * 0.5,
+      rz: cb.spanD * 0.5,
+      y: baseY,
+      blend: Math.max(1, b.padBlend || 9),
+      protectRoad: false,
+      baseRef: b
+    });
+  }
+}
+
+export function rebuildConcreteBases() {
+  if (worldRefs.basesGroup) {
+    disposeObj(worldRefs.basesGroup);
+    worldRefs.basesGroup = null;
+  }
+  _liveConcreteBases.length = 0;
+  const grp = new THREE.Group();
+  grp.name = 'concreteBasesGroup';
+  const ov = getMapOverrides();
+  const bases = (ov && Array.isArray(ov.bases)) ? ov.bases : [];
+  for (let i = 0; i < bases.length; i++) {
+    const b = bases[i];
+    if (!b) continue;
+    const bg = buildConcreteBaseGroup(b, _editorMode, getTerrainHeight);
+    if (!bg) continue;
+    grp.add(bg);
+    if (_editorMode || b.visibleInGame) {
+      const cb = getBaseCentroidAndBounds(b);
+      const padM = 0.6;
+      const topY = (bg.userData.computedY != null ? bg.userData.computedY : b.y) + Math.max(0.12, b.height || 0.35);
+      _liveConcreteBases.push({
+        id: b.id,
+        base: b,
+        topY,
+        minX: cb.minX - padM,
+        maxX: cb.maxX + padM,
+        minZ: cb.minZ - padM,
+        maxZ: cb.maxZ + padM
+      });
+    }
+  }
+  WORLD_ROOT.add(grp);
+  worldRefs.basesGroup = grp;
+  GraphicsController.markDirty();
+  return grp;
+}
+
+export function rebuildRoadsAndTerrain() {
+  if (!_cachedRoadTex) return null;
+  syncConcreteBasePads();
+  const sampled = buildCurvedRoadsAndTerrain(
+    _cachedRoadTex.as,
+    _cachedRoadTex.gr,
+    _cachedRoadTex.swCurb,
+    _cachedRoadTex.swTile
+  );
+  rebuildConcreteBases();
+  /* Re-apoyar objetos editados/custom sobre la nueva altura del terreno */
+  const list = GameState.world.editableObjects || [];
+  for (let i = 0; i < list.length; i++) {
+    const rec = list[i];
+    if (!rec || rec.deleted || !rec.applyTransform) continue;
+    if (rec.isCustom || rec.isModified) {
+      rec.applyTransform(rec.x, rec.z, rec.dy || 0, rec.rotY || 0, rec.scale || 1, false);
+    }
+  }
+  GraphicsController.markDirty();
+  return sampled;
 }
 
 function buildGraffitis() {
@@ -4551,6 +4729,48 @@ export function initWorld(deps) {
   const { world } = GameState;
   const { colliders, LM, shops, sp, DOORS, R_, GT, sl, hb, hr, tr, cr, pl, lp, wn, dw, ex } = world;
   const { gr, as, wl, foliage, bark, swCurb, swTile } = makeProcTextures();
+  _cachedRoadTex = { gr, as, wl, foliage, bark, swCurb, swTile };
+
+  const _ov = getMapOverrides();
+  const _objModMap = (_ov && _ov.objects && _ov.objects.modified) || {};
+  const _objDelSet = new Set((_ov && _ov.objects && _ov.objects.deleted) || []);
+  const _objAddedList = (_ov && _ov.objects && Array.isArray(_ov.objects.added)) ? _ov.objects.added : [];
+
+  world.editableObjects = [];
+  world.editableObjectMap = new Map();
+  worldRefs.editableObjectGroups.clear();
+  worldRefs.houseTemplates = {};
+  if (worldRefs.customObjectsGroup) {
+    disposeObj(worldRefs.customObjectsGroup);
+    worldRefs.customObjectsGroup = null;
+  }
+  const customObjectsGroup = new THREE.Group();
+  customObjectsGroup.name = 'customObjectsGroup';
+  WORLD_ROOT.add(customObjectsGroup);
+  worldRefs.customObjectsGroup = customObjectsGroup;
+
+  const registerEditableObject = rec => {
+    world.editableObjects.push(rec);
+    world.editableObjectMap.set(rec.id, rec);
+    return rec;
+  };
+
+  /* PRNG determinista por sección para que casas, árboles, kioscos y rocas conserven IDs idénticos entre Visor y Juego */
+  const _rngVc = createSeededRng(202601);
+  const _rngCasabo = createSeededRng(202602);
+  const _rngNature = createSeededRng(202603);
+  let _activeRng = _rngVc;
+  const wRand = () => _activeRng.next();
+  const wRnd = (a, b) => _activeRng.rnd(a, b);
+  const wPick = arr => _activeRng.pick(arr);
+
+  /* Helper para ubicar pads de landmarks respetando sus overrides guardados */
+  const lmPadPos = (id, bx, bz) => {
+    if (_objDelSet.has(id)) return null;
+    const m = _objModMap[id];
+    if (m && Number.isFinite(+m.x) && Number.isFinite(+m.z)) return { x: +m.x, z: +m.z, dy: +m.dy || 0 };
+    return { x: bx, z: bz, dy: 0 };
+  };
 
   /* ===== 1. REGISTRAR TERRAZAS DE COMPLEJOS Y EDIFICIOS PRINCIPALES ===== */
   _terrainPads.length = 0;
@@ -4559,20 +4779,26 @@ export function initWorld(deps) {
     _terrainPads.push(pad);
     return pad;
   };
+  const addLmPad = (id, bx, bz, rx, rz, yFn, blend = 16, protectRoad = false) => {
+    const p = lmPadPos(id, bx, bz);
+    if (!p) return;
+    const py = typeof yFn === 'function' ? yFn(p.x, p.z) : yFn;
+    addPad(p.x, p.z, rx, rz, py + (p.dy || 0), blend, protectRoad);
+  };
 
   /* Cima del Cerro: Fortaleza (punto más alto del mundo) */
-  addPad(FORT_X, FORT_Z, FORT_R, FORT_R, FORT_Y, 18, false);
+  addLmPad('landmark_fortress', FORT_X, FORT_Z, FORT_R, FORT_R, FORT_Y, 18, false);
 
   /* Balcón del Cerro: mirador elevado en la ladera alta del Cerro */
   const BALCON_X = 98, BALCON_Z = 56;
   const BALCON_Y = Math.max(16.5, rawTerrainHeight(BALCON_X, BALCON_Z) + 1.5);
-  addPad(BALCON_X, BALCON_Z, 18, 18, BALCON_Y, 16, true);
+  addLmPad('landmark_balcon', BALCON_X, BALCON_Z, 18, 18, (x, z) => Math.max(16.5, rawTerrainHeight(x, z) + 1.5), 16, true);
 
   /* Mansión Privada (Villa del Cerro, frente al Norte -Z) y Concesionaria Mercedes (NO, frente al Oeste -X) */
   _mansionBaseY = rawTerrainHeight(MANSION_X, MANSION_Z);
   const DEALERSHIP_Y = Math.min(11.0, rawTerrainHeight(DEAL_X, DEAL_Z));
-  addPad(MANSION_X, MANSION_Z, 18.5, 18.5, _mansionBaseY, 12, false);
-  addPad(DEAL_X, DEAL_Z, 19.0, 19.0, DEALERSHIP_Y, 14, false);
+  addLmPad('landmark_mansion', MANSION_X, MANSION_Z, 18.5, 18.5, (x, z) => rawTerrainHeight(x, z), 12, false);
+  addLmPad('landmark_dealership', DEAL_X, DEAL_Z, 19.0, 19.0, (x, z) => Math.min(11.0, rawTerrainHeight(x, z)), 14, false);
 
   /* Publicar nuevas posiciones para entities.js y physics.js */
   world.mansionPos = {
@@ -4587,68 +4813,72 @@ export function initWorld(deps) {
 
   /* Complejos emblemáticos de Casabó */
   const FERIA_Y = rawTerrainHeight(FERIA_X, FERIA_Z);
-  addPad(FERIA_X, FERIA_Z, 20, 20, FERIA_Y, 14, true);
+  addLmPad('landmark_plaza_feria', FERIA_X, FERIA_Z, 20, 20, (x, z) => rawTerrainHeight(x, z), 14, true);
   world.feriaPos = { x: FERIA_X, z: FERIA_Z };
   const SUP_Y = rawTerrainHeight(SUP_X, SUP_Z);
-  addPad(SUP_X, SUP_Z, 8, 7, SUP_Y, 10, true); /* Supermercado al oeste del Bulevar Norte */
+  addLmPad('landmark_super', SUP_X, SUP_Z, 8, 7, (x, z) => rawTerrainHeight(x, z), 10, true); /* Supermercado al oeste del Bulevar Norte */
 
   const PLAZA2_X = -118, PLAZA2_Z = 42;
   const PLAZA2_Y = rawTerrainHeight(PLAZA2_X, PLAZA2_Z);
-  addPad(PLAZA2_X, PLAZA2_Z, 18, 18, PLAZA2_Y, 14, true);
+  addLmPad('landmark_plaza_oeste', PLAZA2_X, PLAZA2_Z, 18, 18, (x, z) => rawTerrainHeight(x, z), 14, true);
 
   const LICEO_X = LICEO_X_NEW, LICEO_Z = LICEO_Z_NEW;
   const LICEO_Y = rawTerrainHeight(LICEO_X, LICEO_Z);
-  addPad(LICEO_X, LICEO_Z, 18.5, 18.5, LICEO_Y, 14, false);
-
+  addLmPad('landmark_liceo', LICEO_X, LICEO_Z, 18.5, 18.5, (x, z) => rawTerrainHeight(x, z), 14, false);
 
   const EST_X = -131, EST_Z = 82;
   const EST_Y = rawTerrainHeight(EST_X, EST_Z);
-  addPad(EST_X, EST_Z, 11, 10, EST_Y, 12, true);
+  addLmPad('landmark_estadio', EST_X, EST_Z, 11, 10, (x, z) => rawTerrainHeight(x, z), 12, true);
 
   const PIZZA_X = 24, PIZZA_Z = -34;
   const PIZZA_Y = rawTerrainHeight(PIZZA_X, PIZZA_Z);
-  addPad(PIZZA_X, PIZZA_Z, 9, 9, PIZZA_Y, 10, true);
+  addLmPad('landmark_pizza', PIZZA_X, PIZZA_Z, 9, 9, (x, z) => rawTerrainHeight(x, z), 10, true);
 
   const ELECTRO_X = -26, ELECTRO_Z = 34;
   const ELECTRO_Y = rawTerrainHeight(ELECTRO_X, ELECTRO_Z);
-  addPad(ELECTRO_X, ELECTRO_Z, 10, 10, ELECTRO_Y, 10, true);
+  addLmPad('landmark_electro', ELECTRO_X, ELECTRO_Z, 10, 10, (x, z) => rawTerrainHeight(x, z), 10, true);
 
   /* Nueva Armería céntrica (exterior + interior caminable directo en Blender) */
   const ARM_Y = rawTerrainHeight(ARM_X, ARM_Z);
-  addPad(ARM_X, ARM_Z, 11.5, 10.5, ARM_Y, 12, true);
+  addLmPad('landmark_armory', ARM_X, ARM_Z, 11.5, 10.5, (x, z) => rawTerrainHeight(x, z), 12, true);
 
   /* Rotonda Central */
-  addPad(ROTONDA_X, ROTONDA_Z, ROTONDA_R + 5, ROTONDA_R + 5, rawTerrainHeight(ROTONDA_X, ROTONDA_Z), 14, false);
+  addLmPad('landmark_rotonda', ROTONDA_X, ROTONDA_Z, ROTONDA_R + 5, ROTONDA_R + 5, (x, z) => rawTerrainHeight(x, z), 14, false);
 
   /* Terrazas de complejos emblemáticos en Villa del Cerro (cuadrícula Este) */
   const VC_PLAZA_X = 288, VC_PLAZA_Z = -48 + VC_DZ;
   const VC_PLAZA_Y = rawTerrainHeight(VC_PLAZA_X, VC_PLAZA_Z);
-  addPad(VC_PLAZA_X, VC_PLAZA_Z, 18, 18, VC_PLAZA_Y, 12, false);
+  addLmPad('landmark_plaza_vc', VC_PLAZA_X, VC_PLAZA_Z, 18, 18, (x, z) => rawTerrainHeight(x, z), 12, false);
 
   const VC_CANCHA_X = 336, VC_CANCHA_Z = 96 + VC_DZ;
   const VC_CANCHA_Y = rawTerrainHeight(VC_CANCHA_X, VC_CANCHA_Z);
-  addPad(VC_CANCHA_X, VC_CANCHA_Z, 18, 18, VC_CANCHA_Y, 12, false);
+  addLmPad('landmark_cancha_vc', VC_CANCHA_X, VC_CANCHA_Z, 18, 18, (x, z) => rawTerrainHeight(x, z), 12, false);
 
   /* Terraza nivelada para la casa grande dentro de la nueva calle en U (Este) */
   const U_HOUSE_X = 508, U_HOUSE_Z = 144;
   const U_HOUSE_Y = rawTerrainHeight(U_HOUSE_X, U_HOUSE_Z);
-  addPad(U_HOUSE_X, U_HOUSE_Z, 14, 10.5, U_HOUSE_Y, 9, false);
+  addLmPad('landmark_u_house', U_HOUSE_X, U_HOUSE_Z, 14, 10.5, (x, z) => rawTerrainHeight(x, z), 9, false);
   world.uHousePos = {
     x: U_HOUSE_X, z: U_HOUSE_Z,
     saveiroX: U_HOUSE_X, saveiroZ: U_HOUSE_Z - 13.0, saveiroA: Math.PI
   };
 
   /* Terraza compacta de Terminal Playa del Cerro (asentada en ladera media-baja a 11.2m sin cortar el Cerro) */
-  addPad(TERM_X, TERM_Z + 2, 32, 13.5, TERM_Y, 10, false);
+  addLmPad('landmark_term_playa', TERM_X, TERM_Z + 2, 32, 13.5, TERM_Y, 10, false);
 
   /* Terraza nivelada de Terminal del Cerro calibrada + playa diagonal + lote reservado del Banco BROU */
-  addPad(504, -228, 98, 62, TERM_CERRO_Y, 14, false);
+  addLmPad('landmark_term_cerro', 504, -228, 98, 62, TERM_CERRO_Y, 14, false);
+
+  /* Guardar snapshot de pads base y anexar pads de bases de cemento editables */
+  _baseTerrainPads = _terrainPads.slice();
+  syncConcreteBasePads();
 
   /* Ampliar límite exterior para poder recorrer Villa del Cerro sin paredes invisibles */
   GameState.G.lim = Math.max(GameState.G.lim || 195, WORLD_BOUNDS.maxX, WORLD_BOUNDS.maxZ);
 
-  /* ===== 2. CONSTRUIR TERRENO 3D Y RED VIAL SINUOSA ===== */
+  /* ===== 2. CONSTRUIR TERRENO 3D Y RED VIAL SINUOSA + BASES DE CEMENTO ===== */
   const sampledRoutes = buildCurvedRoadsAndTerrain(as, gr, swCurb, swTile);
+  rebuildConcreteBases();
 
   /* ===== 3. CONSTRUCTORES DE CASAS Y EDIFICIOS (MISMOS MODELOS, ANCLADOS AL RELIEVE) ===== */
   const hc = [0xe8d9b5, 0xd9a88f, 0x9fc3d1, 0xb7d4a0, 0xe4c1d6, 0xf0e68c, 0xc9b6e4, 0xf4a261, 0xe9edc9];
@@ -4657,18 +4887,253 @@ export function initWorld(deps) {
 
   /* Cimiento / muro de contención bajo edificios en pendiente para que nunca floten */
   const foundation = (x, z, w, d, topY, depth = 4.5, col = 0x7a766d) => {
-    sl.push({ x, y: topY - depth, z, sx: w, sy: depth + 0.2, sz: d, c: col });
+    if (_inLandmarkGroup) {
+      const m = new THREE.Mesh(UNIT_BOX_GROUND, M(col));
+      m.position.set(x, topY - depth, z);
+      m.scale.set(w, depth + 0.2, d);
+      m.receiveShadow = true;
+      _curRoot.add(m);
+      return null;
+    }
+    const item = { x, y: topY - depth, z, sx: w, sy: depth + 0.2, sz: d, c: col };
+    sl.push(item);
+    return item;
   };
 
-  const win = (x, y, z, ax) => (DEC && Math.random() < 0.55 ? dw : wn).push({
-    x, y, z, sx: ax ? 0.15 : 1.6, sy: 1.4, sz: ax ? 1.6 : 0.15, c: DEC ? 0x15130f : 0x33445a
-  });
+  const win = (x, y, z, ax) => {
+    const sx = ax ? 0.15 : 1.6, sy = 1.4, sz = ax ? 1.6 : 0.15;
+    if (_inLandmarkGroup) {
+      const m = new THREE.Mesh(UNIT_BOX_GROUND, DEC ? M(0x15130f) : winMat);
+      m.position.set(x, y, z);
+      m.scale.set(sx, sy, sz);
+      _curRoot.add(m);
+      return;
+    }
+    (DEC && wRand() < 0.55 ? dw : wn).push({
+      x, y, z, sx, sy, sz, c: DEC ? 0x15130f : 0x33445a
+    });
+  };
 
+  let _treeSeq = 0;
+  const _editableTreeRecords = [];
   const tree = (x, z, forcedY = null) => {
-    const ty = forcedY != null ? forcedY : getTerrainHeight(x, z);
-    tr.push({ x, y: ty, z, sx: 0.5, sy: 2.4, sz: 0.5, c: 0x6b4a2b });
-    cr.push({ x, y: ty + 3.4, z, sx: 1.7, sy: 1.6, sz: 1.7, c: pick([0x2f7d32, 0x3b8f3a, 0x4a9c3c, 0x2a6f2e]) });
-    colliders.push([x - 0.4, z - 0.4, x + 0.4, z + 0.4]);
+    if (_inLandmarkGroup) {
+      const ty = forcedY != null ? forcedY : getTerrainHeight(x, z);
+      const tM = new THREE.Mesh(UNIT_CYL_6, M(0x6b4a2b));
+      tM.position.set(x, ty, z);
+      tM.scale.set(0.5, 2.4, 0.5);
+      tM.castShadow = true;
+      _curRoot.add(tM);
+      const cM = new THREE.Mesh(UNIT_SPH, M(wPick([0x2f7d32, 0x3b8f3a, 0x4a9c3c, 0x2a6f2e])));
+      cM.position.set(x, ty + 3.4, z);
+      cM.scale.set(1.7, 1.6, 1.7);
+      _curRoot.add(cM);
+      colliders.push([x - 0.4, z - 0.4, x + 0.4, z + 0.4]);
+      return;
+    }
+    const id = 'tree_' + (_treeSeq++);
+    const isDel = _objDelSet.has(id);
+    const mod = _objModMap[id];
+    const col = wPick([0x2f7d32, 0x3b8f3a, 0x4a9c3c, 0x2a6f2e]);
+    if (isDel && !_editorMode) return;
+
+    const fx = (mod && Number.isFinite(+mod.x)) ? +mod.x : x;
+    const fz = (mod && Number.isFinite(+mod.z)) ? +mod.z : z;
+    const fdy = (mod && Number.isFinite(+mod.dy)) ? +mod.dy : 0;
+    const frot = (mod && Number.isFinite(+mod.rotY)) ? +mod.rotY : 0;
+    const fsc = (mod && Number.isFinite(+mod.scale)) ? +mod.scale : 1;
+    const ty = (forcedY != null && !mod ? forcedY : getTerrainHeight(fx, fz)) + fdy;
+
+    const trItem = { x: fx, y: ty, z: fz, sx: isDel ? 0 : 0.5 * fsc, sy: isDel ? 0 : 2.4 * fsc, sz: isDel ? 0 : 0.5 * fsc, ry: frot, c: 0x6b4a2b };
+    const crItem = { x: fx, y: ty + 3.4 * fsc, z: fz, sx: isDel ? 0 : 1.7 * fsc, sy: isDel ? 0 : 1.6 * fsc, sz: isDel ? 0 : 1.7 * fsc, ry: frot, c: col };
+    tr.push(trItem);
+    cr.push(crItem);
+    if (!isDel) colliders.push([fx - 0.4 * fsc, fz - 0.4 * fsc, fx + 0.4 * fsc, fz + 0.4 * fsc]);
+
+    _editableTreeRecords.push({
+      id, kind: 'tree', subType: 'tree', label: 'Árbol',
+      origX: x, origZ: z, origDy: 0, origRotY: 0, origScale: 1,
+      x: fx, z: fz, dy: fdy, rotY: frot, scale: fsc,
+      radius: 2.0, halfW: 1.7, halfD: 1.7, height: 5.0,
+      deleted: isDel, isCustom: false, isModified: !!mod,
+      trItem, crItem
+    });
+  };
+
+  /* Helper genérico que envuelve cualquier landmark/kiosco/parada en un grupo 3D movible a 60 FPS */
+  const buildMovableLandmark = (id, labelName, baseX, baseZ, baseY, radius, buildFn, opts = {}) => {
+    const kind = opts.kind || 'landmark';
+    const isDel = _objDelSet.has(id);
+    const mod = _objModMap[id];
+    const tx = (mod && Number.isFinite(+mod.x)) ? +mod.x : baseX;
+    const tz = (mod && Number.isFinite(+mod.z)) ? +mod.z : baseZ;
+    const dy = (mod && Number.isFinite(+mod.dy)) ? +mod.dy : 0;
+    const rotY = (mod && Number.isFinite(+mod.rotY)) ? +mod.rotY : 0;
+    const scale = (mod && Number.isFinite(+mod.scale)) ? +mod.scale : 1;
+
+    if (isDel && !_editorMode) {
+      registerEditableObject({
+        id, kind, subType: opts.subType || id, label: labelName,
+        origX: baseX, origZ: baseZ, origDy: 0, origRotY: 0, origScale: 1,
+        x: tx, z: tz, dy, rotY, scale,
+        radius, halfW: opts.halfW || radius, halfD: opts.halfD || radius, height: opts.height || 8,
+        deleted: true, isCustom: !!opts.isCustom, isModified: !!mod,
+        group: null, applyTransform: () => {}
+      });
+      return null;
+    }
+
+    const outer = new THREE.Group();
+    outer.name = id;
+    outer.userData.editableId = id;
+    const inner = new THREE.Group();
+    inner.position.set(-baseX, -baseY, -baseZ);
+    outer.add(inner);
+
+    const movedXZ = Math.hypot(tx - baseX, tz - baseZ) > 0.05;
+    const targetY = (opts.fixedY != null && !movedXZ ? opts.fixedY : getTerrainHeight(tx, tz)) + dy;
+    outer.position.set(tx, targetY, tz);
+    outer.rotation.y = rotY;
+    outer.scale.setScalar(scale);
+    outer.visible = !isDel;
+    const parentGrp = opts.parentGroup || WORLD_ROOT;
+    parentGrp.add(outer);
+    worldRefs.editableObjectGroups.set(id, outer);
+
+    const prevRoot = _curRoot;
+    const prevBatch = _batching;
+    const prevInLm = _inLandmarkGroup;
+    const prevChildLen = WORLD_ROOT.children.length;
+    const colStart = colliders.length;
+    const shopStart = shops.length;
+    const doorStart = DOORS.length;
+    const gtStart = GT.length;
+    const lmStart = LM.length;
+    const radStart = world.radQueue.length;
+    const hrStart = hr.length;
+    const plStart = pl.length;
+    const lpStart = lp.length;
+
+    _curRoot = inner;
+    _batching = false;
+    _inLandmarkGroup = true;
+    try {
+      buildFn();
+    } finally {
+      _curRoot = prevRoot;
+      _batching = prevBatch;
+      _inLandmarkGroup = prevInLm;
+    }
+
+    /* Reparentar cualquier mesh que el constructor haya agregado directo a WORLD_ROOT */
+    if (WORLD_ROOT.children.length > prevChildLen) {
+      const addedChildren = WORLD_ROOT.children.slice(prevChildLen);
+      for (let i = 0; i < addedChildren.length; i++) {
+        if (addedChildren[i] !== outer) inner.add(addedChildren[i]);
+      }
+    }
+    /* Convertir techos cónicos y faroles emitidos dentro del landmark en meshes locales del grupo */
+    while (hr.length > hrStart) {
+      const o = hr.pop();
+      const m = new THREE.Mesh(UNIT_CONE, M(o.c));
+      m.position.set(o.x, o.y, o.z);
+      m.scale.set(o.sx || 1, o.sy || 1, o.sz || 1);
+      m.castShadow = true;
+      inner.add(m);
+    }
+    while (pl.length > plStart) {
+      const o = pl.pop();
+      const m = new THREE.Mesh(UNIT_CYL_6, M(o.c));
+      m.position.set(o.x, o.y, o.z);
+      m.scale.set(o.sx || 1, o.sy || 1, o.sz || 1);
+      inner.add(m);
+    }
+    while (lp.length > lpStart) {
+      const o = lp.pop();
+      const m = new THREE.Mesh(UNIT_SPH, lampMat);
+      m.position.set(o.x, o.y, o.z);
+      m.scale.set(o.sx || 1, o.sy || 1, o.sz || 1);
+      inner.add(m);
+    }
+
+    /* Etiquetar todos los sub-meshes con editableId para raycast directo en el visor */
+    outer.traverse(ch => {
+      if (ch.isMesh) ch.userData.editableId = id;
+    });
+
+    const xfPt = (px, pz) => {
+      const lx = (px - baseX) * scale;
+      const lz = (pz - baseZ) * scale;
+      const cos = Math.cos(rotY), sin = Math.sin(rotY);
+      return [tx + lx * cos + lz * sin, tz - lx * sin + lz * cos];
+    };
+
+    if (isDel) {
+      colliders.length = colStart;
+      shops.length = shopStart;
+      DOORS.length = doorStart;
+      GT.length = gtStart;
+      world.radQueue.length = radStart;
+    } else if (mod) {
+      const dYWorld = targetY - baseY;
+      for (let i = colStart; i < colliders.length; i++) {
+        const c = colliders[i];
+        const p1 = xfPt(c[0], c[1]), p2 = xfPt(c[2], c[1]), p3 = xfPt(c[2], c[3]), p4 = xfPt(c[0], c[3]);
+        c[0] = Math.min(p1[0], p2[0], p3[0], p4[0]);
+        c[1] = Math.min(p1[1], p2[1], p3[1], p4[1]);
+        c[2] = Math.max(p1[0], p2[0], p3[0], p4[0]);
+        c[3] = Math.max(p1[1], p2[1], p3[1], p4[1]);
+      }
+      for (let i = shopStart; i < shops.length; i++) {
+        const sh = shops[i];
+        const p = xfPt(sh.x, sh.z);
+        sh.x = p[0]; sh.z = p[1];
+        if (sh.cam) { const cp = xfPt(sh.cam[0], sh.cam[2]); sh.cam = [cp[0], sh.cam[1] + dYWorld, cp[1]]; }
+        if (sh.look) { const lp_ = xfPt(sh.look[0], sh.look[2]); sh.look = [lp_[0], sh.look[1] + dYWorld, lp_[1]]; }
+      }
+      for (let i = doorStart; i < DOORS.length; i++) {
+        const dr = DOORS[i];
+        const p = xfPt(dr.x, dr.z);
+        dr.x = p[0]; dr.z = p[1];
+        if (dr.outX != null) { const op = xfPt(dr.outX, dr.outZ); dr.outX = op[0]; dr.outZ = op[1]; }
+        if (dr.outA != null) dr.outA += rotY;
+      }
+      for (let i = gtStart; i < GT.length; i++) {
+        const g = GT[i];
+        const p = xfPt(g.x, g.z);
+        g.x = p[0]; g.z = p[1];
+      }
+      for (let i = lmStart; i < LM.length; i++) {
+        const l = LM[i];
+        const p = xfPt(l.x, l.z);
+        l.x = p[0]; l.z = p[1];
+      }
+      for (let i = radStart; i < world.radQueue.length; i++) {
+        const r = world.radQueue[i];
+        const p = xfPt(r.x, r.z);
+        r.x = p[0]; r.z = p[1]; r.y += dYWorld;
+      }
+      if (opts.onTransformPos) opts.onTransformPos(xfPt, rotY, dYWorld);
+    }
+
+    const rec = registerEditableObject({
+      id, kind, subType: opts.subType || id, label: labelName,
+      origX: baseX, origZ: baseZ, origDy: 0, origRotY: 0, origScale: 1,
+      x: tx, z: tz, dy, rotY, scale,
+      radius, halfW: opts.halfW || radius, halfD: opts.halfD || radius, height: opts.height || 9,
+      deleted: isDel, isCustom: !!opts.isCustom, isModified: !!mod,
+      group: outer,
+      applyTransform(nx, nz, ndy, nrot, nscale, ndel) {
+        rec.x = nx; rec.z = nz; rec.dy = ndy || 0; rec.rotY = nrot || 0; rec.scale = nscale || 1; rec.deleted = !!ndel;
+        const mv = Math.hypot(nx - baseX, nz - baseZ) > 0.05;
+        const gy = (opts.fixedY != null && !mv) ? opts.fixedY : getTerrainHeight(nx, nz);
+        outer.position.set(nx, gy + rec.dy, nz);
+        outer.rotation.y = rec.rotY;
+        outer.scale.setScalar(rec.scale);
+        outer.visible = !rec.deleted;
+      }
+    });
+    return rec;
   };
 
   /* Registro de casas GLB agrupadas por modelo para InstancedMesh (CERO LAG) */
@@ -4681,66 +5146,154 @@ export function initWorld(deps) {
   };
 
   let _vcBlockFootprints = null;
+  let _houseSeq = 0;
 
-  const placeHouse = (modelId, hx, hz, ax, sg, forcedColorHex = null) => {
+  const placeHouse = (modelId, hx, hz, ax, sg, forcedColorHex = null, customOpts = null) => {
     const def = HOUSE_BY_ID[modelId] || HOUSE_DEFS[0];
-    const by = getTerrainHeight(hx, hz);
-    const rotY = houseRotY(ax, sg);
-    const worldW = ax ? def.depth : def.width;
-    const worldD = ax ? def.width : def.depth;
-    const colHW = ax ? def.colliderHalfD : def.colliderHalfW;
-    const colHD = ax ? def.colliderHalfW : def.colliderHalfD;
-    const colorHex = forcedColorHex || pick(def.palette);
+    const id = customOpts?.id || ('house_' + (_houseSeq++));
+    const isDel = !customOpts && _objDelSet.has(id);
+    const mod = !customOpts ? _objModMap[id] : null;
+    const origRotY = customOpts?.rotY != null ? customOpts.rotY : houseRotY(ax, sg);
+    const colorHex = forcedColorHex || customOpts?.colorHex || wPick(def.palette);
     const colorInt = parseInt(colorHex.slice(1), 16);
 
-    foundation(hx, hz, worldW + 0.4, worldD + 0.4, by - 0.02, 8.5, 0x8a867e);
-    if (_vcBlockFootprints) {
+    if (isDel && !_editorMode) {
+      registerEditableObject({
+        id, kind: 'house', subType: def.id, label: def.name,
+        origX: hx, origZ: hz, origDy: 0, origRotY, origScale: 1,
+        x: hx, z: hz, dy: 0, rotY: origRotY, scale: 1,
+        radius: Math.hypot(def.width, def.depth) * 0.5,
+        halfW: def.width * 0.5, halfD: def.depth * 0.5, height: def.height,
+        deleted: true, isCustom: false, isModified: false,
+        applyTransform: () => {}
+      });
+      return;
+    }
+
+    const fx = (mod && Number.isFinite(+mod.x)) ? +mod.x : hx;
+    const fz = (mod && Number.isFinite(+mod.z)) ? +mod.z : hz;
+    const fdy = (mod && Number.isFinite(+mod.dy)) ? +mod.dy : (customOpts?.dy || 0);
+    const frot = (mod && Number.isFinite(+mod.rotY)) ? +mod.rotY : origRotY;
+    const fsc = (mod && Number.isFinite(+mod.scale)) ? +mod.scale : (customOpts?.scale || 1);
+    const by = getTerrainHeight(fx, fz) + fdy;
+
+    const worldW = (ax ? def.depth : def.width) * fsc;
+    const worldD = (ax ? def.width : def.depth) * fsc;
+    const colHW = (ax ? def.colliderHalfD : def.colliderHalfW) * fsc;
+    const colHD = (ax ? def.colliderHalfW : def.colliderHalfD) * fsc;
+
+    const slItem = foundation(fx, fz, isDel ? 0 : (worldW + 0.4), isDel ? 0 : (worldD + 0.4), by - 0.02, 8.5, 0x8a867e);
+    if (slItem) {
+      slItem.ry = frot;
+      if (isDel) slItem.sy = 0;
+    }
+    if (_vcBlockFootprints && !isDel && !mod) {
       _vcBlockFootprints.push({
-        x: hx, z: hz,
+        x: fx, z: fz,
         hw: worldW * 0.5 + 0.45,
         hd: worldD * 0.5 + 0.45,
         capY: by + 0.17
       });
     }
-    colliders.push([hx - colHW, hz - colHD, hx + colHW, hz + colHD]);
+    if (!isDel) colliders.push([fx - colHW, fz - colHD, fx + colHW, fz + colHD]);
 
     /* Huella 2D para minimapa y mapa HD (isGlb omite cajita 3D vieja y graffitis) */
-    hb.push({ x: hx, y: by + 0.2, z: hz, sx: worldW, sy: def.height, sz: worldD, ax, sg, c: colorInt, isGlb: true });
-    housePlacements[def.id].push({ x: hx, y: by + 0.2, z: hz, rotY, colorHex });
+    if (!isDel) hb.push({ x: fx, y: by + 0.2, z: fz, sx: worldW, sy: def.height * fsc, sz: worldD, ax, sg, c: colorInt, isGlb: true });
+    const placement = {
+      id, x: fx, y: by + 0.2, z: fz, rotY: frot, scale: isDel ? 0 : fsc,
+      colorHex, _instRefs: [], _slItem: slItem, _matItem: null
+    };
+    housePlacements[def.id].push(placement);
 
     /* Puerta accesible con E para casa_04 (room 8) y casa_08 (room 9) */
     if (def.hasInterior && def.interior) {
-      const cosR = Math.cos(rotY);
-      const sinR = Math.sin(rotY);
-      const lx = def.doorLocal.x;
-      const lzTrig = Math.max(def.doorLocal.z, def.colliderHalfD) + 1.1;
-      const trigX = hx + lx * cosR + lzTrig * sinR;
-      const trigZ = hz - lx * sinR + lzTrig * cosR;
-      DOORS.push({
-        x: trigX,
-        z: trigZ,
-        i: def.interior.roomId,
-        n: def.interior.label,
-        shortLabel: def.interior.shortLabel,
-        modelId: def.id,
-        houseX: hx,
-        houseZ: hz,
-        p: 0,
-        outX: trigX,
-        outZ: trigZ,
-        outA: rotY
-      });
+      const cosR = Math.cos(frot);
+      const sinR = Math.sin(frot);
+      const lx = def.doorLocal.x * fsc;
+      const lzTrig = (Math.max(def.doorLocal.z, def.colliderHalfD) + 1.1) * fsc;
+      const trigX = fx + lx * cosR + lzTrig * sinR;
+      const trigZ = fz - lx * sinR + lzTrig * cosR;
+      if (!isDel) {
+        DOORS.push({
+          x: trigX,
+          z: trigZ,
+          i: def.interior.roomId,
+          n: def.interior.label,
+          shortLabel: def.interior.shortLabel,
+          modelId: def.id,
+          houseX: fx,
+          houseZ: fz,
+          p: 0,
+          outX: trigX,
+          outZ: trigZ,
+          outA: frot
+        });
+      }
 
-      const lzMat = Math.max(def.doorLocal.z, def.colliderHalfD) + 0.52;
-      const matX = hx + lx * cosR + lzMat * sinR;
-      const matZ = hz - lx * sinR + lzMat * cosR;
+      const lzMat = (Math.max(def.doorLocal.z, def.colliderHalfD) + 0.52) * fsc;
+      const matX = fx + lx * cosR + lzMat * sinR;
+      const matZ = fz - lx * sinR + lzMat * cosR;
       const matY = Math.max(by + 0.21, getTerrainHeight(matX, matZ) + 0.06);
-      doorMats.push({
+      const matItem = {
         x: matX, y: matY, z: matZ,
-        ry: rotY, sx: 1.55, sy: 0.06, sz: 0.85,
+        ry: frot, sx: isDel ? 0 : 1.55 * fsc, sy: isDel ? 0 : 0.06, sz: isDel ? 0 : 0.85 * fsc,
         c: def.id === 'casa_08' ? 0xd9a84c : 0xc97b42
-      });
+      };
+      doorMats.push(matItem);
+      placement._matItem = matItem;
     }
+
+    const rec = registerEditableObject({
+      id, kind: 'house', subType: def.id, label: def.name,
+      origX: hx, origZ: hz, origDy: 0, origRotY, origScale: 1,
+      x: fx, z: fz, dy: fdy, rotY: frot, scale: fsc, colorHex,
+      radius: Math.hypot(def.width, def.depth) * 0.5,
+      halfW: def.width * 0.5, halfD: def.depth * 0.5, height: def.height,
+      deleted: isDel, isCustom: !!customOpts, isModified: !!mod,
+      applyTransform(nx, nz, ndy, nrot, nscale, ndel) {
+        rec.x = nx; rec.z = nz; rec.dy = ndy || 0; rec.rotY = nrot || 0; rec.scale = nscale || 1; rec.deleted = !!ndel;
+        const gy = getTerrainHeight(nx, nz) + rec.dy;
+        const sc = rec.deleted ? 0 : rec.scale;
+        placement.x = nx; placement.y = gy + 0.2; placement.z = nz; placement.rotY = rec.rotY; placement.scale = sc;
+        const dm = SCRATCH.dummy;
+        dm.position.set(nx, gy + 0.2, nz);
+        dm.rotation.set(0, rec.rotY, 0);
+        dm.scale.set(sc, sc, sc);
+        dm.updateMatrix();
+        for (let ri = 0; ri < placement._instRefs.length; ri++) {
+          const ref = placement._instRefs[ri];
+          ref.mesh.setMatrixAt(ref.index, dm.matrix);
+          ref.mesh.instanceMatrix.needsUpdate = true;
+          expandChunkBounds(ref.chunkKey, nx, gy + 2, nz, 18);
+        }
+        if (placement._slItem && placement._slItem._instRef) {
+          const sr = placement._slItem._instRef;
+          dm.position.set(nx, gy - 8.52, nz);
+          dm.rotation.set(0, rec.rotY, 0);
+          dm.scale.set(sc ? (def.width * sc + 0.4) : 0, sc ? 8.7 : 0, sc ? (def.depth * sc + 0.4) : 0);
+          dm.updateMatrix();
+          sr.mesh.setMatrixAt(sr.index, dm.matrix);
+          sr.mesh.instanceMatrix.needsUpdate = true;
+          expandChunkBounds(sr.chunkKey, nx, gy, nz, 18);
+        }
+        if (placement._matItem && placement._matItem._instRef && def.hasInterior) {
+          const mr = placement._matItem._instRef;
+          const cosR = Math.cos(rec.rotY), sinR = Math.sin(rec.rotY);
+          const lx = def.doorLocal.x * rec.scale;
+          const lzMat = (Math.max(def.doorLocal.z, def.colliderHalfD) + 0.52) * rec.scale;
+          const mx = nx + lx * cosR + lzMat * sinR;
+          const mz = nz - lx * sinR + lzMat * cosR;
+          dm.position.set(mx, Math.max(gy + 0.21, getTerrainHeight(mx, mz) + 0.06), mz);
+          dm.rotation.set(0, rec.rotY, 0);
+          dm.scale.set(sc ? 1.55 * sc : 0, sc ? 0.06 : 0, sc ? 0.85 * sc : 0);
+          dm.updateMatrix();
+          mr.mesh.setMatrixAt(mr.index, dm.matrix);
+          mr.mesh.instanceMatrix.needsUpdate = true;
+          expandChunkBounds(mr.chunkKey, mx, gy, mz, 8);
+        }
+      }
+    });
+    return rec;
   };
 
   const pizza = (x, z, by) => {

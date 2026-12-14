@@ -48,6 +48,8 @@ export const worldRefs = {
   armory: null,
   terminalLights: [],
   terminal: null,
+  terminalCerroLights: [],
+  terminalCerro: null,
   houseInteriors: {},
   houseInteriorLights: {},
   houseGlassMats: [],
@@ -64,7 +66,7 @@ export const worldRefs = {
 const VC_DZ = 192; /* Desplazamiento base de Villa del Cerro (+Z) */
 const BEACH_DZ = VC_DZ + 144; /* Extensión Sur (+144 m = +3 manzanas): Rambla/Playa en z = 504 */
 const RAMBLA_ROAD_Z = 168 + BEACH_DZ; /* 504: Calle costera Rambla Suiza / Playa del Cerro */
-export const WORLD_BOUNDS = { minX: -215, maxX: 585, minZ: -215, maxZ: 296 + BEACH_DZ };
+export const WORLD_BOUNDS = { minX: -215, maxX: 595, minZ: -292, maxZ: 296 + BEACH_DZ };
 let _worldFrame = 0;
 let _labelsTrack = false;
 let _batching = false;
@@ -263,6 +265,9 @@ const BEACH_STAIRS_X = [298, 360, 422];
 const TERM_X = 162;
 const TERM_Z = 455;
 const TERM_Y = 11.2;
+const TERM_CERRO_X = 454;
+const TERM_CERRO_Z = -204;
+const TERM_CERRO_Y = 2.6;
 const RAMBLA_GURVICH_CURVE = [
   [-166, 168], [-156, 236], [-126, 304], [-72, 368],
   [-4, 422], [74, 468], [148, 498], [216, RAMBLA_ROAD_Z]
@@ -407,11 +412,15 @@ function islandCoastDist(x, z) {
   /* Península Este: calle en U (2 cuadras de largo x 1 de ancho, x = 456..552, z = 120..168) */
   const dBlueU = sdBox(x, z, 509, 144, 57, 34);
 
+  /* Expansión Noreste: Terminal del Cerro + calles principales + lote reservado del Banco BROU (x = 408..552, z = -252..-168) */
+  const dTermCerro = sdBox(x, z, 480, -208, 90, 60);
+
   let d = smin(dCasabo, dCerro, 24);
   d = smin(d, dSwPark, 16);
   d = smin(d, dVilla, 18);
   d = smin(d, dExplanada, 12);
   d = smin(d, dBlueU, 10);
+  d = smin(d, dTermCerro, 14);
 
   /* Ondulaciones orgánicas en todo el contorno costero (preservando el frente limpio de Playa del Cerro y su extensión curva) */
   const isBeachFront = x > -95 && x < 466 && z > ramblaCurveZ(Math.max(-95, Math.min(216, x))) + 10;
@@ -716,6 +725,8 @@ function queryRoadInto(x, z, out) {
       segSw = false;
     } else if (segSw && s.rtName === 'rambla_gurvich' && x > 208 && z >= RAMBLA_SOUTH_Z) {
       segSw = false;
+    } else if (segSw && s.rtName === 'tc_carril_bus' && x < 496 && z > -235.5) {
+      segSw = false;
     }
 
     if (edge < bestEdge) {
@@ -936,6 +947,45 @@ export function onSlab(x, z) {
   /* Explanada asfaltada de dársenas de Terminal Playa del Cerro */
   if (x >= TERM_X - 33.0 && x <= TERM_X + 33.0 && z >= TERM_Z - 3.5 && z <= TERM_Z + 16.5) {
     return TERM_Y + 0.14;
+  }
+
+  /* Terminal del Cerro (planta en L sobre Av. Carlos María Ramírez / Pedro Castellino / Turquía) */
+  {
+    const lx = x - TERM_CERRO_X;
+    const lz = z - TERM_CERRO_Z;
+    if (lx >= -38.5 && lx <= 37.5 && lz >= -27.0 && lz <= 28.0) {
+      /* Arco circular exterior del codo NE (concéntrico con tc_carril_bus en local (+22, -11.5), R = 15.35) */
+      const inOuterArc = (lx <= 22.0 || lz >= -11.5)
+        ? true
+        : (Math.hypot(lx - 22.0, lz + 11.5) <= 15.35);
+      /* Andén elevado en L (Ala Norte + Codo NE + Ala Este): y = TERM_CERRO_Y + 0.44 */
+      const onNorthWing = (lx >= -36.5 && lx <= 37.35 && lz >= -26.9 && lz <= -17.9 && inOuterArc);
+      const onEastWing  = (lx >= 28.35 && lx <= 37.35 && lz >= -17.9 && lz <= 20.0 && inOuterArc);
+      if (onNorthWing || onEastWing) {
+        return TERM_CERRO_Y + 0.44;
+      }
+      /* Rampas accesibles de subida/bajada entre plaza interna (+0.24) y andenes elevados (+0.44) */
+      if (lx >= -38.3 && lx < -36.5 && lz >= -26.5 && lz <= -17.9) {
+        const t = (lx + 38.3) / 1.8;
+        return TERM_CERRO_Y + 0.24 + 0.20 * t;
+      }
+      if (lx >= 28.35 && lx <= 37.1 && lz > 20.0 && lz <= 22.4) {
+        const t = (22.4 - lz) / 2.4;
+        return TERM_CERRO_Y + 0.24 + 0.20 * t;
+      }
+      if (lx >= -36.5 && lx < 28.35 && lz > -17.9 && lz <= -16.5) {
+        const t = (-16.5 - lz) / 1.4;
+        return TERM_CERRO_Y + 0.24 + 0.20 * t;
+      }
+      if (lx >= 26.95 && lx < 28.35 && lz > -16.5 && lz <= 20.0) {
+        const t = (lx - 26.95) / 1.4;
+        return TERM_CERRO_Y + 0.24 + 0.20 * t;
+      }
+      /* Paseo peatonal interior (Peatonal Romeo Bezzoso Tabárez, Feria Permanente y Fotogalería) */
+      if (lx >= -38.3 && lx <= 37.2 && lz > -16.5 && lz <= 28.0 && (lx <= 28.35 || lz > 22.4)) {
+        return TERM_CERRO_Y + 0.24;
+      }
+    }
   }
 
   /* Escaleras suaves de bajada desde la Rambla de ladrillos al parque verde de la Playa del Cerro */
@@ -2203,7 +2253,30 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     /* === NUEVA ZONA ESTE: CALLE EN U (2 cuadras de largo x 1 de ancho, x = 456..552, z = 120..168) === */
     { name: 'vc_u_norte', width: 10.4, closed: false, segs: 6, guardrails: false, pts: [[456, 120], [504, 120], [552, 120]] },
     { name: 'vc_u_este',  width: 10.4, closed: false, segs: 6, guardrails: false, pts: [[552, 120], [552, 144], [552, 168]] },
-    { name: 'vc_u_sur',   width: 10.4, closed: false, segs: 6, guardrails: false, pts: [[456, 168], [504, 168], [552, 168]] }
+    { name: 'vc_u_sur',   width: 10.4, closed: false, segs: 6, guardrails: false, pts: [[456, 168], [504, 168], [552, 168]] },
+
+    /* === EXTENSIÓN NORESTE: TERMINAL DEL CERRO + CALLES PRINCIPALES + LOTE BROU (x = 408..552, z = -252..-168) === */
+    /* Prolongación de Av. Carlos María Ramírez (vc_ew_0 en z = -168) hacia el Este pasando Terminal y lote BROU */
+    { name: 'vc_tc_ramirez',    width: 10.4, closed: false, segs: 6, guardrails: false, pts: [[456, -168], [504, -168], [552, -168]] },
+    /* Prolongación Norte de Calle Turquía (vc_ns_4 en x = 408) hasta Pedro Castellino */
+    { name: 'vc_tc_turquia',    width: 10.4, closed: false, segs: 6, guardrails: false, pts: [[408, -168], [408, -210], [408, -252]] },
+    /* Calle Dr. Pedro Castellino (borde Norte trasero de la Terminal del Cerro y del lote BROU) */
+    { name: 'vc_tc_castellino', width: 10.4, closed: false, segs: 6, guardrails: false, pts: [[408, -252], [456, -252], [504, -252], [552, -252]] },
+    /* Calle Ramón Tabárez (borde Este del lote reservado para el Banco BROU) */
+    { name: 'vc_tc_tabarez',    width: 10.4, closed: false, segs: 6, guardrails: false, pts: [[552, -168], [552, -210], [552, -252]] },
+    /* Carril interno curvo en L exclusivo de ómnibus de Terminal del Cerro (entra desde Turquía y sale a Carlos María Ramírez) */
+    {
+      name: 'tc_carril_bus',
+      width: 9.2,
+      closed: false,
+      segs: 6,
+      guardrails: false,
+      pts: [
+        [408, -235.5], [442, -235.5], [476, -235.5],
+        [483.65, -233.98], [490.14, -229.64], [494.48, -223.15],
+        [496, -215.5], [496, -192], [496, -168]
+      ]
+    }
   ];
 
   /* Proteger pads dinámicos de Mansión y Concesionaria al trazar las rutas */
@@ -2252,7 +2325,8 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     const isVcGrid =
       rt.name.startsWith('vc_ns_') ||
       rt.name.startsWith('vc_ew_') ||
-      rt.name.startsWith('vc_u_');
+      rt.name.startsWith('vc_u_') ||
+      rt.name.startsWith('vc_tc_');
     const isRotonda = rt.name === 'rotonda';
     const isRambla = rt.name === 'vc_ew_14';
     rt.hasSidewalk = hasSidewalk;
@@ -2792,10 +2866,10 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       }
 
       /* Faroles: en rutas con vereda van junto al borde del cordón (hw + 0.42) apoyados sobre +0.30 m */
-      if (accumLen >= nextLampDist && p.x > -186 && p.x < 562 && p.z > -186 && p.z < 186 + BEACH_DZ) {
+      if (accumLen >= nextLampDist && p.x > -186 && p.x < 566 && p.z > -266 && p.z < 186 + BEACH_DZ) {
         nextLampDist = accumLen + 28;
         let side = (i & 1) ? 1 : -1;
-        if (rt.name === 'rotonda' || rt.name === 'vc_ew_14') side = -1;
+        if (rt.name === 'rotonda' || rt.name === 'vc_ew_14' || rt.name === 'tc_carril_bus') side = -1;
         const lampOff = rt.hasSidewalk ? (hw + 0.42) : (hw + 1.35);
         const fx = p.x + nx * side * lampOff;
         const fz = p.z + nz * side * lampOff;
@@ -2900,8 +2974,8 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
         dense[k].tz = tz / tl;
       }
 
-      /* Rotonda solo lleva vereda en el borde exterior (side = -1); las demás a ambos lados */
-      const sides = rt.name === 'rotonda' ? [-1] : [1, -1];
+      /* Rotonda y carril interno de Terminal del Cerro llevan vereda solo en el borde exterior (side = -1); las demás a ambos lados */
+      const sides = (rt.name === 'rotonda' || rt.name === 'tc_carril_bus') ? [-1] : [1, -1];
       const evalSampleAt = (k0, k1, frac, side) => {
         const a = dense[k0], b = dense[k1];
         const x = a.x + (b.x - a.x) * frac;
@@ -3091,6 +3165,10 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
   const vcUNorteHw = (rawRoutes.find(rt => rt.name === 'vc_u_norte')?.width || 10.4) * 0.5;
   const vcUEsteHw = (rawRoutes.find(rt => rt.name === 'vc_u_este')?.width || 10.4) * 0.5;
   const vcUSurHw = (rawRoutes.find(rt => rt.name === 'vc_u_sur')?.width || 10.4) * 0.5;
+  const vcTcRamirezHw = (rawRoutes.find(rt => rt.name === 'vc_tc_ramirez')?.width || 10.4) * 0.5;
+  const vcTcTurquiaHw = (rawRoutes.find(rt => rt.name === 'vc_tc_turquia')?.width || 10.4) * 0.5;
+  const vcTcCastellinoHw = (rawRoutes.find(rt => rt.name === 'vc_tc_castellino')?.width || 10.4) * 0.5;
+  const vcTcTabarezHw = (rawRoutes.find(rt => rt.name === 'vc_tc_tabarez')?.width || 10.4) * 0.5;
   sampledRoutes.vcGrid = { nsX: vcNsX, nsHw: vcNsHw, ewZ: vcEwZ, ewHw: vcEwHw };
 
   {
@@ -3127,6 +3205,20 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       const nSE = getNode(552, 168);
       nSE.wHw = vcUSurHw;
       nSE.nHw = vcUEsteHw;
+    }
+    /* Extensión Noreste: Terminal del Cerro + lote BROU (x = 408..552, z = -252..-168) */
+    getNode(408, -168).nHw = vcTcTurquiaHw;
+    getNode(456, -168).eHw = vcTcRamirezHw;
+    {
+      const nNW = getNode(408, -252);
+      nNW.eHw = vcTcCastellinoHw;
+      nNW.sHw = vcTcTurquiaHw;
+      const nNE = getNode(552, -252);
+      nNE.wHw = vcTcCastellinoHw;
+      nNE.sHw = vcTcTabarezHw;
+      const nSE = getNode(552, -168);
+      nSE.wHw = vcTcRamirezHw;
+      nSE.nHw = vcTcTabarezHw;
     }
 
     /* Ancho disponible en un cuadrante (sx, sz) de un nodo (respeta el cerco intacto de la Mansión) */
@@ -3386,9 +3478,11 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       }
     };
 
-    /* 2. Emitir todos los tramos rectos Norte-Sur de Villa del Cerro + vc_u_este */
+    /* 2. Emitir todos los tramos rectos Norte-Sur de Villa del Cerro + vc_u_este + Terminal del Cerro */
     const nsSpecs = vcNsX.map((x, i) => ({ x, hw: vcNsHw[i], zList: vcEwZ, name: 'vc_ns_' + i }));
     nsSpecs.push({ x: 552, hw: vcUEsteHw, zList: [120, 168], name: 'vc_u_este' });
+    nsSpecs.push({ x: 408, hw: vcTcTurquiaHw, zList: [-252, -168], name: 'vc_tc_turquia' });
+    nsSpecs.push({ x: 552, hw: vcTcTabarezHw, zList: [-252, -168], name: 'vc_tc_tabarez' });
     for (const sp of nsSpecs) {
       for (let j = 0; j < sp.zList.length - 1; j++) {
         const zA = sp.zList[j], zB = sp.zList[j + 1];
@@ -3417,10 +3511,12 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       }
     }
 
-    /* 3. Emitir todos los tramos rectos Este-Oeste de Villa del Cerro + vc_u_norte / vc_u_sur */
+    /* 3. Emitir todos los tramos rectos Este-Oeste de Villa del Cerro + vc_u_norte / vc_u_sur + Terminal del Cerro */
     const ewSpecs = vcEwZ.map((z, j) => ({ z, hw: vcEwHw[j], xList: vcNsX, name: 'vc_ew_' + j }));
     ewSpecs.push({ z: 120, hw: vcUNorteHw, xList: [456, 552], name: 'vc_u_norte' });
     ewSpecs.push({ z: 168, hw: vcUSurHw, xList: [456, 552], name: 'vc_u_sur' });
+    ewSpecs.push({ z: -168, hw: vcTcRamirezHw, xList: [456, 552], name: 'vc_tc_ramirez' });
+    ewSpecs.push({ z: -252, hw: vcTcCastellinoHw, xList: [408, 552], name: 'vc_tc_castellino' });
     for (const sp of ewSpecs) {
       for (let i = 0; i < sp.xList.length - 1; i++) {
         const xA = sp.xList[i], xB = sp.xList[i + 1];
@@ -3730,7 +3826,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
 
   /* Guardar trazas viales y límites en GameState.world para el minimapa y mapa HD */
   GameState.world.worldBounds = WORLD_BOUNDS;
-  GameState.world.mapBounds = { minX: -255, maxX: 625, minZ: -255, maxZ: 335 + BEACH_DZ };
+  GameState.world.mapBounds = { minX: -255, maxX: 635, minZ: -325, maxZ: 335 + BEACH_DZ };
   const swBeachCurve = [];
   for (let bx = -96; bx <= 464; bx += 16) {
     const bpM = swBeachParams(bx);
@@ -3757,6 +3853,16 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       { x: TERM_X,      z: TERM_Z + 5.5, a: 0.52 },
       { x: TERM_X + 17, z: TERM_Z + 5.5, a: 0.52 }
     ]
+  };
+  GameState.world.mapTerminalCerro = {
+    x: TERM_CERRO_X, z: TERM_CERRO_Z, y: TERM_CERRO_Y,
+    bays: [
+      { x: 432.0, z: -232.7, a: Math.PI / 2 },
+      { x: 450.0, z: -232.7, a: Math.PI / 2 },
+      { x: 468.0, z: -232.7, a: Math.PI / 2 },
+      { x: 493.2, z: -194.0, a: 0 }
+    ],
+    brouLot: { x0: 503.1, x1: 544.3, z0: -244.3, z1: -175.7 }
   };
   GameState.world.mapVazPlaza = { x: -68, z: 268, r: 7.4 };
   /* Polígono de la zona de Las Explanadas (para minimapa y mapa HD) */
@@ -4314,6 +4420,9 @@ export function initWorld(deps) {
 
   /* Terraza compacta de Terminal Playa del Cerro (asentada en ladera media-baja a 11.2m sin cortar el Cerro) */
   addPad(TERM_X, TERM_Z + 2, 32, 13.5, TERM_Y, 10, false);
+
+  /* Terraza nivelada de Terminal del Cerro + calles principales + lote reservado del Banco BROU */
+  addPad(480, -210, 74, 43, TERM_CERRO_Y, 14, false);
 
   /* Ampliar límite exterior para poder recorrer Villa del Cerro sin paredes invisibles */
   GameState.G.lim = Math.max(GameState.G.lim || 195, WORLD_BOUNDS.maxX, WORLD_BOUNDS.maxZ);
@@ -7806,7 +7915,7 @@ export function initWorld(deps) {
   let kioskCount = 0;
   /* Primera pasada: hileras de casas y kioscos bordeando las calles curvas */
   for (const rt of sampledRoutes) {
-    if (rt.name === 'rotonda' || rt.name.startsWith('vc_') || rt.name.startsWith('empalme_villa')) continue;
+    if (rt.name === 'rotonda' || rt.name.startsWith('vc_') || rt.name.startsWith('tc_') || rt.name.startsWith('empalme_villa')) continue;
     const pts = rt.samples;
     const roadHW = rt.width * 0.5;
     let acc = 0;
@@ -7959,8 +8068,8 @@ export function initWorld(deps) {
         ry: rnd(0, Math.PI), c: pick(coastRockCols)
       });
     }
-    for (let gx = -238; gx <= 606; gx += 11) {
-      for (let gz = -238; gz <= 652; gz += 11) {
+    for (let gx = -238; gx <= 616; gx += 11) {
+      for (let gz = -310; gz <= 652; gz += 11) {
         const rx = gx + rnd(-4.2, 4.2);
         const rz = gz + rnd(-4.2, 4.2);
         /* Preservar el frente de arena limpia de la Playa del Cerro y su extensión curva hacia el oeste */

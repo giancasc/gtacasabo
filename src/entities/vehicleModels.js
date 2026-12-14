@@ -861,6 +861,7 @@ export function spawnVeh(t, x, z, a, opts = null) {
     type: t, r: { car: 1.7, moto: 1, truck: 2.1, bus: 2.2, electric: 1.85, lambo: 1.85, bentley: 1.9, rolls: 2.0, saveiro: 1.8 }[t] || 1.7
   };
   if (opts && opts.locked) v.locked = 1;
+  if (opts && opts.sport) v.sport = 1;
   GameState.world.vehs.push(v);
   return v;
 }

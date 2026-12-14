@@ -744,7 +744,11 @@ function radioSpace() {
         cut = 900 + k * 9000;
       }
     } else {
-      /* Adentro del vehículo: transición rápida a audio limpio */
+      /* Adentro del vehículo: transición rápida a audio limpio + leve atenuación dinámica en 1ra persona al acelerar fuerte */
+      if (input.fp && enclosed) {
+        const thr = cl(Math.abs(rv._throttle || 0), 0, 1);
+        vol = 1.0 - thr * 0.18;
+      }
       tc = 0.06;
     }
   } else if (b.pt) {

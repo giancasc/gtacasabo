@@ -2032,6 +2032,83 @@ function drawRoadsLayer(ctx, toX, toZ, scale, drawLines) {
       ctx.fillRect(ix - ir * 0.34, iz + ir * 0.14, ir * 0.18, ir * 0.14);
       ctx.fillRect(ix + ir * 0.16, iz + ir * 0.14, ir * 0.18, ir * 0.14);
     }
+    /* Terminal del Cerro (planta real en L sobre Av. Carlos María Ramírez, Pedro Castellino y Turquía + lote BROU) */
+    const termC = GameState.world && GameState.world.mapTerminalCerro;
+    if (termC) {
+      /* Plazoleta peatonal interior + paseo Romeo Bezzoso Tabárez */
+      ctx.fillStyle = '#cfc9bc';
+      ctx.fillRect(toX(termC.x - 38.2), toZ(termC.z - 26.8), 75.5 * scale, 54.6 * scale);
+      /* Bloques de servicios y locales comerciales */
+      ctx.fillStyle = '#a8654c';
+      ctx.fillRect(toX(termC.x + 7.8), toZ(termC.z - 15.8), 17.2 * scale, 7.2 * scale);
+      ctx.fillRect(toX(termC.x - 29.0), toZ(termC.z - 15.8), 16.0 * scale, 6.4 * scale);
+      /* Feria permanente (dos hileras de puestos) */
+      ctx.fillStyle = '#c65d42';
+      ctx.fillRect(toX(termC.x - 33.5), toZ(termC.z + 3.2), 24.5 * scale, 2.8 * scale);
+      ctx.fillStyle = '#2d76ad';
+      ctx.fillRect(toX(termC.x - 33.5), toZ(termC.z + 13.8), 24.5 * scale, 2.8 * scale);
+      /* Gran cubierta en L de los andenes (Ala Norte + codo curvo NE + Ala Este) */
+      ctx.fillStyle = '#b4c0cc';
+      ctx.beginPath();
+      ctx.moveTo(toX(termC.x - 36.5), toZ(termC.z - 29.4));
+      ctx.lineTo(toX(termC.x + 22.0), toZ(termC.z - 29.4));
+      ctx.arc(toX(termC.x + 22.0), toZ(termC.z - 11.5), 17.9 * scale, -Math.PI * 0.5, 0, false);
+      ctx.lineTo(toX(termC.x + 39.9), toZ(termC.z + 20.0));
+      ctx.lineTo(toX(termC.x + 27.3), toZ(termC.z + 20.0));
+      ctx.lineTo(toX(termC.x + 27.3), toZ(termC.z - 16.8));
+      ctx.lineTo(toX(termC.x - 36.5), toZ(termC.z - 16.8));
+      ctx.closePath();
+      ctx.fill();
+      /* Franja azul STM + línea amarilla de andén */
+      ctx.strokeStyle = '#1565c0';
+      ctx.lineWidth = Math.max(1.5, 2.2 * scale);
+      ctx.beginPath();
+      ctx.moveTo(toX(termC.x - 36.2), toZ(termC.z - 28.4));
+      ctx.lineTo(toX(termC.x + 22.0), toZ(termC.z - 28.4));
+      ctx.arc(toX(termC.x + 22.0), toZ(termC.z - 11.5), 16.9 * scale, -Math.PI * 0.5, 0, false);
+      ctx.lineTo(toX(termC.x + 38.9), toZ(termC.z + 19.8));
+      ctx.stroke();
+      ctx.strokeStyle = '#f2c037';
+      ctx.lineWidth = Math.max(0.8, 0.85 * scale);
+      ctx.beginPath();
+      ctx.moveTo(toX(termC.x - 36.2), toZ(termC.z - 26.5));
+      ctx.lineTo(toX(termC.x + 22.0), toZ(termC.z - 26.5));
+      ctx.arc(toX(termC.x + 22.0), toZ(termC.z - 11.5), 15.0 * scale, -Math.PI * 0.5, 0, false);
+      ctx.lineTo(toX(termC.x + 37.0), toZ(termC.z + 19.8));
+      ctx.stroke();
+      /* Dársenas de ómnibus */
+      if (termC.bays) {
+        ctx.strokeStyle = '#d9e0e8';
+        ctx.lineWidth = Math.max(0.8, 0.65 * scale);
+        for (let bi = 0; bi < termC.bays.length; bi++) {
+          const bay = termC.bays[bi];
+          ctx.save();
+          ctx.translate(toX(bay.x), toZ(bay.z));
+          ctx.rotate(-bay.a);
+          ctx.strokeRect(-1.8 * scale, -5.4 * scale, 3.6 * scale, 10.8 * scale);
+          ctx.fillStyle = '#2d8bd8';
+          ctx.fillRect(-1.3 * scale, -4.4 * scale, 2.6 * scale, 8.8 * scale);
+          ctx.restore();
+        }
+      }
+      /* Ícono azul de bus STM sobre el codo principal */
+      const ix = toX(termC.x + 20), iz = toZ(termC.z - 20);
+      const ir = Math.max(5.5, 6.4 * scale);
+      ctx.fillStyle = '#1565c0';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(1.2, 1.1 * scale);
+      ctx.beginPath();
+      ctx.arc(ix, iz, ir, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(ix - ir * 0.44, iz - ir * 0.44, ir * 0.88, ir * 0.84);
+      ctx.fillStyle = '#1565c0';
+      ctx.fillRect(ix - ir * 0.34, iz - ir * 0.34, ir * 0.68, ir * 0.36);
+      ctx.fillStyle = '#f2c037';
+      ctx.fillRect(ix - ir * 0.34, iz + ir * 0.14, ir * 0.18, ir * 0.14);
+      ctx.fillRect(ix + ir * 0.16, iz + ir * 0.14, ir * 0.18, ir * 0.14);
+    }
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     /* Borde/banquina sutil */

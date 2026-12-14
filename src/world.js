@@ -7758,6 +7758,312 @@ export function initWorld(deps) {
 
         LM.push({ n: 'Terminal Playa del Cerro', x: tx, z: tz });
       }
+
+      /* 5. TERMINAL DEL CERRO (planta real en L sobre Av. Carlos María Ramírez, Turquía, Pedro Castellino y Ramón Tabárez) */
+      {
+        const tx = TERM_CERRO_X, tz = TERM_CERRO_Z, ty = TERM_CERRO_Y;
+
+        /* Demarcaciones de dársenas de ómnibus sobre el carril interno en L (Ala Norte y Ala Este) */
+        const makeBayDecal = (labels, widthM, lenM, horizontal) => {
+          const cv = document.createElement('canvas');
+          cv.width = 1024; cv.height = 256;
+          const g = cv.getContext('2d');
+          g.clearRect(0, 0, 1024, 256);
+          /* Línea amarilla continua junto al borde de andén */
+          g.fillStyle = 'rgba(242,192,55,0.92)';
+          g.fillRect(14, 224, 996, 16);
+          /* Carril de paso superior (línea blanca discontinua) */
+          g.strokeStyle = 'rgba(235,240,245,0.78)';
+          g.lineWidth = 6;
+          g.setLineDash([28, 22]);
+          g.beginPath();
+          g.moveTo(18, 106); g.lineTo(1006, 106);
+          g.stroke();
+          g.setLineDash([]);
+          /* Flechas de circulación SOLO BUS */
+          g.fillStyle = 'rgba(242,192,55,0.85)';
+          g.font = 'bold 34px sans-serif';
+          g.textAlign = 'center';
+          g.textBaseline = 'middle';
+          for (let ai = 0; ai < 3; ai++) {
+            const ax = 175 + ai * 335;
+            g.fillText('SOLO BUS   \u2192', ax, 54);
+          }
+          /* Dársenas numeradas junto al andén */
+          const cnt = labels.length;
+          const slotW = 940 / cnt;
+          g.strokeStyle = 'rgba(240,244,248,0.88)';
+          g.lineWidth = 5;
+          for (let i = 0; i < cnt; i++) {
+            const bx = 42 + i * slotW;
+            g.strokeRect(bx + 10, 120, slotW - 20, 96);
+            g.fillStyle = 'rgba(255,255,255,0.88)';
+            g.font = 'bold 30px sans-serif';
+            g.fillText(labels[i], bx + slotW * 0.5, 170);
+          }
+          const tex = markShared(new THREE.CanvasTexture(cv));
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.anisotropy = 4;
+          const geo = new THREE.PlaneGeometry(lenM, widthM);
+          geo.rotateX(-Math.PI / 2);
+          if (!horizontal) geo.rotateY(-Math.PI / 2);
+          const mesh = new THREE.Mesh(geo, markShared(new THREE.MeshBasicMaterial({
+            map: tex, transparent: true, depthWrite: false,
+            polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
+          })));
+          mesh.renderOrder = 2;
+          return mesh;
+        };
+        const northDecal = makeBayDecal(['ANDÉN 1', 'ANDÉN 2', 'ANDÉN 3', 'ANDÉN 4'], 8.6, 58.0, true);
+        northDecal.position.set(447.0, ty + 0.165, -235.5);
+        WORLD_ROOT.add(northDecal);
+
+        const eastDecal = makeBayDecal(['ANDÉN 5', 'ANDÉN 6'], 8.6, 34.0, false);
+        eastDecal.position.set(496.0, ty + 0.165, -197.0);
+        WORLD_ROOT.add(eastDecal);
+
+        /* Sendas peatonales (cebras) en Av. Carlos María Ramírez (acceso Egipto) y Calle Turquía */
+        const makeZebra = (cx, cz, w, d, rotY = 0) => {
+          const cv = document.createElement('canvas');
+          cv.width = 256; cv.height = 128;
+          const g = cv.getContext('2d');
+          g.fillStyle = 'rgba(242,245,248,0.86)';
+          for (let sx = 12; sx < 244; sx += 34) g.fillRect(sx, 10, 18, 108);
+          const tex = markShared(new THREE.CanvasTexture(cv));
+          tex.colorSpace = THREE.SRGBColorSpace;
+          const geo = new THREE.PlaneGeometry(w, d);
+          geo.rotateX(-Math.PI / 2);
+          if (rotY) geo.rotateY(rotY);
+          const m = new THREE.Mesh(geo, markShared(new THREE.MeshBasicMaterial({
+            map: tex, transparent: true, depthWrite: false,
+            polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
+          })));
+          m.position.set(cx, ty + 0.165, cz);
+          m.renderOrder = 2;
+          WORLD_ROOT.add(m);
+        };
+        makeZebra(456.0, -168.0, 9.6, 3.6, Math.PI / 2);
+        makeZebra(468.0, -168.0, 9.6, 3.6, Math.PI / 2);
+        makeZebra(408.0, -208.5, 9.6, 3.6, 0);
+
+        /* Colliders precisos (servicios, feria, pilares, mamparas, canteros, fotogalería; andenes y pasillos libres) */
+        colliders.push([tx + 7.6,  tz - 16.0, tx + 25.2, tz - 8.4]);   /* Bloque principal Control STM / Baños / Locales */
+        colliders.push([tx - 29.2, tz - 16.0, tx - 12.8, tz - 9.2]);   /* Módulo Oeste Recarga STM / Kiosco */
+        colliders.push([tx - 33.7, tz + 3.1,  tx - 8.9,  tz + 6.1]);   /* Feria Permanente fila Norte */
+        colliders.push([tx - 33.7, tz + 13.7, tx - 8.9,  tz + 16.7]);  /* Feria Permanente fila Sur */
+        /* Canteros de ladrillo */
+        colliders.push([tx - 21.7, tz + 23.0, tx - 15.3, tz + 25.4]);
+        colliders.push([tx + 21.7, tz + 23.0, tx + 27.3, tz + 25.4]);
+        colliders.push([tx + 5.3,  tz - 3.9,  tx + 9.1,  tz - 1.7]);
+        colliders.push([tx - 35.8, tz - 13.4, tx - 33.2, tz - 8.2]);
+        /* Mamparas de vidrio en andenes */
+        for (const wx of [-23.9, -7.1, 9.7]) colliders.push([tx + wx - 2.65, tz - 18.85, tx + wx + 2.65, tz - 18.35]);
+        for (const wy of [-0.4, -8.3]) colliders.push([tx + 28.85, tz - wy - 2.55, tx + 29.35, tz - wy + 2.55]);
+        /* Pilares de hormigón de la cubierta (Ala Norte, Codo NE y Ala Este) */
+        for (const px of [-36.5, -28.1, -19.7, -11.3, -2.9, 5.5, 13.9, 22.0]) {
+          colliders.push([tx + px - 0.44, tz - 22.24, tx + px + 0.44, tz - 21.36]);
+        }
+        for (let k = 1; k < 5; k++) {
+          const th = (1.0 - k / 5) * (Math.PI * 0.5);
+          const px = 22.0 + 10.3 * Math.cos(th);
+          const py = 11.5 + 10.3 * Math.sin(th);
+          colliders.push([tx + px - 0.44, tz - py - 0.44, tx + px + 0.44, tz - py + 0.44]);
+        }
+        for (const py of [11.5, 3.6, -4.3, -12.2, -20.0]) {
+          colliders.push([tx + 31.86, tz - py - 0.44, tx + 32.74, tz - py + 0.44]);
+        }
+        /* Fotogalería a cielo abierto (5 paneles con paso libre alrededor) */
+        for (const [fx, fy] of [[11.0, -5.5], [16.8, -8.0], [21.0, -12.5], [13.5, -14.8], [19.5, -19.2]]) {
+          colliders.push([tx + fx - 1.45, tz - fy - 0.45, tx + fx + 1.45, tz - fy + 0.45]);
+        }
+
+        /* Contenedor 3D del modelo Blender 3.6 (assets/models/terminal_del_cerro.glb) */
+        const tcHolder = new THREE.Group();
+        tcHolder.position.set(tx, ty + 0.14, tz);
+        WORLD_ROOT.add(tcHolder);
+        worldRefs.terminalCerro = tcHolder;
+
+        const loadTerminalCerroGlb = (tries = 0) => {
+          if (typeof THREE.GLTFLoader === 'undefined') {
+            if (tries < 60) setTimeout(() => loadTerminalCerroGlb(tries + 1), 150);
+            else console.warn('GLTFLoader no disponible para assets/models/terminal_del_cerro.glb');
+            return;
+          }
+          const loader = new THREE.GLTFLoader();
+          loader.load(
+            'assets/models/terminal_del_cerro.glb',
+            gl => {
+              const root = gl.scene;
+              root.updateMatrixWorld(true);
+              const identityMat = new THREE.Matrix4();
+              const opaqueItems = [];
+              const glassItems = [];
+              const emissiveItems = [];
+              const origMats = new Set();
+
+              root.traverse(o => {
+                if (!o.isMesh || !o.geometry) return;
+                const sm = Array.isArray(o.material) ? o.material[0] : o.material;
+                if (Array.isArray(o.material)) {
+                  for (let k = 0; k < o.material.length; k++) if (o.material[k]) origMats.add(o.material[k]);
+                } else if (sm) {
+                  origMats.add(sm);
+                }
+                const geom = o.geometry.clone();
+                if (!o.matrixWorld.equals(identityMat)) geom.applyMatrix4(o.matrixWorld);
+                o.geometry.dispose();
+
+                const isGlass = !!(sm && (sm.transparent || (sm.opacity != null && sm.opacity < 0.95) || /glass/i.test(sm.name || '')));
+                const hasEmissive = !!(sm && sm.emissive && (sm.emissive.r + sm.emissive.g + sm.emissive.b > 0.05));
+                if (hasEmissive) {
+                  emissiveItems.push({ geom, color: sm.emissive.clone() });
+                } else if (isGlass) {
+                  glassItems.push({ geom, color: sm && sm.color ? sm.color.clone() : new THREE.Color(0x9ec8eb) });
+                } else {
+                  opaqueItems.push({ geom, color: sm && sm.color ? sm.color.clone() : new THREE.Color(0xffffff) });
+                }
+              });
+              for (const om of origMats) om.dispose();
+
+              const tGx = Math.floor(tx * WORLD_CHUNK_INV);
+              const tGz = Math.floor(tz * WORLD_CHUNK_INV);
+              const minX = tx - 42, maxX = tx + 44, minY = ty - 1, maxY = ty + 10, minZ = tz - 34, maxZ = tz + 31;
+
+              if (opaqueItems.length) {
+                const g = markShared(mergeColoredGeometries(opaqueItems));
+                const mat = markShared(new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: THREE.FrontSide }));
+                const m = new THREE.Mesh(g, mat);
+                m.castShadow = true;
+                m.receiveShadow = true;
+                tcHolder.add(m);
+                registerWorldChunkMesh(tGx, tGz, m, minX, minY, minZ, maxX, maxY, maxZ, true, false);
+              }
+              if (glassItems.length) {
+                const g = markShared(mergeColoredGeometries(glassItems));
+                const mat = markShared(new THREE.MeshLambertMaterial({
+                  color: 0xffffff, vertexColors: true, transparent: true, opacity: 0.34, depthWrite: false, side: THREE.DoubleSide
+                }));
+                const m = new THREE.Mesh(g, mat);
+                m.castShadow = false;
+                m.receiveShadow = true;
+                tcHolder.add(m);
+                registerWorldChunkMesh(tGx, tGz, m, minX, minY, minZ, maxX, maxY, maxZ, false, false);
+              }
+              if (emissiveItems.length) {
+                const g = markShared(mergeColoredGeometries(emissiveItems));
+                const mat = markShared(new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true }));
+                const m = new THREE.Mesh(g, mat);
+                m.castShadow = false;
+                m.receiveShadow = false;
+                tcHolder.add(m);
+                registerWorldChunkMesh(tGx, tGz, m, minX, minY, minZ, maxX, maxY, maxZ, false, false);
+              }
+              updateWorldChunks(GameState.P.x, GameState.P.z, !!GameState.O.perf, true);
+              GraphicsController.markDirty();
+            },
+            undefined,
+            err => console.warn('Error cargando assets/models/terminal_del_cerro.glb:', err)
+          );
+        };
+        loadTerminalCerroGlb();
+
+        /* Cartelería STM nítida en las 3 fachadas principales + módulos de servicios + feria */
+        const makeStmSign = (title, subtitle, wM, hM, showBusIcon = true) => {
+          const scv = document.createElement('canvas');
+          scv.width = 1024; scv.height = 144;
+          const sg = scv.getContext('2d');
+          sg.fillStyle = '#0f569c';
+          sg.fillRect(0, 0, 1024, 144);
+          sg.fillStyle = '#2094dc';
+          sg.fillRect(0, 120, 1024, 24);
+          if (showBusIcon) {
+            sg.fillStyle = '#ffffff';
+            sg.fillRect(34, 24, 72, 74);
+            sg.fillStyle = '#0f569c';
+            sg.fillRect(42, 32, 56, 30);
+            sg.fillStyle = '#f2c037';
+            sg.fillRect(42, 74, 14, 12);
+            sg.fillRect(84, 74, 14, 12);
+          }
+          sg.fillStyle = '#ffffff';
+          sg.font = subtitle ? 'bold 52px Impact, "Arial Black", sans-serif' : 'bold 58px Impact, "Arial Black", sans-serif';
+          sg.textAlign = 'center';
+          sg.textBaseline = 'middle';
+          const textX = showBusIcon ? 556 : 512;
+          sg.fillText(title, textX, subtitle ? 50 : 62);
+          if (subtitle) {
+            sg.fillStyle = '#e0f2ff';
+            sg.font = 'bold 24px sans-serif';
+            sg.fillText(subtitle, textX, 98);
+          }
+          const sTex = markShared(new THREE.CanvasTexture(scv));
+          sTex.colorSpace = THREE.SRGBColorSpace;
+          return new THREE.Mesh(
+            new THREE.PlaneGeometry(wM, hM),
+            markShared(new THREE.MeshBasicMaterial({ map: sTex }))
+          );
+        };
+        /* Cartel Sur sobre Ala Este mirando a Av. Carlos María Ramírez y Calle Egipto */
+        const tcSignSouth = makeStmSign('TERMINAL DEL CERRO', 'STM MONTEVIDEO · AV. CARLOS MARÍA RAMÍREZ', 11.8, 1.16, true);
+        tcSignSouth.position.set(tx + 33.6, ty + 6.02, tz + 20.34);
+        WORLD_ROOT.add(tcSignSouth);
+        /* Cartel sobre el paso central de la plazoleta */
+        const tcSignPlaza = makeStmSign('TERMINAL DEL CERRO', 'ANDENES 1 - 6 · CUTCSA · COETC · UCOT', 15.8, 1.16, true);
+        tcSignPlaza.position.set(tx - 2.5, ty + 5.62, tz - 16.46);
+        WORLD_ROOT.add(tcSignPlaza);
+        /* Cartel Norte sobre Dr. Pedro Castellino */
+        const tcSignNorth = makeStmSign('TERMINAL DEL CERRO', 'INTERCAMBIADOR STM · MONTEVIDEO', 17.4, 1.16, true);
+        tcSignNorth.position.set(tx - 7.0, ty + 6.22, tz - 29.74);
+        tcSignNorth.rotation.y = Math.PI;
+        WORLD_ROOT.add(tcSignNorth);
+        /* Carteles de módulos de servicios y Feria Permanente */
+        const tcSignSvcM = makeStmSign('CONTROL STM · BAÑOS · LOCALES', '', 11.8, 0.44, false);
+        tcSignSvcM.position.set(tx + 16.4, ty + 4.01, tz - 7.95);
+        WORLD_ROOT.add(tcSignSvcM);
+        const tcSignSvcW = makeStmSign('RECARGA STM · KIOSCO · CAFÉ', '', 10.8, 0.44, false);
+        tcSignSvcW.position.set(tx - 21.0, ty + 3.91, tz - 8.75);
+        WORLD_ROOT.add(tcSignSvcW);
+        const tcSignFeriaE = makeStmSign('FERIA PERMANENTE DEL CERRO', '', 5.8, 0.42, false);
+        tcSignFeriaE.position.set(tx - 7.82, ty + 3.89, tz + 9.9);
+        tcSignFeriaE.rotation.y = Math.PI * 0.5;
+        WORLD_ROOT.add(tcSignFeriaE);
+        const tcSignFeriaW = makeStmSign('FERIA PERMANENTE DEL CERRO', '', 5.8, 0.42, false);
+        tcSignFeriaW.position.set(tx - 34.68, ty + 3.89, tz + 9.9);
+        tcSignFeriaW.rotation.y = -Math.PI * 0.5;
+        WORLD_ROOT.add(tcSignFeriaW);
+
+        /* Árboles urbanos en el cantero norte (entre Pedro Castellino y carril bus) y esquinas de la plazoleta */
+        for (const [ax, az] of [
+          [424, -243.45], [444, -243.45], [464, -243.45], [484, -243.45],
+          [420, -181.5],  [450, -181.5],  [474, -182.0]
+        ]) {
+          tree(ax, az, ty + 0.14);
+        }
+
+        /* Iluminación cálida nocturna bajo la cubierta en L y plazoleta (controlada por cercanía en updateWorld) */
+        worldRefs.terminalCerroLights.length = 0;
+        for (const [lx, ly, lz, dist, inten] of [
+          [tx - 22, ty + 4.5, tz - 22.0, 28, 1.25],
+          [tx + 4,  ty + 4.5, tz - 22.0, 28, 1.25],
+          [tx + 28, ty + 4.5, tz - 19.0, 28, 1.25],
+          [tx + 33, ty + 4.5, tz + 6.0,  28, 1.25],
+          [tx - 20, ty + 4.0, tz + 10.0, 26, 1.05]
+        ]) {
+          const tl = new THREE.PointLight(0xfff1d2, 0, dist, 1.5);
+          tl.position.set(lx, ly, lz);
+          tl.userData.baseIntensity = inten;
+          WORLD_ROOT.add(tl);
+          worldRefs.terminalCerroLights.push(tl);
+        }
+
+        /* Faroles urbanos en la plazoleta de acceso sobre Av. Carlos María Ramírez */
+        for (const [fx, fz] of [[tx - 8.5, tz + 25.0], [tx + 6.5, tz + 25.0], [tx + 22.0, tz + 25.0]]) {
+          pl.push({ x: fx, y: ty + 0.24, z: fz, sx: 0.22, sy: 5.6, sz: 0.22, c: 0x37474f });
+          lp.push({ x: fx, y: ty + 6.05, z: fz, sx: 0.44, sy: 0.44, sz: 0.44, c: 0xfff3c0 });
+        }
+
+        LM.push({ n: 'Terminal del Cerro', x: tx + 14, z: tz - 12 });
+      }
     }
   }
 
@@ -9089,6 +9395,7 @@ export function initWorld(deps) {
       for (const l of worldRefs.dealershipLights) l.visible = false;
       for (const l of worldRefs.armoryLights) l.visible = false;
       for (const l of worldRefs.terminalLights) l.visible = false;
+      for (const l of worldRefs.terminalCerroLights) l.visible = false;
     }
     updateWorldChunks(GameState.P.x, GameState.P.z, !!pf, true);
   });
@@ -9144,6 +9451,15 @@ export function updateWorld(dt) {
     for (let i = 0; i < tl.length; i++) {
       const targetI = showTerm ? (tl[i].userData.baseIntensity || 1.15) : 0;
       if (tl[i].intensity !== targetI) tl[i].intensity = targetI;
+    }
+  }
+  const tcl = worldRefs.terminalCerroLights;
+  if (tcl && tcl.length) {
+    const dxTC = P.x - TERM_CERRO_X, dzTC = P.z - TERM_CERRO_Z;
+    const showTermC = isOut && !perfOn && (dxTC * dxTC + dzTC * dzTC < 105 * 105);
+    for (let i = 0; i < tcl.length; i++) {
+      const targetI = showTermC ? (tcl[i].userData.baseIntensity || 1.2) : 0;
+      if (tcl[i].intensity !== targetI) tcl[i].intensity = targetI;
     }
   }
 

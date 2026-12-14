@@ -1389,7 +1389,7 @@ export function updatePhysics(dt) {
         v.sirenOn = !v.sirenOn;
         _hornCd = 0.35;
       } else {
-        if (!input.horn) hooks.onHorn?.(v);
+        if (!input.horn) hooks.onHorn?.();
         _hornCd = 0.42;
       }
       const npcs = world.npcs;
@@ -1402,7 +1402,7 @@ export function updatePhysics(dt) {
       }
     } else if (_hornCd <= 0 && v.type !== 'patrol') {
       _hornCd = 0.42;
-      hooks.onHorn?.(v);
+      hooks.onHorn?.();
     }
   }
   _prevHorn = hornPressed;
@@ -1582,18 +1582,13 @@ export function updatePhysics(dt) {
         : '5ª';
       fx.gearReady = !v.overdrive && vLong >= st.mxs * 0.78;
 
-      /* 7. Derrape y telemetría de audio (sin alterar física) */
+      /* 7. Derrape: audio + partículas en ambas ruedas traseras */
       const slipRatio = spd2d > 4.0 ? cl(Math.abs(newLat) / 7.5, 0, 1) : 0;
-      const hardBrake = (hb && spd2d > (v.bike ? 3.5 : 5.0)) ? cl(spd2d / (v.bike ? 10 : 16), 0.35, 1) : 0;
-      const skidIntensity = v.airborne ? 0 : (v.bike ? hardBrake * 0.65 : Math.max(slipRatio, hardBrake));
-
-      v._brake = isBraking ? 1 : (hb ? 0.65 : 0);
-      v._hb = hb ? 1 : 0;
-      v._slip = slipRatio;
-      v._mxs = effectiveMxs;
+      const hardBrake = (hb && spd2d > 5.0) ? cl(spd2d / 16, 0.4, 1) : 0;
+      const skidIntensity = (v.bike || v.airborne) ? 0 : Math.max(slipRatio, hardBrake);
 
       if (skidIntensity > 0.03 || _skidWasOn) {
-        hooks.onSkid?.(skidIntensity, v);
+        hooks.onSkid?.(skidIntensity);
         _skidWasOn = skidIntensity > 0.03;
       }
 

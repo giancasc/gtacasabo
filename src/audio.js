@@ -1,6 +1,5 @@
 /* ===== src/audio.js — Motor Web Audio 3-bus + Compressor, streaming <audio> MP3, radio 3D y SFX procedurales ===== */
 import { GameState, $, rnd, cl, registerResetHandler } from './state.js';
-import { createVehicleAudioManager } from './vehicleAudio.js';
 
 export const ST = [
   { n: 'Apagada' },
@@ -36,16 +35,26 @@ const mpCache = new Map();
 /* Audio 3D dedicado para la música siempre-activa del Peugeot del NPC */
 let npcPeuAudio = null; // { el, src, g, f, p, url }
 
-/* Gestor de audio vehicular hiperrealista (AudioWorklet DSP + tren motriz + bocinas + rodadura + Doppler) */
-const vehAudio = createVehicleAudioManager();
+/* Motores procedurales */
+const EPR = {
+  car:      { f0: 60,  f1: 112, c0: 420, c1: 1700, sub: 0.55, lf0: 9,  lf1: 26, g: 1,    n: 4, vm: 36 },
+  moto:     { f0: 92,  f1: 250, c0: 700, c1: 3000, sub: 0.25, lf0: 16, lf1: 48, g: 0.9,  n: 5, vm: 34 },
+  yukon:    { f0: 50,  f1: 96,  c0: 360, c1: 1400, sub: 0.7,  lf0: 8,  lf1: 23, g: 1.1,  n: 4, vm: 40 },
+  truck:    { f0: 42,  f1: 78,  c0: 300, c1: 950,  sub: 0.8,  lf0: 7,  lf1: 17, g: 1.15, n: 3, vm: 18 },
+  bus:      { f0: 36,  f1: 68,  c0: 260, c1: 860,  sub: 0.9,  lf0: 6,  lf1: 15, g: 1.2,  n: 4, vm: 24 },
+  electric: { electric: true, f0: 140, f1: 760, c0: 900, c1: 4200, sub: 0.35, lf0: 6, lf1: 24, g: 0.75, n: 1, vm: 54 }
+};
+const ENG = new Map();
+let engAcc = 0, engPV = null;
 const WSC = (() => {
   const c = new Float32Array(256);
   for (let i = 0; i < 256; i++) c[i] = Math.tanh((i / 128 - 1) * 2.6);
   return c;
 })();
 
-/* Nodos continuos: clima, sirena policial, hinchada */
+/* Nodos continuos: clima, derrape, sirena policial, hinchada */
 let wxSnd = null;
+let skidNode = null;
 let sirenNode = null;
 let crowdNode = null;
 let extSirenT = 0;
@@ -372,7 +381,7 @@ export const SFX = {
       nz(0.055, 0.15, 1300, 0.05, 'bandpass', 2.4);
       return;
     }
-    const heavy = vehType === 'truck' || vehType === 'yukon' || vehType === 'rolls' || vehType === 'bentley';
+    const heavy = vehType === 'truck' || vehType === 'yukon' || vehType === 'rolls';
     const fMul = heavy ? 0.86 : 1.0;
     /* 1. Perilla / manija levantándose (click metálico/plástico agudo) */
     tn(1950 * fMul, 0.022, 'triangle', 0.12, 0, 1180 * fMul);
@@ -393,7 +402,7 @@ export const SFX = {
       nz(0.03, 0.16, 1900, 0.05, 'bandpass', 2.2);
       return;
     }
-    const heavy = vehType === 'truck' || vehType === 'yukon' || vehType === 'rolls' || vehType === 'bentley';
+    const heavy = vehType === 'truck' || vehType === 'yukon' || vehType === 'rolls';
     /* 1. Traba metálica al hacer contacto con el marco */
     nz(heavy ? 0.024 : 0.02, heavy ? 0.2 : 0.18, heavy ? 2200 : 2500, 0, 'bandpass', 2.1);
     tn(heavy ? 420 : 510, 0.028, 'triangle', heavy ? 0.14 : 0.12, 0, heavy ? 160 : 210);
@@ -414,9 +423,28 @@ export const SFX = {
     tn(opening ? 150 : 210, 0.32, 'sine', 0.09, 0, opening ? 235 : 135);
     nz(0.28, 0.06, 620, 0, 'bandpass', 1.6);
   },
-  horn: (veh) => {
+  horn: () => {
     if (!AC || !unl) return;
-    vehAudio.playHorn(veh);
+    const t = AC.currentTime;
+    const dur = 0.34;
+    const f = AC.createBiquadFilter();
+    const g = AC.createGain();
+    f.type = 'lowpass';
+    f.frequency.value = 1750;
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(0.14, t + 0.018);
+    g.gain.setValueAtTime(0.14, t + dur - 0.05);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    f.connect(g);
+    g.connect(OUT || BUS_SFX || MG);
+    for (const freq of [390, 490]) {
+      const o = AC.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(freq, t);
+      o.connect(f);
+      o.start(t);
+      o.stop(t + dur + 0.03);
+    }
   },
 
   /* Clásicos preservados y mejorados */
@@ -511,12 +539,39 @@ export function playThunder(delaySec) {
   }, delaySec * 1000);
 }
 
-/* ---------- Chirrido continuo de frenada / derrape diferenciado por vehículo ---------- */
-export function updateSkidSound(intensity, veh) {
+/* ---------- Chirrido continuo de frenada / derrape (bandpass 1800-2400Hz) ---------- */
+function ensureSkidNode() {
+  if (skidNode || !AC || !NBF) return;
+  const s = AC.createBufferSource();
+  const bp = AC.createBiquadFilter();
+  const g = AC.createGain();
+  s.buffer = NBF;
+  s.loop = true;
+  bp.type = 'bandpass';
+  bp.frequency.value = 2050;
+  bp.Q.value = 5.5;
+  g.gain.value = 0;
+  s.connect(bp);
+  bp.connect(g);
+  g.connect(BUS_SFX || MG);
+  s.start();
+  skidNode = { s, bp, g };
+}
+
+export function updateSkidSound(intensity) {
   if (!AC || !unl) return;
   const { G } = GameState;
   const val = (!G.paused && !_menuVisible() && Number.isFinite(intensity)) ? cl(intensity, 0, 1) : 0;
-  vehAudio.updateSkid(val, veh);
+  if (val <= 0.02) {
+    if (skidNode) skidNode.g.gain.setTargetAtTime(0, AC.currentTime, 0.04);
+    return;
+  }
+  ensureSkidNode();
+  if (!skidNode) return;
+  const t = AC.currentTime;
+  const freq = cl(1800 + val * 560 + Math.sin(t * 24) * 40, 1800, 2400);
+  skidNode.bp.frequency.setTargetAtTime(freq, t, 0.04);
+  skidNode.g.gain.setTargetAtTime(val * 0.22, t, 0.04);
 }
 
 /* ---------- Sirena policial espacial (LFO 650-980Hz + 1 - d/80 + StereoPannerNode) ---------- */
@@ -744,11 +799,7 @@ function radioSpace() {
         cut = 900 + k * 9000;
       }
     } else {
-      /* Adentro del vehículo: transición rápida a audio limpio + leve atenuación dinámica en 1ra persona al acelerar fuerte */
-      if (input.fp && enclosed) {
-        const thr = cl(Math.abs(rv._throttle || 0), 0, 1);
-        vol = 1.0 - thr * 0.18;
-      }
+      /* Adentro del vehículo: transición rápida a audio limpio */
       tc = 0.06;
     }
   } else if (b.pt) {
@@ -977,14 +1028,158 @@ function syncNpcPeugeotAudio() {
   }
 }
 
-/* ---------- Motores hiperrealistas (delegado a vehicleAudio.js) ---------- */
+/* ---------- Motores procedurales (en BUS_AMB) ---------- */
+function mkEng(type) {
+  const p = EPR[type] || EPR.car;
+  const mk = (t, f) => { const o = AC.createOscillator(); o.type = t; o.frequency.value = f; return o; };
+  if (p.electric) {
+    const o1 = mk('sine', p.f0), o2 = mk('triangle', p.f0 * 2), o3 = mk('sine', p.f0 * 0.5), lfo = mk('sine', 6);
+    const m1 = AC.createGain(), m2 = AC.createGain(), m3 = AC.createGain();
+    const lp = AC.createBiquadFilter();
+    const am = AC.createGain(), ld = AC.createGain(), out = AC.createGain();
+    const ns = AC.createBufferSource(), nf = AC.createBiquadFilter(), ng = AC.createGain();
+    const pn = AC.createStereoPanner ? AC.createStereoPanner() : null;
+    m1.gain.value = 0.45; m2.gain.value = 0.22; m3.gain.value = p.sub * 0.4;
+    lp.type = 'lowpass'; lp.Q.value = 1.6;
+    am.gain.value = 0.92; ld.gain.value = 0.08; out.gain.value = 0;
+    o1.connect(m1); o2.connect(m2); o3.connect(m3);
+    m1.connect(lp); m2.connect(lp); m3.connect(lp);
+    lp.connect(am);
+    lfo.connect(ld); ld.connect(am.gain);
+    ns.buffer = NBF; ns.loop = true;
+    nf.type = 'bandpass'; nf.Q.value = 1.8; ng.gain.value = 0;
+    ns.connect(nf); nf.connect(ng); ng.connect(out);
+    am.connect(out);
+    const dest = BUS_AMB || MG;
+    if (pn) { out.connect(pn); pn.connect(dest); } else out.connect(dest);
+    [o1, o2, o3, lfo, ns].forEach(o => o.start());
+    return { p, o1, o2, o3, lfo, lp, nf, ng, out, pn, src: [o1, o2, o3, lfo, ns] };
+  }
+  const o1 = mk('sawtooth', 60), o2 = mk('sawtooth', 60), o3 = mk('square', 30), lfo = mk('sine', 10);
+  const m1 = AC.createGain(), m2 = AC.createGain(), m3 = AC.createGain();
+  const ws = AC.createWaveShaper(), lp = AC.createBiquadFilter();
+  const am = AC.createGain(), ld = AC.createGain(), out = AC.createGain();
+  const ns = AC.createBufferSource(), nf = AC.createBiquadFilter(), ng = AC.createGain();
+  const pn = AC.createStereoPanner ? AC.createStereoPanner() : null;
+  m1.gain.value = 0.5; m2.gain.value = 0.35; m3.gain.value = p.sub * 0.5;
+  ws.curve = WSC; ws.oversample = '2x';
+  lp.type = 'lowpass'; lp.Q.value = 1.2;
+  am.gain.value = 0.78; ld.gain.value = 0.22; out.gain.value = 0;
+  o1.connect(m1); o2.connect(m2); o3.connect(m3);
+  m1.connect(ws); m2.connect(ws); m3.connect(ws);
+  ws.connect(lp); lp.connect(am);
+  lfo.connect(ld); ld.connect(am.gain);
+  ns.buffer = NBF; ns.loop = true;
+  nf.type = 'bandpass'; nf.Q.value = 0.7; ng.gain.value = 0;
+  ns.connect(nf); nf.connect(ng); ng.connect(out);
+  am.connect(out);
+  const dest = BUS_AMB || MG;
+  if (pn) { out.connect(pn); pn.connect(dest); } else out.connect(dest);
+  [o1, o2, o3, lfo, ns].forEach(o => o.start());
+  return { p, o1, o2, o3, lfo, lp, nf, ng, out, pn, src: [o1, o2, o3, lfo, ns] };
+}
+
+function setEng(e, sp, thr, vol, pan) {
+  const p = e.p;
+  const t = AC.currentTime;
+  const S_ = (a, v, c) => a.setTargetAtTime(v, t, c || 0.07);
+  if (p.electric) {
+    const spdNorm = Math.min(1, Math.abs(sp) / p.vm);
+    const f = p.f0 + (p.f1 - p.f0) * Math.pow(spdNorm, 0.85) + thr * 35;
+    S_(e.o1.frequency, f);
+    S_(e.o2.frequency, f * 1.995);
+    S_(e.o3.frequency, f * 0.5);
+    S_(e.lfo.frequency, p.lf0 + (p.lf1 - p.lf0) * spdNorm);
+    S_(e.lp.frequency, p.c0 + (p.c1 - p.c0) * (spdNorm * 0.75 + thr * 0.25));
+    S_(e.nf.frequency, 900 + spdNorm * 2400);
+    S_(e.ng.gain, (spdNorm * 0.045 + thr * 0.035));
+    const idleHum = spdNorm < 0.02 && thr < 0.05 ? 0.14 : (0.28 + 0.52 * spdNorm + 0.26 * thr);
+    S_(e.out.gain, vol * idleHum * p.g, 0.08);
+    if (e.pn) S_(e.pn.pan, pan, 0.1);
+    return;
+  }
+  const k = Math.min(0.999, Math.abs(sp) / p.vm);
+  const g = Math.floor(k * p.n), w = k * p.n - g;
+  const rpm = Math.min(1, Math.max(0, 0.15 + 0.85 * (g ? 0.4 + 0.6 * w : w) + thr * 0.08));
+  const f = p.f0 + (p.f1 - p.f0) * rpm;
+  S_(e.o1.frequency, f);
+  S_(e.o2.frequency, f * 1.008);
+  S_(e.o3.frequency, f * 0.5);
+  S_(e.lfo.frequency, p.lf0 + (p.lf1 - p.lf0) * rpm);
+  S_(e.lp.frequency, p.c0 + (p.c1 - p.c0) * (rpm * 0.7 + thr * 0.3));
+  S_(e.nf.frequency, 400 + rpm * 1500);
+  S_(e.ng.gain, thr * 0.1 * (0.3 + rpm));
+  S_(e.out.gain, vol * (0.55 + 0.3 * rpm + 0.35 * thr) * p.g, 0.08);
+  if (e.pn) S_(e.pn.pan, pan, 0.1);
+}
+
+function killEng(e) {
+  const t = AC.currentTime;
+  e.out.gain.setTargetAtTime(0, t, 0.05);
+  setTimeout(() => {
+    e.src.forEach(o => { try { o.stop(); } catch (_) {} });
+    try { e.out.disconnect(); } catch (_) {}
+  }, 600);
+}
+
 export function engOff() {
-  vehAudio.silenceAll();
+  if (!ENG.size || !AC) return;
+  const t = AC.currentTime;
+  for (const e of ENG.values()) e.out.gain.setTargetAtTime(0, t, 0.03);
 }
 
 function engTick(dt) {
+  const { G, P, SEAT, input, world } = GameState;
+  if (G.paused || _menuVisible()) { engOff(); return; }
+  engAcc += dt;
+  if (engAcc < 0.05) return;
+  engAcc = 0;
   if (!unl || !AC) return;
-  vehAudio.update(dt, _menuVisible());
+
+  const want = new Map();
+  const v = P.veh;
+  if (v !== engPV) {
+    engPV = v;
+    if (v && !v.bike) {
+      if (v.type === 'electric') {
+        tn(440, 0.14, 'sine', 0.11, 0, 660);
+        tn(660, 0.22, 'triangle', 0.1, 0.11, 880);
+      } else {
+        nz(0.3, 0.12, 900, 0, 'bandpass');
+        tn(160, 0.35, 'sawtooth', 0.09, 0, 260);
+      }
+    }
+  }
+  if (v && !v.bike && !SEAT.on) {
+    const keys = input.keys;
+    const ky = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
+    const engType = (v.type === 'patrol' || v.type === 'lambo' || v.type === 'saveiro') ? 'car' : (v.type === 'bentley' || v.type === 'rolls') ? 'yukon' : v.type;
+    want.set(v, { type: engType, sp: v.v, thr: v.wl > 0 ? 1 : Math.min(1, Math.max(Math.abs(ky), Math.abs(input.jy))), vol: 0.17, pan: 0 });
+  }
+  if (G.inside < 0) {
+    const rx = -Math.cos(input.camYaw), rz = Math.sin(input.camYaw);
+    const add = (o, sp, thr = 0.5, volMul = 0.15) => {
+      const dx = o.x - P.x, dz = o.z - P.z, d = Math.hypot(dx, dz);
+      if (sp < 0.8 || d > 95) return;
+      want.set(o, { type: 'car', sp, thr, vol: volMul * Math.pow(1 - d / 95, 2), pan: Math.max(-1, Math.min(1, (dx * rx + dz * rz) / 30)) });
+    };
+    for (const c of world.cops) add(c, Math.abs(c.v || 0));
+    const peu = GameState.runtime.npcPeugeot;
+    if (peu) {
+      const revSp = peu._revBoost || 0;
+      const baseSp = Math.abs(peu.v || 0);
+      const effSp = Math.max(baseSp, revSp);
+      const effThr = revSp > 1 ? 1.0 : (peu._sprintMode ? 0.95 : 0.55);
+      const effVol = revSp > 1 ? 0.36 : (peu._sprintMode ? 0.24 : 0.16);
+      add(peu, effSp, effThr, effVol);
+    }
+  }
+  for (const [o, e] of ENG) if (!want.has(o)) { killEng(e); ENG.delete(o); }
+  for (const [o, w] of want) {
+    let e = ENG.get(o);
+    if (!e) { e = mkEng(w.type); ENG.set(o, e); }
+    setEng(e, w.sp, w.thr, w.vol, w.pan);
+  }
 }
 
 /* ---------- Mini explosión espacial 3D tipo balazo / corte seco de escape ---------- */
@@ -1116,6 +1311,7 @@ function silenceContinuousFx() {
     wxSnd.rain.g.gain.setTargetAtTime(0, t, 0.15);
     wxSnd.wind.g.gain.setTargetAtTime(0, t, 0.15);
   }
+  if (skidNode) skidNode.g.gain.setTargetAtTime(0, t, 0.04);
   if (sirenNode) sirenNode.g.gain.setTargetAtTime(0, t, 0.08);
   if (crowdNode) crowdNode.g.gain.setTargetAtTime(0, t, 0.15);
 }
@@ -1131,13 +1327,13 @@ export function initAudio(deps = {}) {
     onJump: () => { if (unl) SFX.jump(); },
     onLand: (speed) => { if (unl) SFX.land(speed); },
     onCrash: (speed) => { if (unl) SFX.crash(speed); },
-    onSkid: (intensity, veh) => updateSkidSound(intensity, veh),
+    onSkid: (intensity) => updateSkidSound(intensity),
     onDoor: (vehType) => { if (unl) SFX.doorClose(vehType); },
     onDoorOpen: (vehType) => { if (unl) SFX.doorOpen(vehType); },
     onDoorClose: (vehType) => { if (unl) SFX.doorClose(vehType); },
     onGatePush: (k) => { if (unl) SFX.gatePush(k); },
     onElectricGate: (opening) => { if (unl) SFX.electricGate(opening); },
-    onHorn: (veh) => { if (unl) SFX.horn(veh); },
+    onHorn: () => { if (unl) SFX.horn(); },
     onShoot: (weaponId) => {
       if (!unl) return;
       if (weaponId === 'smg') SFX.smg();
@@ -1236,9 +1432,6 @@ export function initAudio(deps = {}) {
   const nd = NBF.getChannelData(0);
   for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
 
-  /* Inicializar sistema hiperrealista de audio vehicular (AudioWorklet + fallback) */
-  vehAudio.init(AC, NBF, BUS_SFX, BUS_AMB);
-
   /* Fondo urbano suave -> BUS_AMB */
   const AMB = AC.createBufferSource(), af = AC.createBiquadFilter();
   ag = AC.createGain();
@@ -1261,7 +1454,7 @@ export function initAudio(deps = {}) {
   ['pointerdown', 'keydown', 'touchstart'].forEach(e => addEventListener(e, unlock, { passive: true }));
 
   registerResetHandler(() => {
-    vehAudio.reset();
+    engPV = null;
     extSirenT = 0;
     crowdExt = null;
     crowdExtT = 0;

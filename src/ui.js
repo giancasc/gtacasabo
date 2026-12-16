@@ -209,13 +209,17 @@ body, body *:not(canvas):not(script):not(style){font-family:var(--g5-pd)!importa
 body input, body button, body select, body textarea{font-family:var(--g5-pd)!important}
 
 /* Texto flotante del HUD: sin cajas, con contorno negro como en GTA V */
-body #clk, body #zone, body #slots, body #fpsd, body #msg, body #wpt{
+body #clk, body #zone, body #slots, body #fpsd, body #wpt{
   font-family:var(--g5-ui)!important; color:var(--g5-white)!important; font-weight:700!important;
   letter-spacing:.04em; background:transparent!important; border:0!important; box-shadow:none!important;
   text-shadow:-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000,0 2px 6px rgba(0,0,0,.85)!important;
 }
 body #zone{text-transform:uppercase}
-body #msg{text-shadow:-2px -2px 0 #000,2px -2px 0 #000,-2px 2px 0 #000,2px 2px 0 #000,0 3px 10px rgba(0,0,0,.9)!important}
+body #msg{
+  font-family:'Segoe UI',system-ui,-apple-system,Roboto,Arial,sans-serif!important; font-weight:600!important;
+  letter-spacing:.015em; color:var(--g5-white)!important; background:transparent!important; border:0!important; box-shadow:none!important;
+  text-shadow:-2px -2px 0 #000,2px -2px 0 #000,-2px 2px 0 #000,2px 2px 0 #000,0 3px 10px rgba(0,0,0,.92)!important;
+}
 body #wpt{color:var(--g5-purple)!important}
 body #fpsd{font-family:var(--g5-pd)!important;opacity:.85}
 
@@ -374,7 +378,7 @@ body #faint-banner{font-family:var(--g5-pd)!important;color:#c0392b!important;te
 }
 body.shopping #ctx-hint, body.is-touch:not(.touch-hide) #ctx-hint{display:none!important}
 
-@media (prefers-reduced-motion:reduce){ body #want span.on, body #hpb.g5-low{animation:none} }
+@media (prefers-reduced-motion:reduce){ body #want span.on, body #hpb.g5-low{animation:none} body #msg{transition:none} }
 `;
 
 function injectGtaTheme() {
@@ -403,11 +407,21 @@ function hideMenuEl() {
   D.menu.style.display = 'none';
 }
 
-/* ---------- Mensajes con cola FIFO breve (z-index 70) ---------- */
+/* ---------- Mensajes con cola FIFO breve ---------- */
+function syncNotifPopupState() {
+  if (typeof document === 'undefined' || !document.body) return;
+  const isOpen = el => !!el && el.style.display !== '' && el.style.display !== 'none';
+  setClass(document.body, 'has-notif-popup', isOpen(D.nt) || isOpen(D.dlg));
+}
+
 function showToast(text, dur) {
   _curMsg = text;
-  setText(D.msg, text);
-  setDisplay(D.msg, text ? 'block' : 'none');
+  if (text) {
+    setText(D.msg, text);
+    setClass(D.msg, 'on', true);
+  } else {
+    setClass(D.msg, 'on', false);
+  }
   GameState.runtime.mt = text ? dur : 0;
 }
 
@@ -497,12 +511,14 @@ export function dlg(html, buttons) {
     b.onclick = () => {
       playClick();
       d.style.display = 'none';
+      syncNotifPopupState();
       GameState.G.busy = 0;
       if (fn) fn();
     };
     d.appendChild(b);
   });
   d.style.display = 'block';
+  syncNotifPopupState();
 }
 
 /* ---------- Pointer Lock (Desktop) ---------- */
@@ -992,6 +1008,7 @@ export function sms(f, t) {
   unr++;
   D.nt.innerHTML = '<b>' + f + '</b><p>' + t + '</p><button data-a=g>Guardar</button><button data-a=s>📱 Sacar celular</button>';
   D.nt.style.display = 'block';
+  syncNotifPopupState();
   ntT = 9;
 }
 
@@ -1280,6 +1297,7 @@ export function phToggle(o) {
     phv = 'home';
     unr = 0;
     D.nt.style.display = 'none';
+    syncNotifPopupState();
     if (!wasOpen) phAnr = Math.random() < 0.15;
     phDraw();
   } else {
@@ -3128,8 +3146,8 @@ export function initUI() {
   D.nt.onpointerdown = e => {
     if (G.paused || G.busy || runtime.mOpen) return;
     const a = e.target.dataset.a;
-    if (a === 'g') { playClick(); D.nt.style.display = 'none'; }
-    if (a === 's') { playClick(); D.nt.style.display = 'none'; phToggle(1); phv = 'm'; unr = 0; phDraw(); }
+    if (a === 'g') { playClick(); D.nt.style.display = 'none'; syncNotifPopupState(); }
+    if (a === 's') { playClick(); D.nt.style.display = 'none'; syncNotifPopupState(); phToggle(1); phv = 'm'; unr = 0; phDraw(); }
   };
   D.ph.onpointerdown = e => {
     e.stopPropagation();
@@ -3295,13 +3313,14 @@ export function initUI() {
     _msgQueue.length = 0;
     _curMsg = '';
     setText(D.msg, '');
-    setDisplay(D.msg, 'none');
+    setClass(D.msg, 'on', false);
     dmgFlash = 0;
     setOpacity(D.dmgFx, '0');
     phToggle(0);
     phAnr = false;
     mmTab = 'dep';
     D.nt.style.display = 'none';
+    syncNotifPopupState();
     ntT = 0;
     for (const k in cdl) delete cdl[k];
     MS_.length = 0;
@@ -3349,7 +3368,7 @@ export function updateUI(dt) {
 
   /* Cooldowns teléfono y mensajes aleatorios */
   for (const k in cdl) cdl[k] -= dt;
-  if (ntT > 0 && (ntT -= dt) <= 0) D.nt.style.display = 'none';
+  if (ntT > 0 && (ntT -= dt) <= 0) { D.nt.style.display = 'none'; syncNotifPopupState(); }
   sT -= dt;
   if (sT <= 0) { sT = rnd(120, 220); const m = pick(MSG_RANDOM); sms(m[0], m[1]); }
 
@@ -3362,8 +3381,7 @@ export function updateUI(dt) {
         showToast(next, _msgQueue.length > 0 ? 1.55 : 2.1);
       } else {
         _curMsg = '';
-        setText(D.msg, '');
-        setDisplay(D.msg, 'none');
+        setClass(D.msg, 'on', false);
       }
     }
   }

@@ -116,19 +116,33 @@ body.is-desktop #inv .inv-key{display:inline-block}
   gap:6px;
   pointer-events:none;
 }
+/* Subtítulos / mensajes flotantes abajo al centro (estilo GTA 5) */
 #msg{
-  display:none;
+  position:fixed;
+  left:50%;
+  bottom:calc(env(safe-area-inset-bottom,0px) + 68px);
+  transform:translate(-50%,6px);
+  z-index:25;
   pointer-events:none;
-  background:var(--gta-bg-solid);
-  border:1px solid rgba(255,255,255,.16);
-  border-left:3px solid var(--gta-gold);
-  border-radius:3px;
-  padding:8px 12px;
-  font:600 13.5px/1.35 var(--ui-font);
-  color:#fff;
-  text-align:left;
-  box-shadow:0 4px 14px rgba(0,0,0,.65);
-  animation:gtaNotifIn .18s ease-out;
+  width:max-content;
+  max-width:min(680px,calc(100vw - 32px));
+  padding:0 10px;
+  font:600 clamp(15px,1.6vw,18px)/1.35 var(--ui-font);
+  color:#f5f6f8;
+  text-align:center;
+  text-shadow:-2px -2px 0 #000,2px -2px 0 #000,-2px 2px 0 #000,2px 2px 0 #000,0 3px 10px rgba(0,0,0,.92);
+  opacity:0;
+  visibility:hidden;
+  transition:opacity .18s ease,transform .18s ease,visibility 0s linear .18s;
+}
+#msg.on{
+  opacity:1;
+  visibility:visible;
+  transform:translate(-50%,0);
+  transition:opacity .18s ease,transform .18s ease,visibility 0s linear 0s;
+}
+@media (min-width:960px){
+  #msg{max-width:min(680px,calc(100vw - 540px))}
 }
 @keyframes gtaNotifIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 
@@ -231,11 +245,15 @@ body.touch-hide #js,body.touch-hide #bt{display:none !important}
 body.touch-show #js{display:block}
 body.touch-show #bt{display:grid}
 
-/* En modo táctil, elevamos #hud-bottom-left por encima del joystick para que no se pisen */
+/* En modo táctil, elevamos #hud-bottom-left y #msg por encima del joystick/botones para que no se pisen */
 body.is-touch:not(.touch-hide) #hud-bottom-left{
   bottom:calc(env(safe-area-inset-bottom,0px) + 164px);
   left:12px;
   width:168px;
+}
+body.is-touch:not(.touch-hide) #msg{
+  bottom:calc(env(safe-area-inset-bottom,0px) + 194px);
+  max-width:min(520px,calc(100vw - 32px));
 }
 body.is-touch:not(.touch-hide) #radar-wrap{width:168px}
 body.is-touch:not(.touch-hide) #mm{width:160px;height:94px}
@@ -274,7 +292,7 @@ body.is-touch:not(.touch-hide) #mm{width:160px;height:94px}
 #faint-banner small{margin-top:10px;font:600 15px var(--ui-font);color:#e6eaf0;background:var(--gta-bg-solid);border:1px solid var(--gta-border);padding:6px 16px;border-radius:3px}
 
 /* ===== Ocultar HUD en tienda ===== */
-body.shopping #bt,body.shopping #js,body.shopping #inv,body.shopping #mm,body.shopping #radar-wrap,body.shopping #hud-bottom-left,body.shopping #hud-top-right,body.shopping #pz,body.shopping #bMute,body.shopping #top-ctrl,body.shopping #bW,body.shopping #bP,body.shopping #job,body.shopping #ph,body.shopping #bWl,body.shopping #bRd,body.shopping #bFp,body.shopping #nt,body.shopping #bMap,body.shopping #center-stack,body.shopping #spd,body.shopping #reticle{display:none !important}
+body.shopping #bt,body.shopping #js,body.shopping #inv,body.shopping #mm,body.shopping #radar-wrap,body.shopping #hud-bottom-left,body.shopping #hud-top-right,body.shopping #pz,body.shopping #bMute,body.shopping #top-ctrl,body.shopping #bW,body.shopping #bP,body.shopping #job,body.shopping #ph,body.shopping #bWl,body.shopping #bRd,body.shopping #bFp,body.shopping #nt,body.shopping #msg,body.shopping #bMap,body.shopping #center-stack,body.shopping #spd,body.shopping #reticle{display:none !important}
 
 /* ===== Mapa HD + leyenda HTML ===== */
 #fm{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:60;display:none;border:2px solid rgba(255,255,255,.35);box-shadow:0 0 0 1px #000,0 16px 40px rgba(0,0,0,.88);background:#000;cursor:crosshair}
@@ -522,6 +540,7 @@ body.intro-active #hud-top-right,
 body.intro-active #top-ctrl,
 body.intro-active #inv,
 body.intro-active #ctx-prompt,
+body.intro-active #msg,
 body.intro-active #js,
 body.intro-active #bt{opacity:0!important;pointer-events:none!important}
 
@@ -582,7 +601,7 @@ body.perf-mode #vignette{display:none!important}
 body.perf-mode #menu.pm{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 body.perf-mode #want span,body.perf-mode #reticle{filter:none!important}
 body.perf-mode #want span.on,body.perf-mode #hpb.g5-low{animation:none!important}
-body.perf-mode #hpb,body.perf-mode #armb{transition:none!important}
+body.perf-mode #hpb,body.perf-mode #armb,body.perf-mode #msg{transition:none!important}
 body.perf-mode *{box-shadow:none!important}
 
 /* ===== Media Queries Responsive ===== */
@@ -639,6 +658,15 @@ body.perf-mode *{box-shadow:none!important}
     max-height:46dvh;
     overflow-y:auto;
     z-index:28;
+  }
+  body.is-touch:not(.touch-hide) #msg,
+  #msg{
+    bottom:calc(env(safe-area-inset-bottom,0px) + 14px);
+    max-width:min(440px,calc(100vw - 290px));
+    font-size:14.5px;
+  }
+  body.is-touch:not(.touch-hide).has-notif-popup #msg{
+    bottom:calc(env(safe-area-inset-bottom,0px) + 126px);
   }
   body.is-touch:not(.touch-hide) #nt button,
   body.is-touch:not(.touch-hide) #dlg button{
@@ -810,9 +838,10 @@ body.perf-mode *{box-shadow:none!important}
   <div id="wpt"></div>
 </div>
 
+<div id="msg" class="t"></div>
+
 <div id="hud-bottom-left">
   <div id="notif-stack">
-    <div id="msg" class="t"></div>
     <div id="nt"></div>
     <div id="dlg"></div>
   </div>

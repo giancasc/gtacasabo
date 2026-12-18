@@ -2942,17 +2942,17 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     }
   };
 
-  const emitCurbRamp = (cx, cz, outX, outZ, tanX, tanZ, width = 1.45, depth = 0.68) => {
-    /* Rampa peatonal de esquina inclinada desde asfalto (+0.155) hasta vereda (+0.308) con franja táctil */
+  const emitCurbRamp = (cx, cz, outX, outZ, tanX, tanZ, width = 1.50, apronD = 0.58) => {
+    /* Rampa de bajada de hormigón sobre la cuneta (-apronD -> +0.05) + franja podotáctil amarilla arriba de la vereda */
     const hwR = width * 0.5;
-    const ax = cx - tanX * hwR, az = cz - tanZ * hwR;
-    const bx = cx + tanX * hwR, bz = cz + tanZ * hwR;
-    const cx_ = bx + outX * depth, cz_ = bz + outZ * depth;
-    const dx = ax + outX * depth, dz = az + outZ * depth;
-    const ay = getTerrainHeight(ax, az) + 0.155;
-    const by = getTerrainHeight(bx, bz) + 0.155;
-    const cy = getTerrainHeight(cx_, cz_) + 0.308;
-    const dy = getTerrainHeight(dx, dz) + 0.308;
+    const ax = cx - tanX * hwR - outX * apronD, az = cz - tanZ * hwR - outZ * apronD;
+    const bx = cx + tanX * hwR - outX * apronD, bz = cz + tanZ * hwR - outZ * apronD;
+    const cx_ = cx + tanX * hwR + outX * 0.05,  cz_ = cz + tanZ * hwR + outZ * 0.05;
+    const dx = cx - tanX * hwR + outX * 0.05,   dz = cz - tanZ * hwR + outZ * 0.05;
+    const ay = getTerrainHeight(ax, az) + 0.148;
+    const by = getTerrainHeight(bx, bz) + 0.148;
+    const cy = getTerrainHeight(cx_, cz_) + 0.305;
+    const dy = getTerrainHeight(dx, dz) + 0.305;
     pushOrientedQuad(
       rampPos, rampUv, rampIdx,
       ax, ay, az, 0.34, 0,
@@ -2961,17 +2961,17 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       dx, dy, dz, 0.90, 0,
       0, 1, 0
     );
-    rampCol.push(0.86, 0.85, 0.82, 0.86, 0.85, 0.82, 0.86, 0.85, 0.82, 0.86, 0.85, 0.82);
-    /* Franja táctil podotáctil amarilla al borde superior de la rampa */
-    const t0 = depth - 0.24, t1 = depth + 0.04;
-    const tx0 = ax + outX * t0, tz0 = az + outZ * t0;
-    const tx1 = bx + outX * t0, tz1 = bz + outZ * t0;
-    const tx2 = bx + outX * t1, tz2 = bz + outZ * t1;
-    const tx3 = ax + outX * t1, tz3 = az + outZ * t1;
-    const ty0 = getTerrainHeight(tx0, tz0) + 0.302;
-    const ty1 = getTerrainHeight(tx1, tz1) + 0.302;
-    const ty2 = getTerrainHeight(tx2, tz2) + 0.312;
-    const ty3 = getTerrainHeight(tx3, tz3) + 0.312;
+    rampCol.push(0.84, 0.83, 0.80, 0.84, 0.83, 0.80, 0.84, 0.83, 0.80, 0.84, 0.83, 0.80);
+    /* Franja táctil podotáctil amarilla al borde de la vereda */
+    const t0 = 0.05, t1 = 0.44;
+    const tx0 = cx - tanX * hwR + outX * t0, tz0 = cz - tanZ * hwR + outZ * t0;
+    const tx1 = cx + tanX * hwR + outX * t0, tz1 = cz + tanZ * hwR + outZ * t0;
+    const tx2 = cx + tanX * hwR + outX * t1, tz2 = cz + tanZ * hwR + outZ * t1;
+    const tx3 = cx - tanX * hwR + outX * t1, tz3 = cz - tanZ * hwR + outZ * t1;
+    const ty0 = getTerrainHeight(tx0, tz0) + 0.309;
+    const ty1 = getTerrainHeight(tx1, tz1) + 0.309;
+    const ty2 = getTerrainHeight(tx2, tz2) + 0.309;
+    const ty3 = getTerrainHeight(tx3, tz3) + 0.309;
     pushOrientedQuad(
       rampPos, rampUv, rampIdx,
       tx0, ty0, tz0, 0.4, 0,
@@ -3811,7 +3811,10 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
         for (let ri = 0; ri < runs.length; ri++) {
           const rObj = runs[ri];
           if (rObj.pts.length < 2) continue;
-          emitSidewalkStrip(rObj.pts);
+          emitSidewalkStrip(rObj.pts, {
+            startLen: rObj.startClipped ? 2.0 : 0,
+            endLen: rObj.endClipped ? 2.0 : 0
+          });
           const closedLoop = rt.closed && runs.length === 1 && !rObj.startClipped && !rObj.endClipped;
           if (!closedLoop) {
             const pStart = rObj.pts[0];

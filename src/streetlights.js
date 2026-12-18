@@ -448,17 +448,18 @@ function updatePoleInstanceTransforms(pole, hidden = false) {
     refs.lensMesh.instanceMatrix.needsUpdate = true;
   }
 
-  /* Charco de luz en el piso */
+  /* Charco de luz en el piso (a cota ligeramente sobre el cordón para bañar tanto calzada como vereda sin cortes) */
   if (refs.poolMesh) {
+    const poolY = Math.max(pole.groundY + 0.14, pole.y + 0.04);
     if (hide) {
       _tmpScale.set(0, 0, 0);
-      _tmpPos.set(pole.tipX, pole.groundY + 0.08, pole.tipZ);
+      _tmpPos.set(pole.tipX, poolY, pole.tipZ);
       _tmpQuat.identity();
     } else {
       const poolDiam = pole.style === 'plaza'
         ? 10.5 * sc
-        : (pole.height >= 8.0 ? 15.6 : 13.4) * sc;
-      _tmpPos.set(pole.tipX, pole.groundY + 0.08, pole.tipZ);
+        : (pole.height >= 8.0 ? 15.8 : 13.6) * sc;
+      _tmpPos.set(pole.tipX, poolY, pole.tipZ);
       _tmpNorm.set(pole.gnx, pole.gny, pole.gnz);
       _tmpQuat.setFromUnitVectors(_tmpUp, _tmpNorm);
       _tmpScale.set(poolDiam, 1, poolDiam);

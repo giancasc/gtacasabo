@@ -657,8 +657,8 @@ function createManzanaEsteCanvas(queryRoad, sidewalkW) {
   const wallN = -208.5;   /* Deja 11.0 m de profundidad en el brazo Norte del Espacio Libre en L */
   const wallS = -176.3;   /* Borde sobre Av. Carlos María Ramírez */
   const wallW = 414.55;   /* Borde contra la Peatonal (base_1) */
-  const wallETopX = 445.5; /* Arriba (en 2D) más hacia la izquierda (+3.5 m a la derecha) */
-  const wallEBotX = 454.0; /* Abajo más hacia la derecha (inclinado ~14.8°) */
+  const wallETopX = 452.5; /* Arriba (en 2D) más hacia la izquierda (+7.0 m adicionales a la derecha) */
+  const wallEBotX = 461.0; /* Abajo más hacia la derecha (inclinado ~14.8°) */
   const wdx = wallEBotX - wallETopX;
   const wdz = wallS - wallN;
   const wLen = Math.hypot(wdx, wdz);
@@ -783,7 +783,7 @@ function createManzanaEsteCanvas(queryRoad, sidewalkW) {
   /* Etiquetas discretas del ESPACIO LIBRE en L (brazo Norte y brazo Este) */
   drawBadgeLabel(g, m, 446.0, -214.0, 'ESPACIO LIBRE (EN L)', 'BRAZO NORTE · ~11.0 m ANCHO', 'rgba(18, 30, 44, 0.72)', '#eef5fb', '#d0dce8', 0.88);
   g.save();
-  g.translate(m.x(464.5), m.z(-196.0));
+  g.translate(m.x(467.2), m.z(-203.0));
   g.rotate(eastAng);
   const flFont = Math.max(11, Math.round(0.84 * m.s));
   g.fillStyle = 'rgba(18, 30, 44, 0.68)';
@@ -867,7 +867,7 @@ function createManzanaEsteCanvas(queryRoad, sidewalkW) {
   const stTop = wallPt((stT0 + stT1) * 0.5, 0.6);
   drawFlowArrow(g, m, stBot[0], stBot[1], stTop[0], stTop[1], PAL.stmBlue, 0.30, 1.05);
   {
-    const stLbl = wallPt((stT0 + stT1) * 0.5, stDepth + 1.45);
+    const stLbl = wallPt((stT0 + stT1) * 0.5, stDepth + 1.15);
     g.save();
     g.translate(m.x(stLbl[0]), m.z(stLbl[1]));
     g.rotate(wallAng);
@@ -956,14 +956,14 @@ function createManzanaEsteCanvas(queryRoad, sidewalkW) {
   g.fillRect(m.x(wallW - 0.6), m.z(-197.0), m.w(1.8), m.h(5.0));
 
   /* Etiqueta limpia del desnivel interior */
-  drawBadgeLabel(g, m, 432.5, -192.5, 'ZONA ALTA (ELEVADA)', 'PATIO VACÍO CON MURO · +1.2 m', 'rgba(18, 44, 24, 0.82)', '#f2fff3', '#a6e8a8', 0.86);
+  drawBadgeLabel(g, m, 436.0, -192.5, 'ZONA ALTA (ELEVADA)', 'PATIO VACÍO CON MURO · +1.2 m', 'rgba(18, 44, 24, 0.82)', '#f2fff3', '#a6e8a8', 0.86);
 
   /* Cotas principales limpias */
   drawCotaLine(g, m, 415.8, -232.6, 415.8, roofSouthZ, `${roofDepthN.toFixed(1)} m`, '#b0f0ff', -26);
   drawCotaLine(g, m, 415.8, roofSouthZ, 415.8, wallN, '11.0 m', '#fff5b0', -26);
   drawCotaLine(g, m, 415.8, wallN, 415.8, wallS, '32.2 m', '#fff5b0', -26);
-  drawCotaLine(g, m, wallW, -177.2, wallEBotX, -177.2, '39.5 m', '#fff5b0', -16);
-  drawCotaLine(g, m, wallW, wallN + 1.2, wallETopX, wallN + 1.2, '31.0 m', '#fff5b0', 14);
+  drawCotaLine(g, m, wallW, -177.2, wallEBotX, -177.2, '46.5 m', '#fff5b0', -16);
+  drawCotaLine(g, m, wallW, wallN + 1.2, wallETopX, wallN + 1.2, '38.0 m', '#fff5b0', 14);
 
   clipCanvasWithRoadSdf(g, m, queryRoad, sidewalkW, {
     insetM: 0.14,

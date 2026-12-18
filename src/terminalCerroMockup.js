@@ -649,19 +649,50 @@ function createManzanaEsteCanvas(queryRoad, sidewalkW) {
   const eastRoofWestX = wz => eastCurbX(wz) - roofDepthE;
   const eastAng = Math.atan2(44.43, -11.91);
 
-  /* 1. Base de césped limpio en toda la esquina SO (interior del muro completamente vacío) */
-  g.fillStyle = PAL.grassLight;
-  g.fillRect(0, 0, W, H);
+  /* 1. Base de hormigón despejado en toda la zona interior (genera un ESPACIO LIBRE en L perfecto bordeando la chapa azul) */
+  drawPaverPattern(g, m, 414.0, roofSouthZ, 496.5, -175.4, 2.5, PAL.concreteLight, '#c3cad2');
+  drawGridOverlay(g, m, 5, 0.06);
 
-  /* 2. Explanada libre despejada (donde estaban baños, control, boletería y locales) */
-  const freeTopZ = roofSouthZ;
-  const freeBotZ = -206.5;
-  drawPaverPattern(g, m, 414.0, freeTopZ, 496.5, freeBotZ, 2.5, PAL.concreteLight, '#c3cad2');
+  /* Geometría del patio amurallado (ZONA ALTA, más angosto, muro derecho inclinado: arriba levemente a la izquierda) */
+  const wallN = -208.5;   /* Deja 11.0 m de profundidad en el brazo Norte del Espacio Libre en L */
+  const wallS = -176.3;   /* Borde sobre Av. Carlos María Ramírez */
+  const wallW = 414.55;   /* Borde contra la Peatonal (base_1) */
+  const wallETopX = 442.0; /* Arriba (en 2D) más hacia la izquierda */
+  const wallEBotX = 450.5; /* Abajo más hacia la derecha (inclinado ~14.8°) */
+  const wdx = wallEBotX - wallETopX;
+  const wdz = wallS - wallN;
+  const wLen = Math.hypot(wdx, wdz);
+  const wTx = wdx / wLen, wTz = wdz / wLen;
+  const wNx = wTz, wNz = -wTx; /* Normal exterior apuntando a la derecha (+X, hacia el Espacio Libre en L) */
+  const wallPt = (t, d = 0) => [
+    wallETopX + t * wdx + d * wNx,
+    wallN + t * wdz + d * wNz
+  ];
+  const wallAng = Math.atan2(wdz, wdx);
+
+  /* Interior elevado (césped limpio completamente vacío, sin árboles, bancos ni senderos) */
+  g.save();
+  g.beginPath();
+  g.moveTo(m.x(wallW), m.z(wallN));
+  g.lineTo(m.x(wallETopX), m.z(wallN));
+  g.lineTo(m.x(wallEBotX), m.z(wallS));
+  g.lineTo(m.x(wallW), m.z(wallS));
+  g.closePath();
+  g.fillStyle = PAL.grassLight;
+  g.fill();
+  g.restore();
+
+  /* Contorno sutil del Espacio Libre en L (brazo Norte + brazo Este) */
+  g.save();
   g.strokeStyle = PAL.paverEdge;
   g.lineWidth = Math.max(1.5, 0.14 * m.s);
-  g.strokeRect(m.x(414.0), m.z(freeTopZ), m.w(eastRoofWestX(freeBotZ) - 414.0), m.h(freeBotZ - freeTopZ));
-
-  drawGridOverlay(g, m, 5, 0.06);
+  g.beginPath();
+  g.moveTo(m.x(414.0), m.z(roofSouthZ));
+  g.lineTo(m.x(eastRoofWestX(roofSouthZ)), m.z(roofSouthZ));
+  g.lineTo(m.x(eastRoofWestX(-182.0)), m.z(-182.0));
+  g.lineTo(m.x(eastRoofWestX(-175.4)), m.z(-175.4));
+  g.stroke();
+  g.restore();
 
   /* 3. Cubierta azul STM en L extendida hasta el cordón norte y este de calle_nueva (sin mini calle ni ómnibus) */
   g.save();

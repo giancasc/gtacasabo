@@ -797,6 +797,7 @@ export function startLoadingScreen(onComplete) {
   _root.style.transition = 'none';
   _root.style.opacity = '1';
   _root.style.display = 'block';
+  _root.style.pointerEvents = 'auto';
   _root.classList.add('on');
   if (_stage) _stage.style.visibility = 'visible';
   if (_curtain) {

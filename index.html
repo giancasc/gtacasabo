@@ -544,6 +544,84 @@ body.intro-active #msg,
 body.intro-active #js,
 body.intro-active #bt{opacity:0!important;pointer-events:none!important}
 
+/* ===== Pantalla de carga cinematográfica estilo GTA 5 ===== */
+#gta-loading{
+  position:fixed;inset:0;z-index:20000;
+  display:none;overflow:hidden;background:#000;
+  pointer-events:auto;touch-action:none;
+}
+#gta-loading .ls-stage{
+  position:absolute;overflow:hidden;background:#000;
+}
+#gta-loading .ls-layers{
+  position:absolute;inset:0;
+}
+#gta-loading .ls-layer{
+  position:absolute;inset:0;width:100%;height:100%;
+  display:block;object-fit:fill;pointer-events:none;
+  will-change:transform;backface-visibility:hidden;-webkit-backface-visibility:hidden;
+}
+#gta-loading .ls-vignette{
+  position:absolute;inset:0;z-index:5;pointer-events:none;
+  background:
+    radial-gradient(ellipse at center,transparent 56%,rgba(0,0,0,.42) 100%),
+    linear-gradient(to top left,rgba(0,0,0,.58) 0%,rgba(0,0,0,.20) 16%,transparent 36%);
+}
+#gta-loading .ls-curtain{
+  position:absolute;inset:0;z-index:6;
+  background:#000;opacity:1;pointer-events:none;
+}
+#gta-loading .ls-indicator{
+  position:absolute;
+  right:calc(env(safe-area-inset-right,0px) + clamp(24px,3.4vw,54px));
+  bottom:calc(env(safe-area-inset-bottom,0px) + clamp(20px,3.8vh,42px));
+  z-index:8;display:flex;align-items:center;
+  gap:clamp(9px,0.85vw,13px);
+  pointer-events:none;opacity:0;
+}
+html body #gta-loading .ls-text{
+  font-family:'Segoe UI','Helvetica Neue',Helvetica,Arial,sans-serif!important;
+  font-size:clamp(15px,1.4vw,21px)!important;
+  font-weight:500!important;
+  letter-spacing:.015em;line-height:1;
+  color:#f4f5f7;
+  text-shadow:0 1px 2px rgba(0,0,0,.95),0 0 8px rgba(0,0,0,.58);
+}
+#gta-loading .ls-spinner{
+  position:relative;flex:0 0 auto;
+  width:clamp(20px,1.72vw,26px);height:clamp(20px,1.72vw,26px);
+  filter:drop-shadow(0 1px 2px rgba(0,0,0,.92));
+}
+#gta-loading .ls-spinner::before{
+  content:"";position:absolute;inset:0;border-radius:50%;
+  border:2.6px solid rgba(255,255,255,.16);
+}
+#gta-loading .ls-spinner::after{
+  content:"";position:absolute;inset:0;border-radius:50%;
+  background:conic-gradient(
+    from 0deg,
+    rgba(255,255,255,0) 0deg,
+    rgba(255,255,255,.12) 65deg,
+    rgba(255,255,255,.72) 235deg,
+    #ffffff 326deg,
+    rgba(255,255,255,0) 334deg
+  );
+  -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2.4px));
+  mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2.4px));
+  animation:lsSpin .92s linear infinite;
+}
+@keyframes lsSpin{to{transform:rotate(360deg)}}
+body.loading-active #hud-bottom-left,
+body.loading-active #hud-top-right,
+body.loading-active #top-ctrl,
+body.loading-active #center-stack,
+body.loading-active #msg,
+body.loading-active #js,
+body.loading-active #bt,
+body.loading-active #spd,
+body.loading-active #reticle,
+body.loading-active #ctx-hint{opacity:0!important;pointer-events:none!important}
+
 /* ===== Modal de Boleta de Pago iPhone 19 ===== */
 #cuota-modal{
   position:fixed;inset:0;z-index:13000;background:rgba(0,0,0,.76);
@@ -888,6 +966,15 @@ body.perf-mode *{box-shadow:none!important}
 <div id="mapx">✕ Cerrar (M)</div>
 <div id="map-legend">Clic: marcar/quitar destino · <span class="lg-o">◆</span> Objetivo · <b>M</b> cerrar</div>
 <div id="menu"><canvas id="sk"></canvas><div id="tt"></div><div id="mb"></div></div>
+<div id="gta-loading" aria-label="Cargando">
+  <div class="ls-stage"><div class="ls-layers"></div></div>
+  <div class="ls-vignette"></div>
+  <div class="ls-curtain"></div>
+  <div class="ls-indicator">
+    <span class="ls-text">Cargando</span>
+    <span class="ls-spinner" aria-hidden="true"></span>
+  </div>
+</div>
 <div id="file-warn"><div class="card">
   <h2>⚠️ ABRÍ EL JUEGO CON SERVIDOR LOCAL</h2>
   <p>Abriste <b>GTA_Casabó_11.html</b> directamente como archivo (<code>file://</code>). Los navegadores bloquean los módulos JS y modelos 3D/audio externos por seguridad en modo archivo.</p>

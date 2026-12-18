@@ -4453,16 +4453,14 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
 
   sampledRoutes.streetLampSites = streetLampSites;
 
-  /* Malla de asfalto con soporte de reflejo especular húmedo en lluvia/noche */
+  /* Malla de asfalto */
   const roadGeo = new THREE.BufferGeometry();
   roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(roadPos, 3));
   roadGeo.setAttribute('uv', new THREE.Float32BufferAttribute(roadUv, 2));
   roadGeo.setIndex(roadIdx);
   roadGeo.computeVertexNormals();
-  const roadMat = new THREE.MeshPhongMaterial({
+  const roadMat = new THREE.MeshLambertMaterial({
     map: asTex,
-    specular: new THREE.Color(0x181b20),
-    shininess: 12,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1
@@ -4492,11 +4490,9 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     swCurbGeo.setAttribute('color', new THREE.Float32BufferAttribute(swCurbCol, 3));
     swCurbGeo.setIndex(swCurbIdx);
     swCurbGeo.computeVertexNormals();
-    const swCurbMat = new THREE.MeshPhongMaterial({
+    const swCurbMat = new THREE.MeshLambertMaterial({
       map: swCurbTex,
-      vertexColors: true,
-      specular: new THREE.Color(0x141618),
-      shininess: 8
+      vertexColors: true
     });
     const sidewalkCurbMesh = new THREE.Mesh(swCurbGeo, swCurbMat);
     sidewalkCurbMesh.receiveShadow = true;
@@ -4509,10 +4505,8 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     swTileGeo.setAttribute('uv', new THREE.Float32BufferAttribute(swTileUv, 2));
     swTileGeo.setIndex(swTileIdx);
     swTileGeo.computeVertexNormals();
-    const swTileMat = new THREE.MeshPhongMaterial({
-      map: swTileTex,
-      specular: new THREE.Color(0x16181a),
-      shininess: 10
+    const swTileMat = new THREE.MeshLambertMaterial({
+      map: swTileTex
     });
     const sidewalkTileMesh = new THREE.Mesh(swTileGeo, swTileMat);
     sidewalkTileMesh.receiveShadow = true;
@@ -4532,7 +4526,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       map: yLineTex, transparent: true, depthWrite: false,
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
     }));
-    lineMesh.receiveShadow = true;
+    lineMesh.receiveShadow = false;
     lineMesh.renderOrder = 1;
     rtGroup.add(lineMesh);
   }
@@ -4549,7 +4543,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       map: wLineTex, transparent: true, depthWrite: false,
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
     }));
-    wlMesh.receiveShadow = true;
+    wlMesh.receiveShadow = false;
     wlMesh.renderOrder = 1;
     rtGroup.add(wlMesh);
   }
@@ -4566,7 +4560,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       map: zTex, transparent: true, opacity: 0.90, depthWrite: false,
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
     }));
-    zebraMesh.receiveShadow = true;
+    zebraMesh.receiveShadow = false;
     zebraMesh.renderOrder = 2;
     rtGroup.add(zebraMesh);
   }
@@ -4600,7 +4594,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       map: dTex,
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
     }));
-    drainMesh.receiveShadow = true;
+    drainMesh.receiveShadow = false;
     drainMesh.renderOrder = 2;
     rtGroup.add(drainMesh);
   }

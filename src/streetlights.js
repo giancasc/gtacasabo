@@ -180,38 +180,38 @@ function ensureAssets() {
     const tube = new THREE.TubeGeometry(curve, 12, 0.044, 6, false);
 
     /* Pequeña riostra diagonal metálica bajo la curva del pescante */
-    const brace = new THREE.CylinderGeometry(0.020, 0.022, 0.82, 5);
-    brace.rotateX(0.76);
-    brace.translate(0, 6.84, 0.34);
+    const brace = new THREE.CylinderGeometry(0.020, 0.022, 0.86, 5);
+    brace.rotateX(0.82);
+    brace.translate(0, 6.86, 0.34);
 
     return [collar, collarBot, tube, brace];
   };
 
-  /* 2A. Variante LED moderna de la IM (cabezal plano aerodinámico con aletas) */
+  /* 2A. Variante LED moderna de la IM (cabezal plano aerodinámico con aletas inclinado hacia la calzada) */
   const ledHeadBody = new THREE.BoxGeometry(0.34, 0.095, 0.72);
-  ledHeadBody.rotateX(-0.09);
-  ledHeadBody.translate(0, 7.30, 2.02);
+  ledHeadBody.rotateX(0.08);
+  ledHeadBody.translate(0, 7.28, 2.02);
   const ledHeadCap = new THREE.BoxGeometry(0.28, 0.045, 0.60);
-  ledHeadCap.rotateX(-0.09);
-  ledHeadCap.translate(0, 7.36, 2.00);
+  ledHeadCap.rotateX(0.08);
+  ledHeadCap.translate(0, 7.34, 2.00);
   const ledNeck = new THREE.BoxGeometry(0.14, 0.09, 0.24);
-  ledNeck.rotateX(-0.09);
+  ledNeck.rotateX(0.08);
   ledNeck.translate(0, 7.31, 1.68);
   const imMetalLedGeo = markShared(mergeGeometries([...buildGooseneckArmGeos(), ledHeadBody, ledHeadCap, ledNeck]));
 
   /* 2B. Variante Sodio clásica de Montevideo (cabezal cobra curvo más voluminoso) */
   const sodHeadTop = new THREE.CylinderGeometry(0.16, 0.21, 0.14, 8);
   sodHeadTop.scale(0.95, 1.0, 1.85);
-  sodHeadTop.rotateX(-0.10);
-  sodHeadTop.translate(0, 7.34, 2.02);
+  sodHeadTop.rotateX(0.09);
+  sodHeadTop.translate(0, 7.32, 2.02);
   const sodNeck = new THREE.BoxGeometry(0.16, 0.11, 0.28);
-  sodNeck.rotateX(-0.10);
+  sodNeck.rotateX(0.09);
   sodNeck.translate(0, 7.31, 1.66);
   const imMetalSodiumGeo = markShared(mergeGeometries([...buildGooseneckArmGeos(), sodHeadTop, sodNeck]));
 
   /* 3. Lente / difusor luminoso en la cara inferior del cabezal IM */
   const lensPlate = new THREE.BoxGeometry(0.25, 0.065, 0.50);
-  lensPlate.rotateX(-0.09);
+  lensPlate.rotateX(0.08);
   lensPlate.translate(0, IM_LAMP_Y, IM_ARM_REACH);
   const imLensGeo = markShared(lensPlate);
 

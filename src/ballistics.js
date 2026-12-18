@@ -500,7 +500,8 @@ function rebuildSpatialIndex(index, root, isInterior) {
 
   walk(root);
   index.childCount = root.children.length;
-  index.houseCount = worldRefs.houseInstancedMeshes ? worldRefs.houseInstancedMeshes.length : 0;
+  index.houseCount = (worldRefs.houseInstancedMeshes ? worldRefs.houseInstancedMeshes.length : 0)
+    + (worldRefs.treeInstancedMeshes ? worldRefs.treeInstancedMeshes.length : 0);
 }
 
 function ensureSpatialIndex(isInterior) {
@@ -510,7 +511,8 @@ function ensureSpatialIndex(isInterior) {
     }
     return _intIndex;
   }
-  const hc = worldRefs.houseInstancedMeshes ? worldRefs.houseInstancedMeshes.length : 0;
+  const hc = (worldRefs.houseInstancedMeshes ? worldRefs.houseInstancedMeshes.length : 0)
+    + (worldRefs.treeInstancedMeshes ? worldRefs.treeInstancedMeshes.length : 0);
   if (_extIndex.childCount !== WORLD_ROOT.children.length || _extIndex.houseCount !== hc) {
     rebuildSpatialIndex(_extIndex, WORLD_ROOT, false);
   }

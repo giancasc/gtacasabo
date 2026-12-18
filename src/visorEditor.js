@@ -7,6 +7,7 @@ import {
   spawnCustomWorldObject, removeCustomWorldObject
 } from './world.js';
 import { HOUSE_BY_ID, HOUSE_DEFS } from './housesData.js';
+import { TREE_BY_ID, resolveTreeDef } from './treesData.js';
 import {
   BASE_CATEGORIES,
   getMapOverrides, setMapOverrides, saveMapOverrides,
@@ -1329,7 +1330,10 @@ export function createVisorEditor(ctx) {
         w = def.width; h = def.height; d = def.depth;
       } else if (kind === 'kiosk') { w = 7; h = 4; d = 7; }
       else if (kind === 'busStop') { w = 4.4; h = 2.8; d = 2.0; }
-      else if (kind === 'tree') { w = 3.2; h = 5; d = 3.2; }
+      else if (kind === 'tree') {
+        const tDef = resolveTreeDef(sub);
+        w = tDef.width; h = tDef.height; d = tDef.depth;
+      }
       else if (kind === 'pole') { w = 0.8; h = 5.6; d = 0.8; }
       else if (kind === 'rock') { w = 3.6; h = 2; d = 3.2; }
       else if (kind === 'vehicle') { w = 2.4; h = 1.6; d = sub === 'bus' ? 10.5 : 4.8; }
@@ -1578,9 +1582,11 @@ export function createVisorEditor(ctx) {
       const spec = {
         id,
         kind,
-        modelId: kind === 'house' ? sub : undefined,
+        modelId: (kind === 'house' || kind === 'tree') ? sub : undefined,
         vehType: kind === 'vehicle' ? sub : undefined,
-        label: kind === 'house' ? (HOUSE_BY_ID[sub]?.name || sub) : sub,
+        label: kind === 'house'
+          ? (HOUSE_BY_ID[sub]?.name || sub)
+          : (kind === 'tree' ? (TREE_BY_ID[sub]?.name || resolveTreeDef(sub).name) : sub),
         x: sn.x,
         z: sn.z,
         dy: 0,

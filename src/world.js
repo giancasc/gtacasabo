@@ -6133,7 +6133,7 @@ export function initWorld(deps) {
     }
     for (let i = 0; i < 8; i++) {
       const tx = cx + rnd(-14, 14), tz = cz + rnd(-14, 14);
-      if (Math.hypot(tx - cx, tz - cz) > 6.5) tree(tx, tz, by + 0.2);
+      if (Math.hypot(tx - cx, tz - cz) > 6.5) tree(tx, tz, by + 0.2, 'plaza');
     }
     LM.push({ n, x: cx, z: cz });
     sp.push([cx, cz, 0x4f9a45]);
@@ -6218,7 +6218,7 @@ export function initWorld(deps) {
       cyl(0.24, 1.45, 0x546e7a, cx + tx, by + 0.2, cz - 14.2, true, 10);
       B(0.26, 0.26, 0.9, 0xb0bec5, cx + tx, by + 1.62, cz - 14.3, false);
     }
-    for (let i = 0; i < 5; i++) tree(cx + rnd(-13, 13), cz + rnd(2, 14), by + 0.2);
+    for (let i = 0; i < 5; i++) tree(cx + rnd(-13, 13), cz + rnd(2, 14), by + 0.2, 'plaza');
     LM.push({ n: 'Balcón del Cerro', x: cx, z: cz - 8 });
     sp.push([cx, cz, 0xc8b896]);
   };
@@ -6447,23 +6447,15 @@ export function initWorld(deps) {
       colliders.push([lx - 2.0, lz - 6.5, lx + 2.0, lz + 6.5]);
 
       /* Palmera y árboles enmarcando las Letras de Montevideo */
-      const palmX = lx + 4.2, palmZ = lz + 5.8, palmY = getTerrainHeight(palmX, palmZ);
-      tr.push({ x: palmX, y: palmY, z: palmZ, sx: 0.55, sy: 5.2, sz: 0.55, c: 0x6d543c });
-      for (let pk = 0; pk < 6; pk++) {
-        const pa = (pk / 6) * Math.PI * 2;
-        cr.push({ x: palmX + Math.cos(pa) * 1.6, y: palmY + 5.2, z: palmZ + Math.sin(pa) * 1.6, sx: 1.9, sy: 0.55, sz: 1.1, ry: -pa, c: 0x3b7a38 });
-      }
-      tree(lx + 4.5, lz - 6.8);
+      const palmX = lx + 4.2, palmZ = lz + 5.8;
+      placeTree('palmera_costera', palmX, palmZ, { scale: 0.96 });
+      tree(lx + 4.5, lz - 6.8, null, 'plaza');
       LM.push({ n: 'Letras de Montevideo - Cerro', x: lx, z: lz });
     }
 
     /* 9. Eucaliptos altos bordeando Blvr. José Batlle y Ordóñez (foto de referencia) */
     const eucTree = (ex_, ez_, sc = 1.0) => {
-      const ey_ = getTerrainHeight(ex_, ez_);
-      tr.push({ x: ex_, y: ey_ - 0.1, z: ez_, sx: 0.65 * sc, sy: 6.8 * sc, sz: 0.65 * sc, c: 0x7c7265 });
-      cr.push({ x: ex_, y: ey_ + 7.4 * sc, z: ez_, sx: 3.1 * sc, sy: 3.6 * sc, sz: 3.1 * sc, c: pick([0x2d6930, 0x377838, 0x285c2b]) });
-      cr.push({ x: ex_ + 1.3 * sc, y: ey_ + 6.4 * sc, z: ez_ - 0.9 * sc, sx: 2.3 * sc, sy: 2.5 * sc, sz: 2.3 * sc, c: 0x2f6e33 });
-      colliders.push([ex_ - 0.45, ez_ - 0.45, ex_ + 0.45, ez_ + 0.45]);
+      placeTree('eucalipto_alto', ex_, ez_, { scale: sc * 0.94 });
     };
     for (const [ex_, ez_, sc] of [
       [206, 154, 1.15], [184, 134, 1.05], [176, 152, 1.0],
@@ -6495,7 +6487,7 @@ export function initWorld(deps) {
     const rz = z => 2 * cz - z;
     const BM = (w, h, d, col, x, y, z, colF, cast = true) => B(w, h, d, col, rx(x), y, rz(z), colF, cast);
     const cylM = (r_, h, col, x, y, z, colF, seg = 12) => cyl(r_, h, col, rx(x), y, rz(z), colF, seg);
-    const treeM = (x, z, fy) => tree(rx(x), rz(z), fy);
+    const treeM = (x, z, fy) => tree(rx(x), rz(z), fy, 'quinta');
 
     foundation(cx, cz, 35, 35, by, 4.8, 0xb8ae9c);
     const extWinMat = markShared(new THREE.MeshLambertMaterial({ color: 0xffe8b0, emissive: 0x664c1f }));
@@ -7824,25 +7816,25 @@ export function initWorld(deps) {
         if (((vi + vj) & 1) === 0) {
           placeVcHouse('casa_08', cx, cz - 8.6, 0, -1);
           placeVcHouse(((vi + vj) % 4 === 0) ? 'casa_08' : 'casa_07', cx, cz + 8.6, 0, 1);
-          tree(cx - 12.6, cz - 10.2);
-          tree(cx + 12.6, cz - 10.2);
-          tree(cx - 12.6, cz + 10.2);
-          tree(cx + 12.6, cz + 10.2);
+          tree(cx - 12.6, cz - 10.2, null, 'quinta');
+          tree(cx + 12.6, cz - 10.2, null, 'quinta');
+          tree(cx - 12.6, cz + 10.2, null, 'quinta');
+          tree(cx + 12.6, cz + 10.2, null, 'quinta');
         } else {
           placeVcHouse('casa_08', cx - 8.6, cz, 1, -1);
           placeVcHouse('casa_07', cx + 8.6, cz, 1, 1);
-          tree(cx - 10.2, cz - 12.6);
-          tree(cx + 10.2, cz - 12.6);
-          tree(cx - 10.2, cz + 12.6);
-          tree(cx + 10.2, cz + 12.6);
+          tree(cx - 10.2, cz - 12.6, null, 'quinta');
+          tree(cx + 10.2, cz - 12.6, null, 'quinta');
+          tree(cx - 10.2, cz + 12.6, null, 'quinta');
+          tree(cx + 10.2, cz + 12.6, null, 'quinta');
         }
       } else {
         /* Manzana quinta mixta: 1 casa_08 al Norte + 2 casas medianas (casa_04..casa_06) al Sur */
         placeVcHouse('casa_08', cx, cz - 8.6, 0, -1);
         placeVcHouse(wPick(vcChaletPool), cx - 8.2, cz + 9.8, 0, 1);
         placeVcHouse(wPick(vcChaletPool), cx + 8.2, cz + 9.8, 0, 1);
-        tree(cx - 12.8, cz - 8.6);
-        tree(cx + 12.8, cz - 8.6);
+        tree(cx - 12.8, cz - 8.6, null, 'quinta');
+        tree(cx + 12.8, cz - 8.6, null, 'quinta');
       }
     }
   }
@@ -8233,27 +8225,10 @@ export function initWorld(deps) {
     }
 
     /* 4. Árboles añosos muy grandes (+20 años) en la zona intermedia de pasto */
+    let _bigTreeIdx = 0;
     const bigTree = (tx, tz, scale = 1.0) => {
-      const ty = getTerrainHeight(tx, tz);
-      const th = 5.8 * scale;
-      const trkR = 0.72 * scale;
-      /* Tronco grueso y alto */
-      tr.push({ x: tx, y: ty - 0.15, z: tz, sx: trkR * 2, sy: th, sz: trkR * 2, c: 0x563b22 });
-      /* Base con raíces ensanchadas */
-      tr.push({ x: tx, y: ty - 0.15, z: tz, sx: trkR * 2.8, sy: 1.15 * scale, sz: trkR * 2.8, c: 0x4d341e });
-      /* Copa frondosa de múltiples esferas enormes */
-      const cCols = [0x245926, 0x2d6b2e, 0x357a34, 0x1f4f22];
-      cr.push({ x: tx, y: ty + th + 2.2 * scale, z: tz, sx: 4.5 * scale, sy: 3.4 * scale, sz: 4.5 * scale, c: pick(cCols) });
-      for (let k = 0; k < 4; k++) {
-        const ang = (k / 4) * Math.PI * 2 + (tx * 0.13);
-        const ox = Math.cos(ang) * 2.4 * scale;
-        const oz = Math.sin(ang) * 2.4 * scale;
-        cr.push({
-          x: tx + ox, y: ty + th + (0.8 + (k & 1) * 0.8) * scale, z: tz + oz,
-          sx: 3.3 * scale, sy: 2.6 * scale, sz: 3.3 * scale, c: pick(cCols)
-        });
-      }
-      colliders.push([tx - trkR * 0.9, tz - trkR * 0.9, tx + trkR * 0.9, tz + trkR * 0.9]);
+      const modelId = (_bigTreeIdx++ % 3 === 1) ? 'ombu_centenario' : 'arbol_viejo_enorme';
+      placeTree(modelId, tx, tz, { scale: scale * 0.96 });
     };
 
     const bigTreeCoords = [
@@ -8833,67 +8808,15 @@ export function initWorld(deps) {
       }
     });
 
-    /* Múltiples especies de árboles distintos dentro y alrededor de la calle en U */
-    const uPine = (tx, tz, sc = 1.0) => {
-      const ty = getTerrainHeight(tx, tz);
-      tr.push({ x: tx, y: ty, z: tz, sx: 0.55 * sc, sy: 3.4 * sc, sz: 0.55 * sc, c: 0x4e3422 });
-      hr.push({ x: tx, y: ty + 3.2 * sc, z: tz, sx: 3.2 * sc, sy: 4.2 * sc, sz: 3.2 * sc, c: 0x1b4d2b });
-      hr.push({ x: tx, y: ty + 5.8 * sc, z: tz, sx: 2.3 * sc, sy: 3.5 * sc, sz: 2.3 * sc, c: 0x225c34 });
-      hr.push({ x: tx, y: ty + 8.0 * sc, z: tz, sx: 1.4 * sc, sy: 2.4 * sc, sz: 1.4 * sc, c: 0x296b3d });
-      colliders.push([tx - 0.45, tz - 0.45, tx + 0.45, tz + 0.45]);
-    };
-    const uJacaranda = (tx, tz, sc = 1.0, pink = false) => {
-      const ty = getTerrainHeight(tx, tz);
-      const cols = pink ? [0xd85a9a, 0xe573b3, 0xc74b8b] : [0x7e57c2, 0x9575cd, 0x6a47b5];
-      tr.push({ x: tx, y: ty, z: tz, sx: 0.62 * sc, sy: 3.8 * sc, sz: 0.62 * sc, c: 0x5d4430 });
-      cr.push({ x: tx, y: ty + 5.2 * sc, z: tz, sx: 3.1 * sc, sy: 2.2 * sc, sz: 3.1 * sc, c: pick(cols) });
-      for (let k = 0; k < 3; k++) {
-        const a = k * 2.1 + tx * 0.1;
-        cr.push({ x: tx + Math.cos(a) * 1.5 * sc, y: ty + 4.4 * sc, z: tz + Math.sin(a) * 1.5 * sc, sx: 2.2 * sc, sy: 1.7 * sc, sz: 2.2 * sc, c: pick(cols) });
-      }
-      colliders.push([tx - 0.5, tz - 0.5, tx + 0.5, tz + 0.5]);
-    };
-    const uEucalyptus = (tx, tz, sc = 1.0) => {
-      const ty = getTerrainHeight(tx, tz);
-      tr.push({ x: tx, y: ty, z: tz, sx: 0.58 * sc, sy: 6.4 * sc, sz: 0.58 * sc, c: 0x9c9282 });
-      cr.push({ x: tx, y: ty + 7.6 * sc, z: tz, sx: 2.8 * sc, sy: 3.0 * sc, sz: 2.8 * sc, c: 0x4b7f6e });
-      cr.push({ x: tx + 1.1 * sc, y: ty + 6.4 * sc, z: tz - 0.8 * sc, sx: 2.1 * sc, sy: 2.2 * sc, sz: 2.1 * sc, c: 0x588d7a });
-      cr.push({ x: tx - 1.0 * sc, y: ty + 6.7 * sc, z: tz + 0.9 * sc, sx: 2.0 * sc, sy: 2.0 * sc, sz: 2.0 * sc, c: 0x3e6f60 });
-      colliders.push([tx - 0.45, tz - 0.45, tx + 0.45, tz + 0.45]);
-    };
-    const uAutumn = (tx, tz, sc = 1.0) => {
-      const ty = getTerrainHeight(tx, tz);
-      const cols = [0xd48b28, 0xe0a536, 0xc46d24, 0xb8862b];
-      tr.push({ x: tx, y: ty, z: tz, sx: 0.56 * sc, sy: 3.3 * sc, sz: 0.56 * sc, c: 0x5c3e26 });
-      cr.push({ x: tx, y: ty + 4.8 * sc, z: tz, sx: 2.8 * sc, sy: 2.3 * sc, sz: 2.8 * sc, c: pick(cols) });
-      cr.push({ x: tx + 1.2 * sc, y: ty + 4.1 * sc, z: tz + 0.8 * sc, sx: 1.9 * sc, sy: 1.6 * sc, sz: 1.9 * sc, c: pick(cols) });
-      colliders.push([tx - 0.45, tz - 0.45, tx + 0.45, tz + 0.45]);
-    };
-    const uOmbu = (tx, tz, sc = 1.0) => {
-      const ty = getTerrainHeight(tx, tz);
-      tr.push({ x: tx, y: ty - 0.15, z: tz, sx: 1.45 * sc, sy: 3.4 * sc, sz: 1.45 * sc, c: 0x59422b });
-      tr.push({ x: tx, y: ty - 0.15, z: tz, sx: 2.2 * sc, sy: 1.0 * sc, sz: 2.2 * sc, c: 0x4c3723 });
-      cr.push({ x: tx, y: ty + 4.6 * sc, z: tz, sx: 4.1 * sc, sy: 2.7 * sc, sz: 4.1 * sc, c: 0x265c28 });
-      for (let k = 0; k < 4; k++) {
-        const a = (k / 4) * Math.PI * 2 + 0.4;
-        cr.push({ x: tx + Math.cos(a) * 2.2 * sc, y: ty + 3.8 * sc, z: tz + Math.sin(a) * 2.2 * sc, sx: 2.7 * sc, sy: 2.0 * sc, sz: 2.7 * sc, c: k & 1 ? 0x2f6d31 : 0x1f4f22 });
-      }
-      colliders.push([tx - 0.9, tz - 0.9, tx + 0.9, tz + 0.9]);
-    };
-    const uPalm = (tx, tz, sc = 1.0) => {
-      const ty = getTerrainHeight(tx, tz);
-      const h = 6.2 * sc;
-      tr.push({ x: tx, y: ty, z: tz, sx: 0.42 * sc, sy: h, sz: 0.42 * sc, c: 0x7c6348 });
-      for (let k = 0; k < 5; k++) {
-        const a = (k / 5) * Math.PI * 2 + tx * 0.2;
-        cr.push({
-          x: tx + Math.cos(a) * 1.45 * sc, y: ty + h + 0.2 * sc, z: tz + Math.sin(a) * 1.45 * sc,
-          sx: 1.55 * sc, sy: 0.42 * sc, sz: 1.55 * sc, c: k & 1 ? 0x3b8a3a : 0x2f7530
-        });
-      }
-      cr.push({ x: tx, y: ty + h + 0.55 * sc, z: tz, sx: 1.15 * sc, sy: 0.7 * sc, sz: 1.15 * sc, c: 0x499c45 });
-      colliders.push([tx - 0.35, tz - 0.35, tx + 0.35, tz + 0.35]);
-    };
+    /* Múltiples especies de árboles GLB dentro y alrededor de la calle en U, Vaz Ferreira y Playa */
+    const uPine = (tx, tz, sc = 1.0) => placeTree('pino_alto', tx, tz, { scale: sc });
+    const uJacaranda = (tx, tz, sc = 1.0, pink = false) =>
+      placeTree('jacaranda', tx, tz, { scale: sc, paletteKey: pink ? 'pinkPalette' : 'palette' });
+    const uEucalyptus = (tx, tz, sc = 1.0) => placeTree('eucalipto_alto', tx, tz, { scale: sc * 0.92 });
+    const uAutumn = (tx, tz, sc = 1.0) =>
+      placeTree(wRand() < 0.58 ? 'arbol_barrio_b' : 'jacaranda', tx, tz, { scale: sc * 0.95, paletteKey: 'autumnPalette' });
+    const uOmbu = (tx, tz, sc = 1.0) => placeTree('ombu_centenario', tx, tz, { scale: sc * 0.92 });
+    const uPalm = (tx, tz, sc = 1.0) => placeTree('palmera_costera', tx, tz, { scale: sc });
 
     /* Bosque variado dentro de la U (x = 464..544, z = 128..160) rodeando la casa grande */
     const uTreePlan = [
@@ -9671,34 +9594,13 @@ export function initWorld(deps) {
         const tcBigTree = (ax, az, kind, sc = 1.0) => {
           const gy = ty + 0.14;
           if (kind === 'ombu') {
-            tr.push({ x: ax, y: gy - 0.1, z: az, sx: 1.3 * sc, sy: 3.6 * sc, sz: 1.3 * sc, c: 0x553f29 });
-            cr.push({ x: ax, y: gy + 5.2 * sc, z: az, sx: 4.3 * sc, sy: 3.1 * sc, sz: 4.3 * sc, c: 0x225a26 });
-            for (let k = 0; k < 4; k++) {
-              const ang = k * 1.57 + 0.35;
-              cr.push({
-                x: ax + Math.cos(ang) * 2.2 * sc, y: gy + 4.3 * sc, z: az + Math.sin(ang) * 2.2 * sc,
-                sx: 2.9 * sc, sy: 2.3 * sc, sz: 2.9 * sc, c: (k & 1) ? 0x2b6b2e : 0x1d4d20
-              });
-            }
+            placeTree(wRand() < 0.52 ? 'ombu_centenario' : 'arbol_viejo_enorme', ax, az, { forcedY: gy, scale: sc * 0.88 });
           } else if (kind === 'eucalyptus') {
-            tr.push({ x: ax, y: gy, z: az, sx: 0.62 * sc, sy: 6.2 * sc, sz: 0.62 * sc, c: 0x8f8575 });
-            cr.push({ x: ax, y: gy + 7.4 * sc, z: az, sx: 3.4 * sc, sy: 3.4 * sc, sz: 3.4 * sc, c: 0x2a6635 });
-            cr.push({ x: ax + 1.3 * sc, y: gy + 6.2 * sc, z: az - 0.9 * sc, sx: 2.5 * sc, sy: 2.5 * sc, sz: 2.5 * sc, c: 0x35753d });
-            cr.push({ x: ax - 1.2 * sc, y: gy + 6.5 * sc, z: az + 1.0 * sc, sx: 2.4 * sc, sy: 2.4 * sc, sz: 2.4 * sc, c: 0x215229 });
+            placeTree('eucalipto_alto', ax, az, { forcedY: gy, scale: sc * 0.88 });
           } else if (kind === 'palm') {
-            const h = 5.6 * sc;
-            tr.push({ x: ax, y: gy + 0.18, z: az, sx: 0.38 * sc, sy: h, sz: 0.38 * sc, c: 0x7a6147 });
-            for (let k = 0; k < 5; k++) {
-              const ang = (k / 5) * Math.PI * 2 + ax * 0.2;
-              cr.push({
-                x: ax + Math.cos(ang) * 1.35 * sc, y: gy + 0.18 + h + 0.18 * sc, z: az + Math.sin(ang) * 1.35 * sc,
-                sx: 1.45 * sc, sy: 0.42 * sc, sz: 1.45 * sc, c: (k & 1) ? 0x3b8a3a : 0x2f7530
-              });
-            }
-            cr.push({ x: ax, y: gy + 0.18 + h + 0.5 * sc, z: az, sx: 1.1 * sc, sy: 0.65 * sc, sz: 1.1 * sc, c: 0x499c45 });
+            placeTree('palmera_costera', ax, az, { forcedY: gy + 0.12, scale: sc * 0.90 });
           } else {
-            tr.push({ x: ax, y: gy + 0.10, z: az, sx: 0.38 * sc, sy: 2.0 * sc, sz: 0.38 * sc, c: 0x6b4a2b });
-            cr.push({ x: ax, y: gy + 0.10 + 2.7 * sc, z: az, sx: 1.55 * sc, sy: 1.45 * sc, sz: 1.55 * sc, c: 0x3b8f3a });
+            placeTree(wRand() < 0.65 ? 'arbol_chico_joven' : 'arbol_barrio_a', ax, az, { forcedY: gy + 0.08, scale: sc });
           }
         };
         /* Gran arboleda densa SO entre Turquía, Av. Carlos María Ramírez, muro mural y galería azul */
@@ -9970,7 +9872,7 @@ export function initWorld(deps) {
       if (!fit) continue;
       placedLots.push({ x: hx, z: hz, hw: fit.hw, hd: fit.hd });
       if (wRand() < 0.24) {
-        tree(hx, hz);
+        tree(hx, hz, null, 'quinta');
       } else {
         placeHouse(fit.id, hx, hz, ax, sg);
       }
@@ -10033,8 +9935,41 @@ export function initWorld(deps) {
         ry: wRnd(0, Math.PI), c: wPick([0x7a7468, 0x696359, 0x878175])
       });
     } else {
-      tree(tx, tz, ty);
+      tree(tx, tz, ty, 'cerro');
     }
+  }
+
+  /* Leve enriquecimiento natural en laderas abiertas del Cerro (arbolitos jóvenes y matorrales bajos sin bloquear calles/casas) */
+  for (let i = 0; i < 65; i++) {
+    const tx = wRnd(-182, 182);
+    const tz = wRnd(-182, 182);
+    if (Math.hypot(tx - FORT_X, tz - FORT_Z) < 62) continue;
+    const rq = queryRoad(tx, tz);
+    if (rq.dist < rq.halfW + 3.6) continue;
+    let blocked = false;
+    for (let j = 0; j < _terrainPads.length; j++) {
+      const p = _terrainPads[j];
+      if (Math.abs(tx - p.x) < p.rx + 2.2 && Math.abs(tz - p.z) < p.rz + 2.2) { blocked = true; break; }
+    }
+    if (blocked) continue;
+    for (let j = 0; j < placedLots.length; j++) {
+      const o = placedLots[j];
+      if (Math.abs(tx - o.x) < o.hw + 2.4 && Math.abs(tz - o.z) < o.hd + 2.4) { blocked = true; break; }
+    }
+    if (blocked) continue;
+    const ty = getTerrainHeight(tx, tz);
+    if (ty < WATER_Y + 1.2) continue;
+    tree(tx, tz, ty, 'cerro_scrub');
+  }
+  for (let i = 0; i < 24; i++) {
+    const tx = wRnd(-135, 196);
+    const tz = wRnd(190, 468);
+    if (Math.abs(tx - TERM_X) < 38 && Math.abs(tz - TERM_Z) < 24) continue;
+    const rq = queryRoad(tx, tz);
+    if (rq.dist < rq.halfW + 4.2) continue;
+    const ty = getTerrainHeight(tx, tz);
+    if (ty < WATER_Y + 1.8) continue;
+    tree(tx, tz, ty, 'cerro_scrub');
   }
 
   /* Rocas y piedras costeras en todo el borde del mapa (más abajo de las calles, junto al agua) */
@@ -10144,6 +10079,15 @@ export function initWorld(deps) {
         scale: +spObj.scale || 1,
         colorHex: spObj.colorHex || null
       });
+    } else if (spObj.kind === 'tree') {
+      placeTree(spObj.modelId || 'arbol_barrio_a', +spObj.x || 0, +spObj.z || 0, {
+        id: spObj.id,
+        dy: +spObj.dy || 0,
+        rotY: +spObj.rotY || 0,
+        scale: +spObj.scale || 1,
+        colorHex: spObj.colorHex || null,
+        isCustom: true
+      });
     } else if (spObj.kind !== 'vehicle') {
       _nonHouseAdded.push(spObj);
     }
@@ -10162,40 +10106,10 @@ export function initWorld(deps) {
   inst(UNIT_BOX_GROUND, dw, null, false);
   worldRefs.clutterMesh = inst(UNIT_BOX_GROUND, ex, null, false, true);
   inst(UNIT_CYL_6, tr, barkMat);
-  inst(UNIT_SPH, cr, foliageMat, false);
+  inst(UNIT_SPH, cr.filter(c => !c.isGlb), foliageMat, false);
   inst(UNIT_SPH, rocks, rockFlatMat, false);
 
-  /* Registrar árboles, postes y rocas instanciados con applyTransform a 60 FPS */
-  for (let i = 0; i < _editableTreeRecords.length; i++) {
-    const rec = _editableTreeRecords[i];
-    rec.applyTransform = (nx, nz, ndy, nrot, nscale, ndel) => {
-      rec.x = nx; rec.z = nz; rec.dy = ndy || 0; rec.rotY = nrot || 0; rec.scale = nscale || 1; rec.deleted = !!ndel;
-      const gy = getTerrainHeight(nx, nz) + rec.dy;
-      const sc = rec.deleted ? 0 : rec.scale;
-      const dm = SCRATCH.dummy;
-      if (rec.trItem && rec.trItem._instRef) {
-        const ref = rec.trItem._instRef;
-        dm.position.set(nx, gy, nz);
-        dm.rotation.set(0, rec.rotY, 0);
-        dm.scale.set(0.5 * sc, 2.4 * sc, 0.5 * sc);
-        dm.updateMatrix();
-        ref.mesh.setMatrixAt(ref.index, dm.matrix);
-        ref.mesh.instanceMatrix.needsUpdate = true;
-        expandChunkBounds(ref.chunkKey, nx, gy + 2, nz, 8);
-      }
-      if (rec.crItem && rec.crItem._instRef) {
-        const ref = rec.crItem._instRef;
-        dm.position.set(nx, gy + 3.4 * rec.scale, nz);
-        dm.rotation.set(0, rec.rotY, 0);
-        dm.scale.set(1.7 * sc, 1.6 * sc, 1.7 * sc);
-        dm.updateMatrix();
-        ref.mesh.setMatrixAt(ref.index, dm.matrix);
-        ref.mesh.instanceMatrix.needsUpdate = true;
-        expandChunkBounds(ref.chunkKey, nx, gy + 3.4, nz, 8);
-      }
-    };
-    registerEditableObject(rec);
-  }
+  /* Registrar rocas instanciadas con applyTransform a 60 FPS (los árboles GLB se registran en placeTree) */
   for (let i = 0; i < _editableRockRecords.length; i++) {
     const rec = _editableRockRecords[i];
     rec.applyTransform = (nx, nz, ndy, nrot, nscale, ndel) => {
@@ -10243,6 +10157,74 @@ export function initWorld(deps) {
       m.castShadow = part.cast;
       m.receiveShadow = part.receive;
       m.userData.editableId = holder.userData.editableId;
+      holder.add(m);
+    }
+    return true;
+  };
+
+  const attachTreeWindShader = (mat, cacheTag) => {
+    mat.customProgramCacheKey = () => 'gta-casabo-tree-wind-' + cacheTag;
+    mat.onBeforeCompile = shader => {
+      shader.uniforms.uTreeWindTime = worldRefs.treeWindUniforms.uTreeWindTime;
+      shader.uniforms.uTreeWindStr = worldRefs.treeWindUniforms.uTreeWindStr;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+attribute vec2 aWind;
+uniform float uTreeWindTime;
+uniform float uTreeWindStr;`
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+float _wAmt = aWind.y;
+if (_wAmt > 0.001 && uTreeWindStr > 0.001) {
+  vec3 _tOrig = modelMatrix[3].xyz;
+  #ifdef USE_INSTANCING
+    _tOrig = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz;
+  #endif
+  float _wPhase = aWind.x * 6.2831853 + _tOrig.x * 0.13 + _tOrig.z * 0.17;
+  float _gust = 0.72 + 0.28 * sin(uTreeWindTime * 0.45 + _tOrig.x * 0.04 + _tOrig.z * 0.03);
+  float _sway1 = sin(uTreeWindTime * 1.85 + _wPhase);
+  float _sway2 = cos(uTreeWindTime * 2.95 + _wPhase * 1.7 + position.y * 0.35);
+  float _amp = (0.045 + 0.24 * uTreeWindStr) * _gust * _wAmt;
+  transformed.x += (_sway1 * 0.75 + _sway2 * 0.25) * _amp;
+  transformed.z += (cos(uTreeWindTime * 1.60 + _wPhase * 1.15) * 0.70 + _sway2 * 0.30) * _amp * 0.85;
+  transformed.y += _sway2 * _amp * 0.22;
+}`
+        );
+    };
+    return mat;
+  };
+
+  const hydrateCustomTreeMesh = (holder, modelId, colorHex) => {
+    const tpl = worldRefs.treeTemplates[modelId];
+    if (!tpl || !tpl.parts || !tpl.parts.length) return false;
+    while (holder.children.length) {
+      const ch = holder.children[0];
+      holder.remove(ch);
+    }
+    const def = resolveTreeDef(modelId);
+    const tint = colorHex || def.palette[0];
+    for (let pi = 0; pi < tpl.parts.length; pi++) {
+      const part = tpl.parts[pi];
+      let mat = part.mat;
+      if (part.isFoliage) {
+        mat = new THREE.MeshLambertMaterial({
+          name: 'foliage_' + def.id,
+          color: new THREE.Color(tint),
+          vertexColors: true,
+          flatShading: true,
+          side: part.side
+        });
+        attachTreeWindShader(mat, part.side === THREE.DoubleSide ? 'double-custom' : 'front-custom');
+      }
+      const m = new THREE.Mesh(part.geom, mat);
+      m.name = part.isFoliage ? ('foliage_' + def.id) : ('bark_' + def.id);
+      m.castShadow = part.cast;
+      m.receiveShadow = part.receive;
+      if (holder.userData && holder.userData.editableId) m.userData.editableId = holder.userData.editableId;
       holder.add(m);
     }
     return true;
@@ -10298,17 +10280,26 @@ export function initWorld(deps) {
         _pendingCustomHouses.push({ holder: grp, modelId: def.id, colorHex });
       }
     } else if (kind === 'tree') {
-      labelName = 'Árbol';
-      radius = 2.0; halfW = 1.7; halfD = 1.7; height = 5.0;
-      const tM = new THREE.Mesh(UNIT_CYL_6, barkMat);
-      tM.scale.set(0.5, 2.4, 0.5);
-      tM.castShadow = true;
-      tM.userData.editableId = id;
-      const cM = new THREE.Mesh(UNIT_SPH, foliageMat);
-      cM.position.set(0, 3.4, 0);
-      cM.scale.set(1.7, 1.6, 1.7);
-      cM.userData.editableId = id;
-      grp.add(tM, cM);
+      const def = resolveTreeDef(spec.modelId);
+      subType = def.id;
+      labelName = spec.label || def.name;
+      halfW = def.width * 0.5;
+      halfD = def.depth * 0.5;
+      radius = Math.max(halfW, halfD) * 0.85;
+      height = def.height;
+      const colorHex = spec.colorHex || def.palette[0];
+      if (!hydrateCustomTreeMesh(grp, def.id, colorHex)) {
+        const tM = new THREE.Mesh(UNIT_CYL_6, barkMat);
+        tM.scale.set(Math.max(0.3, def.colliderRadius || 0.35), Math.min(3.5, def.height * 0.45), Math.max(0.3, def.colliderRadius || 0.35));
+        tM.castShadow = true;
+        tM.userData.editableId = id;
+        const cM = new THREE.Mesh(UNIT_SPH, M(parseInt(colorHex.slice(1), 16)));
+        cM.position.set(0, def.height * 0.65, 0);
+        cM.scale.set(def.width * 0.36, def.height * 0.32, def.depth * 0.36);
+        cM.userData.editableId = id;
+        grp.add(tM, cM);
+        _pendingCustomTrees.push({ holder: grp, modelId: def.id, colorHex });
+      }
     } else if (kind === 'pole') {
       labelName = 'Farol Montevideo (IM)';
       radius = 1.2; halfW = 0.8; halfD = 0.8; height = 7.4;
@@ -10552,6 +10543,198 @@ export function initWorld(deps) {
     }
   };
   loadHouseModels();
+
+  /* ===== 5B. CARGADOR DE ÁRBOLES LOW-POLY GLB POR CHUNKS + SHADER GPU DE VIENTO ===== */
+  worldRefs.treeInstancedMeshes.length = 0;
+
+  const treeBarkMat = markShared(new THREE.MeshLambertMaterial({
+    name: 'bark_tree',
+    color: 0xffffff,
+    vertexColors: true,
+    flatShading: true
+  }));
+  const treeFoliageFrontMat = markShared(attachTreeWindShader(new THREE.MeshLambertMaterial({
+    name: 'foliage_tree',
+    color: 0xffffff,
+    vertexColors: true,
+    flatShading: true,
+    side: THREE.FrontSide
+  }), 'front'));
+  const treeFoliageDoubleMat = markShared(attachTreeWindShader(new THREE.MeshLambertMaterial({
+    name: 'foliage_palm',
+    color: 0xffffff,
+    vertexColors: true,
+    flatShading: true,
+    side: THREE.DoubleSide
+  }), 'double'));
+
+  const loadTreeModels = (tries = 0) => {
+    if (typeof THREE.GLTFLoader === 'undefined') {
+      if (tries < 60) setTimeout(() => loadTreeModels(tries + 1), 150);
+      else console.warn('GLTFLoader no disponible para assets/models/arboles/*.glb');
+      return;
+    }
+    const loader = new THREE.GLTFLoader();
+    const dummy = new THREE.Object3D();
+    const tmpCol = new THREE.Color();
+    const identityMat = new THREE.Matrix4();
+
+    /* Estadísticas de árboles para inspección */
+    const treeCounts = {};
+    let treeTotal = 0;
+    for (const def of TREE_DEFS) {
+      const cnt = (treePlacements[def.id] || []).length;
+      treeCounts[def.id] = cnt;
+      treeTotal += cnt;
+    }
+    world.treeStats = { counts: treeCounts, total: treeTotal };
+
+    for (const def of TREE_DEFS) {
+      const list = treePlacements[def.id] || [];
+      const chunkBuckets = new Map();
+      const treeRad = Math.hypot(def.width, def.depth) * 0.5 + 1.2;
+      for (let i = 0; i < list.length; i++) {
+        const p = list[i];
+        const gx = Math.floor(p.x * WORLD_CHUNK_INV);
+        const gz = Math.floor(p.z * WORLD_CHUNK_INV);
+        const key = gx + ',' + gz;
+        let b = chunkBuckets.get(key);
+        if (!b) {
+          b = {
+            gx, gz, items: [],
+            minX: Infinity, minY: Infinity, minZ: Infinity,
+            maxX: -Infinity, maxY: -Infinity, maxZ: -Infinity
+          };
+          chunkBuckets.set(key, b);
+        }
+        b.items.push(p);
+        const scMax = Math.max(0.5, p.scale || 1);
+        const rScaled = treeRad * scMax;
+        if (p.x - rScaled < b.minX) b.minX = p.x - rScaled;
+        if (p.x + rScaled > b.maxX) b.maxX = p.x + rScaled;
+        if (p.y - 0.8 < b.minY) b.minY = p.y - 0.8;
+        if (p.y + def.height * scMax + 1.2 > b.maxY) b.maxY = p.y + def.height * scMax + 1.2;
+        if (p.z - rScaled < b.minZ) b.minZ = p.z - rScaled;
+        if (p.z + rScaled > b.maxZ) b.maxZ = p.z + rScaled;
+      }
+
+      loader.load(
+        def.glb,
+        gl => {
+          const root = gl.scene;
+          root.updateMatrixWorld(true);
+          const meshes = [];
+          root.traverse(o => {
+            if (o.isMesh && o.geometry) meshes.push(o);
+          });
+
+          const parts = [];
+          const origMats = new Set();
+          for (let mi = 0; mi < meshes.length; mi++) {
+            const src = meshes[mi];
+            const sm = Array.isArray(src.material) ? src.material[0] : src.material;
+            if (Array.isArray(src.material)) {
+              for (let k = 0; k < src.material.length; k++) if (src.material[k]) origMats.add(src.material[k]);
+            } else if (sm) {
+              origMats.add(sm);
+            }
+
+            const matName = (sm && sm.name) || '';
+            const meshName = src.name || '';
+            const isFoliage = /Foliage/i.test(matName) || /Foliage/i.test(meshName);
+
+            const geom = src.geometry.clone();
+            if (!src.matrixWorld.equals(identityMat)) {
+              geom.applyMatrix4(src.matrixWorld);
+            }
+            src.geometry.dispose();
+
+            /* Garantizar atributo vertex color (RGB) y atributo aWind para GPU wind sway */
+            const posAttr = geom.attributes.position;
+            const vCount = posAttr ? posAttr.count : 0;
+            if (!geom.attributes.color && vCount > 0) {
+              const ones = new Float32Array(vCount * 3);
+              ones.fill(1);
+              geom.setAttribute('color', new THREE.BufferAttribute(ones, 3));
+            }
+            if (isFoliage && vCount > 0) {
+              const windArr = new Float32Array(vCount * 2);
+              const uvAttr = geom.attributes.uv;
+              const wScale = def.windScale != null ? def.windScale : 1.0;
+              for (let vi = 0; vi < vCount; vi++) {
+                windArr[vi * 2] = uvAttr ? uvAttr.getX(vi) : 0;
+                windArr[vi * 2 + 1] = (uvAttr ? uvAttr.getY(vi) : 0.5) * wScale;
+              }
+              geom.setAttribute('aWind', new THREE.BufferAttribute(windArr, 2));
+            }
+            geom.computeBoundingBox();
+            geom.computeBoundingSphere();
+
+            const side = (isFoliage && def.doubleSide) ? THREE.DoubleSide : THREE.FrontSide;
+            parts.push({
+              geom: markShared(geom),
+              mat: isFoliage ? (def.doubleSide ? treeFoliageDoubleMat : treeFoliageFrontMat) : treeBarkMat,
+              isFoliage,
+              side,
+              cast: true,
+              receive: true
+            });
+          }
+          for (const om of origMats) om.dispose();
+
+          worldRefs.treeTemplates[def.id] = { parts };
+
+          /* Hidratar árboles custom o dentro de landmarks que esperaban este modelo */
+          for (let ti = _pendingCustomTrees.length - 1; ti >= 0; ti--) {
+            const pt = _pendingCustomTrees[ti];
+            if (pt.modelId === def.id && hydrateCustomTreeMesh(pt.holder, def.id, pt.colorHex)) {
+              _pendingCustomTrees.splice(ti, 1);
+            }
+          }
+
+          /* Instanciar tronco y copa por chunk espacial con sombras solo en rango cercano */
+          for (const b of chunkBuckets.values()) {
+            const items = b.items;
+            const cKey = b.gx + ',' + b.gz;
+            for (let pi = 0; pi < parts.length; pi++) {
+              const part = parts[pi];
+              const instMesh = new THREE.InstancedMesh(part.geom, part.mat, items.length);
+              instMesh.name = (part.isFoliage ? 'foliage_' : 'bark_') + def.id;
+              for (let i = 0; i < items.length; i++) {
+                const p = items[i];
+                const sc = p.scale != null ? p.scale : 1;
+                dummy.position.set(p.x, p.y, p.z);
+                dummy.rotation.set(0, p.rotY, 0);
+                dummy.scale.set(sc, sc, sc);
+                dummy.updateMatrix();
+                instMesh.setMatrixAt(i, dummy.matrix);
+                if (part.isFoliage) {
+                  tmpCol.set(p.colorHex).convertSRGBToLinear();
+                  instMesh.setColorAt(i, tmpCol);
+                }
+                if (p._instRefs) p._instRefs.push({ mesh: instMesh, index: i, chunkKey: cKey });
+              }
+              instMesh.instanceMatrix.needsUpdate = true;
+              if (part.isFoliage && instMesh.instanceColor) {
+                instMesh.instanceColor.needsUpdate = true;
+              }
+              instMesh.castShadow = part.cast;
+              instMesh.receiveShadow = part.receive;
+              instMesh.frustumCulled = false;
+              WORLD_ROOT.add(instMesh);
+              worldRefs.treeInstancedMeshes.push(instMesh);
+              registerWorldChunkMesh(b.gx, b.gz, instMesh, b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ, part.cast, false);
+            }
+          }
+          updateWorldChunks(GameState.P.x, GameState.P.z, !!GameState.O.perf, true);
+          GraphicsController.markDirty();
+        },
+        undefined,
+        err => console.warn('Error cargando ' + def.glb + ':', err)
+      );
+    }
+  };
+  loadTreeModels();
 
   /* ===== 6. INTERIORES BAJO INTERIORS_ROOT (IDÉNTICOS AL MUNDO ORIGINAL) ===== */
   const room = (i, w, d, fc, wc) => {
@@ -11359,6 +11542,14 @@ export function updateWorld(dt) {
 
   if (isOut) {
     updateWorldChunks(P.x, P.z, perfOn, false);
+    if (worldRefs.treeWindUniforms) {
+      if (perfOn) {
+        worldRefs.treeWindUniforms.uTreeWindStr.value = 0;
+      } else {
+        worldRefs.treeWindUniforms.uTreeWindTime.value += dt * (0.85 + wind * 1.15);
+        worldRefs.treeWindUniforms.uTreeWindStr.value = 0.16 + wind * 0.84;
+      }
+    }
   }
 
   const lintOn_ = !!(LIGHT.on && ownsFlashlight());

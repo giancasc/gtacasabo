@@ -628,7 +628,7 @@ function createIslaNorteCanvas(queryRoad, sidewalkW) {
   return { cv, minX, maxX, minZ, maxZ };
 }
 
-/* ---------- SECTOR 2: MANZANA ESTE (Nave en L + bahía interna + Control/baños/locales + arboleda SO) ---------- */
+/* ---------- SECTOR 2: MANZANA ESTE (Calco simple Terminal del Cerro: techo azul en L pegado a calle_nueva + espacio libre + patio vacío amurallado) ---------- */
 function createManzanaEsteCanvas(queryRoad, sidewalkW) {
   const minX = 414.0, maxX = 496.5, minZ = -233.6, maxZ = -175.4;
   const W = 1320, H = 930;
@@ -637,317 +637,192 @@ function createManzanaEsteCanvas(queryRoad, sidewalkW) {
   const g = cv.getContext('2d');
   const m = makeMapper(minX, maxX, minZ, maxZ, W, H);
 
-  /* Base verde general (arboleda SO y márgenes) */
-  g.fillStyle = PAL.grassBg;
-  g.fillRect(0, 0, W, H);
-
-  /* Explanada de hormigón de la terminal + plaza seca */
-  g.fillStyle = PAL.concreteLight;
-  g.fillRect(m.x(414.0), m.z(-233.6), m.w(82.5), m.h(27.0));
-  drawPaverPattern(g, m, 414.0, -233.6, 496.5, -206.5, 2.2, PAL.concreteLight, '#c1c8d0');
-
-  /* Patio peatonal sur-este junto al ala corta */
-  g.save();
-  g.beginPath();
-  g.moveTo(m.x(469.0), m.z(-206.5));
-  g.lineTo(m.x(496.5), m.z(-206.5));
-  g.lineTo(m.x(496.5), m.z(-175.4));
-  g.lineTo(m.x(462.5), m.z(-175.4));
-  g.closePath();
-  g.fillStyle = PAL.concreteLight;
-  g.fill();
-  g.restore();
-
-  /* Arboleda / parque SO con senderos diagonales hacia la Peatonal y Ramírez */
-  g.save();
-  g.beginPath();
-  g.moveTo(m.x(414.0), m.z(-206.5));
-  g.lineTo(m.x(469.5), m.z(-206.5));
-  g.lineTo(m.x(462.5), m.z(-175.4));
-  g.lineTo(m.x(414.0), m.z(-175.4));
-  g.closePath();
-  g.fillStyle = PAL.grassLight;
-  g.fill();
-  g.restore();
-
-  /* Senderos adoquinados peatonales en la arboleda SO */
-  g.save();
-  g.lineCap = 'round';
-  g.beginPath();
-  g.moveTo(m.x(414.0), m.z(-194.5)); g.lineTo(m.x(466.0), m.z(-201.5));
-  g.moveTo(m.x(442.0), m.z(-175.7)); g.lineTo(m.x(449.5), m.z(-206.8));
-  g.moveTo(m.x(414.0), m.z(-207.8)); g.lineTo(m.x(475.0), m.z(-207.8));
-  g.strokeStyle = PAL.paverEdge;
-  g.lineWidth = m.w(4.6);
-  g.stroke();
-  g.strokeStyle = PAL.paverWarm;
-  g.lineWidth = m.w(4.0);
-  g.stroke();
-  g.restore();
-
-  /* Corredor peatonal interior sur del edificio de servicios */
-  drawPaverPattern(g, m, 414.0, -210.0, 476.0, -206.2, 1.8, PAL.paverWarm, PAL.paverAlt);
-  g.strokeStyle = PAL.paverEdge;
-  g.lineWidth = 2;
-  g.strokeRect(m.x(414.0), m.z(-210.0), m.w(62.0), m.h(3.8));
-
-  drawGridOverlay(g, m, 5, 0.08);
-
-  /* --- 1. BAHÍA INTERNA DE DETENCIÓN (en L, pegada a calle_nueva para no trancar el tránsito) --- */
-  /* 1A. Rama Norte (O -> E) */
-  g.fillStyle = PAL.asphalt;
-  g.fillRect(m.x(414.0), m.z(-233.6), m.w(82.5), m.h(5.3));
-  /* Línea amarilla del borde del andén Norte */
-  g.fillStyle = PAL.yellow;
-  g.fillRect(m.x(417.5), m.z(-228.55), m.w(69.5), Math.max(2.5, 0.25 * m.s));
-  /* Línea blanca discontinua exterior */
-  g.strokeStyle = 'rgba(240,245,250,0.82)';
-  g.lineWidth = Math.max(1.5, 0.14 * m.s);
-  g.setLineDash([12, 10]);
-  g.beginPath();
-  g.moveTo(m.x(418.0), m.z(-232.6)); g.lineTo(m.x(488.0), m.z(-232.6));
-  g.stroke();
-  g.setLineDash([]);
-
-  /* 6 Dársenas de ascenso A1..A6 en Rama Norte */
-  for (let i = 0; i < 6; i++) {
-    const bx = 419.0 + i * 11.1;
-    const bw = 10.6;
-    g.strokeStyle = 'rgba(245,248,252,0.86)';
-    g.lineWidth = Math.max(1.4, 0.13 * m.s);
-    g.strokeRect(m.x(bx), m.z(-232.4), m.w(bw), m.h(3.8));
-    g.fillStyle = 'rgba(255,255,255,0.85)';
-    g.font = `900 ${Math.max(11, Math.round(0.95 * m.s))}px Consolas, monospace`;
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText('A' + (i + 1), m.x(bx + bw * 0.5), m.z(-230.5));
-  }
-  drawBusSilhouette(g, m, 435.4, -230.5, 0, '561', 'cutcsa');
-  drawBusSilhouette(g, m, 468.7, -230.5, 0, '185', 'coetc');
-  drawFlowArrow(g, m, 416.0, -230.5, 421.5, -230.5, PAL.yellow, 0.34, 1.15);
-  drawFlowArrow(g, m, 449.5, -230.5, 459.0, -230.5, PAL.yellow, 0.34, 1.15);
-  drawFlowArrow(g, m, 483.0, -230.5, 491.0, -230.5, PAL.yellow, 0.34, 1.15);
-
-  /* 1B. Rama Este (paralela a la curva real de calle_nueva: z=-225 x≈494 -> z=-182 x≈483.1) */
+  /* Función del borde este real de la vereda de calle_nueva */
   const eastCurbX = wz => {
     if (wz >= -182) return 483.1;
     const t = Math.max(0, Math.min(1, (-182 - wz) / (226.43 - 182)));
     return 483.1 + t * 11.4;
   };
-  const eastAng = Math.atan2(44.43, -11.91); /* Dirección de bajada N->S siguiendo la curva (~105° = +X local apuntando SSO) */
+  const roofDepthN = 13.6; /* Desde z=-233.1 hasta z=-219.5 */
+  const roofSouthZ = -219.5;
+  const roofDepthE = 13.8;
+  const eastRoofWestX = wz => eastCurbX(wz) - roofDepthE;
+  const eastAng = Math.atan2(44.43, -11.91);
 
-  /* Polígono de la bahía asfaltada Este */
+  /* 1. Base de césped limpio en toda la esquina SO (interior del muro completamente vacío) */
+  g.fillStyle = PAL.grassLight;
+  g.fillRect(0, 0, W, H);
+
+  /* 2. Explanada libre despejada (donde estaban baños, control, boletería y locales) */
+  const freeTopZ = roofSouthZ;
+  const freeBotZ = -206.5;
+  drawPaverPattern(g, m, 414.0, freeTopZ, 496.5, freeBotZ, 2.5, PAL.concreteLight, '#c3cad2');
+  g.strokeStyle = PAL.paverEdge;
+  g.lineWidth = Math.max(1.5, 0.14 * m.s);
+  g.strokeRect(m.x(414.0), m.z(freeTopZ), m.w(eastRoofWestX(freeBotZ) - 414.0), m.h(freeBotZ - freeTopZ));
+
+  drawGridOverlay(g, m, 5, 0.06);
+
+  /* 3. Cubierta azul STM en L extendida hasta el cordón norte y este de calle_nueva (sin mini calle ni ómnibus) */
   g.save();
   g.beginPath();
-  g.moveTo(m.x(eastCurbX(-229) - 5.2), m.z(-229));
-  g.lineTo(m.x(496.5), m.z(-229));
-  g.lineTo(m.x(496.5), m.z(-175.4));
-  g.lineTo(m.x(eastCurbX(-176) - 4.7), m.z(-176));
-  g.lineTo(m.x(eastCurbX(-182) - 4.7), m.z(-182));
+  g.moveTo(m.x(414.0), m.z(-234.0));
+  g.lineTo(m.x(497.0), m.z(-234.0));
+  g.lineTo(m.x(497.0), m.z(-175.0));
+  g.lineTo(m.x(eastRoofWestX(-175.0)), m.z(-175.0));
+  g.lineTo(m.x(eastRoofWestX(-182.0)), m.z(-182.0));
+  g.lineTo(m.x(eastRoofWestX(roofSouthZ)), m.z(roofSouthZ));
+  g.lineTo(m.x(414.0), m.z(roofSouthZ));
   g.closePath();
-  g.fillStyle = PAL.asphalt;
-  g.fill();
-  g.restore();
 
-  /* Línea amarilla del borde del andén Este */
-  g.save();
-  g.strokeStyle = PAL.yellow;
-  g.lineWidth = Math.max(2.5, 0.24 * m.s);
-  g.beginPath();
-  g.moveTo(m.x(eastCurbX(-224) - 4.75), m.z(-224));
-  g.lineTo(m.x(eastCurbX(-182) - 4.75), m.z(-182));
-  g.lineTo(m.x(eastCurbX(-178) - 4.75), m.z(-178));
-  g.stroke();
-  g.restore();
-
-  /* 3 Dársenas A7..A9 sobre la bahía Este */
-  const eastBayZs = [-216.0, -203.2, -190.4];
-  for (let i = 0; i < eastBayZs.length; i++) {
-    const bz = eastBayZs[i];
-    const bx = eastCurbX(bz) - 2.65;
-    g.save();
-    g.translate(m.x(bx), m.z(bz));
-    g.rotate(eastAng);
-    g.strokeStyle = 'rgba(245,248,252,0.88)';
-    g.lineWidth = Math.max(1.4, 0.13 * m.s);
-    g.strokeRect(-5.3 * m.s, -1.75 * m.s, 10.6 * m.s, 3.5 * m.s);
-    g.fillStyle = 'rgba(255,255,255,0.88)';
-    g.font = `900 ${Math.max(11, Math.round(0.95 * m.s))}px Consolas, monospace`;
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText('A' + (7 + i), 0, 0);
-    g.restore();
-    if (i === 1) drawBusSilhouette(g, m, bx, bz, eastAng, '163', 'cutcsa');
-  }
-  drawFlowArrow(g, m, eastCurbX(-225.5) - 2.6, -225.5, eastCurbX(-221.5) - 2.6, -221.5, PAL.yellow, 0.32, 1.05);
-  drawFlowArrow(g, m, eastCurbX(-183.5) - 2.6, -183.5, eastCurbX(-178.0) - 2.6, -178.0, PAL.yellow, 0.32, 1.05);
-
-  /* --- 2. NAVE PRINCIPAL EN L (CUBIERTA AZUL STM + ANDENES CUBIERTOS) --- */
-  /* Sombra de la cubierta */
-  g.save();
-  g.beginPath();
-  g.moveTo(m.x(418.2), m.z(-228.1));
-  g.lineTo(m.x(486.0), m.z(-228.1));
-  g.lineTo(m.x(489.0), m.z(-224.2));
-  g.lineTo(m.x(eastCurbX(-181) - 4.7), m.z(-181));
-  g.lineTo(m.x(eastCurbX(-181) - 13.7), m.z(-181));
-  g.lineTo(m.x(eastCurbX(-219.5) - 13.7), m.z(-219.5));
-  g.lineTo(m.x(418.2), m.z(-219.5));
-  g.closePath();
-  g.fillStyle = 'rgba(8, 18, 30, 0.30)';
+  /* Sombra interior sutil hacia el patio */
+  g.fillStyle = 'rgba(8, 18, 30, 0.25)';
   g.save();
   g.translate(4, 5);
   g.fill();
   g.restore();
 
-  /* Cubierta azul STM principal */
+  /* Techo azul cobalto principal */
   g.fillStyle = PAL.stmBlue;
   g.strokeStyle = PAL.stmBlueDark;
-  g.lineWidth = Math.max(2.5, 0.28 * m.s);
+  g.lineWidth = Math.max(2.6, 0.28 * m.s);
   g.fill();
   g.stroke();
 
-  /* Nervaduras / paneles de techo en el ala larga */
-  g.strokeStyle = 'rgba(130, 198, 255, 0.42)';
-  g.lineWidth = Math.max(1.2, 0.1 * m.s);
-  for (let rx = 423; rx <= 483; rx += 5) {
+  /* Clip interior al techo para dibujar nervaduras limpias y columnas */
+  g.clip();
+
+  /* Nervaduras / chapas del Ala Norte */
+  g.strokeStyle = 'rgba(130, 198, 255, 0.34)';
+  g.lineWidth = Math.max(1.1, 0.09 * m.s);
+  for (let rx = 418; rx <= 494; rx += 4.5) {
     g.beginPath();
-    g.moveTo(m.x(rx), m.z(-227.9));
-    g.lineTo(m.x(rx), m.z(-219.7));
+    g.moveTo(m.x(rx), m.z(-234.0));
+    g.lineTo(m.x(rx), m.z(roofSouthZ));
     g.stroke();
   }
-  /* Costillas en el ala corta */
-  for (let rz = -218; rz <= -183; rz += 5) {
-    const ex = eastCurbX(rz) - 4.8;
+  /* Nervaduras / chapas del Ala Este */
+  for (let rz = -217; rz <= -175; rz += 4.5) {
     g.beginPath();
-    g.moveTo(m.x(ex), m.z(rz));
-    g.lineTo(m.x(ex - 8.8), m.z(rz));
+    g.moveTo(m.x(eastRoofWestX(rz)), m.z(rz));
+    g.lineTo(m.x(497.0), m.z(rz));
     g.stroke();
   }
 
-  /* Franja podotáctil amarilla sobre el borde de los andenes */
-  g.strokeStyle = PAL.yellow;
-  g.lineWidth = Math.max(2.5, 0.24 * m.s);
+  /* Cumbrera central sutil del techo */
+  g.strokeStyle = 'rgba(220, 240, 255, 0.55)';
+  g.lineWidth = Math.max(1.8, 0.16 * m.s);
   g.beginPath();
-  g.moveTo(m.x(418.8), m.z(-227.5));
-  g.lineTo(m.x(485.0), m.z(-227.5));
-  g.moveTo(m.x(eastCurbX(-223) - 5.4), m.z(-223));
-  g.lineTo(m.x(eastCurbX(-182) - 5.4), m.z(-182));
+  g.moveTo(m.x(414.0), m.z(-226.4));
+  g.lineTo(m.x(eastCurbX(-226.4) - roofDepthE * 0.5), m.z(-226.4));
+  g.lineTo(m.x(eastCurbX(-182.0) - roofDepthE * 0.5), m.z(-182.0));
+  g.lineTo(m.x(eastCurbX(-175.0) - roofDepthE * 0.5), m.z(-175.0));
   g.stroke();
 
-  /* Columnas estructurales en planta (cada ~8.5 m) */
-  g.fillStyle = '#e8f2fc';
-  g.strokeStyle = PAL.stmBlueDark;
-  g.lineWidth = 1.5;
-  for (let cx = 420.5; cx <= 483; cx += 9.0) {
-    g.fillRect(m.x(cx) - 4, m.z(-224.0) - 4, 8, 8);
-    g.strokeRect(m.x(cx) - 4, m.z(-224.0) - 4, 8, 8);
-  }
-  for (let cz = -216; cz <= -184; cz += 8.0) {
-    const ex = eastCurbX(cz) - 9.2;
-    g.fillRect(m.x(ex) - 4, m.z(cz) - 4, 8, 8);
-    g.strokeRect(m.x(ex) - 4, m.z(cz) - 4, 8, 8);
-  }
+  /* Franja amarilla de borde sobre calle_nueva (límite de dársenas sobre la calle) */
+  g.strokeStyle = PAL.yellow;
+  g.lineWidth = Math.max(3.0, 0.3 * m.s);
+  g.beginPath();
+  g.moveTo(m.x(414.0), m.z(-232.3));
+  g.lineTo(m.x(488.5), m.z(-232.3));
+  g.moveTo(m.x(eastCurbX(-225.0) - 0.8), m.z(-225.0));
+  g.lineTo(m.x(eastCurbX(-182.0) - 0.8), m.z(-182.0));
+  g.lineTo(m.x(eastCurbX(-175.0) - 0.8), m.z(-175.0));
+  g.stroke();
   g.restore();
 
-  /* Rótulos de las dos alas de la nave */
-  drawBadgeLabel(g, m, 451.5, -223.8, 'NAVE PRINCIPAL · ANDENES A1 – A6', 'CUBIERTA AZUL STM · 68 × 9.0 m', 'rgba(6, 48, 96, 0.88)', '#ffffff', '#72c5ff', 1.15);
+  /* Rótulos simples sobre el techo azul */
+  drawBadgeLabel(g, m, 452.0, -226.4, 'TERMINAL DEL CERRO · CUBIERTA AZUL STM', 'ALA NORTE · PEGADA A CALLE_NUEVA', 'rgba(6, 48, 96, 0.88)', '#ffffff', '#72c5ff', 1.15);
+
   g.save();
-  g.translate(m.x(eastCurbX(-203) - 9.3), m.z(-203));
+  g.translate(m.x(eastCurbX(-200.0) - roofDepthE * 0.5), m.z(-200.0));
   g.rotate(eastAng);
-  const sFont = Math.max(12, Math.round(0.96 * m.s));
-  g.fillStyle = 'rgba(6, 48, 96, 0.9)';
+  const sFont = Math.max(12, Math.round(1.0 * m.s));
+  g.fillStyle = 'rgba(6, 48, 96, 0.88)';
   g.strokeStyle = '#72c5ff';
   g.lineWidth = 2;
-  drawRoundedRect(g, -13.5 * m.s, -2.0 * m.s, 27 * m.s, 4.0 * m.s, 6);
+  drawRoundedRect(g, -11.5 * m.s, -2.0 * m.s, 23 * m.s, 4.0 * m.s, 6);
   g.fill(); g.stroke();
   g.fillStyle = '#ffffff';
   g.font = `900 ${sFont}px "Segoe UI", sans-serif`;
   g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText('ALA ESTE · A7–A9 · 41 × 9 m', 0, 0);
+  g.fillText('ALA ESTE · CUBIERTA AZUL', 0, 0);
   g.restore();
 
-  /* Hall de esquina en L (conecta Ala Norte + Ala Este + Patio) */
-  g.fillStyle = '#288ae8';
-  g.strokeStyle = '#ffffff';
-  g.lineWidth = 2;
-  g.beginPath();
-  g.arc(m.x(478.0), m.z(-221.5), 3.4 * m.s, 0, Math.PI * 2);
-  g.fill(); g.stroke();
-  g.fillStyle = '#ffffff';
-  g.font = `900 ${Math.max(10, Math.round(0.85 * m.s))}px "Segoe UI", sans-serif`;
+  /* Etiqueta discreta del espacio libre */
+  drawBadgeLabel(g, m, 446.0, -213.0, 'ESPACIO LIBRE', 'EXPLANADA DESPEJADA · ~61 × 13 m', 'rgba(18, 30, 44, 0.72)', '#eef5fb', '#d0dce8', 0.92);
+
+  /* 4. Muros perimetrales alrededor de la antigua arboleda (interior 100% vacío en césped limpio, con aberturas de acceso) */
+  const wallN = freeBotZ;             /* -206.5 */
+  const wallS = -176.3;               /* Borde interior sur sobre Av. Ramírez */
+  const wallW = 414.55;               /* Borde interior oeste junto a la Peatonal */
+  const wallENx = eastRoofWestX(wallN) - 0.6;
+  const wallE182x = eastRoofWestX(-182.0) - 0.6;
+  const wallESx = eastRoofWestX(wallS) - 0.6;
+
+  const drawWallSeg = (x0, z0, x1, z1) => {
+    g.save();
+    g.lineCap = 'square';
+    g.strokeStyle = 'rgba(0,0,0,0.34)';
+    g.lineWidth = Math.max(8, 0.95 * m.s);
+    g.beginPath();
+    g.moveTo(m.x(x0) + 2, m.z(z0) + 3);
+    g.lineTo(m.x(x1) + 2, m.z(z1) + 3);
+    g.stroke();
+
+    g.strokeStyle = '#25303c';
+    g.lineWidth = Math.max(7, 0.85 * m.s);
+    g.beginPath();
+    g.moveTo(m.x(x0), m.z(z0));
+    g.lineTo(m.x(x1), m.z(z1));
+    g.stroke();
+
+    g.strokeStyle = '#dce4ec';
+    g.lineWidth = Math.max(2, 0.22 * m.s);
+    g.beginPath();
+    g.moveTo(m.x(x0), m.z(z0));
+    g.lineTo(m.x(x1), m.z(z1));
+    g.stroke();
+    g.restore();
+  };
+
+  /* Lado Norte (con abertura central hacia Espacio Libre x=441.5..447.5) */
+  drawWallSeg(wallW, wallN, 441.5, wallN);
+  drawWallSeg(447.5, wallN, wallENx, wallN);
+
+  /* Lado Sur (con abertura hacia Ramírez x=439.5..445.5) */
+  drawWallSeg(wallW, wallS, 439.5, wallS);
+  drawWallSeg(445.5, wallS, wallESx, wallS);
+
+  /* Lado Oeste (con abertura alineada a la senda de la Peatonal z=-197.0..-192.0) */
+  drawWallSeg(wallW, wallN, wallW, -197.0);
+  drawWallSeg(wallW, -192.0, wallW, wallS);
+
+  /* Lado Este (bordeando el Ala Este, con abertura peatonal z=-195.0..-190.0) */
+  const tOpenN = (-182.0 - (-195.0)) / (226.43 - 182.0);
+  const tOpenS = (-182.0 - (-190.0)) / (226.43 - 182.0);
+  const wallEOpenNx = eastRoofWestX(-182.0 - tOpenN * 44.43) - 0.6;
+  const wallEOpenSx = eastRoofWestX(-182.0 - tOpenS * 44.43) - 0.6;
+  drawWallSeg(wallENx, wallN, wallEOpenNx, -195.0);
+  drawWallSeg(wallEOpenSx, -190.0, wallE182x, -182.0);
+  drawWallSeg(wallE182x, -182.0, wallESx, wallS);
+
+  /* Marcas sutiles de umbral en las 4 aberturas de acceso */
+  g.fillStyle = PAL.paverWarm;
+  g.fillRect(m.x(441.5), m.z(wallN - 0.9), m.w(6.0), m.h(1.8));
+  g.fillRect(m.x(439.5), m.z(wallS - 0.9), m.w(6.0), m.h(1.8));
+  g.fillRect(m.x(wallW - 0.6), m.z(-197.0), m.w(1.8), m.h(5.0));
+  g.fillStyle = 'rgba(20, 32, 44, 0.72)';
+  g.font = `800 ${Math.max(9, Math.round(0.65 * m.s))}px Consolas, monospace`;
   g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText('HALL', m.x(478.0), m.z(-221.5));
+  g.fillText('ACCESO', m.x(444.5), m.z(wallN - 1.55));
+  g.fillText('ACCESO', m.x(442.5), m.z(wallS + 1.4));
 
-  /* --- 3. EDIFICIO DE SERVICIOS (CONTROL STM · BOLETERÍA · BAÑOS · LOCALES) --- */
-  const svcRooms = [
-    { x0: 420.0, x1: 437.5, col: PAL.cafeBg,   title: 'LOCALES / CAFÉ', sub: '17.5 × 9.5 m' },
-    { x0: 437.5, x1: 451.0, col: PAL.ticketBg, title: 'BOLETERÍA STM',  sub: '13.5 × 9.5 m' },
-    { x0: 451.0, x1: 463.5, col: PAL.ctrlBg,   title: 'CONTROL STM',    sub: '12.5 × 9.5 m' },
-    { x0: 463.5, x1: 474.5, col: PAL.wcBg,     title: 'BAÑOS PÚBLICOS', sub: '11.0 × 9.5 m' }
-  ];
-  for (const r of svcRooms) {
-    g.fillStyle = 'rgba(0,0,0,0.22)';
-    g.fillRect(m.x(r.x0) + 3, m.z(-219.5) + 4, m.w(r.x1 - r.x0), m.h(9.5));
-    g.fillStyle = r.col;
-    g.strokeStyle = PAL.serviceWall;
-    g.lineWidth = Math.max(2.5, 0.24 * m.s);
-    g.fillRect(m.x(r.x0), m.z(-219.5), m.w(r.x1 - r.x0), m.h(9.5));
-    g.strokeRect(m.x(r.x0), m.z(-219.5), m.w(r.x1 - r.x0), m.h(9.5));
-
-    /* Puerta peatonal al corredor sur */
-    const mx = (r.x0 + r.x1) * 0.5;
-    g.fillStyle = '#ffffff';
-    g.fillRect(m.x(mx - 1.2), m.z(-210.3), m.w(2.4), m.h(0.6));
-
-    g.fillStyle = PAL.inkDark;
-    g.font = `900 ${Math.max(11, Math.round(0.9 * m.s))}px "Segoe UI", sans-serif`;
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(r.title, m.x(mx), m.z(-215.5));
-    g.fillStyle = '#334e68';
-    g.font = `700 ${Math.max(9, Math.round(0.68 * m.s))}px Consolas, monospace`;
-    g.fillText(r.sub, m.x(mx), m.z(-213.2));
-  }
-
-  /* Bancos en el corredor interior */
-  for (const bx of [426, 444, 458, 469]) {
-    drawBenchPlan(g, m, bx, -207.8, 2.6, 0.7, 0);
-  }
-  drawLampPlan(g, m, 420.0, -207.5);
-  drawLampPlan(g, m, 450.0, -207.5);
-  drawLampPlan(g, m, 474.0, -207.5);
-
-  /* --- 4. ARBOLEDA / PARQUE DE ESPERA SO --- */
-  const eastTrees = [
-    [422.5, -199.5, 3.2, 'broad'], [432.5, -201.0, 3.0, 'jacaranda'],
-    [421.5, -187.0, 3.4, 'broad'], [431.5, -184.5, 3.1, 'light'],
-    [425.0, -179.5, 2.4, 'broad'], [436.0, -189.5, 2.8, 'broad'],
-    [449.5, -181.5, 3.0, 'light'], [456.5, -187.5, 3.3, 'broad'],
-    [458.5, -198.5, 2.8, 'jacaranda'], [460.0, -179.5, 2.2, 'palm'],
-    [442.5, -199.0, 2.5, 'broad'], [451.0, -195.0, 2.4, 'light']
-  ];
-  for (const [tx, tz, tr, tk] of eastTrees) drawTreePlan(g, m, tx, tz, tr, tk);
-
-  drawBenchPlan(g, m, 434.5, -196.0, 2.8, 0.75, -0.14);
-  drawBenchPlan(g, m, 444.0, -189.0, 2.8, 0.75, 1.32);
-  drawBenchPlan(g, m, 447.0, -196.5, 2.8, 0.75, 1.32);
-  drawLampPlan(g, m, 417.0, -194.5);
-  drawLampPlan(g, m, 442.0, -179.5);
-  drawLampPlan(g, m, 466.5, -201.5);
-
-  drawBadgeLabel(g, m, 438.5, -191.5, 'ARBOLEDA Y ESPERA SUR', 'ZONA VERDE · CONEXIÓN RAMÍREZ / PEATONAL', 'rgba(20, 48, 26, 0.86)', '#f0fff0', '#8ef096', 1.0);
-
-  /* Cruces / accesos peatonales hacia Peatonal (x=414) y Ramírez (z=-175.7) */
-  drawZebraStrip(g, m, 415.4, -207.8, 4.0, 2.2, Math.PI / 2);
-  drawZebraStrip(g, m, 415.4, -194.5, 4.0, 2.2, Math.PI / 2);
-  drawZebraStrip(g, m, 442.0, -177.2, 4.8, 2.2, 0);
-
-  /* Cotas principales Manzana Este */
-  drawCotaLine(g, m, 418.0, -219.8, 486.0, -219.8, '68.0 m', '#fff5b0', 18);
-  drawCotaLine(g, m, 415.2, -233.0, 415.2, -176.0, '57.4 m', '#fff5b0', 14);
-  drawCotaLine(g, m, 419.5, -232.8, 419.5, -228.5, '4.6 m', '#b0f0ff', 14);
-  drawCotaLine(g, m, 420.0, -210.0, 474.5, -210.0, '54.5 m SERVICIOS', '#fff5b0', 14);
-
-  /* Sello de identificación del sector */
-  drawBadgeLabel(g, m, 469.5, -183.5, 'MANZANA ESTE · TERMINAL', '9 DÁRSENAS (A1–A9) · ~4.100 m²', 'rgba(10, 22, 38, 0.9)', '#ffffff', PAL.yellow, 0.92);
+  /* Cotas principales limpias */
+  drawCotaLine(g, m, 415.8, -233.0, 415.8, roofSouthZ, `${roofDepthN.toFixed(1)} m`, '#b0f0ff', 14);
+  drawCotaLine(g, m, 415.8, freeTopZ, 415.8, freeBotZ, '13.0 m LIBRE', '#fff5b0', 14);
+  drawCotaLine(g, m, 415.8, wallN, 415.8, wallS, '30.2 m', '#fff5b0', 14);
+  drawCotaLine(g, m, wallW, -177.2, wallESx, -177.2, '54.2 m MURO', '#fff5b0', -2);
 
   clipCanvasWithRoadSdf(g, m, queryRoad, sidewalkW, {
     insetM: 0.14,
@@ -1171,12 +1046,12 @@ function createManzanaOesteCanvas(queryRoad, sidewalkW) {
   g.textAlign = 'left'; g.textBaseline = 'middle';
   g.fillText('REFERENCIAS · MAQUETA 2D TERMINAL DEL CERRO', m.x(lgX + 0.9), m.z(lgZ + 1.35));
   const items = [
-    [PAL.stmBlue,      'Cubierta / Andenes STM',  0, 0],
-    [PAL.asphalt,      'Bahía bus / Parking',     1, 0],
-    [PAL.ticketBg,     'Servicios / Control',     0, 1],
+    [PAL.stmBlue,      'Cubierta azul STM',       0, 0],
+    [PAL.asphalt,      'Parking / Espera',        1, 0],
+    ['#25303c',        'Muro perimetral',         0, 1],
     [PAL.yellow,       'Taxis / Cordón seguridad',1, 1],
     [PAL.paverWarm,    'Peatonal / Senderos',     0, 2],
-    [PAL.grassLight,   'Plaza / Arboleda',        1, 2]
+    [PAL.grassLight,   'Plaza / Patio vacío',     1, 2]
   ];
   g.font = `700 ${Math.max(9, Math.round(0.65 * m.s))}px Consolas, monospace`;
   for (const [col, txt, cIdx, rIdx] of items) {

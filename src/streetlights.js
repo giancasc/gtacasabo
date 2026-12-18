@@ -749,7 +749,52 @@ export function rebuildStreetLampMeshes(sites = [], objModMap = null, objDelSet 
   const newChunks = buildInstancedChunksForList(_streetPoles, _streetGroup);
   for (let i = 0; i < newChunks.length; i++) _chunks.push(newChunks[i]);
   rebuildPoleSpatialGrid();
+
+  /* Si el Visor Aéreo reconstruyó rutas en vivo, actualizar registros editables stpole_* */
+  if (_registerEditable && GameState.world && Array.isArray(GameState.world.editableObjects) && GameState.world.editableObjects.length) {
+    const eo = GameState.world.editableObjects;
+    const em = GameState.world.editableObjectMap;
+    for (let i = eo.length - 1; i >= 0; i--) {
+      if (eo[i] && typeof eo[i].id === 'string' && eo[i].id.startsWith('stpole_')) {
+        if (em) em.delete(eo[i].id);
+        eo.splice(i, 1);
+      }
+    }
+    registerStreetPolesEditable();
+  }
   _lastLightLevel = -1;
+}
+
+function registerStreetPolesEditable() {
+  if (!_registerEditable) return;
+  for (let i = 0; i < _streetPoles.length; i++) {
+    const pole = _streetPoles[i];
+    if (GameState.world.editableObjectMap && GameState.world.editableObjectMap.has(pole.id)) continue;
+    _registerEditable({
+      id: pole.id,
+      kind: 'pole',
+      subType: 'pole_im',
+      label: pole.tone === 'sodium' ? 'Farol Montevideo (Sodio)' : 'Farol Montevideo (LED)',
+      origX: pole.origX, origZ: pole.origZ, origDy: 0, origRotY: pole.origYaw, origScale: 1,
+      x: pole.x, z: pole.z, dy: pole.dy, rotY: pole.yaw, scale: pole.scale,
+      radius: 1.2, halfW: 0.8, halfD: 0.8, height: pole.height,
+      deleted: pole.deleted, isCustom: false, isModified: false,
+      poleRef: pole,
+      applyTransform(nx, nz, ndy, nrot, nscale, ndel) {
+        this.x = nx; this.z = nz; this.dy = ndy || 0; this.rotY = nrot || 0; this.scale = nscale || 1; this.deleted = !!ndel;
+        pole.x = nx;
+        pole.z = nz;
+        pole.dy = this.dy;
+        pole.y = _getTerrainHeight(nx, nz) + 0.30 + this.dy;
+        pole.yaw = this.rotY;
+        pole.scale = this.scale;
+        pole.deleted = this.deleted;
+        computePoleTipAndGround(pole);
+        updatePoleInstanceTransforms(pole, false);
+        rebuildPoleSpatialGrid();
+      }
+    });
+  }
 }
 
 export function buildPlazaAndLandmarkPoles(plList, lpList, objModMap = null, objDelSet = null) {

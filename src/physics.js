@@ -2,6 +2,7 @@
 import { GameState, SCRATCH, MX, MZ, PERSON_SCALE, cl, es_, rnd, registerResetHandler } from './state.js';
 import { Cam, R, FrustumCull } from './graphics.js';
 import { onSlab } from './world.js';
+import { hitStreetlights, collideVehicleWithStreetlights } from './streetlights.js';
 import { animateHumanoid } from './humanoid.js';
 import { RagdollSystem } from './ragdoll.js';
 
@@ -740,6 +741,7 @@ export function hit(o, r) {
         }
       }
     }
+    if (hitStreetlights(o, r)) h = true;
     const mp = GameState.world.mansionPos;
     const mX = mp ? mp.x : MX;
     const mZ = mp ? mp.z : MZ;
@@ -1744,6 +1746,7 @@ export function updatePhysics(dt) {
         const postX = v.x;
         const postZ = v.z;
 
+        collideVehicleWithStreetlights(v, hooks);
         if (hit(v, v.r)) {
           const pushX = v.x - postX;
           const pushZ = v.z - postZ;
@@ -2455,6 +2458,7 @@ export function updatePhysics(dt) {
           w.vx *= parkedDamp;
           w.vz *= parkedDamp;
           if (Math.hypot(w.vx, w.vz) < 0.05) { w.vx = 0; w.vz = 0; }
+          collideVehicleWithStreetlights(w, hooks);
           hit(w, w.r);
           collideSwingGates(w, w.r, 10.0, hooks);
           hit(w, w.r);

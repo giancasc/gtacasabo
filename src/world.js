@@ -18,6 +18,10 @@ import {
   makeAsphaltTexture, makeSidewalkCurbTexture, makeSidewalkTileTexture,
   makeDashedYellowLineTexture, makeWhiteEdgeLineTexture, makeZebraPaintTexture, makeStormDrainTexture
 } from './roadTextures.js';
+import {
+  initStreetlightsSystem, rebuildStreetLampMeshes, buildPlazaAndLandmarkPoles,
+  buildCustomMontevideoPoleGroup, updateStreetlights, getStreetlightActivation
+} from './streetlights.js';
 
 let _editorMode = false;
 let _inLandmarkGroup = false;
@@ -1846,8 +1850,9 @@ export function skyU() {
     plight.intensity = 0;
     GraphicsController.syncSunShadowActive(!ind && sun.intensity > 0.02);
   }
+  const slOn = getStreetlightActivation();
   winMat.emissive.setRGB(n, n * 0.78, n * 0.4);
-  lampMat.emissive.setRGB(n, n * 0.9, n * 0.6);
+  lampMat.emissive.setRGB(slOn, slOn * 0.9, slOn * 0.6);
   /* Las ópticas de vehículos (hl, tailMat, peuGlow) se controlan por vehículo en updateVehicleLights() */
   hl.emissive.setRGB(0, 0, 0);
   peuGlow.emissive.setRGB(0, 0, 0);
@@ -4812,6 +4817,10 @@ export function rebuildRoadsAndTerrain() {
     _cachedRoadTex.swCurb,
     _cachedRoadTex.swTile
   );
+  const ov = getMapOverrides();
+  const objMod = (ov && ov.objects && ov.objects.modified) || {};
+  const objDel = new Set((ov && ov.objects && ov.objects.deleted) || []);
+  rebuildStreetLampMeshes((sampled && sampled.streetLampSites) || [], objMod, objDel);
   rebuildConcreteBases();
   /* Re-apoyar objetos editados/custom sobre la nueva altura del terreno */
   const list = GameState.world.editableObjects || [];
@@ -5441,8 +5450,10 @@ export function initWorld(deps) {
   /* Ampliar límite exterior para poder recorrer Villa del Cerro sin paredes invisibles */
   GameState.G.lim = Math.max(GameState.G.lim || 195, WORLD_BOUNDS.maxX, WORLD_BOUNDS.maxZ);
 
-  /* ===== 2. CONSTRUIR TERRENO 3D Y RED VIAL SINUOSA + BASES DE CEMENTO ===== */
+  /* ===== 2. CONSTRUIR TERRENO 3D Y RED VIAL SINUOSA + FAROLES MONTEVIDEO + BASES DE CEMENTO ===== */
+  initStreetlightsSystem({ getTerrainHeight, onSlab, registerEditableObject });
   const sampledRoutes = buildCurvedRoadsAndTerrain(as, gr, swCurb, swTile);
+  rebuildStreetLampMeshes(sampledRoutes.streetLampSites || [], _objModMap, _objDelSet);
   rebuildConcreteBases();
 
   /* ===== 3. CONSTRUCTORES DE CASAS Y EDIFICIOS (MISMOS MODELOS, ANCLADOS AL RELIEVE) ===== */
@@ -8010,10 +8021,10 @@ export function initWorld(deps) {
       }
     }
 
-    /* Faroles costeros sobre la vereda de la Rambla */
+    /* Faroles costeros estilo IM Montevideo sobre la vereda de la Rambla (brazo mirando hacia la Rambla / Norte) */
     for (let lx = px0 + 14; lx <= px1 - 14; lx += 28) {
-      pl.push({ x: lx, y: RAMBLA_Y + 0.14, z: 179.8 + BEACH_DZ, sx: 0.22, sy: 5.4, sz: 0.22, c: 0x37474f });
-      lp.push({ x: lx, y: RAMBLA_Y + 5.7, z: 179.8 + BEACH_DZ, sx: 0.44, sy: 0.44, sz: 0.44, c: 0xfff3c0 });
+      pl.push({ x: lx, y: RAMBLA_Y + 0.14, z: 179.8 + BEACH_DZ, sx: 0.22, sy: 6.4, sz: 0.22, c: 0x37474f, style: 'im', tone: 'led', yaw: Math.PI });
+      lp.push({ x: lx, y: RAMBLA_Y + 6.7, z: 179.8 + BEACH_DZ, sx: 0.44, sy: 0.44, sz: 0.44, c: 0xfff3c0 });
     }
 
     /* 3. Cancha azul de fútbol/básquet en la zona verde izquierda (arco y aro unidos) */
@@ -8292,11 +8303,11 @@ export function initWorld(deps) {
     addSmoothWalkway([[476, 51], [486, 66], [495, 78], [504, 83]], 2.1, 0xc6c1b5, 8);
     world.mapParkPaths = parkMapPaths;
 
-    /* Luminarias costeras altas a lo largo del sendero curvo */
+    /* Luminarias costeras altas estilo IM a lo largo del sendero curvo (brazo mirando al parque/sendero) */
     for (let i = 1; i < coastalPathPts.length; i += 2) {
       const [lx, lz] = coastalPathPts[i];
       const ly = getTerrainHeight(lx, lz);
-      pl.push({ x: lx + 2.2, y: ly, z: lz, sx: 0.2, sy: 6.2, sz: 0.2, c: 0x37474f });
+      pl.push({ x: lx + 2.2, y: ly, z: lz, sx: 0.2, sy: 6.2, sz: 0.2, c: 0x37474f, style: 'im', tone: 'led', yaw: -Math.PI * 0.5 });
       lp.push({ x: lx + 2.2, y: ly + 6.4, z: lz, sx: 0.44, sy: 0.44, sz: 0.44, c: 0xfff3c0 });
     }
 
@@ -8653,10 +8664,10 @@ export function initWorld(deps) {
       for (const ox of [-9, -3, 3, 9]) {
         B(3.0, 0.48, 0.72, 0x8d887e, pgX + ox, pgY + 0.14, pgZ, true);
       }
-      /* Luminarias en el frente Sur de la Explanada */
+      /* Luminarias en el frente Sur de la Explanada (brazo hacia la Explanada / Norte) */
       for (const lx of [468, 484, 500, 516]) {
         const ly = getTerrainHeight(lx, 112.5);
-        pl.push({ x: lx, y: ly, z: 112.5, sx: 0.2, sy: 6.4, sz: 0.2, c: 0x37474f });
+        pl.push({ x: lx, y: ly, z: 112.5, sx: 0.2, sy: 6.4, sz: 0.2, c: 0x37474f, style: 'im', tone: 'led', yaw: Math.PI });
         lp.push({ x: lx, y: ly + 6.6, z: 112.5, sx: 0.44, sy: 0.44, sz: 0.44, c: 0xfff3c0 });
       }
 
@@ -8961,13 +8972,16 @@ export function initWorld(deps) {
 
       LM.push({ n: 'Parque Carlos Vaz Ferreira', x: -64, z: 274 });
 
-      /* 2. Faroles costeros a lo largo de Rambla José Gurvich */
+      /* 2. Faroles costeros IM a lo largo de Rambla José Gurvich (brazo hacia la calzada Norte) */
       for (let gx = -152; gx <= 198; gx += 26) {
         const gz = ramblaCurveZ(gx) + 7.5;
         const gy = getTerrainHeight(gx, gz);
         if (gy > WATER_Y + 0.5) {
-          pl.push({ x: gx, y: gy, z: gz, sx: 0.22, sy: 5.4, sz: 0.22, c: 0x37474f });
-          lp.push({ x: gx, y: gy + 5.7, z: gz, sx: 0.44, sy: 0.44, sz: 0.44, c: 0xfff3c0 });
+          const dzDx = (ramblaCurveZ(gx + 2) - ramblaCurveZ(gx - 2)) * 0.25;
+          const nLen = Math.hypot(dzDx, -1) || 1;
+          const yaw = Math.atan2(dzDx / nLen, -1 / nLen);
+          pl.push({ x: gx, y: gy, z: gz, sx: 0.22, sy: 6.2, sz: 0.22, c: 0x37474f, style: 'im', tone: 'led', yaw });
+          lp.push({ x: gx, y: gy + 6.5, z: gz, sx: 0.44, sy: 0.44, sz: 0.44, c: 0xfff3c0 });
         }
       }
 
@@ -9238,10 +9252,10 @@ export function initWorld(deps) {
           addLandmarkPointSource(lx, ly, lz, 0xfff1d2, 1.15, 26, 1.5, 76);
         }
 
-        /* Faroles de acceso en los extremos de la dársena de la terminal */
+        /* Faroles de acceso IM en los extremos de la dársena de la terminal */
         for (const fx of [tx - 30, tx + 30]) {
-          pl.push({ x: fx, y: ty + 0.14, z: tz + 14.5, sx: 0.22, sy: 5.6, sz: 0.22, c: 0x37474f });
-          lp.push({ x: fx, y: ty + 5.95, z: tz + 14.5, sx: 0.44, sy: 0.44, sz: 0.44, c: 0xfff3c0 });
+          pl.push({ x: fx, y: ty + 0.14, z: tz + 14.5, sx: 0.22, sy: 6.2, sz: 0.22, c: 0x37474f, style: 'im', tone: 'led', yaw: Math.PI });
+          lp.push({ x: fx, y: ty + 6.55, z: tz + 14.5, sx: 0.44, sy: 0.44, sz: 0.44, c: 0xfff3c0 });
         }
 
         LM.push({ n: 'Terminal Playa del Cerro', x: tx, z: tz });
@@ -9993,46 +10007,8 @@ export function initWorld(deps) {
     }
   }
 
-  /* Aplicar overrides a postes (pl/lp) y rocas (rocks) antes de instanciar */
-  const _editablePoleRecords = [];
-  for (let i = 0; i < pl.length; i++) {
-    const id = 'pole_' + i;
-    const pItem = pl[i];
-    const lItem = lp[i] || null;
-    const isDel = _objDelSet.has(id);
-    const mod = _objModMap[id];
-    const origX = pItem.x, origZ = pItem.z;
-    const origSx = pItem.sx || 0.2, origSy = pItem.sy || 5.2, origSz = pItem.sz || 0.2;
-    const lampDy = lItem ? (lItem.y - pItem.y) : (origSy + 0.25);
-    const origLSx = lItem ? (lItem.sx || 0.4) : 0.4;
-    const fx = (mod && Number.isFinite(+mod.x)) ? +mod.x : origX;
-    const fz = (mod && Number.isFinite(+mod.z)) ? +mod.z : origZ;
-    const fdy = (mod && Number.isFinite(+mod.dy)) ? +mod.dy : 0;
-    const frot = (mod && Number.isFinite(+mod.rotY)) ? +mod.rotY : 0;
-    const fsc = (mod && Number.isFinite(+mod.scale)) ? +mod.scale : 1;
-    if (mod || isDel) {
-      const py = (mod ? getTerrainHeight(fx, fz) : pItem.y) + fdy;
-      pItem.x = fx; pItem.z = fz; pItem.y = py;
-      pItem.sx = isDel ? 0 : origSx * fsc;
-      pItem.sy = isDel ? 0 : origSy * fsc;
-      pItem.sz = isDel ? 0 : origSz * fsc;
-      pItem.ry = frot;
-      if (lItem) {
-        lItem.x = fx; lItem.z = fz; lItem.y = py + lampDy * fsc;
-        lItem.sx = isDel ? 0 : origLSx * fsc;
-        lItem.sy = isDel ? 0 : origLSx * fsc;
-        lItem.sz = isDel ? 0 : origLSx * fsc;
-      }
-    }
-    _editablePoleRecords.push({
-      id, kind: 'pole', subType: 'pole', label: 'Poste / Farol',
-      origX, origZ, origDy: 0, origRotY: 0, origScale: 1,
-      x: fx, z: fz, dy: fdy, rotY: frot, scale: fsc,
-      radius: 1.2, halfW: 0.8, halfD: 0.8, height: origSy,
-      deleted: isDel, isCustom: false, isModified: !!mod,
-      pItem, lItem, origSx, origSy, origSz, lampDy, origLSx
-    });
-  }
+  /* Faroles de plazas, parques, Rambla y terminales integrados al sistema funcional de alumbrado de Montevideo */
+  buildPlazaAndLandmarkPoles(pl, lp, _objModMap, _objDelSet);
 
   const _editableRockRecords = [];
   for (let i = 0; i < rocks.length; i++) {
@@ -10096,8 +10072,6 @@ export function initWorld(deps) {
   worldRefs.clutterMesh = inst(UNIT_BOX_GROUND, ex, null, false, true);
   inst(UNIT_CYL_6, tr, barkMat);
   inst(UNIT_SPH, cr, foliageMat, false);
-  inst(UNIT_CYL_6, pl, null, false);
-  inst(UNIT_SPH, lp, lampMat, false);
   inst(UNIT_SPH, rocks, rockFlatMat, false);
 
   /* Registrar árboles, postes y rocas instanciados con applyTransform a 60 FPS */
@@ -10127,36 +10101,6 @@ export function initWorld(deps) {
         ref.mesh.setMatrixAt(ref.index, dm.matrix);
         ref.mesh.instanceMatrix.needsUpdate = true;
         expandChunkBounds(ref.chunkKey, nx, gy + 3.4, nz, 8);
-      }
-    };
-    registerEditableObject(rec);
-  }
-  for (let i = 0; i < _editablePoleRecords.length; i++) {
-    const rec = _editablePoleRecords[i];
-    rec.applyTransform = (nx, nz, ndy, nrot, nscale, ndel) => {
-      rec.x = nx; rec.z = nz; rec.dy = ndy || 0; rec.rotY = nrot || 0; rec.scale = nscale || 1; rec.deleted = !!ndel;
-      const gy = getTerrainHeight(nx, nz) + rec.dy;
-      const sc = rec.deleted ? 0 : rec.scale;
-      const dm = SCRATCH.dummy;
-      if (rec.pItem && rec.pItem._instRef) {
-        const ref = rec.pItem._instRef;
-        dm.position.set(nx, gy, nz);
-        dm.rotation.set(0, rec.rotY, 0);
-        dm.scale.set(rec.origSx * sc, rec.origSy * sc, rec.origSz * sc);
-        dm.updateMatrix();
-        ref.mesh.setMatrixAt(ref.index, dm.matrix);
-        ref.mesh.instanceMatrix.needsUpdate = true;
-        expandChunkBounds(ref.chunkKey, nx, gy + 3, nz, 8);
-      }
-      if (rec.lItem && rec.lItem._instRef) {
-        const ref = rec.lItem._instRef;
-        dm.position.set(nx, gy + rec.lampDy * rec.scale, nz);
-        dm.rotation.set(0, rec.rotY, 0);
-        dm.scale.set(rec.origLSx * sc, rec.origLSx * sc, rec.origLSx * sc);
-        dm.updateMatrix();
-        ref.mesh.setMatrixAt(ref.index, dm.matrix);
-        ref.mesh.instanceMatrix.needsUpdate = true;
-        expandChunkBounds(ref.chunkKey, nx, gy + rec.lampDy, nz, 8);
       }
     };
     registerEditableObject(rec);
@@ -10275,16 +10219,10 @@ export function initWorld(deps) {
       cM.userData.editableId = id;
       grp.add(tM, cM);
     } else if (kind === 'pole') {
-      labelName = 'Poste / Farol';
-      radius = 1.2; halfW = 0.8; halfD = 0.8; height = 5.6;
-      const pM = new THREE.Mesh(UNIT_CYL_6, M(0x37474f));
-      pM.scale.set(0.2, 5.4, 0.2);
-      pM.userData.editableId = id;
-      const lM = new THREE.Mesh(UNIT_SPH, lampMat);
-      lM.position.set(0, 5.65, 0);
-      lM.scale.set(0.42, 0.42, 0.42);
-      lM.userData.editableId = id;
-      grp.add(pM, lM);
+      labelName = 'Farol Montevideo (IM)';
+      radius = 1.2; halfW = 0.8; halfD = 0.8; height = 7.4;
+      const poleGrp = buildCustomMontevideoPoleGroup(id, spec.tone || 'led');
+      grp.add(poleGrp);
     } else if (kind === 'rock') {
       labelName = 'Roca';
       radius = 2.2; halfW = 1.9; halfD = 1.9; height = 1.8;
@@ -11388,6 +11326,9 @@ export function updateWorld(dt) {
       }
     }
   }
+
+  /* Alumbrado público funcional de Montevideo (luces reales dinámicas, charcos, halos, conos y postes derribados) */
+  updateStreetlights(dt, _editorMode);
 
   if ((_worldFrame++ & 3) === 0 && isOut) {
     const lbs = worldRefs.labels;

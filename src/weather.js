@@ -40,6 +40,7 @@ const gray = new THREE.Color();
 let fT = 0;
 let _lastLtOp = -1;
 let _lastRoadShade = -1;
+let _lastRoadMeshRef = null;
 
 let _say = () => {};
 let _onThunder = () => {};
@@ -143,10 +144,36 @@ export function updateWeather(dt) {
     sun.intensity *= 1 - 0.65 * W.cl;
     hemi.intensity = hemi.intensity * (1 - 0.15 * W.cl) + W.fl * 2.2 * Math.PI;
   }
-  const roadShade = 1 - 0.35 * W.rn;
-  if (worldRefs.road && Math.abs(roadShade - _lastRoadShade) > 0.005) {
+  const roadShade = 1 - 0.36 * W.rn;
+  const roadChanged = worldRefs.road !== _lastRoadMeshRef;
+  if (worldRefs.road && (roadChanged || Math.abs(roadShade - _lastRoadShade) > 0.005)) {
     _lastRoadShade = roadShade;
-    worldRefs.road.material.color.setScalar(roadShade);
+    _lastRoadMeshRef = worldRefs.road;
+    const rMat = worldRefs.road.material;
+    if (rMat) {
+      rMat.color.setScalar(roadShade);
+      if (rMat.specular) {
+        rMat.specular.setRGB(0.09 + 0.42 * W.rn, 0.10 + 0.46 * W.rn, 0.12 + 0.52 * W.rn);
+        rMat.shininess = 12 + 68 * W.rn;
+      }
+    }
+    const swShade = 1 - 0.24 * W.rn;
+    if (worldRefs.sidewalkTile && worldRefs.sidewalkTile.material) {
+      const stMat = worldRefs.sidewalkTile.material;
+      stMat.color.setScalar(swShade);
+      if (stMat.specular) {
+        stMat.specular.setRGB(0.08 + 0.28 * W.rn, 0.09 + 0.30 * W.rn, 0.10 + 0.33 * W.rn);
+        stMat.shininess = 10 + 46 * W.rn;
+      }
+    }
+    if (worldRefs.sidewalkCurb && worldRefs.sidewalkCurb.material) {
+      const scMat = worldRefs.sidewalkCurb.material;
+      scMat.color.setScalar(swShade);
+      if (scMat.specular) {
+        scMat.specular.setRGB(0.07 + 0.22 * W.rn, 0.08 + 0.24 * W.rn, 0.09 + 0.26 * W.rn);
+        scMat.shininess = 8 + 38 * W.rn;
+      }
+    }
   }
 
   const out = G.inside < 0;

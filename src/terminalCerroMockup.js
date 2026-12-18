@@ -819,10 +819,10 @@ function createManzanaEsteCanvas(queryRoad, sidewalkW) {
   g.fillText('ACCESO', m.x(442.5), m.z(wallS + 1.4));
 
   /* Cotas principales limpias */
-  drawCotaLine(g, m, 415.8, -233.0, 415.8, roofSouthZ, `${roofDepthN.toFixed(1)} m`, '#b0f0ff', 14);
-  drawCotaLine(g, m, 415.8, freeTopZ, 415.8, freeBotZ, '13.0 m LIBRE', '#fff5b0', 14);
-  drawCotaLine(g, m, 415.8, wallN, 415.8, wallS, '30.2 m', '#fff5b0', 14);
-  drawCotaLine(g, m, wallW, -177.2, wallESx, -177.2, '54.2 m MURO', '#fff5b0', -2);
+  drawCotaLine(g, m, 415.8, -232.6, 415.8, roofSouthZ, `${roofDepthN.toFixed(1)} m`, '#b0f0ff', -26);
+  drawCotaLine(g, m, 415.8, freeTopZ, 415.8, freeBotZ, '13.0 m LIBRE', '#fff5b0', -26);
+  drawCotaLine(g, m, 415.8, wallN, 415.8, wallS, '30.2 m', '#fff5b0', -26);
+  drawCotaLine(g, m, wallW, -177.2, wallESx, -177.2, '54.2 m MURO', '#fff5b0', -16);
 
   clipCanvasWithRoadSdf(g, m, queryRoad, sidewalkW, {
     insetM: 0.14,

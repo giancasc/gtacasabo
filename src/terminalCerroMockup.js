@@ -749,17 +749,131 @@ function createManzanaEsteCanvas(queryRoad, sidewalkW) {
   g.fillText('ALA ESTE · CUBIERTA AZUL', 0, 0);
   g.restore();
 
-  /* Etiqueta discreta del espacio libre */
-  drawBadgeLabel(g, m, 446.0, -213.0, 'ESPACIO LIBRE', 'EXPLANADA DESPEJADA · ~61 × 13 m', 'rgba(18, 30, 44, 0.72)', '#eef5fb', '#d0dce8', 0.92);
+  /* Etiquetas discretas del ESPACIO LIBRE en L (brazo Norte y brazo Este) */
+  drawBadgeLabel(g, m, 446.0, -214.0, 'ESPACIO LIBRE (EN L)', 'BRAZO NORTE · ~11.0 m ANCHO', 'rgba(18, 30, 44, 0.72)', '#eef5fb', '#d0dce8', 0.88);
+  g.save();
+  g.translate(m.x(464.0), m.z(-196.0));
+  g.rotate(eastAng);
+  const flFont = Math.max(11, Math.round(0.84 * m.s));
+  g.fillStyle = 'rgba(18, 30, 44, 0.68)';
+  g.strokeStyle = '#d0dce8';
+  g.lineWidth = 1.6;
+  drawRoundedRect(g, -9.0 * m.s, -1.7 * m.s, 18.0 * m.s, 3.4 * m.s, 5);
+  g.fill(); g.stroke();
+  g.fillStyle = '#eef5fb';
+  g.font = `800 ${flFont}px "Segoe UI", sans-serif`;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('ESPACIO LIBRE (EN L)', 0, 0);
+  g.restore();
 
-  /* 4. Muros perimetrales alrededor de la antigua arboleda (interior 100% vacío en césped limpio, con aberturas de acceso) */
-  const wallN = freeBotZ;             /* -206.5 */
-  const wallS = -176.3;               /* Borde interior sur sobre Av. Ramírez */
-  const wallW = 414.55;               /* Borde interior oeste junto a la Peatonal */
-  const wallENx = eastRoofWestX(wallN) - 0.6;
-  const wallE182x = eastRoofWestX(-182.0) - 0.6;
-  const wallESx = eastRoofWestX(wallS) - 0.6;
+  /* 4. GRANDES ESCALONES PARA SENTARSE (gradas), ESCALERA y MURAL sobre la cara derecha del muro inclinado */
+  const drawWallQuad = (t0, t1, d0, d1, fill, stroke = null, lw = 1.4) => {
+    const p0 = wallPt(t0, d0), p1 = wallPt(t1, d0), p2 = wallPt(t1, d1), p3 = wallPt(t0, d1);
+    g.beginPath();
+    g.moveTo(m.x(p0[0]), m.z(p0[1]));
+    g.lineTo(m.x(p1[0]), m.z(p1[1]));
+    g.lineTo(m.x(p2[0]), m.z(p2[1]));
+    g.lineTo(m.x(p3[0]), m.z(p3[1]));
+    g.closePath();
+    if (fill) { g.fillStyle = fill; g.fill(); }
+    if (stroke) { g.strokeStyle = stroke; g.lineWidth = lw; g.stroke(); }
+  };
 
+  /* 4A. 4 grandes escalones / gradas para sentarse (t=0.05..0.74, 1.05 m cada escalón, bajan hacia el Espacio Libre) */
+  const seatT0 = 0.05, seatT1 = 0.74;
+  const seatCols = ['#e6dfd3', '#d6cec1', '#c3bab0', '#afa69a']; /* Arriba más claro (+1.2m), abajo más oscuro (+0.3m) */
+  for (let si = 0; si < 4; si++) {
+    const d0 = 0.95 + si * 1.05;
+    const d1 = d0 + 1.05;
+    drawWallQuad(seatT0, seatT1, d0, d1, seatCols[si], '#4a433a', Math.max(1.4, 0.12 * m.s));
+  }
+  /* Sombra proyectada de las gradas hacia el Espacio Libre */
+  drawWallQuad(seatT0, seatT1, 5.15, 5.65, 'rgba(14, 22, 30, 0.22)');
+
+  /* Rótulo sobre las gradas */
+  {
+    const midSeat = wallPt((seatT0 + seatT1) * 0.5, 3.05);
+    g.save();
+    g.translate(m.x(midSeat[0]), m.z(midSeat[1]));
+    g.rotate(wallAng);
+    g.fillStyle = 'rgba(28, 26, 22, 0.80)';
+    drawRoundedRect(g, -9.2 * m.s, -1.25 * m.s, 18.4 * m.s, 2.5 * m.s, 4);
+    g.fill();
+    g.fillStyle = '#fff5c4';
+    g.font = `900 ${Math.max(10, Math.round(0.76 * m.s))}px "Segoe UI", sans-serif`;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('GRANDES ESCALONES · GRADAS (SENTARSE)', 0, 0);
+    g.restore();
+  }
+
+  /* 4B. Escalera de acceso (t=0.76..0.93) uniendo el Espacio Libre bajo con la Zona Alta amurallada */
+  const stT0 = 0.76, stT1 = 0.93;
+  const stDepth = 4.6;
+  drawWallQuad(stT0, stT1, 0.0, stDepth, '#e9e4da', '#25303c', Math.max(2.0, 0.18 * m.s));
+  const numTreads = 8;
+  for (let ti = 1; ti < numTreads; ti++) {
+    const td = (ti / numTreads) * stDepth;
+    const a = wallPt(stT0, td), b = wallPt(stT1, td);
+    g.beginPath();
+    g.moveTo(m.x(a[0]), m.z(a[1]));
+    g.lineTo(m.x(b[0]), m.z(b[1]));
+    g.strokeStyle = '#534c42';
+    g.lineWidth = Math.max(1.2, 0.1 * m.s);
+    g.stroke();
+  }
+  /* Pasamanos en ambos laterales de la escalera */
+  for (const rt of [stT0 + 0.008, stT1 - 0.008]) {
+    const a = wallPt(rt, 0.15), b = wallPt(rt, stDepth - 0.15);
+    g.beginPath();
+    g.moveTo(m.x(a[0]), m.z(a[1]));
+    g.lineTo(m.x(b[0]), m.z(b[1]));
+    g.strokeStyle = PAL.stmBlueDark;
+    g.lineWidth = Math.max(2.4, 0.22 * m.s);
+    g.stroke();
+  }
+  /* Flecha indicando subida a la zona alta */
+  const stBot = wallPt((stT0 + stT1) * 0.5, stDepth - 0.5);
+  const stTop = wallPt((stT0 + stT1) * 0.5, 0.6);
+  drawFlowArrow(g, m, stBot[0], stBot[1], stTop[0], stTop[1], PAL.stmBlue, 0.30, 1.05);
+  {
+    const stLbl = wallPt((stT0 + stT1) * 0.5, stDepth + 1.45);
+    g.save();
+    g.translate(m.x(stLbl[0]), m.z(stLbl[1]));
+    g.rotate(wallAng);
+    g.fillStyle = 'rgba(10, 32, 56, 0.88)';
+    drawRoundedRect(g, -3.5 * m.s, -1.0 * m.s, 7.0 * m.s, 2.0 * m.s, 4);
+    g.fill();
+    g.fillStyle = '#a8dcff';
+    g.font = `900 ${Math.max(9, Math.round(0.68 * m.s))}px Consolas, monospace`;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('ESCALERA ↑', 0, 0);
+    g.restore();
+  }
+
+  /* 4C. Franja colorida del MURAL pintada sobre la cara derecha del muro inclinado */
+  const muralPalette = ['#146bc7', '#f2c037', '#3f8f46', '#d94e34', '#2da0e8', '#8e3b8a', '#f2b705', '#1b8a5a'];
+  const muralSegs = muralPalette.length;
+  for (let mi = 0; mi < muralSegs; mi++) {
+    const mt0 = 0.01 + (mi / muralSegs) * 0.74;
+    const mt1 = 0.01 + ((mi + 1) / muralSegs) * 0.74;
+    drawWallQuad(mt0, mt1, 0.25, 0.96, muralPalette[mi], 'rgba(20,24,30,0.45)', 0.9);
+  }
+  {
+    const mMid = wallPt(0.38, 0.60);
+    g.save();
+    g.translate(m.x(mMid[0]), m.z(mMid[1]));
+    g.rotate(wallAng);
+    g.fillStyle = 'rgba(8, 18, 30, 0.80)';
+    drawRoundedRect(g, -3.0 * m.s, -0.7 * m.s, 6.0 * m.s, 1.4 * m.s, 3);
+    g.fill();
+    g.fillStyle = '#ffffff';
+    g.font = `900 ${Math.max(8, Math.round(0.58 * m.s))}px Consolas, monospace`;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('MURAL', 0, 0);
+    g.restore();
+  }
+
+  /* 5. Muros perimetrales alrededor de la ZONA ALTA (patio vacío en césped limpio, menos espacio) */
   const drawWallSeg = (x0, z0, x1, z1) => {
     g.save();
     g.lineCap = 'square';
@@ -786,43 +900,39 @@ function createManzanaEsteCanvas(queryRoad, sidewalkW) {
     g.restore();
   };
 
-  /* Lado Norte (con abertura central hacia Espacio Libre x=441.5..447.5) */
-  drawWallSeg(wallW, wallN, 441.5, wallN);
-  drawWallSeg(447.5, wallN, wallENx, wallN);
+  /* Lado Norte (con abertura hacia Espacio Libre x=427.0..432.0) */
+  drawWallSeg(wallW, wallN, 427.0, wallN);
+  drawWallSeg(432.0, wallN, wallETopX, wallN);
 
-  /* Lado Sur (con abertura hacia Ramírez x=439.5..445.5) */
-  drawWallSeg(wallW, wallS, 439.5, wallS);
-  drawWallSeg(445.5, wallS, wallESx, wallS);
+  /* Lado Sur (con abertura hacia Av. Ramírez x=429.0..434.0) */
+  drawWallSeg(wallW, wallS, 429.0, wallS);
+  drawWallSeg(434.0, wallS, wallEBotX, wallS);
 
-  /* Lado Oeste (con abertura alineada a la senda de la Peatonal z=-197.0..-192.0) */
+  /* Lado Oeste (con abertura alineada a la Peatonal z=-197.0..-192.0) */
   drawWallSeg(wallW, wallN, wallW, -197.0);
   drawWallSeg(wallW, -192.0, wallW, wallS);
 
-  /* Lado Este (bordeando el Ala Este, con abertura peatonal z=-195.0..-190.0) */
-  const tOpenN = (-182.0 - (-195.0)) / (226.43 - 182.0);
-  const tOpenS = (-182.0 - (-190.0)) / (226.43 - 182.0);
-  const wallEOpenNx = eastRoofWestX(-182.0 - tOpenN * 44.43) - 0.6;
-  const wallEOpenSx = eastRoofWestX(-182.0 - tOpenS * 44.43) - 0.6;
-  drawWallSeg(wallENx, wallN, wallEOpenNx, -195.0);
-  drawWallSeg(wallEOpenSx, -190.0, wallE182x, -182.0);
-  drawWallSeg(wallE182x, -182.0, wallESx, wallS);
+  /* Lado Derecho inclinado (muro del mural + abertura arriba de la escalera t=0.76..0.93) */
+  const wOpenStart = wallPt(stT0, 0);
+  const wOpenEnd = wallPt(stT1, 0);
+  drawWallSeg(wallETopX, wallN, wOpenStart[0], wOpenStart[1]);
+  drawWallSeg(wOpenEnd[0], wOpenEnd[1], wallEBotX, wallS);
 
-  /* Marcas sutiles de umbral en las 4 aberturas de acceso */
+  /* Umbrales peatonales */
   g.fillStyle = PAL.paverWarm;
-  g.fillRect(m.x(441.5), m.z(wallN - 0.9), m.w(6.0), m.h(1.8));
-  g.fillRect(m.x(439.5), m.z(wallS - 0.9), m.w(6.0), m.h(1.8));
+  g.fillRect(m.x(427.0), m.z(wallN - 0.8), m.w(5.0), m.h(1.6));
+  g.fillRect(m.x(429.0), m.z(wallS - 0.8), m.w(5.0), m.h(1.6));
   g.fillRect(m.x(wallW - 0.6), m.z(-197.0), m.w(1.8), m.h(5.0));
-  g.fillStyle = 'rgba(20, 32, 44, 0.72)';
-  g.font = `800 ${Math.max(9, Math.round(0.65 * m.s))}px Consolas, monospace`;
-  g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText('ACCESO', m.x(444.5), m.z(wallN - 1.55));
-  g.fillText('ACCESO', m.x(442.5), m.z(wallS + 1.4));
+
+  /* Etiqueta limpia del desnivel interior */
+  drawBadgeLabel(g, m, 430.5, -192.5, 'ZONA ALTA (ELEVADA)', 'PATIO VACÍO CON MURO · +1.2 m', 'rgba(18, 44, 24, 0.82)', '#f2fff3', '#a6e8a8', 0.86);
 
   /* Cotas principales limpias */
   drawCotaLine(g, m, 415.8, -232.6, 415.8, roofSouthZ, `${roofDepthN.toFixed(1)} m`, '#b0f0ff', -26);
-  drawCotaLine(g, m, 415.8, freeTopZ, 415.8, freeBotZ, '13.0 m LIBRE', '#fff5b0', -26);
-  drawCotaLine(g, m, 415.8, wallN, 415.8, wallS, '30.2 m', '#fff5b0', -26);
-  drawCotaLine(g, m, wallW, -177.2, wallESx, -177.2, '54.2 m MURO', '#fff5b0', -16);
+  drawCotaLine(g, m, 415.8, roofSouthZ, 415.8, wallN, '11.0 m', '#fff5b0', -26);
+  drawCotaLine(g, m, 415.8, wallN, 415.8, wallS, '32.2 m', '#fff5b0', -26);
+  drawCotaLine(g, m, wallW, -177.2, wallEBotX, -177.2, '36.0 m', '#fff5b0', -16);
+  drawCotaLine(g, m, wallW, wallN + 1.2, wallETopX, wallN + 1.2, '27.5 m', '#fff5b0', 14);
 
   clipCanvasWithRoadSdf(g, m, queryRoad, sidewalkW, {
     insetM: 0.14,

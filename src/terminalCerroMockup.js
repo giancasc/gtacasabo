@@ -657,8 +657,8 @@ function createManzanaEsteCanvas(queryRoad, sidewalkW) {
   const wallN = -208.5;   /* Deja 11.0 m de profundidad en el brazo Norte del Espacio Libre en L */
   const wallS = -176.3;   /* Borde sobre Av. Carlos María Ramírez */
   const wallW = 414.55;   /* Borde contra la Peatonal (base_1) */
-  const wallETopX = 442.0; /* Arriba (en 2D) más hacia la izquierda */
-  const wallEBotX = 450.5; /* Abajo más hacia la derecha (inclinado ~14.8°) */
+  const wallETopX = 445.5; /* Arriba (en 2D) más hacia la izquierda (+3.5 m a la derecha) */
+  const wallEBotX = 454.0; /* Abajo más hacia la derecha (inclinado ~14.8°) */
   const wdx = wallEBotX - wallETopX;
   const wdz = wallS - wallN;
   const wLen = Math.hypot(wdx, wdz);
@@ -783,7 +783,7 @@ function createManzanaEsteCanvas(queryRoad, sidewalkW) {
   /* Etiquetas discretas del ESPACIO LIBRE en L (brazo Norte y brazo Este) */
   drawBadgeLabel(g, m, 446.0, -214.0, 'ESPACIO LIBRE (EN L)', 'BRAZO NORTE · ~11.0 m ANCHO', 'rgba(18, 30, 44, 0.72)', '#eef5fb', '#d0dce8', 0.88);
   g.save();
-  g.translate(m.x(464.0), m.z(-196.0));
+  g.translate(m.x(466.0), m.z(-196.0));
   g.rotate(eastAng);
   const flFont = Math.max(11, Math.round(0.84 * m.s));
   g.fillStyle = 'rgba(18, 30, 44, 0.68)';
@@ -956,14 +956,14 @@ function createManzanaEsteCanvas(queryRoad, sidewalkW) {
   g.fillRect(m.x(wallW - 0.6), m.z(-197.0), m.w(1.8), m.h(5.0));
 
   /* Etiqueta limpia del desnivel interior */
-  drawBadgeLabel(g, m, 430.5, -192.5, 'ZONA ALTA (ELEVADA)', 'PATIO VACÍO CON MURO · +1.2 m', 'rgba(18, 44, 24, 0.82)', '#f2fff3', '#a6e8a8', 0.86);
+  drawBadgeLabel(g, m, 432.5, -192.5, 'ZONA ALTA (ELEVADA)', 'PATIO VACÍO CON MURO · +1.2 m', 'rgba(18, 44, 24, 0.82)', '#f2fff3', '#a6e8a8', 0.86);
 
   /* Cotas principales limpias */
   drawCotaLine(g, m, 415.8, -232.6, 415.8, roofSouthZ, `${roofDepthN.toFixed(1)} m`, '#b0f0ff', -26);
   drawCotaLine(g, m, 415.8, roofSouthZ, 415.8, wallN, '11.0 m', '#fff5b0', -26);
   drawCotaLine(g, m, 415.8, wallN, 415.8, wallS, '32.2 m', '#fff5b0', -26);
-  drawCotaLine(g, m, wallW, -177.2, wallEBotX, -177.2, '36.0 m', '#fff5b0', -16);
-  drawCotaLine(g, m, wallW, wallN + 1.2, wallETopX, wallN + 1.2, '27.5 m', '#fff5b0', 14);
+  drawCotaLine(g, m, wallW, -177.2, wallEBotX, -177.2, '39.5 m', '#fff5b0', -16);
+  drawCotaLine(g, m, wallW, wallN + 1.2, wallETopX, wallN + 1.2, '31.0 m', '#fff5b0', 14);
 
   clipCanvasWithRoadSdf(g, m, queryRoad, sidewalkW, {
     insetM: 0.14,
@@ -973,7 +973,7 @@ function createManzanaEsteCanvas(queryRoad, sidewalkW) {
   return { cv, minX, maxX, minZ, maxZ };
 }
 
-/* ---------- SECTOR 3: MANZANA OESTE (Estacionamiento + Taxis + Plaza Cívica + Leyenda) ---------- */
+/* ---------- SECTOR 3: MANZANA OESTE (Hospital del Cerro + Pasaje + Tienda de Ropa arriba + Mini Súper abajo) ---------- */
 function createManzanaOesteCanvas(queryRoad, sidewalkW) {
   const minX = 319.2, maxX = 386.2, minZ = -256.0, maxZ = -175.4;
   const W = 1080, H = 1290;
@@ -982,233 +982,235 @@ function createManzanaOesteCanvas(queryRoad, sidewalkW) {
   const g = cv.getContext('2d');
   const m = makeMapper(minX, maxX, minZ, maxZ, W, H);
 
-  /* Base verde general */
-  g.fillStyle = PAL.grassBg;
+  /* Base general limpia */
+  g.fillStyle = PAL.grassLight;
   g.fillRect(0, 0, W, H);
 
-  /* --- 1. MITAD NORTE: PARADA DE TAXI + ESTACIONAMIENTO PÚBLICO --- */
-  /* Franja norte de parada de taxis pegada a calle_nueva_2 */
-  g.fillStyle = '#3a404a';
-  g.fillRect(m.x(320.0), m.z(-255.0), m.w(66.0), m.h(12.5));
-  /* Borde amarillo zona taxi */
-  g.fillStyle = PAL.yellow;
-  g.fillRect(m.x(330.0), m.z(-243.0), m.w(42.0), Math.max(2.5, 0.25 * m.s));
-  for (let i = 0; i < 6; i++) {
-    const tx = 337.0 + i * 5.8;
-    const tz = -246.8;
-    g.strokeStyle = PAL.yellow;
-    g.lineWidth = Math.max(1.6, 0.14 * m.s);
-    g.strokeRect(m.x(tx - 2.6), m.z(tz - 1.4), m.w(5.2), m.h(2.8));
-    g.fillStyle = 'rgba(242,192,55,0.88)';
-    g.font = `900 ${Math.max(10, Math.round(0.85 * m.s))}px Consolas, monospace`;
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText('T' + (i + 1), m.x(tx), m.z(tz));
-    if (i === 0 || i === 2 || i === 4) drawCarSilhouette(g, m, tx, tz, 0, '#f2c037', true);
-  }
-  drawBadgeLabel(g, m, 355.0, -250.6, 'PARADA DE TAXI · 6 PLAZAS (T1–T6)', '5.2 × 2.8 m c/u · FRENTE A CALLE_NUEVA_2', 'rgba(34,26,4,0.9)', '#ffe484', PAL.yellow, 0.85);
+  /* División principal de la manzana:
+     - Hospital: x = 320.0 .. 358.0 (38.0 m)
+     - Pasaje:   x = 358.0 .. 362.0 (4.0 m)
+     - Comercios pegados a la Peatonal: x = 362.0 .. 386.0 (24.0 m) */
+  const hospX0 = 320.0, hospX1 = 358.0;
+  const passX0 = 358.0, passX1 = 362.0;
+  const shopX0 = 362.0, shopX1 = 386.0;
 
-  /* Estacionamiento Público (60 × 28.5 m) */
+  /* --- 1. HOSPITAL DEL CERRO (izquierda, ~38 m de ancho) --- */
+  /* 1A. Estacionamiento compacto del Hospital (Norte, hacia calle_nueva_2: 8 plazas) */
   g.fillStyle = PAL.asphalt;
-  g.fillRect(m.x(321.5), m.z(-241.5), m.w(62.0), m.h(27.0));
-  g.strokeStyle = '#dbe4ee';
-  g.lineWidth = 2;
-  g.strokeRect(m.x(321.5), m.z(-241.5), m.w(62.0), m.h(27.0));
-
-  /* Isla separadora verde entre parking y taxis */
-  g.fillStyle = PAL.grassLight;
-  g.fillRect(m.x(320.0), m.z(-242.8), m.w(66.0), m.h(1.8));
-
-  /* Fila Norte de autos (P1..P10) + 2 plazas accesibles (azul) */
-  const carCols = ['#d9483b', '#3a7bd5', '#d7dce2', '#2f9e66', '#495057', '#e68a2e', '#6f42c1'];
-  for (let i = 0; i < 12; i++) {
-    const px = 327.0 + i * 3.1;
-    const pz = -238.0;
-    const isAcc = i >= 10;
-    if (isAcc) {
-      g.fillStyle = 'rgba(26, 115, 232, 0.55)';
-      g.fillRect(m.x(px - 1.5), m.z(pz - 2.5), m.w(3.0), m.h(5.0));
-    }
-    g.strokeStyle = isAcc ? '#90caf9' : 'rgba(240,245,250,0.88)';
-    g.lineWidth = Math.max(1.3, 0.12 * m.s);
-    g.strokeRect(m.x(px - 1.45), m.z(pz - 2.5), m.w(2.9), m.h(5.0));
-    g.fillStyle = 'rgba(255,255,255,0.75)';
-    g.font = `800 ${Math.max(9, Math.round(0.72 * m.s))}px Consolas, monospace`;
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(isAcc ? '♿' : ('P' + (i + 1)), m.x(px), m.z(pz - 1.6));
-    if (i === 1 || i === 3 || i === 6 || i === 8) drawCarSilhouette(g, m, px, pz + 0.25, Math.PI / 2, carCols[i % carCols.length]);
-  }
-
-  /* Fila Sur de autos (P11..P20) */
-  for (let i = 0; i < 10; i++) {
-    const px = 327.0 + i * 3.1;
-    const pz = -221.5;
+  g.fillRect(m.x(hospX0), m.z(-255.0), m.w(hospX1 - hospX0), m.h(19.5));
+  const carCols = ['#d7dce2', '#3a7bd5', '#495057', '#d9483b', '#2f9e66'];
+  for (let i = 0; i < 8; i++) {
+    const px = 326.8 + i * 3.7;
+    const pz = -245.5;
     g.strokeStyle = 'rgba(240,245,250,0.88)';
     g.lineWidth = Math.max(1.3, 0.12 * m.s);
-    g.strokeRect(m.x(px - 1.45), m.z(pz - 2.5), m.w(2.9), m.h(5.0));
-    g.fillStyle = 'rgba(255,255,255,0.75)';
+    g.strokeRect(m.x(px - 1.55), m.z(pz - 2.6), m.w(3.1), m.h(5.2));
+    g.fillStyle = 'rgba(255,255,255,0.78)';
     g.font = `800 ${Math.max(9, Math.round(0.72 * m.s))}px Consolas, monospace`;
-    g.fillText('P' + (11 + i), m.x(px), m.z(pz + 1.6));
-    if (i === 0 || i === 4 || i === 7 || i === 9) drawCarSilhouette(g, m, px, pz - 0.25, -Math.PI / 2, carCols[(i + 3) % carCols.length]);
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('H' + (i + 1), m.x(px), m.z(pz - 1.65));
+    if (i === 1 || i === 3 || i === 6) {
+      drawCarSilhouette(g, m, px, pz + 0.3, Math.PI / 2, carCols[i % carCols.length]);
+    }
   }
+  /* Carril de acceso desde calle_nueva_3 (O) hacia estacionamiento Hospital */
+  drawFlowArrow(g, m, 321.5, -238.8, 330.0, -238.8, PAL.yellow, 0.32, 1.05);
+  drawFlowArrow(g, m, 353.0, -238.8, 344.5, -238.8, '#ffffff', 0.28, 1.0);
+  drawBadgeLabel(g, m, 341.0, -239.2, 'ESTAC. HOSPITAL · 8 AUTOS', 'ACCESO CALLE_NUEVA_3 / CALLE_NUEVA_2', 'rgba(10, 22, 38, 0.88)', '#ffffff', '#72c5ff', 0.72);
 
-  /* Sector de motos (14 plazas, pegado a la Peatonal x=366..382) */
-  g.fillStyle = 'rgba(40, 138, 232, 0.25)';
-  g.strokeStyle = '#7ac5ff';
-  g.lineWidth = 2;
-  g.fillRect(m.x(364.5), m.z(-225.2), m.w(17.5), m.h(7.8));
-  g.strokeRect(m.x(364.5), m.z(-225.2), m.w(17.5), m.h(7.8));
-  for (let i = 0; i < 7; i++) {
-    const mx = 366.0 + i * 2.4;
-    g.strokeStyle = 'rgba(180,225,255,0.85)';
-    g.lineWidth = 1.3;
-    g.strokeRect(m.x(mx - 1.0), m.z(-224.8), m.w(2.0), m.h(3.0));
-    g.strokeRect(m.x(mx - 1.0), m.z(-221.0), m.w(2.0), m.h(3.0));
+  /* Franja verde divisoria entre estacionamiento y edificio */
+  g.fillStyle = PAL.grassBg;
+  g.fillRect(m.x(hospX0), m.z(-235.8), m.w(hospX1 - hospX0), m.h(2.2));
+
+  /* 1B. Vereda y explanada peatonal de acceso principal (Sur, hacia Av. Ramírez) */
+  drawPaverPattern(g, m, hospX0, -184.5, hospX1, -175.4, 2.0, PAL.paverWarm, PAL.paverAlt);
+  /* 1C. Bahía de Emergencia / Ambulancias (Oeste, pegada a calle_nueva_3) */
+  g.fillStyle = PAL.asphalt;
+  g.fillRect(m.x(hospX0), m.z(-233.6), m.w(8.2), m.h(49.1));
+  g.fillStyle = '#c62828';
+  g.fillRect(m.x(hospX0 + 7.6), m.z(-225.5), m.w(0.8), m.h(26.0));
+  for (let ai = 0; ai < 2; ai++) {
+    const az = -219.5 + ai * 12.5;
+    g.strokeStyle = '#ff6b6b';
+    g.lineWidth = Math.max(1.8, 0.16 * m.s);
+    g.strokeRect(m.x(hospX0 + 1.4), m.z(az - 4.8), m.w(4.2), m.h(9.6));
+    /* Silueta simple de ambulancia (blanca con cruz roja) */
+    g.fillStyle = '#f8fafc';
+    g.strokeStyle = '#263238';
+    g.lineWidth = 1.6;
+    drawRoundedRect(g, m.x(hospX0 + 2.1), m.z(az - 3.6), m.w(2.8), m.h(7.2), 5);
+    g.fill(); g.stroke();
+    g.fillStyle = '#d32f2f';
+    g.fillRect(m.x(hospX0 + 3.2), m.z(az - 1.1), m.w(0.6), m.h(2.2));
+    g.fillRect(m.x(hospX0 + 2.4), m.z(az - 0.3), m.w(2.2), m.h(0.6));
+    g.fillStyle = '#ffcccc';
+    g.font = `900 ${Math.max(9, Math.round(0.64 * m.s))}px Consolas, monospace`;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('AMB ' + (ai + 1), m.x(hospX0 + 3.5), m.z(az + 4.3));
   }
-  g.fillStyle = '#d7f0ff';
-  g.font = `900 ${Math.max(10, Math.round(0.78 * m.s))}px "Segoe UI", sans-serif`;
-  g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText('MOTOS · 14 PLAZAS', m.x(373.2), m.z(-216.2));
-
-  /* Pasillo vehicular central (doble sentido, 7.0 m) */
-  g.strokeStyle = 'rgba(242,192,55,0.82)';
-  g.lineWidth = 2;
-  g.setLineDash([12, 10]);
-  g.beginPath();
-  g.moveTo(m.x(321.5), m.z(-229.8)); g.lineTo(m.x(381.0), m.z(-229.8));
-  g.stroke();
-  g.setLineDash([]);
-  drawFlowArrow(g, m, 323.0, -228.0, 332.0, -228.0, PAL.yellow, 0.3, 1.05);
-  drawFlowArrow(g, m, 360.0, -228.0, 370.0, -228.0, PAL.yellow, 0.3, 1.05);
-  drawFlowArrow(g, m, 370.0, -231.7, 360.0, -231.7, '#ffffff', 0.28, 1.0);
-  drawFlowArrow(g, m, 332.0, -231.7, 323.0, -231.7, '#ffffff', 0.28, 1.0);
-
-  drawBadgeLabel(g, m, 344.5, -229.8, 'ESTACIONAMIENTO · 22 AUTOS + 14 MOTOS', 'PLAZAS 5.0 × 2.9 m · PASILLO 7.0 m', 'rgba(10, 22, 38, 0.9)', '#ffffff', PAL.yellow, 0.85);
-  drawCotaLine(g, m, 321.5, -240.8, 383.5, -240.8, '62.0 m', '#fff5b0', -2);
-  drawCotaLine(g, m, 322.6, -235.5, 322.6, -224.0, '11.5 m', '#b0f0ff', 14);
-  drawZebraStrip(g, m, 384.6, -229.8, 4.4, 2.2, Math.PI / 2);
-
-  /* --- 2. MITAD SUR / ESTE: PLAZA CÍVICA DEL CERRO --- */
-  drawPaverPattern(g, m, 319.7, -214.0, 386.0, -175.7, 4.0, PAL.grassLight, '#3e733b');
-  /* Vereda perimetral de plaza */
-  g.strokeStyle = PAL.paverWarm;
-  g.lineWidth = m.w(3.2);
-  g.strokeRect(m.x(321.6), m.z(-212.2), m.w(62.8), m.h(34.6));
-
-  /* Senderos radiales / diagonales adoquinados */
-  const fcx = 350.0, fcz = -194.5;
+  drawFlowArrow(g, m, 323.6, -231.5, 323.6, -226.0, '#ff7878', 0.32, 1.05);
+  drawFlowArrow(g, m, 323.6, -193.5, 323.6, -187.5, '#ff7878', 0.32, 1.05);
   g.save();
-  g.strokeStyle = PAL.paverWarm;
-  g.lineWidth = m.w(4.2);
-  g.lineCap = 'round';
-  g.beginPath();
-  g.moveTo(m.x(320.0), m.z(fcz)); g.lineTo(m.x(386.0), m.z(fcz));
-  g.moveTo(m.x(fcx), m.z(-214.0)); g.lineTo(m.x(fcx), m.z(-175.7));
-  g.moveTo(m.x(322.0), m.z(-212.0)); g.lineTo(m.x(374.0), m.z(-177.0));
-  g.moveTo(m.x(322.0), m.z(-177.0)); g.lineTo(m.x(374.0), m.z(-212.0));
-  g.stroke();
+  g.translate(m.x(329.8), m.z(-211.5));
+  g.rotate(-Math.PI / 2);
+  g.fillStyle = 'rgba(155, 22, 22, 0.90)';
+  drawRoundedRect(g, -9.0 * m.s, -1.1 * m.s, 18.0 * m.s, 2.2 * m.s, 4);
+  g.fill();
+  g.fillStyle = '#ffffff';
+  g.font = `900 ${Math.max(10, Math.round(0.75 * m.s))}px "Segoe UI", sans-serif`;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('EMERGENCIA · AMBULANCIAS', 0, 0);
   g.restore();
 
-  /* Explanada circular central + fuente/hito */
-  g.fillStyle = PAL.paverWarm;
+  /* 1D. Edificio Principal del Hospital del Cerro (x=328.2..357.2, z=-233.6..-184.5 => 29 × 49.1 m) */
+  const hbX0 = 328.2, hbX1 = 357.2, hbZ0 = -233.6, hbZ1 = -184.5;
+  g.fillStyle = 'rgba(12, 20, 30, 0.28)';
+  g.fillRect(m.x(hbX0) + 4, m.z(hbZ0) + 5, m.w(hbX1 - hbX0), m.h(hbZ1 - hbZ0));
+  g.fillStyle = '#eef4fa';
+  g.strokeStyle = '#294057';
+  g.lineWidth = Math.max(2.8, 0.28 * m.s);
+  g.fillRect(m.x(hbX0), m.z(hbZ0), m.w(hbX1 - hbX0), m.h(hbZ1 - hbZ0));
+  g.strokeRect(m.x(hbX0), m.z(hbZ0), m.w(hbX1 - hbX0), m.h(hbZ1 - hbZ0));
+
+  /* Detalle de techo modular hospitalario */
+  g.strokeStyle = 'rgba(84, 120, 156, 0.24)';
+  g.lineWidth = Math.max(1, 0.08 * m.s);
+  for (let gx = hbX0 + 5.8; gx < hbX1; gx += 5.8) {
+    g.beginPath(); g.moveTo(m.x(gx), m.z(hbZ0)); g.lineTo(m.x(gx), m.z(hbZ1)); g.stroke();
+  }
+  for (let gz = hbZ0 + 8.2; gz < hbZ1; gz += 8.2) {
+    g.beginPath(); g.moveTo(m.x(hbX0), m.z(gz)); g.lineTo(m.x(hbX1), m.z(gz)); g.stroke();
+  }
+
+  /* Cruz Roja grande sobre la azotea */
+  {
+    const cx = (hbX0 + hbX1) * 0.5, cz = -212.5;
+    g.fillStyle = '#ffffff';
+    g.strokeStyle = '#c62828';
+    g.lineWidth = Math.max(3, 0.3 * m.s);
+    g.beginPath();
+    g.arc(m.x(cx), m.z(cz), 6.8 * m.s, 0, Math.PI * 2);
+    g.fill(); g.stroke();
+    g.fillStyle = '#d32f2f';
+    g.fillRect(m.x(cx - 1.45), m.z(cz - 4.4), m.w(2.9), m.h(8.8));
+    g.fillRect(m.x(cx - 4.4), m.z(cz - 1.45), m.w(8.8), m.h(2.9));
+  }
+
+  drawBadgeLabel(g, m, 342.7, -198.0, 'HOSPITAL DEL CERRO', 'EDIFICIO PRINCIPAL · 29 × 49 m', 'rgba(18, 42, 68, 0.92)', '#ffffff', '#ff6b6b', 0.95);
+
+  /* Marquesina / Entrada Principal mirando hacia Av. Ramírez (sur) */
+  g.fillStyle = '#2c6fb3';
+  g.strokeStyle = '#143b63';
+  g.lineWidth = 2;
+  g.fillRect(m.x(339.2), m.z(-184.5), m.w(11.0), m.h(3.0));
+  g.strokeRect(m.x(339.2), m.z(-184.5), m.w(11.0), m.h(3.0));
+  g.fillStyle = '#ffffff';
+  g.font = `900 ${Math.max(9, Math.round(0.68 * m.s))}px "Segoe UI", sans-serif`;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('ACCESO PRINCIPAL', m.x(344.7), m.z(-183.0));
+  drawFlowArrow(g, m, 344.7, -177.2, 344.7, -181.2, '#0b5ca8', 0.34, 1.0);
+  drawZebraStrip(g, m, 344.7, -176.8, 5.2, 1.8, 0);
+
+  /* --- 2. PASAJE PEATONAL / RETIRO ENTRE EDIFICIOS (4.0 m) --- */
+  drawPaverPattern(g, m, passX0, -255.0, passX1, -175.4, 1.5, PAL.paverWarm, PAL.paverAlt);
   g.strokeStyle = PAL.paverEdge;
-  g.lineWidth = Math.max(2.5, 0.25 * m.s);
+  g.lineWidth = 1.6;
   g.beginPath();
-  g.arc(m.x(fcx), m.z(fcz), 8.6 * m.s, 0, Math.PI * 2);
-  g.fill(); g.stroke();
+  g.moveTo(m.x(passX0), m.z(-255.0)); g.lineTo(m.x(passX0), m.z(-175.4));
+  g.moveTo(m.x(passX1), m.z(-255.0)); g.lineTo(m.x(passX1), m.z(-175.4));
+  g.stroke();
+  g.save();
+  g.translate(m.x(360.0), m.z(-211.0));
+  g.rotate(-Math.PI / 2);
+  g.fillStyle = 'rgba(20, 32, 44, 0.72)';
+  g.font = `900 ${Math.max(9, Math.round(0.75 * m.s))}px Consolas, monospace`;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('PASAJE PEATONAL · 4.0 m', 0, 0);
+  g.restore();
 
-  g.fillStyle = PAL.waterDeep;
-  g.strokeStyle = '#d7e3ee';
-  g.lineWidth = Math.max(2, 0.24 * m.s);
-  g.beginPath();
-  g.arc(m.x(fcx), m.z(fcz), 3.6 * m.s, 0, Math.PI * 2);
-  g.fill(); g.stroke();
-  g.fillStyle = PAL.water;
-  g.beginPath();
-  g.arc(m.x(fcx), m.z(fcz), 2.5 * m.s, 0, Math.PI * 2);
-  g.fill();
-  g.fillStyle = '#e6f7ff';
-  g.beginPath();
-  g.arc(m.x(fcx), m.z(fcz), 0.9 * m.s, 0, Math.PI * 2);
-  g.fill();
+  /* --- 3. BLOQUE DERECHO PEGADO A LA PEATONAL: TIENDA DE ROPA (arriba) + MINI SÚPER (abajo mirando hacia Ramírez) --- */
+  /* 3A. Tienda de Ropa (arriba: x=362.0..386.0, z=-255.0..-211.5 => ~24 × 34–42 m, recortada arriba por calle_nueva_2) */
+  const ropaZ0 = -255.0, ropaZ1 = -211.5;
+  g.fillStyle = 'rgba(12, 20, 30, 0.25)';
+  g.fillRect(m.x(shopX0) + 3, m.z(ropaZ0) + 4, m.w(shopX1 - shopX0), m.h(ropaZ1 - ropaZ0));
+  g.fillStyle = '#e8dcf2';
+  g.strokeStyle = '#5a327c';
+  g.lineWidth = Math.max(2.6, 0.26 * m.s);
+  g.fillRect(m.x(shopX0), m.z(ropaZ0), m.w(shopX1 - shopX0), m.h(ropaZ1 - ropaZ0));
+  g.strokeRect(m.x(shopX0), m.z(ropaZ0), m.w(shopX1 - shopX0), m.h(ropaZ1 - ropaZ0));
 
-  /* Parador / Kioscos Barriales (pegado a la Peatonal base_1) */
-  const kioscos = [
-    { z0: -209.2, z1: -204.2, lbl: 'PARADOR' },
-    { z0: -203.2, z1: -198.2, lbl: 'KIOSCO 1' },
-    { z0: -197.2, z1: -192.2, lbl: 'KIOSCO 2' }
-  ];
-  for (const k of kioscos) {
-    g.fillStyle = 'rgba(0,0,0,0.22)';
-    g.fillRect(m.x(372.5) + 3, m.z(k.z0) + 3, m.w(10.5), m.h(k.z1 - k.z0));
-    g.fillStyle = PAL.cafeBg;
-    g.strokeStyle = PAL.woodDark;
-    g.lineWidth = 2.2;
-    g.fillRect(m.x(372.5), m.z(k.z0), m.w(10.5), m.h(k.z1 - k.z0));
-    g.strokeRect(m.x(372.5), m.z(k.z0), m.w(10.5), m.h(k.z1 - k.z0));
-    g.fillStyle = PAL.inkDark;
-    g.font = `900 ${Math.max(10, Math.round(0.8 * m.s))}px "Segoe UI", sans-serif`;
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(k.lbl, m.x(377.75), m.z((k.z0 + k.z1) * 0.5));
-  }
+  /* Vidriera frente a la Peatonal (este) */
+  g.fillStyle = '#9c6bc9';
+  g.fillRect(m.x(shopX1 - 0.9), m.z(-238.0), m.w(0.8), m.h(22.0));
+  drawGridOverlay(g, m, 5, 0.05);
+  drawBadgeLabel(g, m, 374.0, -230.0, 'TIENDA DE ROPA', '24 × ~34 m · PEGADA A PEATONAL', 'rgba(64, 28, 92, 0.90)', '#ffffff', '#e0b8ff', 0.90);
+  drawFlowArrow(g, m, 384.8, -222.0, 381.0, -222.0, '#6a2fa0', 0.32, 0.95);
 
-  /* Bancos rodeando la fuente */
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
-    drawBenchPlan(g, m, fcx + Math.cos(a) * 6.4, fcz + Math.sin(a) * 6.4, 2.5, 0.72, a + Math.PI * 0.5);
-  }
-  /* Faroles de plaza */
-  for (const [lx, lz] of [[338, -206], [362, -206], [338, -183], [362, -183], [322.5, -194.5], [383.5, -194.5]]) {
-    drawLampPlan(g, m, lx, lz);
-  }
-  /* Arboleda de la plaza */
-  const westTrees = [
-    [328.5, -207.5, 3.1, 'broad'], [335.5, -209.0, 2.7, 'jacaranda'],
-    [326.5, -199.5, 2.6, 'light'], [327.0, -186.5, 3.1, 'broad'],
-    [335.5, -180.5, 2.8, 'light'], [342.5, -209.2, 2.4, 'broad'],
-    [360.5, -208.8, 2.6, 'light'], [366.5, -202.5, 2.3, 'palm'],
-    [364.5, -182.0, 3.0, 'jacaranda'], [376.5, -183.0, 3.1, 'broad']
-  ];
-  for (const [tx, tz, tr, tk] of westTrees) drawTreePlan(g, m, tx, tz, tr, tk);
+  /* 3B. Mini Súper (abajo, mirando hacia abajo / Av. Ramírez: x=362.0..386.0, z=-211.0..-182.0 => 24 × 29 m) */
+  const supZ0 = -211.0, supZ1 = -182.0;
+  g.fillStyle = 'rgba(12, 20, 30, 0.25)';
+  g.fillRect(m.x(shopX0) + 3, m.z(supZ0) + 4, m.w(shopX1 - shopX0), m.h(supZ1 - supZ0));
+  g.fillStyle = '#d8efd9';
+  g.strokeStyle = '#216e39';
+  g.lineWidth = Math.max(2.6, 0.26 * m.s);
+  g.fillRect(m.x(shopX0), m.z(supZ0), m.w(shopX1 - shopX0), m.h(supZ1 - supZ0));
+  g.strokeRect(m.x(shopX0), m.z(supZ0), m.w(shopX1 - shopX0), m.h(supZ1 - supZ0));
 
-  drawBadgeLabel(g, m, fcx, -202.6, 'PLAZA CÍVICA DEL CERRO', 'FUENTE CENTRAL Ø 7.2 m · PARADOR · ARBOLEDA', 'rgba(18, 44, 24, 0.88)', '#f2fff3', '#8ef096', 0.92);
-  drawBadgeLabel(g, m, fcx, -194.5, 'FUENTE', '', 'rgba(10, 56, 92, 0.88)', '#e2f6ff', '#7ac5ff', 0.72);
-  drawZebraStrip(g, m, 384.6, -194.5, 4.4, 2.2, Math.PI / 2);
-  drawZebraStrip(g, m, fcx, -177.2, 4.8, 2.2, 0);
+  /* Toldo frontal rojo/naranja del Mini Súper mirando hacia abajo (Sur = Ramírez) */
+  g.fillStyle = '#e05336';
+  g.strokeStyle = '#8f2510';
+  g.lineWidth = 1.8;
+  g.fillRect(m.x(shopX0 + 0.5), m.z(supZ1 - 2.1), m.w(shopX1 - shopX0 - 1.0), m.h(2.1));
+  g.strokeRect(m.x(shopX0 + 0.5), m.z(supZ1 - 2.1), m.w(shopX1 - shopX0 - 1.0), m.h(2.1));
+  g.fillStyle = '#ffffff';
+  g.font = `900 ${Math.max(9, Math.round(0.68 * m.s))}px "Segoe UI", sans-serif`;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('FRENTE · ENTRADA (MIRA A AV. RAMÍREZ)', m.x(374.0), m.z(supZ1 - 1.05));
 
-  /* --- 3. LEYENDA COMPACTA DE LA MAQUETA (en el borde inferior oeste de la plaza) --- */
-  const lgX = 322.0, lgZ = -186.2, lgW = 24.5, lgH = 9.0;
+  drawBadgeLabel(g, m, 374.0, -197.5, 'MINI SÚPER', '24 × 29 m · PEGADO A PEATONAL', 'rgba(18, 66, 34, 0.92)', '#f2fff5', '#8ef096', 0.95);
+
+  /* 3C. Retiro / explanada de entrada del Mini Súper (6.3 m al sur, hacia Ramírez) */
+  drawPaverPattern(g, m, shopX0, supZ1, shopX1, -175.4, 1.8, PAL.paverWarm, PAL.paverAlt);
+  drawFlowArrow(g, m, 374.0, -176.8, 374.0, -181.2, '#216e39', 0.36, 1.05);
+  drawZebraStrip(g, m, 374.0, -176.4, 5.4, 1.6, 0);
+  drawZebraStrip(g, m, 384.6, -194.5, 4.4, 2.0, Math.PI / 2);
+
+  /* --- 4. LEYENDA COMPACTA ACTUALIZADA (esquina SO de la explanada del Hospital) --- */
+  const lgX = 320.5, lgZ = -184.0, lgW = 18.0, lgH = 7.6;
   g.fillStyle = 'rgba(11, 22, 36, 0.90)';
   g.strokeStyle = PAL.yellow;
-  g.lineWidth = 2;
-  drawRoundedRect(g, m.x(lgX), m.z(lgZ), m.w(lgW), m.h(lgH), 6);
+  g.lineWidth = 1.8;
+  drawRoundedRect(g, m.x(lgX), m.z(lgZ), m.w(lgW), m.h(lgH), 5);
   g.fill(); g.stroke();
   g.fillStyle = PAL.yellow;
-  g.font = `900 ${Math.max(10, Math.round(0.78 * m.s))}px "Segoe UI", sans-serif`;
+  g.font = `900 ${Math.max(8, Math.round(0.62 * m.s))}px "Segoe UI", sans-serif`;
   g.textAlign = 'left'; g.textBaseline = 'middle';
-  g.fillText('REFERENCIAS · MAQUETA 2D TERMINAL DEL CERRO', m.x(lgX + 0.9), m.z(lgZ + 1.35));
+  g.fillText('REFERENCIAS', m.x(lgX + 0.7), m.z(lgZ + 1.0));
   const items = [
-    [PAL.stmBlue,      'Cubierta azul STM',       0, 0],
-    [PAL.asphalt,      'Parking / Espera',        1, 0],
-    ['#25303c',        'Muro perimetral',         0, 1],
-    [PAL.yellow,       'Taxis / Cordón seguridad',1, 1],
-    [PAL.paverWarm,    'Peatonal / Senderos',     0, 2],
-    [PAL.grassLight,   'Plaza / Patio vacío',     1, 2]
+    [PAL.stmBlue,  'Chapa azul STM', 0, 0],
+    ['#eef4fa',    'Hospital',       1, 0],
+    ['#e8dcf2',    'Tienda de ropa', 0, 1],
+    ['#d8efd9',    'Mini Súper',     1, 1],
+    ['#25303c',    'Muro + Mural',   0, 2],
+    [PAL.paverWarm,'Peatonal / L',   1, 2]
   ];
-  g.font = `700 ${Math.max(9, Math.round(0.65 * m.s))}px Consolas, monospace`;
+  g.font = `700 ${Math.max(7, Math.round(0.52 * m.s))}px Consolas, monospace`;
   for (const [col, txt, cIdx, rIdx] of items) {
-    const ix = lgX + 0.9 + cIdx * 11.9;
-    const iz = lgZ + 3.2 + rIdx * 2.0;
+    const ix = lgX + 0.65 + cIdx * 8.6;
+    const iz = lgZ + 2.6 + rIdx * 1.75;
     g.fillStyle = col;
-    g.fillRect(m.x(ix), m.z(iz - 0.55), m.w(1.4), m.h(1.1));
-    g.strokeStyle = '#ffffff'; g.lineWidth = 1;
-    g.strokeRect(m.x(ix), m.z(iz - 0.55), m.w(1.4), m.h(1.1));
+    g.fillRect(m.x(ix), m.z(iz - 0.45), m.w(1.1), m.h(0.9));
+    g.strokeStyle = '#ffffff'; g.lineWidth = 0.8;
+    g.strokeRect(m.x(ix), m.z(iz - 0.45), m.w(1.1), m.h(0.9));
     g.fillStyle = '#e8f1fa';
-    g.fillText(txt, m.x(ix + 1.9), m.z(iz));
+    g.fillText(txt, m.x(ix + 1.45), m.z(iz));
   }
 
-  /* Cotas Manzana Oeste */
-  drawCotaLine(g, m, 320.2, -176.8, 385.5, -176.8, '66.3 m ANCHO', '#fff5b0', -2);
-  drawCotaLine(g, m, 321.0, -214.0, 321.0, -176.2, '38.3 m', '#fff5b0', 14);
+  /* Cotas principales Manzana Oeste */
+  drawCotaLine(g, m, hospX0, -176.5, hospX1, -176.5, '38.0 m', '#fff5b0', -14);
+  drawCotaLine(g, m, shopX0, -176.5, shopX1, -176.5, '24.0 m', '#fff5b0', -14);
+  drawCotaLine(g, m, 363.2, supZ0, 363.2, supZ1, '29.0 m', '#fff5b0', -20);
+  drawCotaLine(g, m, 363.2, -246.0, 363.2, ropaZ1, '34.5 m', '#e0b8ff', -20);
 
   clipCanvasWithRoadSdf(g, m, queryRoad, sidewalkW, {
     insetM: 0.14,

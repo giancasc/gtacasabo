@@ -65,6 +65,7 @@ let crowdExtT = 0;
 let aT = 8, bdT = 0;
 let seqAcc = 0, spaceAcc = 0, modeAcc = 0;
 let _menuVisible = () => false;
+let _loadingVisible = () => !!(GameState.runtime && GameState.runtime.loading);
 
 /* ---------- Persistencia defensiva en gtac_o (sin pisar claves existentes) ---------- */
 function persistAudioOptions() {
@@ -121,6 +122,13 @@ function applyBusGains(tc = 0.025) {
 /* ---------- Exports públicos de control ---------- */
 export function isAudioUnlocked() { return !!unl; }
 export function getMasterGain() { return MG; }
+export function getMusicBus() {
+  return { ctx: AC, bus: BUS_MUS, unlocked: () => !!unl };
+}
+export function stopMenuAudioImmediate() {
+  setMode(null);
+  silenceContinuousFx();
+}
 
 export function setMasterVolume(v) {
   const nv = cl(Number(v), 0, 1);
@@ -1319,6 +1327,9 @@ function silenceContinuousFx() {
 /* ---------- Inicialización y registro de hooks ---------- */
 export function initAudio(deps = {}) {
   _menuVisible = deps.isMenuVisible || (() => $('menu') && $('menu').style.display !== 'none');
+  if (typeof deps.isLoadingVisible === 'function') {
+    _loadingVisible = deps.isLoadingVisible;
+  }
 
   /* Contrato compartido GameState.hooks (siempre registrado defensivamente) */
   GameState.hooks = GameState.hooks || {};
@@ -1467,6 +1478,13 @@ export function updateAudioAlways(dt) {
   if (!AC || !unl) return;
   const { G, P, runtime } = GameState;
   const mu = _menuVisible();
+  const ld = _loadingVisible();
+
+  if (ld) {
+    if (mode !== null) setMode(null);
+    silenceContinuousFx();
+    return;
+  }
 
   modeAcc += dt;
   if (modeAcc >= 0.15) {

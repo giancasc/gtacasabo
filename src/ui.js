@@ -205,7 +205,7 @@ const GTA5_CSS = `
 @keyframes g5-low{0%,100%{filter:brightness(1)}50%{filter:brightness(1.7)}}
 
 /* Todos los textos de la interfaz en Pricedown (sin negrita falsa: la fuente solo tiene un peso) */
-body, body *:not(canvas):not(script):not(style){font-family:var(--g5-pd)!important;font-synthesis:none}
+body, body *:not(canvas):not(script):not(style):not(#gta-loading):not(.ls-text){font-family:var(--g5-pd)!important;font-synthesis:none}
 body input, body button, body select, body textarea{font-family:var(--g5-pd)!important}
 
 /* Texto flotante del HUD: sin cajas, con contorno negro como en GTA V */
@@ -1768,7 +1768,7 @@ export function view(v, a) {
   }
 }
 
-export function start(opts) {
+function enterWorldNow(opts) {
   const { G, P, time } = GameState;
   hideMenuEl();
   G.paused = 0;
@@ -1783,6 +1783,22 @@ export function start(opts) {
   } else {
     lockPointer();
     say('¡Bienvenido a Casabó!');
+  }
+}
+
+export function start(opts) {
+  if (GameState.hooks?.isLoadingActive?.()) return;
+  clearInputs();
+  hideMenuEl();
+  _msgQueue.length = 0;
+  _curMsg = '';
+  setText(D.msg, '');
+  setClass(D.msg, 'on', false);
+  GameState.runtime.mt = 0;
+  if (GameState.hooks?.startLoadingScreen) {
+    GameState.hooks.startLoadingScreen(() => enterWorldNow(opts));
+  } else {
+    enterWorldNow(opts);
   }
 }
 
@@ -2848,6 +2864,14 @@ export function initUI() {
 
   /* Teclado completo (Desktop + Fix Escape -> pause()) */
   addEventListener('keydown', e => {
+    if (GameState.hooks?.isLoadingActive?.()) {
+      if (e.code === 'KeyN' && !e.repeat) {
+        toggleMuteAction();
+        return;
+      }
+      e.preventDefault();
+      return;
+    }
     const ae = document.activeElement;
     if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) {
       if (e.code === 'Escape') {

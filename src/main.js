@@ -12,7 +12,8 @@ import { RagdollSystem } from './ragdoll.js';
 import { initActivities, updateActivities } from './activities.js';
 import { initIntro, startNewGameIntro, skipIntro, updateIntro } from './intro.js';
 import { initWeather, updateWeather } from './weather.js';
-import { initAudio, snd, playThunder, updateAudio, updateAudioAlways } from './audio.js';
+import { initAudio, snd, playThunder, updateAudio, updateAudioAlways, getMusicBus, stopMenuAudioImmediate } from './audio.js';
+import { installAssetLoadingTracker, initLoading, isLoadingActive, startLoadingScreen } from './loading.js';
 import {
   initUI, isMenuVisible, say, fade, sms, closeShop,
   tickFPS, updateUI
@@ -45,7 +46,9 @@ loadOptions();
 await loadMapOverrides();
 
 /* 2. Inicializar subsistemas en orden determinista */
-initAudio({ isMenuVisible });
+installAssetLoadingTracker();
+initAudio({ isMenuVisible, isLoadingVisible: isLoadingActive });
+initLoading({ getMusicBus });
 initPhysics({ dmg, say });
 initWorld({ person, say, sms, fade, invalidateHG });
 initEntities({ say, snd, sms, onPlayerFaint: handlePlayerFaint });
@@ -54,6 +57,11 @@ initIntro({ person, say, sms, snd });
 GameState.hooks = GameState.hooks || {};
 GameState.hooks.startNewGameIntro = startNewGameIntro;
 GameState.hooks.skipIntro = skipIntro;
+GameState.hooks.startLoadingScreen = (onDone) => {
+  stopMenuAudioImmediate();
+  startLoadingScreen(onDone);
+};
+GameState.hooks.isLoadingActive = isLoadingActive;
 initWeather({ say, onThunder: playThunder });
 initUI();
 

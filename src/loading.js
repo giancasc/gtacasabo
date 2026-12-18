@@ -661,8 +661,15 @@ function beginFinishSequence(token) {
       _rafId = 0;
     }
 
+    /* Liberar estado de carga antes de arrancar la partida/intro detrás de la pantalla negra */
+    _active = false;
+    if (GameState.runtime) GameState.runtime.loading = 0;
+    GameState.G.busy = 0;
+    document.body.classList.remove('loading-active');
+
     /* Ocultar el arte detrás de la cortina negra antes de revelar el mundo 3D */
     if (_stage) _stage.style.visibility = 'hidden';
+    if (_root) _root.style.pointerEvents = 'none';
 
     /* Ejecutar el arranque real de la partida (o intro) detrás de la pantalla negra */
     const cb = _onComplete;
@@ -702,6 +709,7 @@ function cleanupLoadingScreen() {
     _root.style.display = 'none';
     _root.style.opacity = '';
     _root.style.transition = '';
+    _root.style.pointerEvents = '';
   }
   if (_stage) _stage.style.visibility = '';
   if (_layersHost) _layersHost.innerHTML = '';

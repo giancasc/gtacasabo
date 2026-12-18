@@ -3224,26 +3224,207 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
   };
 
   const curvedEndpoints = [];
+  const streetLampSites = [];
+  const _lampCellSet = new Map();
+  const LAMP_DEDUP_CELL = 12;
+  const isLampTooClose = (lx, lz, minD = 11.5) => {
+    const cx = Math.floor(lx / LAMP_DEDUP_CELL);
+    const cz = Math.floor(lz / LAMP_DEDUP_CELL);
+    const minD2 = minD * minD;
+    for (let gx = cx - 1; gx <= cx + 1; gx++) {
+      for (let gz = cz - 1; gz <= cz + 1; gz++) {
+        const list = _lampCellSet.get(gx + ',' + gz);
+        if (!list) continue;
+        for (let k = 0; k < list.length; k++) {
+          const dx = lx - list[k][0], dz = lz - list[k][1];
+          if (dx * dx + dz * dz < minD2) return true;
+        }
+      }
+    }
+    return false;
+  };
+  const regLampPos = (lx, lz) => {
+    const key = Math.floor(lx / LAMP_DEDUP_CELL) + ',' + Math.floor(lz / LAMP_DEDUP_CELL);
+    let list = _lampCellSet.get(key);
+    if (!list) { list = []; _lampCellSet.set(key, list); }
+    list.push([lx, lz]);
+  };
+
+  /* Precalcular nodos de la cuadrícula de Villa del Cerro para recortar asfalto NS en cruces (cero z-fighting) */
+  const vcNsX = [216, 264, 312, 360, 408, 456];
+  const vcEwZ = [-168, -120, -72, -24, 24, 72, 120, 168, 216, 264, 312, 360, 408, 456, 504];
+  const intactHw = (name, fallback = 0) => {
+    if (!vcGridIntactSet.has(name)) return 0;
+    const r = activeRawRoutes.find(rt => rt.name === name);
+    return r ? r.width * 0.5 : fallback;
+  };
+  const vcNsHw = vcNsX.map((_, i) => intactHw('vc_ns_' + i, 5.2));
+  const vcEwHw = vcEwZ.map((_, j) => intactHw('vc_ew_' + j, 5.1));
+  const vcUNorteHw = intactHw('vc_u_norte', 5.2);
+  const vcUEsteHw = intactHw('vc_u_este', 5.2);
+  const vcUSurHw = intactHw('vc_u_sur', 5.2);
+  const vcTcRamirezHw = intactHw('vc_tc_ramirez', 5.2);
+  const vcTcTurquiaHw = intactHw('vc_tc_turquia', 5.2);
+  const vcTcCastellinoHw = intactHw('vc_tc_castellino', 5.2);
+  const vcTcTabarezHw = intactHw('vc_tc_tabarez', 5.2);
+  const vcTcEsteHw = intactHw('vc_tc_este', 5.2);
+  sampledRoutes.vcGrid = {
+    nsX: vcNsX,
+    nsHw: vcNsHw.map(v => v || 5.2),
+    ewZ: vcEwZ,
+    ewHw: vcEwHw.map(v => v || 5.1)
+  };
+
+  const nodeMap = new Map();
+  const getNode = (x, z) => {
+    const key = x + ',' + z;
+    let nd = nodeMap.get(key);
+    if (!nd) {
+      nd = { x, z, wHw: 0, eHw: 0, nHw: 0, sHw: 0 };
+      nodeMap.set(key, nd);
+    }
+    return nd;
+  };
+  for (let i = 0; i < vcNsX.length; i++) {
+    const x = vcNsX[i], hwN = vcNsHw[i];
+    for (let j = 0; j < vcEwZ.length; j++) {
+      const z = vcEwZ[j], hwE = vcEwHw[j];
+      const nd = getNode(x, z);
+      if (i > 0) nd.wHw = hwE;
+      if (i < vcNsX.length - 1) nd.eHw = hwE;
+      if (j > 0) nd.nHw = hwN;
+      if (j < vcEwZ.length - 1) nd.sHw = hwN;
+    }
+  }
+  getNode(456, 120).eHw = vcUNorteHw;
+  getNode(456, 168).eHw = vcUSurHw;
+  {
+    const nNE = getNode(552, 120);
+    nNE.wHw = vcUNorteHw; nNE.sHw = vcUEsteHw;
+    const nSE = getNode(552, 168);
+    nSE.wHw = vcUSurHw; nSE.nHw = vcUEsteHw;
+  }
+  getNode(408, -168).nHw = vcTcTurquiaHw;
+  getNode(456, -168).eHw = vcTcRamirezHw;
+  {
+    const nNW = getNode(408, -288);
+    nNW.eHw = vcTcCastellinoHw; nNW.sHw = vcTcTurquiaHw;
+    const nTabN = getNode(536, -288);
+    nTabN.wHw = vcTcCastellinoHw; nTabN.eHw = vcTcCastellinoHw; nTabN.sHw = vcTcTabarezHw;
+    const nTabS = getNode(536, -168);
+    nTabS.wHw = vcTcRamirezHw; nTabS.eHw = vcTcRamirezHw; nTabS.nHw = vcTcTabarezHw;
+    const nNE = getNode(600, -288);
+    nNE.wHw = vcTcCastellinoHw; nNE.sHw = vcTcEsteHw;
+    const nSE = getNode(600, -168);
+    nSE.wHw = vcTcRamirezHw; nSE.nHw = vcTcEsteHw;
+  }
+
+  const vcNsRouteMeta = new Map();
+  for (let i = 0; i < vcNsX.length; i++) {
+    if (vcNsHw[i] > 0) vcNsRouteMeta.set('vc_ns_' + i, { x: vcNsX[i], hw: vcNsHw[i], zList: vcEwZ });
+  }
+  if (vcUEsteHw > 0) vcNsRouteMeta.set('vc_u_este', { x: 552, hw: vcUEsteHw, zList: [120, 168] });
+  if (vcTcTurquiaHw > 0) vcNsRouteMeta.set('vc_tc_turquia', { x: 408, hw: vcTcTurquiaHw, zList: [-288, -168] });
+  if (vcTcTabarezHw > 0) vcNsRouteMeta.set('vc_tc_tabarez', { x: 536, hw: vcTcTabarezHw, zList: [-288, -168] });
+  if (vcTcEsteHw > 0) vcNsRouteMeta.set('vc_tc_este', { x: 600, hw: vcTcEsteHw, zList: [-288, -168] });
+
+  /* Emisor de asfalto Norte-Sur recortado exactamente en bordes Este-Oeste (cero superposición / z-fighting) */
+  const emitVcNsAsphalt = (x, hw, zList) => {
+    const emitBand = (xL, xR, uL, uR, z0, z1) => {
+      if (z1 - z0 < 0.04) return;
+      const subs = Math.max(1, Math.ceil((z1 - z0) / 6.0));
+      const xm = (xL + xR) * 0.5;
+      const uM = (uL + uR) * 0.5;
+      let prevZ = z0;
+      let prevYL = getTerrainHeight(xL, prevZ) + 0.14;
+      let prevYM = getTerrainHeight(xm, prevZ) + 0.14;
+      let prevYR = getTerrainHeight(xR, prevZ) + 0.14;
+      for (let s = 1; s <= subs; s++) {
+        const curZ = z0 + ((z1 - z0) * s) / subs;
+        const curYL = getTerrainHeight(xL, curZ) + 0.14;
+        const curYM = getTerrainHeight(xm, curZ) + 0.14;
+        const curYR = getTerrainHeight(xR, curZ) + 0.14;
+        const v0 = prevZ * 0.14, v1 = curZ * 0.14;
+        pushOrientedQuad(
+          roadPos, roadUv, roadIdx,
+          xL, prevYL, prevZ, uL, v0,
+          xm, prevYM, prevZ, uM, v0,
+          xm, curYM, curZ, uM, v1,
+          xL, curYL, curZ, uL, v1,
+          0, 1, 0
+        );
+        pushOrientedQuad(
+          roadPos, roadUv, roadIdx,
+          xm, prevYM, prevZ, uM, v0,
+          xR, prevYR, prevZ, uR, v0,
+          xR, curYR, curZ, uR, v1,
+          xm, curYM, curZ, uM, v1,
+          0, 1, 0
+        );
+        prevZ = curZ; prevYL = curYL; prevYM = curYM; prevYR = curYR;
+      }
+    };
+
+    for (let j = 0; j < zList.length - 1; j++) {
+      const zA = zList[j], zB = zList[j + 1];
+      const ndA = getNode(x, zA), ndB = getNode(x, zB);
+      const hwEwA = Math.max(ndA.wHw, ndA.eHw);
+      const hwEwB = Math.max(ndB.wHw, ndB.eHw);
+      const spanStart = zA + hwEwA;
+      const spanEnd = zB - hwEwB;
+      /* Tramo completo entre cruces */
+      emitBand(x - hw, x + hw, 0, 1, spanStart, spanEnd);
+      /* Medios-tramos de borde exterior (x=216 lado oeste o x=456 lado este) donde solo hay brazo EW de un lado */
+      if (hwEwA > 0) {
+        if (ndA.wHw === 0 && ndA.eHw > 0) emitBand(x - hw, x, 0, 0.5, zA, spanStart);
+        else if (ndA.eHw === 0 && ndA.wHw > 0) emitBand(x, x + hw, 0.5, 1, zA, spanStart);
+      }
+      if (hwEwB > 0) {
+        if (ndB.wHw === 0 && ndB.eHw > 0) emitBand(x - hw, x, 0, 0.5, spanEnd, zB);
+        else if (ndB.eHw === 0 && ndB.wHw > 0) emitBand(x, x + hw, 0.5, 1, spanEnd, zB);
+      }
+    }
+  };
 
   /* Buffers para guardarraíles continuos e inclinados según la pendiente real */
   const guardrailPosts = [];
   const guardrailCaps = [];
   const railPos = [], railIdx = [];
   let railVert = 0;
+  let customRouteIdx = 0;
 
   for (const rt of sampledRoutes) {
     const pts = rt.samples;
     const hw = rt.width * 0.5;
     const curbW = 1.05;
+    const rtClass = getRouteClass(rt);
+    const segCount = rt.closed ? pts.length - 1 : 0;
+    const vcNsMeta = vcNsRouteMeta.get(rt.name) || null;
+    const yLayer = rt.isVcGrid
+      ? 0
+      : (rt.name === 'rotonda' ? 0.016 : rt._isCustom ? (0.008 + ((customRouteIdx++ % 4) * 0.003)) : rtClass === 'avenue' ? 0.012 : 0.006);
+
+    if (vcNsMeta) {
+      emitVcNsAsphalt(vcNsMeta.x, vcNsMeta.hw, vcNsMeta.zList);
+    }
+
     let accumLen = 0;
     let nextSpotDist = 8;
-    let nextLampDist = 14;
+    const isAvenueLamp = rtClass === 'avenue' && rt.name !== 'rotonda' && rt.name !== 'acceso_fortaleza_azul' && rt.name !== 'empalme_fortaleza_villa';
+    const lampStep = isAvenueLamp ? 24 : (rt.hasSidewalk ? 26 : 36);
+    let nextLampDist = rt.isVcGrid ? 15 : 14;
+    let lampToggle = 0;
+    let nextDrainDist = 34;
 
     /* Trazas continuas izquierda/derecha para construir guardarraíles inclinados sin cortes */
     const railRunsL = [];
     const railRunsR = [];
     let curRunL = null;
     let curRunR = null;
+
+    let prevP = null, prevTx = 0, prevTz = 0, prevNx = 0, prevNz = 0, prevLen = 0;
+    let rStart = roadPos.length / 3;
+    let rLocalVert = 0;
 
     for (let i = 0; i < pts.length; i++) {
       const p = pts[i];
@@ -3259,15 +3440,17 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
 
       if (i > 0) accumLen += Math.hypot(p.x - prev.x, p.z - prev.z);
 
-      /* Cota exacta sincronizada con getTerrainHeight + 0.14 en borde, centro y borde */
+      /* Cota exacta sincronizada con getTerrainHeight + 0.14 (+ yLayer suave en curvas para evitar z-fighting) */
       const lx = p.x + nx * hw, lz = p.z + nz * hw;
       const rx = p.x - nx * hw, rz = p.z - nz * hw;
-      const cy = getTerrainHeight(p.x, p.z) + 0.14;
-      const ly = getTerrainHeight(lx, lz) + 0.14;
-      const ry = getTerrainHeight(rx, rz) + 0.14;
+      const cy = getTerrainHeight(p.x, p.z) + 0.14 + yLayer;
+      const ly = getTerrainHeight(lx, lz) + 0.14 + yLayer;
+      const ry = getTerrainHeight(rx, rz) + 0.14 + yLayer;
 
-      roadPos.push(lx, ly, lz, p.x, cy, p.z, rx, ry, rz);
-      roadUv.push(0, accumLen * 0.14, 0.5, accumLen * 0.14, 1, accumLen * 0.14);
+      if (!vcNsMeta) {
+        roadPos.push(lx, ly, lz, p.x, cy, p.z, rx, ry, rz);
+        roadUv.push(0, accumLen * 0.14, 0.5, accumLen * 0.14, 1, accumLen * 0.14);
+      }
 
       /* Banquinas / cordones clásicos SOLO para las 4 rutas excluidas de la Fortaleza */
       if (!rt.hasSidewalk) {
@@ -3281,23 +3464,63 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
         );
       }
 
-      /* Línea amarilla central */
-      const lhw = 0.22;
-      linePos.push(
-        p.x + nx * lhw, cy + 0.04, p.z + nz * lhw,
-        p.x - nx * lhw, cy + 0.04, p.z - nz * lhw
-      );
-      lineUv.push(0, accumLen * 0.16, 1, accumLen * 0.16);
-
       if (i > 0) {
-        /* 2 franjas (izquierda-centro y centro-derecha) mirando hacia +Y */
-        const a0 = rVert - 3, a1 = rVert - 2, a2 = rVert - 1;
-        const b0 = rVert,     b1 = rVert + 1, b2 = rVert + 2;
-        roadIdx.push(a0, b0, a1, a1, b0, b1);
-        roadIdx.push(a1, b1, a2, a2, b1, b2);
+        if (!vcNsMeta) {
+          /* 2 franjas (izquierda-centro y centro-derecha) mirando hacia +Y */
+          const a0 = rStart + rLocalVert - 3, a1 = rStart + rLocalVert - 2, a2 = rStart + rLocalVert - 1;
+          const b0 = rStart + rLocalVert,     b1 = rStart + rLocalVert + 1, b2 = rStart + rLocalVert + 2;
+          roadIdx.push(a0, b0, a1, a1, b0, b1);
+          roadIdx.push(a1, b1, a2, a2, b1, b2);
+        }
 
-        const la = lVert - 2, lb = lVert - 1, lc = lVert, ld = lVert + 1;
-        lineIdx.push(la, lc, lb, lb, lc, ld);
+        /* Pintura vial jerárquica: cortada automáticamente antes de cada cruce o cebra */
+        const midX = (prevP.x + p.x) * 0.5;
+        const midZ = (prevP.z + p.z) * 0.5;
+        const vLine0 = prevLen * 0.15;
+        const vLine1 = accumLen * 0.15;
+
+        if ((rtClass === 'avenue' || rtClass === 'collector') && rt.name !== 'rotonda') {
+          const inCross =
+            isNearOtherRoad(midX, midZ, rt.name, i, 4.3, segCount) ||
+            isNearOtherRoad(prevP.x, prevP.z, rt.name, i - 1, 3.6, segCount) ||
+            isNearOtherRoad(p.x, p.z, rt.name, i, 3.6, segCount);
+          if (!inCross) {
+            const lhw = rtClass === 'avenue' ? 0.18 : 0.15;
+            const y0 = getTerrainHeight(prevP.x, prevP.z) + 0.165 + yLayer;
+            const y1 = getTerrainHeight(p.x, p.z) + 0.165 + yLayer;
+            pushOrientedQuad(
+              linePos, lineUv, lineIdx,
+              prevP.x + prevNx * lhw, y0, prevP.z + prevNz * lhw, 0, vLine0,
+              prevP.x - prevNx * lhw, y0, prevP.z - prevNz * lhw, 1, vLine0,
+              p.x - nx * lhw, y1, p.z - nz * lhw, 1, vLine1,
+              p.x + nx * lhw, y1, p.z + nz * lhw, 0, vLine1,
+              0, 1, 0
+            );
+          }
+        }
+
+        /* Líneas blancas de borde de calzada en avenidas principales, Rambla y Rotonda */
+        if (rtClass === 'avenue' && rt.hasSidewalk) {
+          const edgeOff = hw - 0.36;
+          const ew = 0.07;
+          for (const side of [-1, 1]) {
+            const ax0 = prevP.x + prevNx * side * edgeOff, az0 = prevP.z + prevNz * side * edgeOff;
+            const bx0 = p.x + nx * side * edgeOff,         bz0 = p.z + nz * side * edgeOff;
+            const emx = (ax0 + bx0) * 0.5, emz = (az0 + bz0) * 0.5;
+            if (rt.name === 'vc_ew_14' && emz >= RAMBLA_ROAD_Z + 1.0) continue;
+            if (isNearOtherRoad(emx, emz, rt.name, i, 2.3, segCount)) continue;
+            const ey0 = getTerrainHeight(ax0, az0) + 0.164 + yLayer;
+            const ey1 = getTerrainHeight(bx0, bz0) + 0.164 + yLayer;
+            pushOrientedQuad(
+              whiteLinePos, whiteLineUv, whiteLineIdx,
+              ax0 + prevNx * ew, ey0, az0 + prevNz * ew, 0, vLine0,
+              ax0 - prevNx * ew, ey0, az0 - prevNz * ew, 1, vLine0,
+              bx0 - nx * ew, ey1, bz0 - nz * ew, 1, vLine1,
+              bx0 + nx * ew, ey1, bz0 + nz * ew, 0, vLine1,
+              0, 1, 0
+            );
+          }
+        }
 
         if (!rt.hasSidewalk) {
           /* Winding corregido hacia arriba/afuera para las banquinas de la Fortaleza */
@@ -3307,9 +3530,9 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
           curbIdx.push(ce, cg, cf, cf, cg, ch);
         }
       }
-      rVert += 3;
-      lVert += 2;
+      if (!vcNsMeta) rLocalVert += 3;
       if (!rt.hasSidewalk) cVert += 4;
+      prevP = p; prevTx = tx; prevTz = tz; prevNx = nx; prevNz = nz; prevLen = accumLen;
 
       /* Puntos de spawn sobre la calzada */
       if (accumLen >= nextSpotDist) {
@@ -3324,27 +3547,75 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
         });
       }
 
-      /* Faroles: en rutas con vereda van junto al borde del cordón (hw + 0.42) apoyados sobre +0.30 m */
+      /* Bocas de tormenta periódicas en avenidas curvas de Casabó y Rambla Gurvich */
+      if (rt.hasSidewalk && !rt.isVcGrid && rtClass === 'avenue' && rt.name !== 'rotonda' && accumLen >= nextDrainDist) {
+        nextDrainDist = accumLen + 62;
+        const dSide = (lampToggle & 1) ? 1 : -1;
+        const dx_ = p.x + nx * dSide * hw;
+        const dz_ = p.z + nz * dSide * hw;
+        if (!isNearOtherRoad(dx_, dz_, rt.name, i, 2.2, segCount)) {
+          emitStormDrain(dx_, dz_, nx * dSide, nz * dSide, tx, tz);
+        }
+      }
+
+      /* Faroles típicos de Montevideo (columna de hormigón IM + brazo cuello de cisne mirando al asfalto) */
       const isTcYardRoute = rt.name === 'tc_carril_bus' || rt.name === 'tc_carril_corto' || rt.name === 'tc_lazo_norte' || rt.name === 'tc_acceso_castellino';
       if (!isTcYardRoute && accumLen >= nextLampDist && p.x > -186 && p.x < 614 && p.z > -302 && p.z < 186 + BEACH_DZ) {
-        nextLampDist = accumLen + 28;
-        let side = (i & 1) ? 1 : -1;
-        if (rt.name === 'rotonda' || rt.name === 'vc_ew_14') side = -1;
-        const lampOff = rt.hasSidewalk ? (hw + 0.42) : (hw + 1.35);
-        const fx = p.x + nx * side * lampOff;
-        const fz = p.z + nz * side * lampOff;
-        const fy = getTerrainHeight(fx, fz);
-        const skipLamp =
-          fy <= -0.2 ||
-          Math.hypot(fx - FORT_X, fz - FORT_Z) <= FORT_R + 2 ||
-          (rt.hasSidewalk && (
-            hitsOtherAsphalt(fx, fz, rt.name, i, 1.35, false, rt.closed ? pts.length - 1 : 0) ||
-            (Math.abs(fx - MANSION_X) < MANSION_FENCE_R + 0.45 && Math.abs(fz - MANSION_Z) < MANSION_FENCE_R + 0.45)
-          ));
-        if (!skipLamp) {
-          const baseY = rt.hasSidewalk ? (fy + 0.30) : fy;
-          GameState.world.pl.push({ x: fx, y: baseY - (rt.hasSidewalk ? 0.12 : 0.3), z: fz, sx: 0.25, sy: 6.3, sz: 0.25, c: 0x555a60 });
-          GameState.world.lp.push({ x: fx, y: baseY + (rt.hasSidewalk ? 6.35 : 6.2), z: fz, sx: 0.45, sy: 0.45, sz: 0.45, c: 0xfff3c0 });
+        nextLampDist = accumLen + lampStep;
+        lampToggle++;
+
+        const candidateSides = [];
+        if (rt.name === 'rotonda' || rt.name === 'vc_ew_14') {
+          candidateSides.push(-1);
+        } else if (isAvenueLamp && rt.hasSidewalk) {
+          /* En avenidas anchas y Rambla Gurvich: ambos lados de la calle */
+          candidateSides.push(1, -1);
+        } else {
+          /* En calles barriales: tresbolillo real alternando izquierda/derecha */
+          candidateSides.push((lampToggle & 1) ? 1 : -1);
+        }
+
+        const isLedZone =
+          rt.isVcGrid ||
+          rtClass === 'avenue' ||
+          rt.name === 'rambla_gurvich' ||
+          rt.name === 'bajada_este_cerro' ||
+          rt.name.startsWith('empalme_villa') ||
+          p.x > 195;
+        const tone = isLedZone ? 'led' : 'sodium';
+        const poleH = isAvenueLamp ? 8.3 : 7.3;
+
+        for (let si = 0; si < candidateSides.length; si++) {
+          const side = candidateSides[si];
+          const lampOff = rt.hasSidewalk ? (hw + 0.42) : (hw + 1.35);
+          const fx = p.x + nx * side * lampOff;
+          const fz = p.z + nz * side * lampOff;
+          if (rt.name === 'vc_ew_14' && fz >= RAMBLA_SOUTH_Z - 0.5) continue;
+          const fy = getTerrainHeight(fx, fz);
+          if (fy <= WATER_Y + 0.15) continue;
+          if (Math.hypot(fx - FORT_X, fz - FORT_Z) <= FORT_R + 3) continue;
+          if (Math.abs(fx - MANSION_X) < MANSION_FENCE_R + 0.65 && Math.abs(fz - MANSION_Z) < MANSION_FENCE_R + 0.65) continue;
+          /* Dejar libres esquinas, cebras y cruces de otras calles */
+          if (hitsOtherAsphalt(fx, fz, rt.name, i, rt.hasSidewalk ? 4.4 : 2.2, false, segCount)) continue;
+          if (isLampTooClose(fx, fz, isAvenueLamp ? 10.2 : 12.0)) continue;
+
+          regLampPos(fx, fz);
+          const baseY = rt.hasSidewalk ? (fy + 0.30) : (fy + 0.14);
+          /* Orientación +Z local del brazo apuntando perpendicularmente hacia el centro de la calzada */
+          const inX = -nx * side;
+          const inZ = -nz * side;
+          const yaw = Math.atan2(inX, inZ);
+          streetLampSites.push({
+            x: fx,
+            y: baseY,
+            z: fz,
+            yaw,
+            tone,
+            style: 'im',
+            height: poleH,
+            rtName: rt.name,
+            breakable: true
+          });
         }
       }
 
@@ -3611,89 +3882,8 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     emitGuardrailRuns(railRunsR);
   }
 
-  /* ===== 4B. VEREDAS Y ESQUINAS REDONDEADAS DE LA CUADRÍCULA DE VILLA DEL CERRO + CALLE EN U ===== */
-  const vcNsX = [216, 264, 312, 360, 408, 456];
-  const vcEwZ = [-168, -120, -72, -24, 24, 72, 120, 168, 216, 264, 312, 360, 408, 456, 504];
-  const intactHw = (name, fallback = 0) => {
-    if (!vcGridIntactSet.has(name)) return 0;
-    const r = activeRawRoutes.find(rt => rt.name === name);
-    return r ? r.width * 0.5 : fallback;
-  };
-  const vcNsHw = vcNsX.map((_, i) => intactHw('vc_ns_' + i, 5.2));
-  const vcEwHw = vcEwZ.map((_, j) => intactHw('vc_ew_' + j, 5.1));
-  const vcUNorteHw = intactHw('vc_u_norte', 5.2);
-  const vcUEsteHw = intactHw('vc_u_este', 5.2);
-  const vcUSurHw = intactHw('vc_u_sur', 5.2);
-  const vcTcRamirezHw = intactHw('vc_tc_ramirez', 5.2);
-  const vcTcTurquiaHw = intactHw('vc_tc_turquia', 5.2);
-  const vcTcCastellinoHw = intactHw('vc_tc_castellino', 5.2);
-  const vcTcTabarezHw = intactHw('vc_tc_tabarez', 5.2);
-  const vcTcEsteHw = intactHw('vc_tc_este', 5.2);
-  sampledRoutes.vcGrid = {
-    nsX: vcNsX,
-    nsHw: vcNsHw.map(v => v || 5.2),
-    ewZ: vcEwZ,
-    ewHw: vcEwHw.map(v => v || 5.1)
-  };
-
+  /* ===== 4B. VEREDAS, OCHAVAS AMARILLAS, CEBRAS, RAMPAS Y BOCAS DE TORMENTA EN VILLA DEL CERRO ===== */
   {
-    const nodeMap = new Map();
-    const getNode = (x, z) => {
-      const key = x + ',' + z;
-      let nd = nodeMap.get(key);
-      if (!nd) {
-        nd = { x, z, wHw: 0, eHw: 0, nHw: 0, sHw: 0 };
-        nodeMap.set(key, nd);
-      }
-      return nd;
-    };
-
-    /* Registrar todos los nodos y brazos ortogonales de Villa del Cerro */
-    for (let i = 0; i < vcNsX.length; i++) {
-      const x = vcNsX[i], hwN = vcNsHw[i];
-      for (let j = 0; j < vcEwZ.length; j++) {
-        const z = vcEwZ[j], hwE = vcEwHw[j];
-        const nd = getNode(x, z);
-        if (i > 0) nd.wHw = hwE;
-        if (i < vcNsX.length - 1) nd.eHw = hwE;
-        if (j > 0) nd.nHw = hwN;
-        if (j < vcEwZ.length - 1) nd.sHw = hwN;
-      }
-    }
-    /* Extensión Este: Calle en U (x = 456..552, z = 120..168) */
-    getNode(456, 120).eHw = vcUNorteHw;
-    getNode(456, 168).eHw = vcUSurHw;
-    {
-      const nNE = getNode(552, 120);
-      nNE.wHw = vcUNorteHw;
-      nNE.sHw = vcUEsteHw;
-      const nSE = getNode(552, 168);
-      nSE.wHw = vcUSurHw;
-      nSE.nHw = vcUEsteHw;
-    }
-    /* Extensión Noreste: Terminal del Cerro (x=408..536) + Ramón Tabárez (x=536) + lote BROU (x=536..600) */
-    getNode(408, -168).nHw = vcTcTurquiaHw;
-    getNode(456, -168).eHw = vcTcRamirezHw;
-    {
-      const nNW = getNode(408, -288);
-      nNW.eHw = vcTcCastellinoHw;
-      nNW.sHw = vcTcTurquiaHw;
-      const nTabN = getNode(536, -288);
-      nTabN.wHw = vcTcCastellinoHw;
-      nTabN.eHw = vcTcCastellinoHw;
-      nTabN.sHw = vcTcTabarezHw;
-      const nTabS = getNode(536, -168);
-      nTabS.wHw = vcTcRamirezHw;
-      nTabS.eHw = vcTcRamirezHw;
-      nTabS.nHw = vcTcTabarezHw;
-      const nNE = getNode(600, -288);
-      nNE.wHw = vcTcCastellinoHw;
-      nNE.sHw = vcTcEsteHw;
-      const nSE = getNode(600, -168);
-      nSE.wHw = vcTcRamirezHw;
-      nSE.nHw = vcTcEsteHw;
-    }
-
     /* Ancho disponible en un cuadrante (sx, sz) de un nodo (respeta el cerco intacto de la Mansión) */
     const getCornerWidths = (nx, nz, sx, sz, hwNS, hwEW) => {
       if (nx + sx * 24 === MANSION_X && nz + sz * 24 === MANSION_Z) {
@@ -3705,7 +3895,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       return { wX: SIDEWALK_TOTAL_W, wZ: SIDEWALK_TOTAL_W };
     };
 
-    /* 1. Emitir esquinas redondeadas internas y curvas exteriores en L */
+    /* 1. Emitir esquinas redondeadas internas (con cordón amarillo de ochava) y curvas exteriores en L */
     for (const nd of nodeMap.values()) {
       const { x: nx, z: nz } = nd;
       for (const sx of [-1, 1]) {
@@ -3757,27 +3947,27 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
                 p1.px, p1.py + 0.14, p1.pz, 0.5 + (p1.px - nx) * 0.08, (p1.pz - nz) * 0.14,
                 0, 1, 0
               );
-              /* Cara vertical curva del cordón */
+              /* Cara vertical curva del cordón (pintado amarillo prohibido estacionar en ochava) */
               const v0 = p0.s / SIDEWALK_CURB_JOINT_M;
               const v1 = p1.s / SIDEWALK_CURB_JOINT_M;
               const mdx = p0.dx + p1.dx, mdz = p0.dz + p1.dz;
-              pushOrientedQuad(
-                swCurbPos, swCurbUv, swCurbIdx,
+              pushCurbQuad(
                 p0.px, p0.py + 0.12, p0.pz, 0.0, v0,
                 p1.px, p1.py + 0.12, p1.pz, 0.0, v1,
                 p1.px, p1.py + 0.30, p1.pz, 0.32, v1,
                 p0.px, p0.py + 0.30, p0.pz, 0.32, v0,
-                mdx, 0, mdz
+                mdx, 0, mdz,
+                CURB_YELLOW_R, CURB_YELLOW_G, CURB_YELLOW_B
               );
-              /* Borde superior curvo de cemento liso (0.30 m) */
+              /* Borde superior curvo de cemento liso (0.30 m, pintado amarillo en ochava) */
               if (rIn > 0.01) {
-                pushOrientedQuad(
-                  swCurbPos, swCurbUv, swCurbIdx,
+                pushCurbQuad(
                   p0.px, p0.py + 0.30, p0.pz, 0.32, v0,
                   p1.px, p1.py + 0.30, p1.pz, 0.32, v1,
                   p1.qx, p1.qy + 0.30, p1.qz, 0.92, v1,
                   p0.qx, p0.qy + 0.30, p0.qz, 0.92, v0,
-                  0, 1, 0
+                  0, 1, 0,
+                  CURB_YELLOW_R, CURB_YELLOW_G, CURB_YELLOW_B
                 );
                 /* Abanico de baldosas de cubitos alineado con las juntas de las veredas rectas */
                 pushOrientedTri(
@@ -3788,12 +3978,12 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
                   0, 1, 0
                 );
               } else {
-                pushOrientedTri(
-                  swCurbPos, swCurbUv, swCurbIdx,
+                pushCurbTri(
                   p0.px, p0.py + 0.30, p0.pz, 0.32, v0,
                   p1.px, p1.py + 0.30, p1.pz, 0.32, v1,
                   cx, yCen + 0.30, cz, 0.92, (v0 + v1) * 0.5,
-                  0, 1, 0
+                  0, 1, 0,
+                  CURB_YELLOW_R, CURB_YELLOW_G, CURB_YELLOW_B
                 );
               }
             }
@@ -3803,13 +3993,13 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
               emitSidewalkStrip([
                 { ix: ax, iz: cz, ox: sx, oz: 0, w: wX, len: 0, baseY: getTerrainHeight(ax, cz) },
                 { ix: ax, iz: bz, ox: sx, oz: 0, w: wX, len: wZ - R, baseY: getTerrainHeight(ax, bz) }
-              ]);
+              ], { all: true });
             }
             if (wX > R + 0.005) {
               emitSidewalkStrip([
                 { ix: cx, iz: az, ox: 0, oz: sz, w: wZ, len: 0, baseY: getTerrainHeight(cx, az) },
                 { ix: bx, iz: az, ox: 0, oz: sz, w: wZ, len: wX - R, baseY: getTerrainHeight(bx, az) }
-              ]);
+              ], { all: true });
             }
           } else if (armX === 0 && armZ === 0 && oppX > 0 && oppZ > 0) {
             /* Esquina exterior en L (NO, NE de Villa del Cerro y NE, SE de la calle en U) */
@@ -3837,10 +4027,63 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
                 0, 1, 0
               );
             }
-            emitSidewalkStrip(runPts);
+            emitSidewalkStrip(runPts, { all: true });
           }
         }
       }
+
+      /* Cebras peatonales, bajadas de esquina y bocas de tormenta en cruces principales de Villa del Cerro */
+      const isMainNode =
+        nx === 216 || nx === 264 || nx === 456 ||
+        nz === -168 || nz === -24 || nz === 168 || nz === RAMBLA_ROAD_Z;
+      const nearMansion = Math.abs(nx - MANSION_X) < 30 && Math.abs(nz - MANSION_Z) < 30;
+      if (isMainNode && !nearMansion) {
+        const crossArms = [
+          { hw: nd.nHw, crossHw: Math.max(nd.wHw, nd.eHw), dx: 0, dz: -1, hasL: nd.wHw > 0, hasR: nd.eHw > 0 },
+          { hw: nd.sHw, crossHw: Math.max(nd.wHw, nd.eHw), dx: 0, dz: 1,  hasL: nd.wHw > 0, hasR: nd.eHw > 0 },
+          { hw: nd.wHw, crossHw: Math.max(nd.nHw, nd.sHw), dx: -1, dz: 0, hasL: nd.nHw > 0, hasR: nd.sHw > 0 },
+          { hw: nd.eHw, crossHw: Math.max(nd.nHw, nd.sHw), dx: 1, dz: 0,  hasL: nd.nHw > 0, hasR: nd.sHw > 0 }
+        ];
+        for (let ai = 0; ai < crossArms.length; ai++) {
+          const arm = crossArms[ai];
+          if (arm.hw <= 0 || arm.crossHw <= 0) continue;
+          const zOff = arm.crossHw + SIDEWALK_CORNER_R + 1.45;
+          const zx = nx + arm.dx * zOff;
+          const zz = nz + arm.dz * zOff;
+          if (zz >= RAMBLA_SOUTH_Z - 0.8) continue;
+          if (hitsOtherAsphalt(zx, zz, '__none__', -1, -0.5, true)) continue;
+          emitZebra(zx, zz, arm.dx, arm.dz, arm.hw * 2, 2.7);
+
+          /* Rampas de accesibilidad alineadas con la cebra a cada lado de la vereda */
+          const px = -arm.dz, pz = arm.dx;
+          for (const side of [-1, 1]) {
+            const rx = zx + px * side * arm.hw;
+            const rz = zz + pz * side * arm.hw;
+            if (rz >= RAMBLA_SOUTH_Z - 0.5) continue;
+            if (Math.abs(rx - MANSION_X) < MANSION_FENCE_R + 1.0 && Math.abs(rz - MANSION_Z) < MANSION_FENCE_R + 1.0) continue;
+            emitCurbRamp(rx, rz, px * side, pz * side, arm.dx, arm.dz);
+          }
+        }
+      }
+      /* Bocas de tormenta en cunetas antes de esquinas (alternadas para realismo urbano) */
+      if ((Math.abs(nx + nz) % 96) === 0 && !nearMansion && nz < RAMBLA_ROAD_Z) {
+        if (nd.eHw > 0 && nd.sHw > 0) {
+          emitStormDrain(nx + nd.sHw + SIDEWALK_CORNER_R + 4.8, nz + nd.eHw, 0, 1, 1, 0);
+        }
+        if (nd.wHw > 0 && nd.nHw > 0) {
+          emitStormDrain(nx - nd.nHw - SIDEWALK_CORNER_R - 4.8, nz - nd.wHw, 0, -1, -1, 0);
+        }
+      }
+    }
+
+    /* Cebras peatonales en los 5 accesos a la Rotonda de Casabó */
+    for (const [angDeg, wArm] of [[-90, 11.4], [38, 11.0], [180, 10.6], [0, 10.6], [90, 10.2]]) {
+      const ang = (angDeg * Math.PI) / 180;
+      const dx = Math.cos(ang), dz = Math.sin(ang);
+      const dist = ROTONDA_R + 7.2;
+      const zx = ROTONDA_X + dx * dist;
+      const zz = ROTONDA_Z + dz * dist;
+      emitZebra(zx, zz, dx, dz, wArm, 2.6);
     }
 
     /* Parches de asfalto en esquinas SO y SE de Villa del Cerro contra la Rambla (z = 504..509.4) */
@@ -3862,7 +4105,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     }
 
     /* Helper para emitir tramos rectos de Villa del Cerro recortando contra conectores curvos de Casabó */
-    const emitVcStraightSide = (x0, z0, x1, z1, ox, oz, rtName, capStart, capEnd) => {
+    const emitVcStraightSide = (x0, z0, x1, z1, ox, oz, rtName, capStart, capEnd, yellowStart = 0, yellowEnd = 0) => {
       const totalL = Math.hypot(x1 - x0, z1 - z0);
       if (totalL < 0.08) return;
       const tx = (x1 - x0) / totalL;
@@ -3924,7 +4167,11 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       for (let ri = 0; ri < runs.length; ri++) {
         const rObj = runs[ri];
         if (rObj.pts.length < 2) continue;
-        emitSidewalkStrip(rObj.pts);
+        const yOpts = {
+          startLen: rObj.startClipped ? 2.0 : (ri === 0 ? yellowStart : 0),
+          endLen: rObj.endClipped ? 2.0 : (ri === runs.length - 1 ? yellowEnd : 0)
+        };
+        emitSidewalkStrip(rObj.pts, yOpts);
         const pS = rObj.pts[0], pE = rObj.pts[rObj.pts.length - 1];
         if (rObj.startClipped) {
           const cw = Math.min(SIDEWALK_CURB_W, pS.w);
@@ -3981,7 +4228,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
             capEnd = true;
           }
           const ix = sp.x + side * sp.hw;
-          emitVcStraightSide(ix, zStart, ix, zEnd, side, 0, sp.name, false, capEnd);
+          emitVcStraightSide(ix, zStart, ix, zEnd, side, 0, sp.name, false, capEnd, armA > 0 ? 2.2 : 0, armB > 0 ? 2.2 : 0);
         }
       }
     }
@@ -4012,13 +4259,13 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
             xEnd = xB - armB - cw.wX;
           }
           const iz = sp.z + side * sp.hw;
-          emitVcStraightSide(xStart, iz, xEnd, iz, 0, side, sp.name, false, false);
+          emitVcStraightSide(xStart, iz, xEnd, iz, 0, side, sp.name, false, false, armA > 0 ? 2.2 : 0, armB > 0 ? 2.2 : 0);
         }
       }
     }
   }
 
-  /* ===== 4C. EMPALME Y CIERRE DE ESQUINAS CURVAS (CASABÓ, ROTONDA Y CONECTORES) ===== */
+  /* ===== 4C. EMPALME Y CIERRE DE ESQUINAS CURVAS (CASABÓ, ROTONDA, CONECTORES Y CALLES EDITADAS) ===== */
   {
     const pairs = [];
     for (let i = 0; i < curvedEndpoints.length; i++) {
@@ -4028,11 +4275,11 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
         if (A.rtName === B.rtName) continue;
         if (!A.clipped && !B.clipped) continue;
         const dIn = Math.hypot(A.ix - B.ix, A.iz - B.iz);
-        if (dIn > 5.2) continue;
+        if (dIn > 6.8) continue;
         const dOut = Math.hypot(A.ex - B.ex, A.ez - B.ez);
-        if (dOut > 8.5) continue;
+        if (dOut > 11.5) continue;
         const dirDot = A.dirX * B.dirX + A.dirZ * B.dirZ;
-        if (dirDot > 0.78) continue;
+        if (dirDot > 0.85) continue;
         pairs.push({ i, j, score: dIn + dOut * 0.25 });
       }
     }
@@ -4040,11 +4287,11 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
 
     const intersectRays2D = (ax, az, adx, adz, bx, bz, bdx, bdz) => {
       const det = adx * (-bdz) - adz * (-bdx);
-      if (Math.abs(det) < 0.18) return null;
+      if (Math.abs(det) < 0.14) return null;
       const rx = bx - ax, rz = bz - az;
       const s = (rx * (-bdz) - rz * (-bdx)) / det;
       const u = (adx * rz - adz * rx) / det;
-      if (s < -0.5 || s > 5.0 || u < -0.5 || u > 5.0) return null;
+      if (s < -0.6 || s > 6.2 || u < -0.6 || u > 6.2) return null;
       return { x: ax + adx * s, z: az + adz * s };
     };
 
@@ -4059,7 +4306,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       let pOut = intersectRays2D(A.ex, A.ez, A.dirX, A.dirZ, B.ex, B.ez, B.dirX, B.dirZ);
       const midOutX = (A.ex + B.ex) * 0.5;
       const midOutZ = (A.ez + B.ez) * 0.5;
-      if (!pOut || Math.hypot(pOut.x - midOutX, pOut.z - midOutZ) > 4.2 || hitsOtherAsphalt(pOut.x, pOut.z, '__none__', -1, 0.02)) {
+      if (!pOut || Math.hypot(pOut.x - midOutX, pOut.z - midOutZ) > 5.0 || hitsOtherAsphalt(pOut.x, pOut.z, '__none__', -1, 0.02)) {
         const nox = A.ox + B.ox, noz = A.oz + B.oz;
         const nLen = Math.hypot(nox, noz) || 1;
         const candX = midOutX + (nox / nLen) * 0.45;
@@ -4073,17 +4320,17 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       let ctrlIn = intersectRays2D(A.ix, A.iz, A.dirX, A.dirZ, B.ix, B.iz, B.dirX, B.dirZ);
       const midInX = (A.ix + B.ix) * 0.5;
       const midInZ = (A.iz + B.iz) * 0.5;
-      if (!ctrlIn || Math.hypot(ctrlIn.x - midInX, ctrlIn.z - midInZ) > 3.2 || hitsOtherAsphalt(ctrlIn.x, ctrlIn.z, '__none__', -1, -0.1)) {
+      if (!ctrlIn || Math.hypot(ctrlIn.x - midInX, ctrlIn.z - midInZ) > 3.8 || hitsOtherAsphalt(ctrlIn.x, ctrlIn.z, '__none__', -1, -0.1)) {
         ctrlIn = { x: midInX, z: midInZ };
       }
       let ctrlMid = intersectRays2D(A.bx, A.bz, A.dirX, A.dirZ, B.bx, B.bz, B.dirX, B.dirZ);
       const midBx = (A.bx + B.bx) * 0.5;
       const midBz = (A.bz + B.bz) * 0.5;
-      if (!ctrlMid || Math.hypot(ctrlMid.x - midBx, ctrlMid.z - midBz) > 3.2) {
+      if (!ctrlMid || Math.hypot(ctrlMid.x - midBx, ctrlMid.z - midBz) > 3.8) {
         ctrlMid = { x: midBx, z: midBz };
       }
 
-      const steps = 4;
+      const steps = 6;
       const yOut = getTerrainHeight(pOut.x, pOut.z);
       const curvePts = [];
       let cAcc = 0;
@@ -4102,52 +4349,56 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
         });
       }
 
+      /* Proyección UV local coherente con la dirección del tramo A (evita cortes de textura en esquinas curvas) */
+      const localU = (px_, pz_) => ((px_ - A.bx) * A.ox + (pz_ - A.bz) * A.oz) / SIDEWALK_TILE_REPEAT_M;
+      const localV = (px_, pz_) => ((px_ - A.bx) * A.dirX + (pz_ - A.bz) * A.dirZ) / SIDEWALK_TILE_REPEAT_M;
+
       const avgRoadNx = -(A.ox + B.ox);
       const avgRoadNz = -(A.oz + B.oz);
       for (let k = 0; k < steps; k++) {
         const c0 = curvePts[k], c1 = curvePts[k + 1];
         const v0 = c0.s / SIDEWALK_CURB_JOINT_M;
         const v1 = c1.s / SIDEWALK_CURB_JOINT_M;
-        /* Cara vertical del cordón curvo */
-        pushOrientedQuad(
-          swCurbPos, swCurbUv, swCurbIdx,
+        /* Cara vertical del cordón curvo (pintado amarillo en ochava) */
+        pushCurbQuad(
           c0.ix, c0.iy + 0.12, c0.iz, 0.0, v0,
           c1.ix, c1.iy + 0.12, c1.iz, 0.0, v1,
           c1.ix, c1.iy + 0.30, c1.iz, 0.32, v1,
           c0.ix, c0.iy + 0.30, c0.iz, 0.32, v0,
-          avgRoadNx, 0, avgRoadNz
+          avgRoadNx, 0, avgRoadNz,
+          CURB_YELLOW_R, CURB_YELLOW_G, CURB_YELLOW_B
         );
-        /* Borde superior de cemento liso (0.30 m) */
-        pushOrientedQuad(
-          swCurbPos, swCurbUv, swCurbIdx,
+        /* Borde superior de cemento liso (0.30 m, pintado amarillo en ochava) */
+        pushCurbQuad(
           c0.ix, c0.iy + 0.30, c0.iz, 0.32, v0,
           c1.ix, c1.iy + 0.30, c1.iz, 0.32, v1,
           c1.bx, c1.by + 0.30, c1.bz, 0.92, v1,
           c0.bx, c0.by + 0.30, c0.bz, 0.92, v0,
-          0, 1, 0
+          0, 1, 0,
+          CURB_YELLOW_R, CURB_YELLOW_G, CURB_YELLOW_B
         );
         /* Abanico de baldosas de cubitos hasta el vértice exterior de la esquina */
         pushOrientedTri(
           swTilePos, swTileUv, swTileIdx,
-          pOut.x, yOut + 0.30, pOut.z, pOut.x / SIDEWALK_TILE_REPEAT_M, pOut.z / SIDEWALK_TILE_REPEAT_M,
-          c0.bx, c0.by + 0.30, c0.bz, c0.bx / SIDEWALK_TILE_REPEAT_M, c0.bz / SIDEWALK_TILE_REPEAT_M,
-          c1.bx, c1.by + 0.30, c1.bz, c1.bx / SIDEWALK_TILE_REPEAT_M, c1.bz / SIDEWALK_TILE_REPEAT_M,
+          pOut.x, yOut + 0.30, pOut.z, localU(pOut.x, pOut.z), localV(pOut.x, pOut.z),
+          c0.bx, c0.by + 0.30, c0.bz, localU(c0.bx, c0.bz), localV(c0.bx, c0.bz),
+          c1.bx, c1.by + 0.30, c1.bz, localU(c1.bx, c1.bz), localV(c1.bx, c1.bz),
           0, 1, 0
         );
       }
       /* Triángulos laterales cerrando los bordes A_out..A_mid y B_mid..B_out */
       pushOrientedTri(
         swTilePos, swTileUv, swTileIdx,
-        pOut.x, yOut + 0.30, pOut.z, pOut.x / SIDEWALK_TILE_REPEAT_M, pOut.z / SIDEWALK_TILE_REPEAT_M,
-        A.ex, A.baseY + 0.30, A.ez, A.ex / SIDEWALK_TILE_REPEAT_M, A.ez / SIDEWALK_TILE_REPEAT_M,
-        A.bx, A.baseY + 0.30, A.bz, A.bx / SIDEWALK_TILE_REPEAT_M, A.bz / SIDEWALK_TILE_REPEAT_M,
+        pOut.x, yOut + 0.30, pOut.z, localU(pOut.x, pOut.z), localV(pOut.x, pOut.z),
+        A.ex, A.baseY + 0.30, A.ez, localU(A.ex, A.ez), localV(A.ex, A.ez),
+        A.bx, A.baseY + 0.30, A.bz, localU(A.bx, A.bz), localV(A.bx, A.bz),
         0, 1, 0
       );
       pushOrientedTri(
         swTilePos, swTileUv, swTileIdx,
-        pOut.x, yOut + 0.30, pOut.z, pOut.x / SIDEWALK_TILE_REPEAT_M, pOut.z / SIDEWALK_TILE_REPEAT_M,
-        B.bx, B.baseY + 0.30, B.bz, B.bx / SIDEWALK_TILE_REPEAT_M, B.bz / SIDEWALK_TILE_REPEAT_M,
-        B.ex, B.baseY + 0.30, B.ez, B.ex / SIDEWALK_TILE_REPEAT_M, B.ez / SIDEWALK_TILE_REPEAT_M,
+        pOut.x, yOut + 0.30, pOut.z, localU(pOut.x, pOut.z), localV(pOut.x, pOut.z),
+        B.bx, B.baseY + 0.30, B.bz, localU(B.bx, B.bz), localV(B.bx, B.bz),
+        B.ex, B.baseY + 0.30, B.ez, localU(B.ex, B.ez), localV(B.ex, B.ez),
         0, 1, 0
       );
       /* Falda exterior de contención alrededor del vértice exterior de la esquina */
@@ -4157,23 +4408,23 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       const lenAP = Math.hypot(pOut.x - A.ex, pOut.z - A.ez);
       const lenPB = Math.hypot(B.ex - pOut.x, B.ez - pOut.z);
       if (lenAP > 0.04) {
-        pushOrientedQuad(
-          swCurbPos, swCurbUv, swCurbIdx,
+        pushCurbQuad(
           A.ex, A.baseY + 0.30, A.ez, 0.92, 0,
           pOut.x, yOut + 0.30, pOut.z, 0.92, lenAP / SIDEWALK_CURB_JOINT_M,
           pOut.x, skP, pOut.z, 0.92 + (yOut + 0.30 - skP) / 0.50, lenAP / SIDEWALK_CURB_JOINT_M,
           A.ex, skA, A.ez, 0.92 + (A.baseY + 0.30 - skA) / 0.50, 0,
-          A.ox, 0, A.oz
+          A.ox, 0, A.oz,
+          1, 1, 1
         );
       }
       if (lenPB > 0.04) {
-        pushOrientedQuad(
-          swCurbPos, swCurbUv, swCurbIdx,
+        pushCurbQuad(
           pOut.x, yOut + 0.30, pOut.z, 0.92, 0,
           B.ex, B.baseY + 0.30, B.ez, 0.92, lenPB / SIDEWALK_CURB_JOINT_M,
           B.ex, skB, B.ez, 0.92 + (B.baseY + 0.30 - skB) / 0.50, lenPB / SIDEWALK_CURB_JOINT_M,
           pOut.x, skP, pOut.z, 0.92 + (yOut + 0.30 - skP) / 0.50, 0,
-          B.ox, 0, B.oz
+          B.ox, 0, B.oz,
+          1, 1, 1
         );
       }
     }
@@ -4185,14 +4436,18 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     }
   }
 
-  /* Malla de asfalto */
+  sampledRoutes.streetLampSites = streetLampSites;
+
+  /* Malla de asfalto con soporte de reflejo especular húmedo en lluvia/noche */
   const roadGeo = new THREE.BufferGeometry();
   roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(roadPos, 3));
   roadGeo.setAttribute('uv', new THREE.Float32BufferAttribute(roadUv, 2));
   roadGeo.setIndex(roadIdx);
   roadGeo.computeVertexNormals();
-  const roadMat = new THREE.MeshLambertMaterial({
+  const roadMat = new THREE.MeshPhongMaterial({
     map: asTex,
+    specular: new THREE.Color(0x181b20),
+    shininess: 12,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1
@@ -4213,14 +4468,21 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     rtGroup.add(curbMesh);
   }
 
-  /* Mallas 3D unificadas de veredas: cordón/borde de cemento + baldosas de cubitos (2 draw calls totales) */
+  /* Mallas 3D unificadas de veredas: cordón con ochavas amarillas (vertexColors) + baldosas HD de 9 panes */
   if (swCurbPos.length) {
+    while (swCurbCol.length < swCurbPos.length) swCurbCol.push(1, 1, 1);
     const swCurbGeo = new THREE.BufferGeometry();
     swCurbGeo.setAttribute('position', new THREE.Float32BufferAttribute(swCurbPos, 3));
     swCurbGeo.setAttribute('uv', new THREE.Float32BufferAttribute(swCurbUv, 2));
+    swCurbGeo.setAttribute('color', new THREE.Float32BufferAttribute(swCurbCol, 3));
     swCurbGeo.setIndex(swCurbIdx);
     swCurbGeo.computeVertexNormals();
-    const swCurbMat = markShared(new THREE.MeshLambertMaterial({ map: swCurbTex }));
+    const swCurbMat = new THREE.MeshPhongMaterial({
+      map: swCurbTex,
+      vertexColors: true,
+      specular: new THREE.Color(0x141618),
+      shininess: 8
+    });
     const sidewalkCurbMesh = new THREE.Mesh(swCurbGeo, swCurbMat);
     sidewalkCurbMesh.receiveShadow = true;
     rtGroup.add(sidewalkCurbMesh);
@@ -4232,32 +4494,101 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     swTileGeo.setAttribute('uv', new THREE.Float32BufferAttribute(swTileUv, 2));
     swTileGeo.setIndex(swTileIdx);
     swTileGeo.computeVertexNormals();
-    const swTileMat = markShared(new THREE.MeshLambertMaterial({ map: swTileTex }));
+    const swTileMat = new THREE.MeshPhongMaterial({
+      map: swTileTex,
+      specular: new THREE.Color(0x16181a),
+      shininess: 10
+    });
     const sidewalkTileMesh = new THREE.Mesh(swTileGeo, swTileMat);
     sidewalkTileMesh.receiveShadow = true;
     rtGroup.add(sidewalkTileMesh);
     worldRefs.sidewalkTile = sidewalkTileMesh;
   }
 
-  /* Malla de líneas amarillas discontinuas */
-  const lc = document.createElement('canvas');
-  lc.width = 8; lc.height = 64;
-  const lg = lc.getContext('2d');
-  lg.fillStyle = '#e8c84a';
-  lg.fillRect(1, 0, 6, 32);
-  const lt = markShared(new THREE.CanvasTexture(lc));
-  lt.colorSpace = THREE.SRGBColorSpace;
-  lt.wrapS = lt.wrapT = THREE.RepeatWrapping;
-  const lineGeo = new THREE.BufferGeometry();
-  lineGeo.setAttribute('position', new THREE.Float32BufferAttribute(linePos, 3));
-  lineGeo.setAttribute('uv', new THREE.Float32BufferAttribute(lineUv, 2));
-  lineGeo.setIndex(lineIdx);
-  const lineMesh = new THREE.Mesh(lineGeo, new THREE.MeshBasicMaterial({
-    map: lt, transparent: true, depthWrite: false,
-    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
-  }));
-  lineMesh.renderOrder = 1;
-  rtGroup.add(lineMesh);
+  /* Malla de líneas amarillas discontinuas (iluminadas por sol, faros y alumbrado público) */
+  const yLineTex = (_cachedRoadTex && _cachedRoadTex.yellowLineTex) || makeDashedYellowLineTexture();
+  if (linePos.length) {
+    const lineGeo = new THREE.BufferGeometry();
+    lineGeo.setAttribute('position', new THREE.Float32BufferAttribute(linePos, 3));
+    lineGeo.setAttribute('uv', new THREE.Float32BufferAttribute(lineUv, 2));
+    lineGeo.setIndex(lineIdx);
+    lineGeo.computeVertexNormals();
+    const lineMesh = new THREE.Mesh(lineGeo, new THREE.MeshLambertMaterial({
+      map: yLineTex, transparent: true, depthWrite: false,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
+    }));
+    lineMesh.receiveShadow = true;
+    lineMesh.renderOrder = 1;
+    rtGroup.add(lineMesh);
+  }
+
+  /* Malla de líneas blancas de borde de calzada en avenidas principales */
+  const wLineTex = (_cachedRoadTex && _cachedRoadTex.whiteLineTex) || makeWhiteEdgeLineTexture();
+  if (whiteLinePos.length) {
+    const wlGeo = new THREE.BufferGeometry();
+    wlGeo.setAttribute('position', new THREE.Float32BufferAttribute(whiteLinePos, 3));
+    wlGeo.setAttribute('uv', new THREE.Float32BufferAttribute(whiteLineUv, 2));
+    wlGeo.setIndex(whiteLineIdx);
+    wlGeo.computeVertexNormals();
+    const wlMesh = new THREE.Mesh(wlGeo, new THREE.MeshLambertMaterial({
+      map: wLineTex, transparent: true, depthWrite: false,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
+    }));
+    wlMesh.receiveShadow = true;
+    wlMesh.renderOrder = 1;
+    rtGroup.add(wlMesh);
+  }
+
+  /* Malla unificada de cebras peatonales montevideanas */
+  const zTex = (_cachedRoadTex && _cachedRoadTex.zebraTex) || makeZebraPaintTexture();
+  if (zebraPos.length) {
+    const zGeo = new THREE.BufferGeometry();
+    zGeo.setAttribute('position', new THREE.Float32BufferAttribute(zebraPos, 3));
+    zGeo.setAttribute('uv', new THREE.Float32BufferAttribute(zebraUv, 2));
+    zGeo.setIndex(zebraIdx);
+    zGeo.computeVertexNormals();
+    const zebraMesh = new THREE.Mesh(zGeo, new THREE.MeshLambertMaterial({
+      map: zTex, transparent: true, opacity: 0.90, depthWrite: false,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
+    }));
+    zebraMesh.receiveShadow = true;
+    zebraMesh.renderOrder = 2;
+    rtGroup.add(zebraMesh);
+  }
+
+  /* Malla unificada de bajadas / rampas peatonales de accesibilidad en esquinas */
+  if (rampPos.length) {
+    const rGeo = new THREE.BufferGeometry();
+    rGeo.setAttribute('position', new THREE.Float32BufferAttribute(rampPos, 3));
+    rGeo.setAttribute('uv', new THREE.Float32BufferAttribute(rampUv, 2));
+    rGeo.setAttribute('color', new THREE.Float32BufferAttribute(rampCol, 3));
+    rGeo.setIndex(rampIdx);
+    rGeo.computeVertexNormals();
+    const rampMesh = new THREE.Mesh(rGeo, new THREE.MeshLambertMaterial({
+      map: swCurbTex, vertexColors: true,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
+    }));
+    rampMesh.receiveShadow = true;
+    rampMesh.renderOrder = 2;
+    rtGroup.add(rampMesh);
+  }
+
+  /* Malla unificada de bocas de tormenta / alcantarillas de fundición */
+  const dTex = (_cachedRoadTex && _cachedRoadTex.drainTex) || makeStormDrainTexture();
+  if (drainPos.length) {
+    const dGeo = new THREE.BufferGeometry();
+    dGeo.setAttribute('position', new THREE.Float32BufferAttribute(drainPos, 3));
+    dGeo.setAttribute('uv', new THREE.Float32BufferAttribute(drainUv, 2));
+    dGeo.setIndex(drainIdx);
+    dGeo.computeVertexNormals();
+    const drainMesh = new THREE.Mesh(dGeo, new THREE.MeshLambertMaterial({
+      map: dTex,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
+    }));
+    drainMesh.receiveShadow = true;
+    drainMesh.renderOrder = 2;
+    rtGroup.add(drainMesh);
+  }
 
   /* Guardarraíles metálicos continuos e inclinados + postes con reflector */
   if (railPos.length) {
@@ -4959,8 +5290,8 @@ export function initWorld(deps) {
 
   const { world } = GameState;
   const { colliders, LM, shops, sp, DOORS, R_, GT, sl, hb, hr, tr, cr, pl, lp, wn, dw, ex } = world;
-  const { gr, as, wl, foliage, bark, swCurb, swTile } = makeProcTextures();
-  _cachedRoadTex = { gr, as, wl, foliage, bark, swCurb, swTile };
+  const { gr, as, wl, foliage, bark, swCurb, swTile, yellowLineTex, whiteLineTex, zebraTex, drainTex } = makeProcTextures();
+  _cachedRoadTex = { gr, as, wl, foliage, bark, swCurb, swTile, yellowLineTex, whiteLineTex, zebraTex, drainTex };
 
   const _ov = getMapOverrides();
   const _objModMap = (_ov && _ov.objects && _ov.objects.modified) || {};

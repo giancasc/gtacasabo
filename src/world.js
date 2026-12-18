@@ -10,6 +10,7 @@ import {
   GraphicsController, FrustumCull, onGraphicsApply
 } from './graphics.js';
 import { HOUSE_DEFS, HOUSE_BY_ID, HOUSE_INTERIOR_DEFS } from './housesData.js';
+import { TREE_DEFS, TREE_BY_ID, resolveTreeDef, pickWeightedTreeId } from './treesData.js';
 import {
   getMapOverrides, createSeededRng, sampleEditableRoute,
   signedDistToBase2D, buildConcreteBaseGroup, getBaseCentroidAndBounds, deepClone
@@ -86,6 +87,11 @@ export const worldRefs = {
   houseInteriorLights: {},
   houseGlassMats: [],
   houseInstancedMeshes: [],
+  treeInstancedMeshes: [],
+  treeWindUniforms: {
+    uTreeWindTime: { value: 0 },
+    uTreeWindStr: { value: 0.25 }
+  },
   zombiePlaneGroup: null,
   zombiePlaneLights: [],
   cloudMat: null,
@@ -97,6 +103,7 @@ export const worldRefs = {
   basesGroup: null,
   customObjectsGroup: null,
   houseTemplates: {},
+  treeTemplates: {},
   editableObjectGroups: new Map()
 };
 
@@ -5314,6 +5321,7 @@ export function initWorld(deps) {
   world.editableObjectMap = new Map();
   worldRefs.editableObjectGroups.clear();
   worldRefs.houseTemplates = {};
+  worldRefs.treeTemplates = {};
   if (worldRefs.customObjectsGroup) {
     disposeObj(worldRefs.customObjectsGroup);
     worldRefs.customObjectsGroup = null;
@@ -5490,50 +5498,133 @@ export function initWorld(deps) {
     });
   };
 
+  /* Registro de árboles low-poly GLB agrupados por modelo para InstancedMesh + balanceo de viento GPU */
+  const treePlacements = {};
+  for (const def of TREE_DEFS) treePlacements[def.id] = [];
+  const _pendingCustomTrees = [];
   let _treeSeq = 0;
-  const _editableTreeRecords = [];
-  const tree = (x, z, forcedY = null) => {
+
+  const _pickTreeColorHex = (def, opts) => {
+    if (opts && opts.colorHex) return opts.colorHex;
+    if (opts && opts.paletteKey && Array.isArray(def[opts.paletteKey]) && def[opts.paletteKey].length) {
+      return wPick(def[opts.paletteKey]);
+    }
+    return wPick(def.palette);
+  };
+
+  const placeTree = (modelId, x, z, opts = null) => {
+    const def = resolveTreeDef(modelId);
+    const isCustom = !!(opts && opts.isCustom);
+    const origRotY = (opts && Number.isFinite(+opts.rotY)) ? +opts.rotY : wRnd(0, Math.PI * 2);
+    const baseScale = (opts && Number.isFinite(+opts.scale))
+      ? +opts.scale
+      : wRnd(def.scaleRange[0], def.scaleRange[1]);
+    const colorHex = _pickTreeColorHex(def, opts);
+    const colorInt = parseInt(colorHex.slice(1), 16);
+    const forcedY = (opts && opts.forcedY != null) ? +opts.forcedY : null;
+
     if (_inLandmarkGroup) {
       const ty = forcedY != null ? forcedY : getTerrainHeight(x, z);
-      const tM = new THREE.Mesh(UNIT_CYL_6, M(0x6b4a2b));
-      tM.position.set(x, ty, z);
-      tM.scale.set(0.5, 2.4, 0.5);
-      tM.castShadow = true;
-      _curRoot.add(tM);
-      const cM = new THREE.Mesh(UNIT_SPH, M(wPick([0x2f7d32, 0x3b8f3a, 0x4a9c3c, 0x2a6f2e])));
-      cM.position.set(x, ty + 3.4, z);
-      cM.scale.set(1.7, 1.6, 1.7);
-      _curRoot.add(cM);
-      colliders.push([x - 0.4, z - 0.4, x + 0.4, z + 0.4]);
+      const grp = new THREE.Group();
+      grp.position.set(x, ty, z);
+      grp.rotation.y = origRotY;
+      grp.scale.setScalar(baseScale);
+      _curRoot.add(grp);
+      _pendingCustomTrees.push({ holder: grp, modelId: def.id, colorHex });
+      if (def.colliderRadius > 0) {
+        const crR = def.colliderRadius * baseScale;
+        colliders.push([x - crR, z - crR, x + crR, z + crR]);
+      }
       return;
     }
-    const id = 'tree_' + (_treeSeq++);
-    const isDel = _objDelSet.has(id);
-    const mod = _objModMap[id];
-    const col = wPick([0x2f7d32, 0x3b8f3a, 0x4a9c3c, 0x2a6f2e]);
-    if (isDel && !_editorMode) return;
+
+    const id = (opts && opts.id) || ('tree_' + (_treeSeq++));
+    const isDel = !isCustom && _objDelSet.has(id);
+    const mod = !isCustom ? _objModMap[id] : null;
+    const halfW = def.width * 0.5;
+    const halfD = def.depth * 0.5;
+    const rad = Math.max(halfW, halfD) * 0.85;
+
+    if (isDel && !_editorMode) {
+      registerEditableObject({
+        id, kind: 'tree', subType: def.id, label: def.name,
+        origX: x, origZ: z, origDy: 0, origRotY, origScale: baseScale,
+        x, z, dy: 0, rotY: origRotY, scale: baseScale, colorHex,
+        radius: rad, halfW, halfD, height: def.height,
+        deleted: true, isCustom, isModified: false,
+        applyTransform: () => {}
+      });
+      return;
+    }
 
     const fx = (mod && Number.isFinite(+mod.x)) ? +mod.x : x;
     const fz = (mod && Number.isFinite(+mod.z)) ? +mod.z : z;
-    const fdy = (mod && Number.isFinite(+mod.dy)) ? +mod.dy : 0;
-    const frot = (mod && Number.isFinite(+mod.rotY)) ? +mod.rotY : 0;
-    const fsc = (mod && Number.isFinite(+mod.scale)) ? +mod.scale : 1;
+    const fdy = (mod && Number.isFinite(+mod.dy)) ? +mod.dy : ((opts && +opts.dy) || 0);
+    const frot = (mod && Number.isFinite(+mod.rotY)) ? +mod.rotY : origRotY;
+    const fsc = (mod && Number.isFinite(+mod.scale)) ? +mod.scale : baseScale;
     const ty = (forcedY != null && !mod ? forcedY : getTerrainHeight(fx, fz)) + fdy;
 
-    const trItem = { x: fx, y: ty, z: fz, sx: isDel ? 0 : 0.5 * fsc, sy: isDel ? 0 : 2.4 * fsc, sz: isDel ? 0 : 0.5 * fsc, ry: frot, c: 0x6b4a2b };
-    const crItem = { x: fx, y: ty + 3.4 * fsc, z: fz, sx: isDel ? 0 : 1.7 * fsc, sy: isDel ? 0 : 1.6 * fsc, sz: isDel ? 0 : 1.7 * fsc, ry: frot, c: col };
-    tr.push(trItem);
-    cr.push(crItem);
-    if (!isDel) colliders.push([fx - 0.4 * fsc, fz - 0.4 * fsc, fx + 0.4 * fsc, fz + 0.4 * fsc]);
+    if (!isDel && def.colliderRadius > 0) {
+      const colR = def.colliderRadius * fsc;
+      colliders.push([fx - colR, fz - colR, fx + colR, fz + colR]);
+    }
+    /* Huella 2D para mapa HD (isGlb evita dibujar esferas primitivas viejas) */
+    if (!isDel) {
+      cr.push({
+        x: fx, y: ty, z: fz,
+        sx: def.width * 0.45 * fsc, sy: def.height * fsc, sz: def.depth * 0.45 * fsc,
+        c: colorInt, isGlb: true
+      });
+    }
 
-    _editableTreeRecords.push({
-      id, kind: 'tree', subType: 'tree', label: 'Árbol',
-      origX: x, origZ: z, origDy: 0, origRotY: 0, origScale: 1,
-      x: fx, z: fz, dy: fdy, rotY: frot, scale: fsc,
-      radius: 2.0, halfW: 1.7, halfD: 1.7, height: 5.0,
-      deleted: isDel, isCustom: false, isModified: !!mod,
-      trItem, crItem
+    const placement = {
+      id, x: fx, y: ty, z: fz, rotY: frot, scale: isDel ? 0 : fsc,
+      colorHex, _instRefs: []
+    };
+    treePlacements[def.id].push(placement);
+
+    const rec = registerEditableObject({
+      id, kind: 'tree', subType: def.id, label: def.name,
+      origX: x, origZ: z, origDy: 0, origRotY, origScale: baseScale,
+      x: fx, z: fz, dy: fdy, rotY: frot, scale: fsc, colorHex,
+      radius: rad, halfW, halfD, height: def.height,
+      deleted: isDel, isCustom, isModified: !!mod,
+      placement,
+      applyTransform(nx, nz, ndy, nrot, nscale, ndel) {
+        rec.x = nx; rec.z = nz; rec.dy = ndy || 0; rec.rotY = nrot || 0; rec.scale = nscale || baseScale; rec.deleted = !!ndel;
+        const gy = getTerrainHeight(nx, nz) + rec.dy;
+        const sc = rec.deleted ? 0 : rec.scale;
+        placement.x = nx; placement.y = gy; placement.z = nz;
+        placement.rotY = rec.rotY; placement.scale = sc;
+        const dm = SCRATCH.dummy;
+        const refs = placement._instRefs;
+        if (refs && refs.length) {
+          dm.position.set(nx, gy, nz);
+          dm.rotation.set(0, rec.rotY, 0);
+          dm.scale.set(sc, sc, sc);
+          dm.updateMatrix();
+          for (let ri = 0; ri < refs.length; ri++) {
+            const r = refs[ri];
+            r.mesh.setMatrixAt(r.index, dm.matrix);
+            r.mesh.instanceMatrix.needsUpdate = true;
+            expandChunkBounds(r.chunkKey, nx, gy + def.height * 0.5, nz, Math.max(def.width, def.height) + 4);
+          }
+        }
+      }
     });
+    return rec;
+  };
+
+  const tree = (x, z, forcedY = null, zone = 'street') => {
+    const modelId = pickWeightedTreeId(zone, wRand);
+    let paletteKey = null;
+    if (modelId === 'arbol_barrio_b' && wRand() < 0.14) paletteKey = 'autumnPalette';
+    else if (modelId === 'jacaranda') {
+      const r = wRand();
+      if (r < 0.22) paletteKey = 'pinkPalette';
+      else if (r < 0.36) paletteKey = 'greenPalette';
+    }
+    return placeTree(modelId, x, z, { forcedY, paletteKey, zone });
   };
 
   /* Helper genérico que envuelve cualquier landmark/kiosco/parada en un grupo 3D movible a 60 FPS */

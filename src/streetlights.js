@@ -14,18 +14,16 @@ const IM_ARM_REACH = 2.02;
 const IM_LAMP_Y = 7.22;
 const PLAZA_LAMP_Y = 4.55;
 
-const REAL_LIGHT_POOL_MAX = 6;
+const REAL_LIGHT_POOL_MAX = 4;
 const REAL_LIGHT_POOL_PERF = 2;
 const MAX_FALLING_POLES = 16;
 
 /* Paletas de luz típicas de Montevideo (LED IM 4000K vs Sodio HPS 2300K) */
 const COL_LED_LENS_ON = new THREE.Color(0xfff9ee);
-const COL_LED_POOL = new THREE.Color(0xffe9cc);
 const COL_LED_HALO = new THREE.Color(0xfff6e5);
 const COL_LED_POINT = 0xfff1dc;
 
 const COL_SOD_LENS_ON = new THREE.Color(0xffb44c);
-const COL_SOD_POOL = new THREE.Color(0xff9630);
 const COL_SOD_HALO = new THREE.Color(0xffb04a);
 const COL_SOD_POINT = 0xffa03c;
 const COL_SOD_WARMUP = new THREE.Color(0xff5a18);
@@ -54,8 +52,9 @@ let _registerEditable = null;
 let _resetHooked = false;
 let _lastNightActive = false;
 let _lastLightLevel = -1;
-let _lastConeOp = -1;
-let _lastPoolRainBoost = -1;
+let _lastHaloOp = -1;
+let _lastFocusX = Infinity;
+let _lastFocusZ = Infinity;
 let _lightUpdateFrame = 0;
 
 /* Scratch para evitar alocaciones por frame */
@@ -65,9 +64,9 @@ const _tmpPos = new THREE.Vector3();
 const _tmpQuat = new THREE.Quaternion();
 const _tmpScale = new THREE.Vector3();
 const _tmpUp = new THREE.Vector3(0, 1, 0);
-const _tmpNorm = new THREE.Vector3();
 const _tmpAxis = new THREE.Vector3();
-const _nearCands = [];
+const _topPoles = new Array(REAL_LIGHT_POOL_MAX);
+const _topD2 = new Float64Array(REAL_LIGHT_POOL_MAX);
 
 /* ===== HELPERS DE GEOMETRÍA PROCEDURAL ===== */
 function mergeGeometries(geos) {
@@ -134,40 +133,23 @@ function makeSoftGlowTexture(innerAlpha, midAlpha, midStop = 0.42) {
   return t;
 }
 
-function makeConeBeamTexture() {
-  const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 128;
-  const g = c.getContext('2d');
-  const grad = g.createLinearGradient(0, 0, 0, 128);
-  grad.addColorStop(0.0, 'rgba(255,255,255,0.85)');
-  grad.addColorStop(0.18, 'rgba(255,255,255,0.45)');
-  grad.addColorStop(0.58, 'rgba(255,255,255,0.14)');
-  grad.addColorStop(1.0, 'rgba(255,255,255,0)');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 64, 128);
-  const t = markShared(new THREE.CanvasTexture(c));
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
 function ensureAssets() {
   if (_assets) return _assets;
 
   /* 1. Columna de hormigón centrifugado típica de Montevideo (IM): zócalo enterrado + fuste troncocónico + bisel superior */
-  const cPlinth = new THREE.CylinderGeometry(0.165, 0.20, 0.80, 8);
+  const cPlinth = new THREE.CylinderGeometry(0.165, 0.20, 0.80, 6);
   cPlinth.translate(0, 0.05, 0); /* -0.35..+0.45 */
-  const cShaft = new THREE.CylinderGeometry(0.088, 0.148, 5.88, 8);
+  const cShaft = new THREE.CylinderGeometry(0.088, 0.148, 5.88, 6);
   cShaft.translate(0, 3.34, 0); /* 0.40..6.28 */
-  const cCap = new THREE.CylinderGeometry(0.068, 0.092, 0.14, 8);
+  const cCap = new THREE.CylinderGeometry(0.068, 0.092, 0.14, 6);
   cCap.translate(0, 6.32, 0);
   const imConcreteGeo = markShared(mergeGeometries([cPlinth, cShaft, cCap]));
 
   /* 2. Brazo curvo "cuello de cisne" galvanizado + abrazadera + riostra + cabezal luminaria IM */
   const buildGooseneckArmGeos = () => {
-    const collar = new THREE.CylinderGeometry(0.106, 0.112, 0.34, 8);
+    const collar = new THREE.CylinderGeometry(0.106, 0.112, 0.34, 6);
     collar.translate(0, 6.14, 0);
-    const collarBot = new THREE.CylinderGeometry(0.114, 0.118, 0.08, 8);
+    const collarBot = new THREE.CylinderGeometry(0.114, 0.118, 0.08, 6);
     collarBot.translate(0, 5.96, 0);
 
     const curve = new THREE.CatmullRomCurve3([
@@ -177,7 +159,7 @@ function ensureAssets() {
       new THREE.Vector3(0, 7.42, 1.32),
       new THREE.Vector3(0, 7.31, 1.88)
     ]);
-    const tube = new THREE.TubeGeometry(curve, 12, 0.044, 6, false);
+    const tube = new THREE.TubeGeometry(curve, 8, 0.044, 5, false);
 
     /* Pequeña riostra diagonal metálica bajo la curva del pescante */
     const brace = new THREE.CylinderGeometry(0.020, 0.022, 0.86, 5);
@@ -200,7 +182,7 @@ function ensureAssets() {
   const imMetalLedGeo = markShared(mergeGeometries([...buildGooseneckArmGeos(), ledHeadBody, ledHeadCap, ledNeck]));
 
   /* 2B. Variante Sodio clásica de Montevideo (cabezal cobra curvo más voluminoso) */
-  const sodHeadTop = new THREE.CylinderGeometry(0.16, 0.21, 0.14, 8);
+  const sodHeadTop = new THREE.CylinderGeometry(0.16, 0.21, 0.14, 6);
   sodHeadTop.scale(0.95, 1.0, 1.85);
   sodHeadTop.rotateX(0.09);
   sodHeadTop.translate(0, 7.32, 2.02);
@@ -216,84 +198,41 @@ function ensureAssets() {
   const imLensGeo = markShared(lensPlate);
 
   /* 4. Farol ornamental de plaza / Rambla vieja / Fortaleza (columna oscura + tulipa clásica) */
-  const pBase = new THREE.CylinderGeometry(0.14, 0.21, 0.85, 8);
+  const pBase = new THREE.CylinderGeometry(0.14, 0.21, 0.85, 6);
   pBase.translate(0, 0.12, 0); /* -0.30..+0.55 */
-  const pRing = new THREE.CylinderGeometry(0.145, 0.145, 0.09, 8);
+  const pRing = new THREE.CylinderGeometry(0.145, 0.145, 0.09, 6);
   pRing.translate(0, 0.58, 0);
-  const pShaft = new THREE.CylinderGeometry(0.058, 0.102, 3.60, 8);
+  const pShaft = new THREE.CylinderGeometry(0.058, 0.102, 3.60, 6);
   pShaft.translate(0, 2.38, 0);
-  const pCradle = new THREE.CylinderGeometry(0.19, 0.08, 0.18, 8);
+  const pCradle = new THREE.CylinderGeometry(0.19, 0.08, 0.18, 6);
   pCradle.translate(0, 4.24, 0);
-  const pHat = new THREE.ConeGeometry(0.32, 0.28, 8);
+  const pHat = new THREE.ConeGeometry(0.32, 0.28, 6);
   pHat.translate(0, 4.92, 0);
   const pFinial = new THREE.ConeGeometry(0.045, 0.22, 6);
   pFinial.translate(0, 5.14, 0);
   const plazaPoleGeo = markShared(mergeGeometries([pBase, pRing, pShaft, pCradle, pHat, pFinial]));
 
-  const plazaLensGeo = markShared(new THREE.CylinderGeometry(0.22, 0.15, 0.48, 8).translate(0, PLAZA_LAMP_Y, 0));
+  const plazaLensGeo = markShared(new THREE.CylinderGeometry(0.22, 0.15, 0.48, 6).translate(0, PLAZA_LAMP_Y, 0));
 
-  /* 5. Geometría de charco de luz en el piso (plano horizontal unitario) */
-  const groundPoolGeo = markShared(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2));
-
-  /* 6. Halo estrella 3D liviano (3 planos cruzados centrados en el origen: sin rotación por frame!) */
+  /* 5. Halo estrella liviano en el foco (2 planos cruzados) */
   const h1 = new THREE.PlaneGeometry(1, 1);
   const h2 = new THREE.PlaneGeometry(1, 1).rotateY(Math.PI / 2);
-  const h3 = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-  const haloGeo = markShared(mergeGeometries([h1, h2, h3]));
-
-  /* 7. Cono volumétrico suave hacia abajo (origen en el foco, baja -1 en Y) */
-  const coneGeo = markShared(new THREE.ConeGeometry(1, 1, 10, 1, true).translate(0, -0.5, 0));
+  const haloGeo = markShared(mergeGeometries([h1, h2]));
 
   /* Materiales compartidos */
   const concreteTex = makeConcretePoleTexture();
   const concreteMat = markShared(new THREE.MeshLambertMaterial({ map: concreteTex }));
-  const metalLedMat = markShared(new THREE.MeshPhongMaterial({
-    color: 0xb2bac2,
-    specular: new THREE.Color(0x66707a),
-    shininess: 46
-  }));
-  const metalSodiumMat = markShared(new THREE.MeshPhongMaterial({
-    color: 0x9aa0a4,
-    specular: new THREE.Color(0x52585e),
-    shininess: 32
-  }));
-  const plazaIronMat = markShared(new THREE.MeshPhongMaterial({
-    color: 0x263038,
-    specular: new THREE.Color(0x45525e),
-    shininess: 38
-  }));
+  const metalLedMat = markShared(new THREE.MeshLambertMaterial({ color: 0xb2bac2 }));
+  const metalSodiumMat = markShared(new THREE.MeshLambertMaterial({ color: 0x9aa0a4 }));
+  const plazaIronMat = markShared(new THREE.MeshLambertMaterial({ color: 0x263038 }));
   const lensMat = markShared(new THREE.MeshBasicMaterial({ color: 0xffffff }));
-
-  const groundPoolTex = makeSoftGlowTexture(0.54, 0.22, 0.44);
-  const groundPoolMat = markShared(new THREE.MeshBasicMaterial({
-    map: groundPoolTex,
-    color: 0xffffff,
-    transparent: true,
-    opacity: 0.72,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -3,
-    polygonOffsetUnits: -3
-  }));
 
   const haloTex = makeSoftGlowTexture(0.95, 0.34, 0.36);
   const haloMat = markShared(new THREE.MeshBasicMaterial({
     map: haloTex,
     color: 0xffffff,
     transparent: true,
-    opacity: 0.85,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    side: THREE.DoubleSide
-  }));
-
-  const coneTex = makeConeBeamTexture();
-  const coneMat = markShared(new THREE.MeshBasicMaterial({
-    map: coneTex,
-    color: 0xffffff,
-    transparent: true,
-    opacity: 0.08,
+    opacity: 0.62,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide
@@ -306,17 +245,13 @@ function ensureAssets() {
     imLensGeo,
     plazaPoleGeo,
     plazaLensGeo,
-    groundPoolGeo,
     haloGeo,
-    coneGeo,
     concreteMat,
     metalLedMat,
     metalSodiumMat,
     plazaIronMat,
     lensMat,
-    groundPoolMat,
-    haloMat,
-    coneMat
+    haloMat
   };
   return _assets;
 }
@@ -356,21 +291,6 @@ function computePoleTipAndGround(pole) {
   pole.tipX = pole.x + sinY * reach;
   pole.tipZ = pole.z + cosY * reach;
   pole.tipY = pole.y + lampLocalY;
-
-  const gx = pole.tipX;
-  const gz = pole.tipZ;
-  const g0 = _onSlab ? _onSlab(gx, gz) : (_getTerrainHeight ? _getTerrainHeight(gx, gz) + 0.14 : pole.y);
-  pole.groundY = g0;
-  /* Normal aproximada del piso para que el charco de luz copie pendientes del Cerro y Casabó */
-  const eps = 2.0;
-  const gPx = _getTerrainHeight ? _getTerrainHeight(gx + eps, gz) : g0;
-  const gNx = _getTerrainHeight ? _getTerrainHeight(gx - eps, gz) : g0;
-  const gPz = _getTerrainHeight ? _getTerrainHeight(gx, gz + eps) : g0;
-  const gNz = _getTerrainHeight ? _getTerrainHeight(gx, gz - eps) : g0;
-  _tmpNorm.set(-(gPx - gNx) / (2 * eps), 1, -(gPz - gNz) / (2 * eps)).normalize();
-  pole.gnx = _tmpNorm.x;
-  pole.gny = _tmpNorm.y;
-  pole.gnz = _tmpNorm.z;
 }
 
 function makePoleRecord(spec, idx, sourceKind) {
@@ -404,10 +324,6 @@ function makePoleRecord(spec, idx, sourceKind) {
     tipX: 0,
     tipY: 0,
     tipZ: 0,
-    groundY: 0,
-    gnx: 0,
-    gny: 1,
-    gnz: 0,
     _refs: null,
     _lastLit: -1
   };
@@ -448,53 +364,15 @@ function updatePoleInstanceTransforms(pole, hidden = false) {
     refs.lensMesh.instanceMatrix.needsUpdate = true;
   }
 
-  /* Charco de luz en el piso (a cota ligeramente sobre el cordón para bañar tanto calzada como vereda sin cortes) */
-  if (refs.poolMesh) {
-    const poolY = Math.max(pole.groundY + 0.14, pole.y + 0.04);
-    if (hide) {
-      _tmpScale.set(0, 0, 0);
-      _tmpPos.set(pole.tipX, poolY, pole.tipZ);
-      _tmpQuat.identity();
-    } else {
-      const poolDiam = pole.style === 'plaza'
-        ? 10.5 * sc
-        : (pole.height >= 8.0 ? 15.8 : 13.6) * sc;
-      _tmpPos.set(pole.tipX, poolY, pole.tipZ);
-      _tmpNorm.set(pole.gnx, pole.gny, pole.gnz);
-      _tmpQuat.setFromUnitVectors(_tmpUp, _tmpNorm);
-      _tmpScale.set(poolDiam, 1, poolDiam);
-    }
-    _tmpMat.compose(_tmpPos, _tmpQuat, _tmpScale);
-    refs.poolMesh.setMatrixAt(refs.poolIdx, _tmpMat);
-    refs.poolMesh.instanceMatrix.needsUpdate = true;
-  }
-
-  /* Halo en la luminaria */
+  /* Halo liviano en la luminaria */
   if (refs.haloMesh) {
-    const hSize = hide ? 0 : (pole.style === 'plaza' ? 1.35 : 1.75) * sc;
+    const hSize = hide ? 0 : (pole.style === 'plaza' ? 0.95 : 1.20) * sc;
     _tmpPos.set(pole.tipX, pole.tipY - 0.04, pole.tipZ);
     _tmpQuat.identity();
     _tmpScale.set(hSize, hSize, hSize);
     _tmpMat.compose(_tmpPos, _tmpQuat, _tmpScale);
     refs.haloMesh.setMatrixAt(refs.haloIdx, _tmpMat);
     refs.haloMesh.instanceMatrix.needsUpdate = true;
-  }
-
-  /* Cono volumétrico hacia abajo */
-  if (refs.coneMesh) {
-    if (hide) {
-      _tmpScale.set(0, 0, 0);
-      _tmpPos.set(pole.tipX, pole.tipY, pole.tipZ);
-    } else {
-      const dropH = Math.max(2.5, (pole.tipY - pole.groundY) * 0.94);
-      const rad = (pole.style === 'plaza' ? 2.4 : 3.7) * sc;
-      _tmpPos.set(pole.tipX, pole.tipY - 0.02, pole.tipZ);
-      _tmpScale.set(rad, dropH, rad);
-    }
-    _tmpQuat.identity();
-    _tmpMat.compose(_tmpPos, _tmpQuat, _tmpScale);
-    refs.coneMesh.setMatrixAt(refs.coneIdx, _tmpMat);
-    refs.coneMesh.instanceMatrix.needsUpdate = true;
   }
 }
 
@@ -543,7 +421,6 @@ function buildInstancedChunksForList(poleList, targetGroup) {
 
     const meshes = [];
     const nightMeshes = [];
-    const coneMeshes = [];
 
     const makeIM = (geo, mat, count, castShadow = false, receiveShadow = false) => {
       const im = new THREE.InstancedMesh(geo, mat, count);
@@ -563,15 +440,9 @@ function buildInstancedChunksForList(poleList, targetGroup) {
     const plazaLensMesh = plazaItems.length ? makeIM(assets.plazaLensGeo, assets.lensMat, plazaItems.length, false, false) : null;
 
     const total = b.items.length;
-    const poolMesh = makeIM(assets.groundPoolGeo, assets.groundPoolMat, total, false, false);
     const haloMesh = makeIM(assets.haloGeo, assets.haloMat, total, false, false);
-    const coneMesh = makeIM(assets.coneGeo, assets.coneMat, total, false, false);
-    poolMesh.renderOrder = 3;
     haloMesh.renderOrder = 4;
-    coneMesh.renderOrder = 4;
-    poolMesh.visible = false;
     haloMesh.visible = false;
-    coneMesh.visible = false;
 
     if (imConcreteMesh) meshes.push(imConcreteMesh);
     if (imLedMetalMesh) meshes.push(imLedMetalMesh);
@@ -579,8 +450,7 @@ function buildInstancedChunksForList(poleList, targetGroup) {
     if (imLensMesh) meshes.push(imLensMesh);
     if (plazaBodyMesh) meshes.push(plazaBodyMesh);
     if (plazaLensMesh) meshes.push(plazaLensMesh);
-    nightMeshes.push(poolMesh, haloMesh);
-    coneMeshes.push(coneMesh);
+    nightMeshes.push(haloMesh);
 
     const imIdxMap = new Map();
     for (let i = 0; i < imItems.length; i++) imIdxMap.set(imItems[i], i);
@@ -599,9 +469,7 @@ function buildInstancedChunksForList(poleList, targetGroup) {
           bodyMesh: plazaBodyMesh, bodyIdx: pi,
           metalMesh: null, metalIdx: -1,
           lensMesh: plazaLensMesh, lensIdx: pi,
-          poolMesh, poolIdx: i,
-          haloMesh, haloIdx: i,
-          coneMesh, coneIdx: i
+          haloMesh, haloIdx: i
         };
       } else {
         const ii = imIdxMap.get(p);
@@ -611,26 +479,19 @@ function buildInstancedChunksForList(poleList, targetGroup) {
           metalMesh: isSod ? imSodMetalMesh : imLedMetalMesh,
           metalIdx: isSod ? imSodIdxMap.get(p) : imLedIdxMap.get(p),
           lensMesh: imLensMesh, lensIdx: ii,
-          poolMesh, poolIdx: i,
-          haloMesh, haloIdx: i,
-          coneMesh, coneIdx: i
+          haloMesh, haloIdx: i
         };
       }
       updatePoleInstanceTransforms(p, false);
       const offC = p.tone === 'sodium' ? COL_LENS_OFF_SOD : COL_LENS_OFF_LED;
       p._refs.lensMesh.setColorAt(p._refs.lensIdx, offC);
-      const poolC = p.tone === 'sodium' ? COL_SOD_POOL : COL_LED_POOL;
       const haloC = p.tone === 'sodium' ? COL_SOD_HALO : COL_LED_HALO;
-      poolMesh.setColorAt(i, poolC);
       haloMesh.setColorAt(i, haloC);
-      coneMesh.setColorAt(i, haloC);
     }
 
     if (imLensMesh && imLensMesh.instanceColor) imLensMesh.instanceColor.needsUpdate = true;
     if (plazaLensMesh && plazaLensMesh.instanceColor) plazaLensMesh.instanceColor.needsUpdate = true;
-    if (poolMesh.instanceColor) poolMesh.instanceColor.needsUpdate = true;
     if (haloMesh.instanceColor) haloMesh.instanceColor.needsUpdate = true;
-    if (coneMesh.instanceColor) coneMesh.instanceColor.needsUpdate = true;
 
     const cx = (minX + maxX) * 0.5;
     const cy = (minY + maxY) * 0.5;
@@ -642,11 +503,9 @@ function buildInstancedChunksForList(poleList, targetGroup) {
       items: b.items,
       meshes,
       nightMeshes,
-      coneMeshes,
       castMeshes: [imConcreteMesh, plazaBodyMesh].filter(Boolean),
       lastVis: null,
       lastNightVis: null,
-      lastConeVis: null,
       lastCast: null
     });
   }
@@ -1202,10 +1061,10 @@ export function collideVehicleWithStreetlights(v, hooks) {
   return knocked;
 }
 
-/* ===== ACTUALIZACIÓN POR FRAME: CULLING, COLORES EMISIVOS, CONOS, CHARCOS Y POOL DE LUCES REALES ===== */
+/* ===== ACTUALIZACIÓN POR FRAME: CULLING, COLORES EMISIVOS Y POOL OPTIMIZADO DE LUCES REALES ===== */
 export function updateStreetlights(dt, isEditorMode = false) {
   if (!_assets || !_allPoles.length) return;
-  const { G, P, W, O: Opt, time } = GameState;
+  const { G, P, O: Opt, time } = GameState;
   const isOut = G.inside < 0;
   const perfOn = !!Opt.perf;
   const baseLevel = isOut ? getStreetlightActivation() : 0;
@@ -1217,24 +1076,16 @@ export function updateStreetlights(dt, isEditorMode = false) {
     updateFallingPoles(dt, P.x, P.z);
   }
 
-  /* Ajustar opacidad global de conos volumétricos (más visibles en niebla y lluvia) y charcos en lluvia */
-  const fogAmt = (W && W.fg) || 0;
-  const rainAmt = (W && W.rn) || 0;
-  const targetConeOp = nightActive ? cl(baseLevel * (0.055 + 0.16 * fogAmt + 0.08 * rainAmt), 0, 0.26) : 0;
-  if (Math.abs(targetConeOp - _lastConeOp) > 0.004) {
-    _lastConeOp = targetConeOp;
-    _assets.coneMat.opacity = targetConeOp;
-  }
-  const targetPoolOp = nightActive ? cl(baseLevel * (0.64 + 0.28 * rainAmt), 0, 0.92) : 0;
-  if (Math.abs(targetPoolOp - _lastPoolRainBoost) > 0.005) {
-    _lastPoolRainBoost = targetPoolOp;
-    _assets.groundPoolMat.opacity = targetPoolOp;
-    _assets.haloMat.opacity = cl(baseLevel * (0.82 + 0.16 * fogAmt), 0, 0.96);
+  /* Opacidad limpia de halo en la luminaria (sin boost de lluvia ni reflejos en el piso) */
+  const targetHaloOp = nightActive ? cl(baseLevel * 0.62, 0, 0.62) : 0;
+  if (Math.abs(targetHaloOp - _lastHaloOp) > 0.005) {
+    _lastHaloOp = targetHaloOp;
+    _assets.haloMat.opacity = targetHaloOp;
   }
 
-  /* Actualizar colores individuales de lentes/charcos/halos en crepúsculo o faroles titilantes */
+  /* Actualizar colores individuales de lentes y halos en crepúsculo o faroles titilantes */
   const levelChanged = Math.abs(baseLevel - _lastLightLevel) > 0.012 || nightActive !== _lastNightActive;
-  const doFlickerTick = nightActive && ((_lightUpdateFrame & 2) === 0);
+  const doFlickerTick = nightActive && ((_lightUpdateFrame & 3) === 0);
 
   if (levelChanged || doFlickerTick) {
     _lastLightLevel = baseLevel;
@@ -1244,9 +1095,7 @@ export function updateStreetlights(dt, isEditorMode = false) {
       const ch = _chunks[ci];
       if (ch.lastVis === false && !levelChanged) continue;
       let lensDirty = false;
-      let poolDirty = false;
       let haloDirty = false;
-      let coneDirty = false;
 
       const items = ch.items;
       for (let i = 0; i < items.length; i++) {
@@ -1276,18 +1125,11 @@ export function updateStreetlights(dt, isEditorMode = false) {
         refs.lensMesh.setColorAt(refs.lensIdx, _tmpCol);
         lensDirty = true;
 
-        /* Intensidad individual del charco de luz, halo y cono */
-        const basePool = p.tone === 'sodium' ? COL_SOD_POOL : COL_LED_POOL;
+        /* Intensidad del halo en la luminaria */
         const baseHalo = p.tone === 'sodium' ? COL_SOD_HALO : COL_LED_HALO;
-        _tmpCol.copy(basePool).multiplyScalar(lit);
-        refs.poolMesh.setColorAt(refs.poolIdx, _tmpCol);
-        poolDirty = true;
-
         _tmpCol.copy(baseHalo).multiplyScalar(lit);
         refs.haloMesh.setColorAt(refs.haloIdx, _tmpCol);
-        refs.coneMesh.setColorAt(refs.coneIdx, _tmpCol);
         haloDirty = true;
-        coneDirty = true;
       }
 
       if (lensDirty) {
@@ -1295,60 +1137,12 @@ export function updateStreetlights(dt, isEditorMode = false) {
           if (ch.meshes[m].instanceColor) ch.meshes[m].instanceColor.needsUpdate = true;
         }
       }
-      if (poolDirty || haloDirty) {
+      if (haloDirty) {
         for (let m = 0; m < ch.nightMeshes.length; m++) {
           if (ch.nightMeshes[m].instanceColor) ch.nightMeshes[m].instanceColor.needsUpdate = true;
         }
       }
-      if (coneDirty) {
-        for (let m = 0; m < ch.coneMeshes.length; m++) {
-          if (ch.coneMeshes[m].instanceColor) ch.coneMeshes[m].instanceColor.needsUpdate = true;
-        }
-      }
     }
-  }
-
-  /* Frustum + distance culling por chunks */
-  const maxD = isEditorMode ? Math.max(420, Cam.far || 950) : (perfOn ? 155 : Math.max(210, (Cam.far || 320) * 0.92));
-  const shadowD = perfOn ? 0 : 62;
-  const wantCones = nightActive && !perfOn && targetConeOp > 0.012;
-
-  for (let ci = 0; ci < _chunks.length; ci++) {
-    const ch = _chunks[ci];
-    const dx = ch.cx - P.x, dz = ch.cz - P.z;
-    const d2 = dx * dx + dz * dz;
-    const lim = maxD + ch.r;
-    const vis = isOut && (isEditorMode || (d2 < lim * lim && FrustumCull.intersects(ch.cx, ch.cy, ch.cz, ch.r)));
-    if (ch.lastVis !== vis) {
-      ch.lastVis = vis;
-      for (let m = 0; m < ch.meshes.length; m++) ch.meshes[m].visible = vis;
-    }
-    const nVis = vis && nightActive;
-    if (ch.lastNightVis !== nVis) {
-      ch.lastNightVis = nVis;
-      for (let m = 0; m < ch.nightMeshes.length; m++) ch.nightMeshes[m].visible = nVis;
-    }
-    const cVis = nVis && wantCones && (isEditorMode || d2 < (135 + ch.r) * (135 + ch.r));
-    if (ch.lastConeVis !== cVis) {
-      ch.lastConeVis = cVis;
-      for (let m = 0; m < ch.coneMeshes.length; m++) ch.coneMeshes[m].visible = cVis;
-    }
-    const cast = vis && shadowD > 0 && d2 < (shadowD + ch.r) * (shadowD + ch.r);
-    if (ch.lastCast !== cast) {
-      ch.lastCast = cast;
-      for (let m = 0; m < ch.castMeshes.length; m++) ch.castMeshes[m].castShadow = cast;
-    }
-  }
-
-  /* Pool dinámico de luces reales PointLight en los faroles más cercanos al jugador / cámara */
-  const maxPool = perfOn ? REAL_LIGHT_POOL_PERF : REAL_LIGHT_POOL_MAX;
-  if (!nightActive) {
-    for (let i = 0; i < _pointPool.length; i++) {
-      if (_pointPool[i].visible) _pointPool[i].visible = false;
-      if (_pointPool[i].intensity !== 0) _pointPool[i].intensity = 0;
-    }
-    _lightUpdateFrame++;
-    return;
   }
 
   /* Foco ligeramente adelantado hacia donde mira la cámara para iluminar siempre el camino por delante */
@@ -1361,6 +1155,60 @@ export function updateStreetlights(dt, isEditorMode = false) {
     focusZ = P.z + SCRATCH.dv.z * lookBias;
   }
 
+  const fdx = focusX - _lastFocusX;
+  const fdz = focusZ - _lastFocusZ;
+  const focusMovedSq = fdx * fdx + fdz * fdz;
+  const doSpatialUpdate = levelChanged || (_lightUpdateFrame & 1) === 0 || focusMovedSq > 1.44;
+
+  /* Frustum + distance culling por chunks (solo cuando corresponde) */
+  if (doSpatialUpdate) {
+    const maxD = isEditorMode ? Math.max(420, Cam.far || 950) : (perfOn ? 155 : Math.max(210, (Cam.far || 320) * 0.92));
+    const shadowD = perfOn ? 0 : 42;
+
+    for (let ci = 0; ci < _chunks.length; ci++) {
+      const ch = _chunks[ci];
+      const dx = ch.cx - P.x, dz = ch.cz - P.z;
+      const d2 = dx * dx + dz * dz;
+      const lim = maxD + ch.r;
+      const vis = isOut && (isEditorMode || (d2 < lim * lim && FrustumCull.intersects(ch.cx, ch.cy, ch.cz, ch.r)));
+      if (ch.lastVis !== vis) {
+        ch.lastVis = vis;
+        for (let m = 0; m < ch.meshes.length; m++) ch.meshes[m].visible = vis;
+      }
+      const nVis = vis && nightActive && !perfOn;
+      if (ch.lastNightVis !== nVis) {
+        ch.lastNightVis = nVis;
+        for (let m = 0; m < ch.nightMeshes.length; m++) ch.nightMeshes[m].visible = nVis;
+      }
+      const cast = vis && shadowD > 0 && d2 < (shadowD + ch.r) * (shadowD + ch.r);
+      if (ch.lastCast !== cast) {
+        ch.lastCast = cast;
+        for (let m = 0; m < ch.castMeshes.length; m++) ch.castMeshes[m].castShadow = cast;
+      }
+    }
+  }
+
+  /* Pool dinámico de luces reales PointLight en los faroles más cercanos al jugador / cámara */
+  const maxPool = perfOn ? REAL_LIGHT_POOL_PERF : REAL_LIGHT_POOL_MAX;
+  if (!nightActive) {
+    _lastFocusX = Infinity;
+    _lastFocusZ = Infinity;
+    for (let i = 0; i < _pointPool.length; i++) {
+      if (_pointPool[i].visible) _pointPool[i].visible = false;
+      if (_pointPool[i].intensity !== 0) _pointPool[i].intensity = 0;
+    }
+    _lightUpdateFrame++;
+    return;
+  }
+
+  if (!doSpatialUpdate) {
+    _lightUpdateFrame++;
+    return;
+  }
+
+  _lastFocusX = focusX;
+  _lastFocusZ = focusZ;
+
   const searchR = perfOn ? 50 : 76;
   const searchR2 = searchR * searchR;
   const gx0 = Math.floor((focusX - searchR) * POLE_GRID_INV);
@@ -1368,7 +1216,8 @@ export function updateStreetlights(dt, isEditorMode = false) {
   const gz0 = Math.floor((focusZ - searchR) * POLE_GRID_INV);
   const gz1 = Math.floor((focusZ + searchR) * POLE_GRID_INV);
 
-  _nearCands.length = 0;
+  /* Inserción top-K sin alocaciones ni sort() */
+  let topLen = 0;
   for (let gx = gx0; gx <= gx1; gx++) {
     for (let gz = gz0; gz <= gz1; gz++) {
       const list = _poleGrid.get(gx * 4096 + gz);
@@ -1379,18 +1228,26 @@ export function updateStreetlights(dt, isEditorMode = false) {
         const dx = p.tipX - focusX;
         const dz = p.tipZ - focusZ;
         const d2 = dx * dx + dz * dz;
-        if (d2 < searchR2) {
-          _nearCands.push({ p, d2 });
+        if (d2 >= searchR2) continue;
+        if (topLen < maxPool || d2 < _topD2[topLen - 1]) {
+          let ins = topLen < maxPool ? topLen++ : maxPool - 1;
+          while (ins > 0 && d2 < _topD2[ins - 1]) {
+            _topPoles[ins] = _topPoles[ins - 1];
+            _topD2[ins] = _topD2[ins - 1];
+            ins--;
+          }
+          _topPoles[ins] = p;
+          _topD2[ins] = d2;
         }
       }
     }
   }
-  _nearCands.sort((a, b) => a.d2 - b.d2);
 
   let used = 0;
   const fadeStart = searchR * 0.66;
-  for (let i = 0; i < _nearCands.length && used < maxPool; i++) {
-    const { p, d2 } = _nearCands[i];
+  for (let i = 0; i < topLen; i++) {
+    const p = _topPoles[i];
+    const d2 = _topD2[i];
     const lit = evalPoleLitFactor(p, baseLevel, elapsedSec);
     if (lit <= 0.02) continue;
 
@@ -1406,9 +1263,9 @@ export function updateStreetlights(dt, isEditorMode = false) {
       pl.color.setHex(targetHex);
     }
     const baseIntensity = p.style === 'plaza'
-      ? 11.0
-      : (p.tone === 'sodium' ? 16.5 : 18.0);
-    pl.distance = p.style === 'plaza' ? 22 : (p.height >= 8.0 ? 31 : 27);
+      ? 12.0
+      : (p.tone === 'sodium' ? 17.5 : 19.0);
+    pl.distance = p.style === 'plaza' ? 24 : (p.height >= 8.0 ? 33 : 29);
     pl.intensity = baseIntensity * lit * distFade;
   }
 

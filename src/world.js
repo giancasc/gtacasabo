@@ -2814,9 +2814,13 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
   const roadPos = [], roadUv = [], roadIdx = [];
   const curbPos = [], curbIdx = [];
   const linePos = [], lineUv = [], lineIdx = [];
-  const swCurbPos = [], swCurbUv = [], swCurbIdx = [];
+  const whiteLinePos = [], whiteLineUv = [], whiteLineIdx = [];
+  const zebraPos = [], zebraUv = [], zebraIdx = [];
+  const rampPos = [], rampUv = [], rampIdx = [], rampCol = [];
+  const drainPos = [], drainUv = [], drainIdx = [];
+  const swCurbPos = [], swCurbUv = [], swCurbIdx = [], swCurbCol = [];
   const swTilePos = [], swTileUv = [], swTileIdx = [];
-  let rVert = 0, cVert = 0, lVert = 0;
+  let rVert = 0, cVert = 0;
 
   /* Helpers geométricos con orientación garantizada hacia normal objetivo (evita caras invertidas) */
   const pushOrientedTri = (pos, uv, idx, ax, ay, az, au, av, bx, by, bz, bu, bv, cx, cy, cz, cu, cv, tnx, tny, tnz) => {
@@ -2825,12 +2829,13 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     const crx = e1y * e2z - e1z * e2y;
     const cry = e1z * e2x - e1x * e2z;
     const crz = e1x * e2y - e1y * e2x;
-    if (crx * crx + cry * cry + crz * crz < 1e-10) return;
+    if (crx * crx + cry * cry + crz * crz < 1e-10) return false;
     const base = pos.length / 3;
     pos.push(ax, ay, az, bx, by, bz, cx, cy, cz);
     uv.push(au, av, bu, bv, cu, cv);
     if (crx * tnx + cry * tny + crz * tnz >= 0) idx.push(base, base + 1, base + 2);
     else idx.push(base, base + 2, base + 1);
+    return true;
   };
 
   const pushOrientedQuad = (pos, uv, idx, ax, ay, az, au, av, bx, by, bz, bu, bv, cx, cy, cz, cu, cv, dx, dy, dz, du, dv, tnx, tny, tnz) => {
@@ -2844,6 +2849,160 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     uv.push(au, av, bu, bv, cu, cv, du, dv);
     if (crx * tnx + cry * tny + crz * tnz >= 0) idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
     else idx.push(base, base + 2, base + 1, base, base + 3, base + 2);
+    return true;
+  };
+
+  const pushCurbTri = (ax, ay, az, au, av, bx, by, bz, bu, bv, cx, cy, cz, cu, cv, tnx, tny, tnz, cr = 1, cg = 1, cb = 1) => {
+    if (pushOrientedTri(swCurbPos, swCurbUv, swCurbIdx, ax, ay, az, au, av, bx, by, bz, bu, bv, cx, cy, cz, cu, cv, tnx, tny, tnz)) {
+      swCurbCol.push(cr, cg, cb, cr, cg, cb, cr, cg, cb);
+    }
+  };
+
+  const pushCurbQuad = (ax, ay, az, au, av, bx, by, bz, bu, bv, cx, cy, cz, cu, cv, dx, dy, dz, du, dv, tnx, tny, tnz, cr = 1, cg = 1, cb = 1) => {
+    pushOrientedQuad(swCurbPos, swCurbUv, swCurbIdx, ax, ay, az, au, av, bx, by, bz, bu, bv, cx, cy, cz, cu, cv, dx, dy, dz, du, dv, tnx, tny, tnz);
+    swCurbCol.push(cr, cg, cb, cr, cg, cb, cr, cg, cb, cr, cg, cb);
+  };
+
+  const CURB_YELLOW_R = 0.96, CURB_YELLOW_G = 0.74, CURB_YELLOW_B = 0.14;
+
+  /* Jerarquía vial estilo Montevideo: avenidas/rambla, colectoras y calles barriales */
+  const getRouteClass = (rt) => {
+    const n = rt.name || '';
+    if (
+      rt.width >= 11.0 ||
+      n === 'vc_ew_14' || n === 'vc_ew_0' || n === 'vc_ns_0' || n === 'vc_ns_5' ||
+      n === 'rotonda' || n === 'rambla_gurvich' ||
+      n === 'acceso_fortaleza_azul' || n === 'empalme_fortaleza_villa'
+    ) return 'avenue';
+    if (
+      n === 'camino_lomas' || n === 'avenida_estadio' || n === 'conector_ne' ||
+      n === 'anillo_cerro' || n === 'bajada_este_cerro' || n === 'vc_tc_ramirez'
+    ) return 'collector';
+    return 'local';
+  };
+
+  /* Detectar proximidad a otra calle para cortar pintura vial en cruces y evitar superposiciones */
+  const isNearOtherRoad = (qx, qz, ownRtName, ownSegIdx = -1, extraMargin = 3.2, ownSegCount = 0) => {
+    const list = _rgCells ? getRoadCell(qx, qz) : _roadSegments;
+    if (!list || !list.length) return false;
+    for (let si = 0; si < list.length; si++) {
+      const s = list[si];
+      if (qx < s.minX - extraMargin || qx > s.maxX + extraMargin || qz < s.minZ - extraMargin || qz > s.maxZ + extraMargin) continue;
+      const sameRt = s.rtName === ownRtName;
+      if (sameRt) {
+        if (ownSegIdx < 0) continue;
+        let diff = Math.abs(s.segIdx - ownSegIdx);
+        if (ownSegCount > 0) diff = Math.min(diff, ownSegCount - diff);
+        if (diff <= 8) continue;
+      }
+      const dx = s.dx, dz = s.dz;
+      let t = s.lenSq > 1e-6 ? ((qx - s.x0) * dx + (qz - s.z0) * dz) / s.lenSq : 0;
+      if (t < 0) t = 0;
+      else if (t > 1) t = 1;
+      const px_ = s.x0 + t * dx;
+      const pz_ = s.z0 + t * dz;
+      const d2 = (qx - px_) * (qx - px_) + (qz - pz_) * (qz - pz_);
+      const lim = s.hw + extraMargin;
+      if (d2 < lim * lim) return true;
+    }
+    return false;
+  };
+
+  /* Emisores de detalles urbanos montevideanos: cebras peatonales, bajadas de accesibilidad y bocas de tormenta */
+  const emitZebra = (cx, cz, dirX, dirZ, roadW, depth = 2.7) => {
+    const px = -dirZ, pz = dirX; /* perpendicular a la calle (sentido del cruce peatonal) */
+    const usableW = Math.max(3.4, roadW - 1.5);
+    const stripeW = 0.50;
+    const pitch = 1.00;
+    const count = Math.max(3, Math.floor((usableW + 0.45) / pitch));
+    const span = (count - 1) * pitch + stripeW;
+    const startOff = -span * 0.5 + stripeW * 0.5;
+    const hd = depth * 0.5;
+    const hs = stripeW * 0.5;
+    for (let k = 0; k < count; k++) {
+      const off = startOff + k * pitch;
+      const sx = cx + px * off;
+      const sz = cz + pz * off;
+      const x0 = sx - px * hs - dirX * hd, z0 = sz - pz * hs - dirZ * hd;
+      const x1 = sx + px * hs - dirX * hd, z1 = sz + pz * hs - dirZ * hd;
+      const x2 = sx + px * hs + dirX * hd, z2 = sz + pz * hs + dirZ * hd;
+      const x3 = sx - px * hs + dirX * hd, z3 = sz - pz * hs + dirZ * hd;
+      const y0 = getTerrainHeight(x0, z0) + 0.168;
+      const y1 = getTerrainHeight(x1, z1) + 0.168;
+      const y2 = getTerrainHeight(x2, z2) + 0.168;
+      const y3 = getTerrainHeight(x3, z3) + 0.168;
+      pushOrientedQuad(
+        zebraPos, zebraUv, zebraIdx,
+        x0, y0, z0, 0, 0,
+        x1, y1, z1, 1, 0,
+        x2, y2, z2, 1, 1,
+        x3, y3, z3, 0, 1,
+        0, 1, 0
+      );
+    }
+  };
+
+  const emitCurbRamp = (cx, cz, outX, outZ, tanX, tanZ, width = 1.45, depth = 0.68) => {
+    /* Rampa peatonal de esquina inclinada desde asfalto (+0.155) hasta vereda (+0.308) con franja táctil */
+    const hwR = width * 0.5;
+    const ax = cx - tanX * hwR, az = cz - tanZ * hwR;
+    const bx = cx + tanX * hwR, bz = cz + tanZ * hwR;
+    const cx_ = bx + outX * depth, cz_ = bz + outZ * depth;
+    const dx = ax + outX * depth, dz = az + outZ * depth;
+    const ay = getTerrainHeight(ax, az) + 0.155;
+    const by = getTerrainHeight(bx, bz) + 0.155;
+    const cy = getTerrainHeight(cx_, cz_) + 0.308;
+    const dy = getTerrainHeight(dx, dz) + 0.308;
+    pushOrientedQuad(
+      rampPos, rampUv, rampIdx,
+      ax, ay, az, 0.34, 0,
+      bx, by, bz, 0.34, 1,
+      cx_, cy, cz_, 0.90, 1,
+      dx, dy, dz, 0.90, 0,
+      0, 1, 0
+    );
+    rampCol.push(0.86, 0.85, 0.82, 0.86, 0.85, 0.82, 0.86, 0.85, 0.82, 0.86, 0.85, 0.82);
+    /* Franja táctil podotáctil amarilla al borde superior de la rampa */
+    const t0 = depth - 0.24, t1 = depth + 0.04;
+    const tx0 = ax + outX * t0, tz0 = az + outZ * t0;
+    const tx1 = bx + outX * t0, tz1 = bz + outZ * t0;
+    const tx2 = bx + outX * t1, tz2 = bz + outZ * t1;
+    const tx3 = ax + outX * t1, tz3 = az + outZ * t1;
+    const ty0 = getTerrainHeight(tx0, tz0) + 0.302;
+    const ty1 = getTerrainHeight(tx1, tz1) + 0.302;
+    const ty2 = getTerrainHeight(tx2, tz2) + 0.312;
+    const ty3 = getTerrainHeight(tx3, tz3) + 0.312;
+    pushOrientedQuad(
+      rampPos, rampUv, rampIdx,
+      tx0, ty0, tz0, 0.4, 0,
+      tx1, ty1, tz1, 0.4, 1,
+      tx2, ty2, tz2, 0.8, 1,
+      tx3, ty3, tz3, 0.8, 0,
+      0, 1, 0
+    );
+    rampCol.push(0.95, 0.78, 0.16, 0.95, 0.78, 0.16, 0.95, 0.78, 0.16, 0.95, 0.78, 0.16);
+  };
+
+  const emitStormDrain = (cx, cz, outX, outZ, tanX, tanZ) => {
+    /* Boca de tormenta / alcantarilla metálica pegada al cordón sobre la cuneta */
+    const halfL = 0.56;
+    const wIn = 0.46;
+    const x0 = cx - tanX * halfL - outX * wIn, z0 = cz - tanZ * halfL - outZ * wIn;
+    const x1 = cx + tanX * halfL - outX * wIn, z1 = cz + tanZ * halfL - outZ * wIn;
+    const x2 = cx + tanX * halfL - outX * 0.03, z2 = cz + tanZ * halfL - outZ * 0.03;
+    const x3 = cx - tanX * halfL - outX * 0.03, z3 = cz - tanZ * halfL - outZ * 0.03;
+    const y0 = getTerrainHeight(x0, z0) + 0.158;
+    const y1 = getTerrainHeight(x1, z1) + 0.158;
+    const y2 = getTerrainHeight(x2, z2) + 0.158;
+    const y3 = getTerrainHeight(x3, z3) + 0.158;
+    pushOrientedQuad(
+      drainPos, drainUv, drainIdx,
+      x0, y0, z0, 0, 0,
+      x1, y1, z1, 1, 0,
+      x2, y2, z2, 1, 1,
+      x3, y3, z3, 0, 1,
+      0, 1, 0
+    );
   };
 
   /* Consulta espacial _rgCells: detecta si (qx, qz) invade la calzada de otra ruta o la Rambla sur */
@@ -2904,23 +3063,69 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     return Math.max(0.28, Math.min(maxW, tMin));
   };
 
-  /* Emisor de cinta 3D de vereda (cara vertical cordón + 0.30m cemento + 2.20m baldosas + falda exterior) */
-  const emitSidewalkStrip = (run) => {
+  /* Emisor de cinta 3D de vereda con relajación anti-pliegue en curvas cerradas y soporte de cordón amarillo en esquinas */
+  const emitSidewalkStrip = (run, yellowOpts = null) => {
     if (run.length < 2) return;
-    for (let k = 1; k < run.length; k++) {
+    const nPts = run.length;
+    const bPts = new Array(nPts);
+    const ePts = new Array(nPts);
+    const cwArr = new Float32Array(nPts);
+    const twArr = new Float32Array(nPts);
+    for (let k = 0; k < nPts; k++) {
+      const P = run[k];
+      const cw = Math.min(SIDEWALK_CURB_W, P.w);
+      cwArr[k] = cw;
+      twArr[k] = Math.max(0, P.w - cw);
+      bPts[k] = { x: P.ix + P.ox * cw, z: P.iz + P.oz * cw };
+      ePts[k] = { x: P.ix + P.ox * P.w, z: P.iz + P.oz * P.w };
+    }
+    /* Anti-foldover: evitar auto-intersección del borde exterior en curvas cerradas interiores */
+    for (let pass = 0; pass < 2; pass++) {
+      for (let k = 1; k < nPts; k++) {
+        const A = run[k - 1], B = run[k];
+        const idx_ = B.ix - A.ix, idz_ = B.iz - A.iz;
+        const segL = Math.hypot(idx_, idz_);
+        if (segL < 1e-4) continue;
+        const tx = idx_ / segL, tz = idz_ / segL;
+        const edx = ePts[k].x - ePts[k - 1].x;
+        const edz = ePts[k].z - ePts[k - 1].z;
+        const dot = edx * tx + edz * tz;
+        if (dot < segL * 0.08) {
+          const mx = (ePts[k - 1].x + ePts[k].x) * 0.5;
+          const mz = (ePts[k - 1].z + ePts[k].z) * 0.5;
+          const halfStep = Math.max(0.06, segL * 0.18);
+          ePts[k - 1].x = mx - tx * halfStep;
+          ePts[k - 1].z = mz - tz * halfStep;
+          ePts[k].x = mx + tx * halfStep;
+          ePts[k].z = mz + tz * halfStep;
+          twArr[k - 1] = Math.hypot(ePts[k - 1].x - bPts[k - 1].x, ePts[k - 1].z - bPts[k - 1].z);
+          twArr[k] = Math.hypot(ePts[k].x - bPts[k].x, ePts[k].z - bPts[k].z);
+        }
+      }
+    }
+
+    const totalDist = new Float32Array(nPts);
+    for (let k = 1; k < nPts; k++) {
+      totalDist[k] = totalDist[k - 1] + Math.hypot(run[k].ix - run[k - 1].ix, run[k].iz - run[k - 1].iz);
+    }
+    const runLenTotal = totalDist[nPts - 1];
+    const allYellow = !!(yellowOpts && yellowOpts.all);
+    const yStart = (yellowOpts && yellowOpts.startLen) || 0;
+    const yEnd = (yellowOpts && yellowOpts.endLen) || 0;
+
+    for (let k = 1; k < nPts; k++) {
       const A = run[k - 1], B = run[k];
       const segL = Math.hypot(B.ix - A.ix, B.iz - A.iz);
       if (segL < 1e-4) continue;
 
       const aAsph = A.baseY + 0.14, aTop = A.baseY + 0.30;
       const bAsph = B.baseY + 0.14, bTop = B.baseY + 0.30;
-      const aCw = Math.min(SIDEWALK_CURB_W, A.w);
-      const bCw = Math.min(SIDEWALK_CURB_W, B.w);
+      const aCw = cwArr[k - 1], bCw = cwArr[k];
 
-      const aBx = A.ix + A.ox * aCw, aBz = A.iz + A.oz * aCw;
-      const bBx = B.ix + B.ox * bCw, bBz = B.iz + B.oz * bCw;
-      const aEx = A.ix + A.ox * A.w, aEz = A.iz + A.oz * A.w;
-      const bEx = B.ix + B.ox * B.w, bEz = B.iz + B.oz * B.w;
+      const aBx = bPts[k - 1].x, aBz = bPts[k - 1].z;
+      const bBx = bPts[k].x,     bBz = bPts[k].z;
+      const aEx = ePts[k - 1].x, aEz = ePts[k - 1].z;
+      const bEx = ePts[k].x,     bEz = ePts[k].z;
 
       const aSkirt = Math.min(aTop - 0.18, getTerrainHeight(aEx, aEz) - 1.6);
       const bSkirt = Math.min(bTop - 0.18, getTerrainHeight(bEx, bEz) - 1.6);
@@ -2931,31 +3136,37 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       const vCurbA = A.len / SIDEWALK_CURB_JOINT_M;
       const vCurbB = B.len / SIDEWALK_CURB_JOINT_M;
 
+      const midD = (totalDist[k - 1] + totalDist[k]) * 0.5;
+      const isYellow = allYellow || (yStart > 0 && midD <= yStart) || (yEnd > 0 && (runLenTotal - midD) <= yEnd);
+      const cr = isYellow ? CURB_YELLOW_R : 1;
+      const cg = isYellow ? CURB_YELLOW_G : 1;
+      const cb = isYellow ? CURB_YELLOW_B : 1;
+
       /* 1. Cara vertical del cordón (+0.16 m desde borde de asfalto) */
-      pushOrientedQuad(
-        swCurbPos, swCurbUv, swCurbIdx,
+      pushCurbQuad(
         A.ix, aAsph - 0.02, A.iz, 0.0, vCurbA,
         B.ix, bAsph - 0.02, B.iz, 0.0, vCurbB,
         B.ix, bTop, B.iz, 0.32, vCurbB,
         A.ix, aTop, A.iz, 0.32, vCurbA,
-        -mox, 0, -moz
+        -mox, 0, -moz,
+        cr, cg, cb
       );
 
       /* 2. Borde superior plano de cemento liso (0.30 m) */
       const uCurbA = 0.32 + aCw / 0.50;
       const uCurbB = 0.32 + bCw / 0.50;
-      pushOrientedQuad(
-        swCurbPos, swCurbUv, swCurbIdx,
+      pushCurbQuad(
         A.ix, aTop, A.iz, 0.32, vCurbA,
         B.ix, bTop, B.iz, 0.32, vCurbB,
         bBx, bTop, bBz, uCurbB, vCurbB,
         aBx, aTop, aBz, uCurbA, vCurbA,
-        0, 1, 0
+        0, 1, 0,
+        cr, cg, cb
       );
 
       /* 3. Franja de baldosas de cubitos (2.20 m = 4 baldosas exactas de 0.55 m) */
-      const aTw = Math.max(0, A.w - aCw);
-      const bTw = Math.max(0, B.w - bCw);
+      const aTw = twArr[k - 1];
+      const bTw = twArr[k];
       if (aTw > 0.01 || bTw > 0.01) {
         const uTileA = aTw / SIDEWALK_TILE_REPEAT_M;
         const uTileB = bTw / SIDEWALK_TILE_REPEAT_M;
@@ -2971,16 +3182,16 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
         );
       }
 
-      /* 4. Falda exterior de contención hacia el terreno */
+      /* 4. Falda exterior de contención hacia el terreno (siempre hormigón gris) */
       const uSkA = (aTop - aSkirt) / 0.50;
       const uSkB = (bTop - bSkirt) / 0.50;
-      pushOrientedQuad(
-        swCurbPos, swCurbUv, swCurbIdx,
+      pushCurbQuad(
         aEx, aTop, aEz, 0.92, vCurbA,
         bEx, bTop, bEz, 0.92, vCurbB,
         bEx, bSkirt, bEz, 0.92 + uSkB, vCurbB,
         aEx, aSkirt, aEz, 0.92 + uSkA, vCurbA,
-        mox, 0, moz
+        mox, 0, moz,
+        1, 1, 1
       );
     }
   };
@@ -2993,21 +3204,21 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     const ez = pt.iz + pt.oz * pt.w;
     const skirtY = Math.min(topY - 0.18, getTerrainHeight(ex, ez) - 1.6);
     const vW = pt.w / SIDEWALK_CURB_JOINT_M;
-    pushOrientedQuad(
-      swCurbPos, swCurbUv, swCurbIdx,
+    pushCurbQuad(
       pt.ix, asphY - 0.02, pt.iz, 0.0, 0,
       ex, asphY - 0.02, ez, 0.0, vW,
       ex, topY, ez, 0.32, vW,
       pt.ix, topY, pt.iz, 0.32, 0,
-      dirX, 0, dirZ
+      dirX, 0, dirZ,
+      1, 1, 1
     );
     if (skirtY < asphY - 0.03) {
-      pushOrientedTri(
-        swCurbPos, swCurbUv, swCurbIdx,
+      pushCurbTri(
         pt.ix, asphY - 0.02, pt.iz, 0.0, 0,
         ex, skirtY, ez, 0.5, vW,
         ex, asphY - 0.02, ez, 0.0, vW,
-        dirX, 0, dirZ
+        dirX, 0, dirZ,
+        1, 1, 1
       );
     }
   };

@@ -2066,8 +2066,8 @@ function drawRoadsLayer(ctx, toX, toZ, scale, drawLines) {
       ctx.fillRect(ix - ir * 0.34, iz + ir * 0.14, ir * 0.18, ir * 0.14);
       ctx.fillRect(ix + ir * 0.16, iz + ir * 0.14, ir * 0.18, ir * 0.14);
     }
-    /* Terminal del Cerro calibrada (base asfaltada y patio verde NO debajo de rutas; cubierta azul, playa diagonal e isletas se pintan sobre rutas) */
-    const termC = GameState.world && GameState.world.mapTerminalCerro;
+    /* Terminal del Cerro vieja desactivada en minimapa/mapa HD (reemplazada por maqueta 2D en el piso) */
+    const termC = null;
     const fillPoly2D = (poly, fill, stroke, lw) => {
       if (!poly || poly.length < 3) return;
       ctx.beginPath();

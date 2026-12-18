@@ -380,7 +380,8 @@ function spawnStaticVehicles() {
       registerEditableVehicle(b, 'veh_bus_' + (busSeq++));
     }
   }
-  if (world.mapTerminalCerro?.bays) {
+  /* Ómnibus de la Terminal del Cerro vieja desactivados (reemplazados por maqueta 2D en el piso) */
+  if (false && world.mapTerminalCerro?.bays) {
     for (const bay of world.mapTerminalCerro.bays) {
       const b = spawnVeh('bus', bay.x, bay.z, bay.a);
       registerEditableVehicle(b, 'veh_bus_' + (busSeq++));

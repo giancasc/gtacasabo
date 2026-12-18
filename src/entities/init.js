@@ -347,8 +347,8 @@ export function initEntities(deps) {
     }
   }
 
-  /* 8 Ómnibus Cutcsa 561 calibrados en Terminal del Cerro (6 en playa diagonal + 2 en andenes, manejables) */
-  if (world.mapTerminalCerro && world.mapTerminalCerro.bays) {
+  /* Ómnibus de la Terminal del Cerro vieja desactivados (reemplazados por maqueta 2D en el piso) */
+  if (false && world.mapTerminalCerro && world.mapTerminalCerro.bays) {
     for (let bi = 0; bi < world.mapTerminalCerro.bays.length; bi++) {
       const bay = world.mapTerminalCerro.bays[bi];
       const pose = { x: bay.x, z: bay.z, a: bay.a };

@@ -3,7 +3,7 @@
  * recortados con precisión al campo de distancia real queryRoad() para no pisar asfalto ni veredas.
  * No modifica map_overrides.json.
  */
-import { markShared, disposeObj } from './graphics.js';
+import { disposeObj } from './graphics.js';
 
 const MOCKUP_GROUP_NAME = 'terminalCerroMockup2D';
 
@@ -613,16 +613,14 @@ function createIslaNorteCanvas(queryRoad, sidewalkW) {
   drawLampPlan(g, m, 497.0, -263.2);
 
   /* Flechas de circulación (entrada O->E desde calle_nueva_5, salida SE hacia calle_nueva) */
-  drawFlowArrow(g, m, 418.0, -266.0, 429.0, -266.0, PAL.yellow, 0.36, 1.2);
-  drawFlowArrow(g, m, 451.0, -266.0, 463.0, -266.0, PAL.yellow, 0.36, 1.2);
-  drawFlowArrow(g, m, 480.0, -266.0, 491.0, -266.0, PAL.yellow, 0.36, 1.2);
+  drawFlowArrow(g, m, 421.0, -265.9, 432.0, -265.9, PAL.yellow, 0.36, 1.2);
+  drawFlowArrow(g, m, 478.0, -265.9, 489.0, -265.9, PAL.yellow, 0.36, 1.2);
 
   drawFlowArrow(g, m, 427.5, -252.8, 439.5, -252.8, '#7ce8ff', 0.34, 1.15);
-  drawFlowArrow(g, m, 458.0, -252.8, 470.0, -252.8, '#7ce8ff', 0.34, 1.15);
-  drawFlowArrow(g, m, 482.5, -252.8, 493.0, -252.8, '#7ce8ff', 0.34, 1.15);
+  drawFlowArrow(g, m, 478.0, -252.8, 490.0, -252.8, '#7ce8ff', 0.34, 1.15);
 
   /* Rótulos y cotas */
-  drawBadgeLabel(g, m, 455.0, -265.7, 'PLAYA DE ESPERA ÓMNIBUS · 13 DÁRSENAS (45°)', '10.6 × 3.2 m c/u · ENTRADA NORTE ⟶ SALIDA SUR A ANDENES', 'rgba(8,22,38,0.88)', '#ffffff', PAL.yellow, 0.92);
+  drawBadgeLabel(g, m, 455.0, -265.9, 'PLAYA DE ESPERA ÓMNIBUS · 13 DÁRSENAS (45°)', '10.6 × 3.2 m c/u · ENTRADA NORTE ⟶ SALIDA SUR A ANDENES', 'rgba(8,22,38,0.88)', '#ffffff', PAL.yellow, 0.88);
   drawCotaLine(g, m, 416.2, -251.5, 493.8, -251.5, '77.6 m PLAYA', '#b0f0ff', -1);
   drawCotaLine(g, m, 417.5, -267.4, 417.5, -251.0, '16.6 m', '#fff5b0', 14);
 
@@ -674,16 +672,16 @@ function createManzanaEsteCanvas(queryRoad, sidewalkW) {
 
   /* Senderos adoquinados peatonales en la arboleda SO */
   g.save();
-  g.strokeStyle = PAL.paverWarm;
-  g.lineWidth = m.w(4.2);
   g.lineCap = 'round';
   g.beginPath();
   g.moveTo(m.x(414.0), m.z(-194.5)); g.lineTo(m.x(466.0), m.z(-201.5));
   g.moveTo(m.x(442.0), m.z(-175.7)); g.lineTo(m.x(449.5), m.z(-206.8));
   g.moveTo(m.x(414.0), m.z(-207.8)); g.lineTo(m.x(475.0), m.z(-207.8));
-  g.stroke();
   g.strokeStyle = PAL.paverEdge;
-  g.lineWidth = Math.max(1.2, 0.14 * m.s);
+  g.lineWidth = m.w(4.6);
+  g.stroke();
+  g.strokeStyle = PAL.paverWarm;
+  g.lineWidth = m.w(4.0);
   g.stroke();
   g.restore();
 
@@ -1286,7 +1284,7 @@ function createPeatonalBaseCanvas(queryRoad, sidewalkW) {
 }
 
 function makeTextureFromCanvas(cv) {
-  const tex = markShared(new THREE.CanvasTexture(cv));
+  const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   tex.needsUpdate = true;

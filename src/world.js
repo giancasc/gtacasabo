@@ -23,6 +23,7 @@ import {
   initStreetlightsSystem, rebuildStreetLampMeshes, buildPlazaAndLandmarkPoles,
   buildCustomMontevideoPoleGroup, updateStreetlights, getStreetlightActivation
 } from './streetlights.js';
+import { rebuildTerminalCerroMockup } from './terminalCerroMockup.js';
 
 let _editorMode = false;
 let _inLandmarkGroup = false;
@@ -83,6 +84,7 @@ export const worldRefs = {
   terminal: null,
   terminalCerroLights: [],
   terminalCerro: null,
+  terminalCerroMockup: null,
   houseInteriors: {},
   houseInteriorLights: {},
   houseGlassMats: [],
@@ -4805,6 +4807,17 @@ export function rebuildConcreteBases() {
   }
   WORLD_ROOT.add(grp);
   worldRefs.basesGroup = grp;
+  if (_roadSegments.length) {
+    worldRefs.terminalCerroMockup = rebuildTerminalCerroMockup({
+      WORLD_ROOT,
+      basesGroup: worldRefs.basesGroup,
+      liveConcreteBases: _liveConcreteBases,
+      queryRoad,
+      getTerrainHeight,
+      sidewalkTotalW: SIDEWALK_TOTAL_W,
+      previousGroup: worldRefs.terminalCerroMockup
+    });
+  }
   GraphicsController.markDirty();
   return grp;
 }

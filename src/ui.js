@@ -191,7 +191,7 @@ const MSG_RANDOM = [
   ['Mamá', 'Cuidate, que hay mucha policía por el barrio.']
 ];
 
-const TT = '<span class="gt1">Grand Theft Auto</span><span class="gt2">CASABÓ</span>';
+const TT = '<span class="gt1">Grand Theft Auto</span><span class="gt2">CERRO</span>';
 
 /* ---------- Tema visual estilo GTA V (solo apariencia: no toca posiciones ni lógica) ---------- */
 const GTA5_CSS = `

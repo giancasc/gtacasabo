@@ -47,6 +47,9 @@ function getVehicleHeadlightSpec(w) {
   if (t === 'saveiro') {
     return { single: false, frontZ: 2.26, headX: 0.62, headY: 0.50, xenon: true };
   }
+  if (t === 'cle53') {
+    return { single: false, frontZ: 2.40, headX: 0.68, headY: 0.68, xenon: true };
+  }
   return { single: false, frontZ: 2.12, headX: 0.65, headY: 0.74, xenon: false };
 }
 

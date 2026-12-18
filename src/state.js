@@ -23,6 +23,9 @@ export const EVZ = MZ + 10.2;
 export const SAVEIRO_X = 508;
 export const SAVEIRO_Z = 131.0;
 export const SAVEIRO_ANG = Math.PI;
+export const CLE53_X = 588.0;
+export const CLE53_Z = -280.0;
+export const CLE53_ANG = -2.35;
 export const SX0 = 2320;
 export const SZ0 = 2000;
 export const MAXS = 5;
@@ -273,6 +276,7 @@ export const GameState = {
     ev: null,
     rolls: null,
     saveiro: null,
+    cle53: null,
     mansionBoss: null,
     mansionKeyDrop: null,
     BALL: null,

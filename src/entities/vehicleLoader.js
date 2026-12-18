@@ -4,8 +4,8 @@ import { M, hl, markShared, peuGlow, tailMat } from '../graphics.js';
 import { _nightBackMats, _nightFrontMats, entCtx } from './shared.js';
 import { attachGlbDetail, optimizeGlbMeshes, rigWheelObjects, splitMeshByPredicate } from './builders.js';
 import {
-  BENTLEY_MODEL_URL, ELECTRIC_MODEL_URL, LAMBO_MODEL_URL, ROLLS_MODEL_URL, SAVEIRO_MODEL_URL,
-  applyBentleyModel, applyElectricCarModel, applyLamboModel, applyRollsModel, applySaveiroModel, bmx,
+  BENTLEY_MODEL_URL, CLE53_MODEL_URL, ELECTRIC_MODEL_URL, LAMBO_MODEL_URL, ROLLS_MODEL_URL, SAVEIRO_MODEL_URL,
+  applyBentleyModel, applyCle53Model, applyElectricCarModel, applyLamboModel, applyRollsModel, applySaveiroModel, bmx,
   cutcsa, mazda, peu, pickup, useBikeModel, useBus, useMazda, usePeu, usePickup, useVespa, vespa
 } from './vehicleModels.js';
 
@@ -448,6 +448,10 @@ export function loadVehicleModels() {
     /* VW Saveiro G5 */
     if (SAVEIRO_MODEL_URL) {
       applySaveiroModel(SAVEIRO_MODEL_URL);
+    }
+    /* Mercedes-AMG CLE 53 Coupe (punta noreste del mapa) */
+    if (CLE53_MODEL_URL) {
+      applyCle53Model(CLE53_MODEL_URL);
     }
 
     /* Lifan Dynamic 125 (todas las motos del mundo; reemplaza vespa_scooter_optimized.glb) */

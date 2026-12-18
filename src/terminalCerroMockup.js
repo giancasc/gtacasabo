@@ -783,7 +783,7 @@ function createManzanaEsteCanvas(queryRoad, sidewalkW) {
   /* Etiquetas discretas del ESPACIO LIBRE en L (brazo Norte y brazo Este) */
   drawBadgeLabel(g, m, 446.0, -214.0, 'ESPACIO LIBRE (EN L)', 'BRAZO NORTE · ~11.0 m ANCHO', 'rgba(18, 30, 44, 0.72)', '#eef5fb', '#d0dce8', 0.88);
   g.save();
-  g.translate(m.x(466.0), m.z(-196.0));
+  g.translate(m.x(464.5), m.z(-196.0));
   g.rotate(eastAng);
   const flFont = Math.max(11, Math.round(0.84 * m.s));
   g.fillStyle = 'rgba(18, 30, 44, 0.68)';
@@ -1016,7 +1016,7 @@ function createManzanaOesteCanvas(queryRoad, sidewalkW) {
   /* Carril de acceso desde calle_nueva_3 (O) hacia estacionamiento Hospital */
   drawFlowArrow(g, m, 321.5, -238.8, 330.0, -238.8, PAL.yellow, 0.32, 1.05);
   drawFlowArrow(g, m, 353.0, -238.8, 344.5, -238.8, '#ffffff', 0.28, 1.0);
-  drawBadgeLabel(g, m, 341.0, -239.2, 'ESTAC. HOSPITAL · 8 AUTOS', 'ACCESO CALLE_NUEVA_3 / CALLE_NUEVA_2', 'rgba(10, 22, 38, 0.88)', '#ffffff', '#72c5ff', 0.72);
+  drawBadgeLabel(g, m, 342.0, -250.4, 'ESTAC. HOSPITAL · 8 AUTOS', 'ACCESO CALLE_NUEVA_3 / CALLE_NUEVA_2', 'rgba(10, 22, 38, 0.88)', '#ffffff', '#72c5ff', 0.70);
 
   /* Franja verde divisoria entre estacionamiento y edificio */
   g.fillStyle = PAL.grassBg;
@@ -1207,8 +1207,8 @@ function createManzanaOesteCanvas(queryRoad, sidewalkW) {
   }
 
   /* Cotas principales Manzana Oeste */
-  drawCotaLine(g, m, hospX0, -176.5, hospX1, -176.5, '38.0 m', '#fff5b0', -14);
-  drawCotaLine(g, m, shopX0, -176.5, shopX1, -176.5, '24.0 m', '#fff5b0', -14);
+  drawCotaLine(g, m, hospX0, -234.7, hospX1, -234.7, '38.0 m', '#fff5b0', 0);
+  drawCotaLine(g, m, shopX0, -177.2, shopX1, -177.2, '24.0 m', '#fff5b0', -18);
   drawCotaLine(g, m, 363.2, supZ0, 363.2, supZ1, '29.0 m', '#fff5b0', -20);
   drawCotaLine(g, m, 363.2, -246.0, 363.2, ropaZ1, '34.5 m', '#e0b8ff', -20);
 

@@ -1,7 +1,7 @@
 /* ===== src/entities/init.js — initEntities: creación del jugador, NPCs, vehículos y registro de hooks ===== */
 import {
   DEALERSHIP_BI, DEALERSHIP_BJ, EVX, EVZ, GameState, LAMBO_ANG, LAMBO_X, LAMBO_Z, MANSION_BI,
-  MANSION_BJ, O, PERSON_SCALE, P_, SAVEIRO_ANG, SAVEIRO_X, SAVEIRO_Z, CLE53_ANG, CLE53_X, CLE53_Z, SX0, SZ0, YKX, YKZ, YK_ANG,
+  MANSION_BJ, O, PERSON_SCALE, P_, SAVEIRO_ANG, SAVEIRO_X, SAVEIRO_Z, CLE53_ANG, CLE53_X, CLE53_Z, PAGANI_ANG, PAGANI_X, PAGANI_Z, SX0, SZ0, YKX, YKZ, YK_ANG,
   cl, pick, registerResetHandler, rnd
 } from '../state.js';
 import {
@@ -272,6 +272,9 @@ export function initEntities(deps) {
   /* Mercedes-AMG CLE 53 Coupe estacionado en la punta noreste (arriba a la derecha) del mapa */
   const cle53 = spawnVeh('cle53', CLE53_X, CLE53_Z, CLE53_ANG);
   runtime.cle53 = cle53;
+  /* Pagani Zonda Negro Opaco estacionado en el patio de la Fortaleza del Cerro */
+  const pagani = spawnVeh('pagani', PAGANI_X, PAGANI_Z, PAGANI_ANG);
+  runtime.pagani = pagani;
   for (let n = 0; n < 14; n++) {
     const t = pick(['car', 'car', 'car', 'moto', 'truck', 'car']);
     const k = 1 + ((Math.random() * 6) | 0), h = Math.random() < 0.5;
@@ -372,6 +375,7 @@ export function initEntities(deps) {
       ['veh_rolls', runtime.rolls],
       ['veh_saveiro', runtime.saveiro],
       ['veh_cle53', runtime.cle53],
+      ['veh_pagani', runtime.pagani],
       ['veh_yk', runtime.yk],
       ['veh_ev', runtime.ev]
     ];
@@ -777,6 +781,14 @@ export function initEntities(deps) {
       runtime.cle53.v = 0;
       runtime.cle53.vx = 0;
       runtime.cle53.vz = 0;
+    }
+    if (runtime.pagani) {
+      runtime.pagani.x = PAGANI_X;
+      runtime.pagani.z = PAGANI_Z;
+      runtime.pagani.a = PAGANI_ANG;
+      runtime.pagani.v = 0;
+      runtime.pagani.vx = 0;
+      runtime.pagani.vz = 0;
     }
     if (runtime.yk) {
       runtime.yk.x = dpR ? dpR.ykX : YKX;

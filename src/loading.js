@@ -60,15 +60,15 @@ export const LOADING_SLIDES = [
     ]
   },
   {
-    id: 'slide2_cerro_atardecer',
+    id: 'slide2_plaza_noche',
     duration: 7.8,
     layers: [
       {
         role: 'bg',
         src: 'assets/loading/slide2/bg.jpg',
         zIndex: 1,
-        origin: '70% 28%',
-        /* Fondo: mismo zoom lento que slide1, enfocado hacia la Fortaleza del Cerro */
+        origin: '54% 46%',
+        /* Fondo: mismo zoom lento que slide1, enfocado hacia la fuente y el camino iluminado */
         from: { x: 0, y: 0, scale: 1.02 },
         to:   { x: 0, y: 0, scale: 1.085 }
       },
@@ -76,8 +76,8 @@ export const LOADING_SLIDES = [
         role: 'fg',
         src: 'assets/loading/slide2/char.png',
         zIndex: 3,
-        origin: '25% 100%',
-        /* Personaje (primer plano, anclado abajo): misma deriva a la derecha y escala que slide1 */
+        origin: '28% 97%',
+        /* Personaje (primer plano, anclado en los pies): misma deriva a la derecha y escala que slide1 */
         from: { x: -1.1, y: 0.5, scale: 1.015 },
         to:   { x: 1.5,  y: 0.5, scale: 1.04 }
       }

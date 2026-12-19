@@ -58,11 +58,35 @@ export const LOADING_SLIDES = [
         to:   { x: 1.5,  y: 0.5, scale: 1.04 }
       }
     ]
+  },
+  {
+    id: 'slide2_cerro_atardecer',
+    duration: 7.8,
+    layers: [
+      {
+        role: 'bg',
+        src: 'assets/loading/slide2/bg.jpg',
+        zIndex: 1,
+        origin: '70% 28%',
+        /* Fondo: mismo zoom lento que slide1, enfocado hacia la Fortaleza del Cerro */
+        from: { x: 0, y: 0, scale: 1.02 },
+        to:   { x: 0, y: 0, scale: 1.085 }
+      },
+      {
+        role: 'fg',
+        src: 'assets/loading/slide2/char.png',
+        zIndex: 3,
+        origin: '25% 100%',
+        /* Personaje (primer plano, anclado abajo): misma deriva a la derecha y escala que slide1 */
+        from: { x: -1.1, y: 0.5, scale: 1.015 },
+        to:   { x: 1.5,  y: 0.5, scale: 1.04 }
+      }
+    ]
   }
   /*
-   * Ejemplo para agregar la Foto 2 más adelante:
+   * Ejemplo para agregar la Foto 3 más adelante:
    * ,{
-   *   id: 'slide2_ejemplo',
+   *   id: 'slide3_ejemplo',
    *   duration: 7.8,
    *   layers: [
    *     { role: 'bg',  src: 'assets/loading/slide2/bg.jpg',   zIndex: 1, origin: '50% 50%', from: { x: 0, y: 0, scale: 1.02 }, to: { x: 0, y: 0, scale: 1.08 } },

@@ -26,6 +26,9 @@ export const SAVEIRO_ANG = Math.PI;
 export const CLE53_X = 588.0;
 export const CLE53_Z = -280.0;
 export const CLE53_ANG = -2.35;
+export const PAGANI_X = 124.0;
+export const PAGANI_Z = 197.0;
+export const PAGANI_ANG = Math.PI;
 export const SX0 = 2320;
 export const SZ0 = 2000;
 export const MAXS = 5;
@@ -277,6 +280,7 @@ export const GameState = {
     rolls: null,
     saveiro: null,
     cle53: null,
+    pagani: null,
     mansionBoss: null,
     mansionKeyDrop: null,
     BALL: null,

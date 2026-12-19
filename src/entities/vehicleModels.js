@@ -890,6 +890,170 @@ export function applyCle53Model(url, targetLength = 4.85) {
   }, undefined, e => console.warn('CLE 53 Coupe GLB load error:', e));
 }
 
+/* Pagani Zonda Negro Opaco (tipo 'pagani', estacionado en la Fortaleza del Cerro) */
+export const PAGANI_MODEL_URL = 'assets/models/pagani_zonda.glb';
+
+export function paganiCar() {
+  const g = new THREE.Group();
+  g.userData.vehicleType = 'pagani';
+  bx(g, 2.04, 0.48, 4.46, 0x16181c, 0, 0.48, 0, null, true);
+  bx(g, 2.06, 0.10, 4.48, 0x0d0f12, 0, 0.20, 0, null, false);
+  bx(g, 1.48, 0.42, 1.88, 0x12161c, 0, 0.90, -0.10, evCabinGlass, false);
+  bx(g, 1.66, 0.06, 0.28, 0x14161a, 0, 1.04, -2.08, null, true);
+  for (const s of [-1, 1]) {
+    bx(g, 0.30, 0.10, 0.08, 0, s * 0.68, 0.56, 2.18, hl, false);
+    bx(g, 0.20, 0.28, 0.08, 0, s * 0.78, 0.54, -2.16, tailMat, false);
+    wheel(g, s * 0.86, 1.35, 0.34);
+    wheel(g, s * 0.86, -1.38, 0.36);
+  }
+  return wrapLowPoly(g);
+}
+
+export function applyPaganiModel(url, targetLength = 4.54) {
+  const carObj = GameState.runtime.pagani;
+  if (!carObj || !url || !THREE.GLTFLoader) return;
+  const loader = new THREE.GLTFLoader();
+  loader.load(url, gl => {
+    const root = gl.scene;
+    const matMap = new Map();
+    const convertMat = sm => {
+      if (!sm) return M(0x16181c);
+      if (matMap.has(sm)) return matMap.get(sm);
+      const nm = sm.name || '';
+      if (sm.map) { sm.map.colorSpace = THREE.SRGBColorSpace; markShared(sm.map); }
+      if (sm.emissiveMap) { sm.emissiveMap.colorSpace = THREE.SRGBColorSpace; markShared(sm.emissiveMap); }
+
+      let m;
+      if (nm === 'Mat_Pagani_HeadLED') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xf4f8ff, emissive: 0xe6f2ff, emissiveIntensity: 0.95,
+          specular: 0xffffff, shininess: 120, side: THREE.FrontSide
+        });
+        m.name = nm;
+        markShared(m); _nightFrontMats.push(m); matMap.set(sm, m); return m;
+      }
+      if (nm === 'Mat_Pagani_TailLED') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xe01018, emissive: 0xd90810, emissiveIntensity: 0.95,
+          specular: 0xff6666, shininess: 105, side: THREE.FrontSide
+        });
+        m.name = nm;
+        markShared(m); _nightBackMats.push(m); matMap.set(sm, m); return m;
+      }
+      if (nm === 'Mat_Pagani_TailAmber') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xf27405, emissive: 0xb84800, emissiveIntensity: 0.55,
+          specular: 0xffbb66, shininess: 95, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_Pagani_TailRev') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xebedf2, emissive: 0x9aa4b4, emissiveIntensity: 0.35,
+          specular: 0xffffff, shininess: 110, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_Pagani_GlassTinted') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x0a1118, specular: 0x8ea8c2, shininess: 125,
+          transparent: true, opacity: 0.62, depthWrite: false, side: THREE.DoubleSide
+        });
+        m.userData = { nc: true };
+      } else if (nm === 'Mat_Pagani_HeadLens') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x0c121a, specular: 0xffffff, shininess: 140,
+          transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide
+        });
+        m.userData = { nc: true };
+      } else if (nm === 'Mat_Pagani_MatteBlack') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x16181c, emissive: 0x030405, specular: 0x454c58, shininess: 28, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_Pagani_Carbon') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x202329, emissive: 0x040507, specular: 0x626b78, shininess: 52, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_Pagani_Titanium') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xbcb6ac, specular: 0xfff5e8, shininess: 118, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_Pagani_Chrome' || nm === 'Mat_Chrome' || nm === 'Mat_Pagani_Mirror') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xe2e6ec, specular: 0xffffff, shininess: 140, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_DarkChrome') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x626874, specular: 0xe0e8f2, shininess: 115, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_BrakeRed') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xc21414, emissive: 0x240303, specular: 0xff8888, shininess: 92, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_BrakeDisc') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x8e949e, specular: 0xf0f4f8, shininess: 105, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_RimBlack') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x15171c, specular: 0x626a78, shininess: 62, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_TireRubber') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x16171a, specular: 0x22262e, shininess: 18, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_Pagani_Grille' || nm === 'Mat_Pagani_ExhaustInner' || nm === 'Mat_Pagani_Underbody') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x101114, specular: 0x282d35, shininess: 22, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_Pagani_InteriorDark' || nm === 'Mat_Pagani_InteriorAccent') {
+        m = new THREE.MeshPhongMaterial({
+          color: nm === 'Mat_Pagani_InteriorAccent' ? 0x353332 : 0x14161a, specular: 0x30343c, shininess: 20, side: THREE.FrontSide
+        });
+      } else {
+        m = new THREE.MeshPhongMaterial({
+          color: sm.color ? sm.color.getHex() : 0x16181c, specular: 0x323842, shininess: 30, side: THREE.FrontSide
+        });
+      }
+      m.name = nm;
+      m.userData = m.userData || {};
+      if (nm === 'Mat_Pagani_GlassTinted' || nm === 'Mat_Pagani_HeadLens') m.userData.nc = true;
+      markShared(m);
+      matMap.set(sm, m);
+      return m;
+    };
+    root.traverse(o => {
+      if (!o.isMesh) return;
+      markShared(o.geometry);
+      o.material = Array.isArray(o.material) ? o.material.map(convertMat) : convertMat(o.material);
+      const isGlass = !Array.isArray(o.material) && o.material.userData && o.material.userData.nc;
+      o.castShadow = !isGlass;
+      o.receiveShadow = true;
+    });
+    root.updateMatrixWorld(true);
+    let bb = new THREE.Box3().setFromObject(root);
+    let sz = bb.getSize(new THREE.Vector3());
+    if (sz.x > sz.z * 1.15) {
+      root.rotation.y = Math.PI / 2;
+      root.updateMatrixWorld(true);
+      bb = new THREE.Box3().setFromObject(root);
+      sz = bb.getSize(new THREE.Vector3());
+    }
+    const refLen = sz.z > 0.01 ? sz.z : Math.max(sz.x, 0.01);
+    root.scale.multiplyScalar(targetLength / refLen);
+    root.updateMatrixWorld(true);
+    bb = new THREE.Box3().setFromObject(root);
+    root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+    const w = new THREE.Group();
+    w.add(root);
+    const paganiWheels = [];
+    for (const nm of ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR']) {
+      const obj = root.getObjectByName(nm);
+      const isFront = nm.endsWith('FL') || nm.endsWith('FR');
+      if (obj) paganiWheels.push({ spin: [obj], isFront, radius: isFront ? 0.340 : 0.360 });
+    }
+    if (paganiWheels.length >= 4) rigWheelObjects(w, paganiWheels);
+    optimizeGlbMeshes(w);
+    attachGlbDetail(carObj.m, w);
+  }, undefined, e => console.warn('Pagani Zonda GLB load error:', e));
+}
+
 export const vespa = { tpl: null, list: [] };
 
 export function useBikeModel(store, key, g) {
@@ -1020,12 +1184,12 @@ export function patrol() {
 
 /* ---------- Spawns y utilidades de entidades ---------- */
 export function spawnVeh(t, x, z, a, opts = null) {
-  const g = t === 'moto' ? moto() : t === 'truck' ? truck() : t === 'bus' ? bus() : t === 'electric' ? electricCar() : t === 'lambo' ? lamboCar() : t === 'bentley' ? bentleyCar() : t === 'rolls' ? rollsCar() : t === 'saveiro' ? saveiroCar() : t === 'cle53' ? cle53Car() : car(opts);
+  const g = t === 'moto' ? moto() : t === 'truck' ? truck() : t === 'bus' ? bus() : t === 'electric' ? electricCar() : t === 'lambo' ? lamboCar() : t === 'bentley' ? bentleyCar() : t === 'rolls' ? rollsCar() : t === 'saveiro' ? saveiroCar() : t === 'cle53' ? cle53Car() : t === 'pagani' ? paganiCar() : car(opts);
   g.rotation.order = 'YXZ';
   WORLD_ROOT.add(g);
   const v = {
     m: g, x, z, a, v: 0, vx: 0, vz: 0, roll: 0, pitch: 0,
-    type: t, r: { car: 1.7, moto: 1, truck: 2.1, bus: 2.2, electric: 1.85, lambo: 1.85, bentley: 1.9, rolls: 2.0, saveiro: 1.8, cle53: 1.9 }[t] || 1.7
+    type: t, r: { car: 1.7, moto: 1, truck: 2.1, bus: 2.2, electric: 1.85, lambo: 1.85, bentley: 1.9, rolls: 2.0, saveiro: 1.8, cle53: 1.9, pagani: 1.85 }[t] || 1.7
   };
   if (opts && opts.locked) v.locked = 1;
   GameState.world.vehs.push(v);

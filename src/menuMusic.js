@@ -134,8 +134,8 @@ const LEAD_PATTERNS = {
   23: [[0, 68, 8, 0.56],     [8, 67, 8, 0.54]],
   24: [[0, 77, 7, 0.62, 75], [8, 75, 7, 0.58]],
   25: [[0, 73, 8, 0.64, 72], [8, 72, 7, 0.58]],
-  26: [[0, 74, 8, 0.66],     [8, 75, 6, 0.68]],
-  27: [[0, 71, 8, 0.72, 74]],
+  26: [[0, 72, 8, 0.66],     [8, 74, 6, 0.70]],
+  27: [[0, 71, 8, 0.74, 74]],
 
   // Sección D — Final / Reprise completo (doblado en octava grave + shimmer agudo!)
   28: [[0, 84, 2, 1.00, 79], [2, 82, 2, 0.88], [4, 79, 4, 0.94], [8, 75, 2, 0.80], [10, 79, 3, 0.90], [14, 82, 2, 0.88]],
@@ -315,6 +315,7 @@ function buildMenuGraph(ctx, destBus, initialPaused) {
   dlyFltR.connect(fbRL);
   fbRL.connect(dlyL);
 
+  const extraNodes = [];
   if (ctx.createStereoPanner) {
     const pL = ctx.createStereoPanner(); pL.pan.value = -0.62;
     const pR = ctx.createStereoPanner(); pR.pan.value = 0.62;
@@ -322,6 +323,7 @@ function buildMenuGraph(ctx, destBus, initialPaused) {
     dlyFltR.connect(dlyWetR); dlyWetR.connect(pR); pR.connect(duckBus);
     pL.connect(revSend);
     pR.connect(revSend);
+    extraNodes.push(pL, pR);
   } else {
     dlyFltL.connect(dlyWetL); dlyWetL.connect(duckBus);
     dlyFltR.connect(dlyWetR); dlyWetR.connect(duckBus);
@@ -349,7 +351,7 @@ function buildMenuGraph(ctx, destBus, initialPaused) {
       master, pauseLPF, lowShelf, airShelf, dryBus, duckBus,
       revSend, revHP, convolver, revWet,
       dlySend, dlyHP, dlyL, dlyR, dlyFltL, dlyFltR, fbLR, fbRL, dlyWetL, dlyWetR,
-      airBP, airGain
+      airBP, airGain, ...extraNodes
     ]
   };
 }
@@ -364,7 +366,7 @@ function triggerDuck(graph, t, amount = 0.58, recSec = 0.24) {
 }
 
 function playKick(ctx, g, t, vel = 1.0, doDuck = true) {
-  if (doDuck) triggerDuck(g, t, 0.58 - 0.10 * Math.min(1, vel - 0.8), 0.23);
+  if (doDuck) triggerDuck(g, t, 0.58 - 0.10 * Math.max(0, Math.min(1, vel - 0.8)), 0.23);
 
   // Cuerpo sub-analógico con barrido rápido
   const body = ctx.createOscillator();
@@ -1009,8 +1011,10 @@ export function scheduleMenuBar(ctx, g, barIdx, barStartTime) {
       playBass(ctx, g, c2.root + 12, st(14), STEP_DUR * 2, bVel * 0.78, c2.root);
     } else if (isLastBar) {
       playBass(ctx, g, c1.root, st(0), STEP_DUR * 7, bVel);
-      playBass(ctx, g, c1.root + 12, st(8), STEP_DUR * 3, bVel * 0.9, c1.root);
-      playBass(ctx, g, c1.root - 1, st(12), STEP_DUR * 3, bVel * 0.85, c1.root + 12); // slide dramático
+      playBass(ctx, g, c1.root + 12, st(8), STEP_DUR * 3, bVel * 0.88, c1.root);
+      // Slide dramático hacia la sensible B1 -> C2 (o Eb2 en compás 19, acorde de G7alt -> Fm9)
+      const target = barIdx === 19 ? 39 : 35;
+      playBass(ctx, g, target, st(12), STEP_DUR * 3.2, bVel * 0.85, c1.root + 12);
     } else {
       playBass(ctx, g, c1.root, st(0), STEP_DUR * 5.6, bVel);
       if (cfg.kickVar === 1) {
@@ -1019,11 +1023,17 @@ export function scheduleMenuBar(ctx, g, barIdx, barStartTime) {
         playBass(ctx, g, c1.bass2, st(6), STEP_DUR * 3.5, bVel * 0.82);
       }
       playBass(ctx, g, c1.root, st(10), STEP_DUR * 3.6, bVel * 0.94);
-      // Nota de aproximación cromática o de quinta al final del compás
-      const nextChord = CHORDS[BAR_PLAN[(barIdx + 1) % BAR_PLAN.length].chord];
-      const approach = nextChord.root > c1.root ? nextChord.root - 1 : c1.root + 7;
-      if (approach !== c1.root && Math.abs(approach - nextChord.root) <= 7) {
-        playBass(ctx, g, approach, st(14), STEP_DUR * 1.9, bVel * 0.74, c1.root);
+      // Nota de paso diatónica según el acorde actual (evita notas fuera de Cm como A natural en Bb/D)
+      let approach = null;
+      if (cfg.chord === 'Cm9') approach = 43;       // G2 -> Ab2
+      else if (cfg.chord === 'Abmaj7') approach = 44; // Ab2 -> F2 / Eb2
+      else if (cfg.chord === 'Fm9') approach = 44;    // Ab2 -> G2
+      else if (cfg.chord === 'EbMaj7') approach = 46; // Bb2 -> D2
+      else if (cfg.chord === 'BbD') approach = 46;    // Bb2 -> C2
+      else if (cfg.chord === 'Dbmaj7') approach = 41; // F2 -> G2
+      else if (cfg.chord === 'G7alt' || cfg.chord === 'G7') approach = 35; // B1 -> C2
+      if (approach != null && approach !== c1.root) {
+        playBass(ctx, g, approach, st(14), STEP_DUR * 1.9, bVel * 0.76, c1.root);
       }
     }
   }

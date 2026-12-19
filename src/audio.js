@@ -1,5 +1,6 @@
 /* ===== src/audio.js — Motor Web Audio 3-bus + Compressor, streaming <audio> MP3, radio 3D y SFX procedurales ===== */
 import { GameState, $, rnd, cl, registerResetHandler } from './state.js';
+import { MENU_MUSIC_META, createMenuMusicController } from './menuMusic.js';
 
 export const ST = [
   { n: 'Apagada' },
@@ -15,11 +16,12 @@ export const ST = [
 ];
 
 export const MENU_TRACK = {
-  b: 112, w: 'triangle',
-  bs: [65, 0, 65, 98, 0, 73, 0, 87],
-  ld: [392, 0, 523, 0, 494, 0, 440, 392, 0, 440, 0, 523, 0, 587, 523, 0],
-  k: 'x..x..x.x..x.x.x'
+  ...MENU_MUSIC_META,
+  b: MENU_MUSIC_META.bpm,
+  procedural: true
 };
+
+const menuMusic = createMenuMusicController();
 
 /* Contexto, sub-buses y compresor maestro */
 let AC = null, MG = null, COMP = null;
@@ -126,6 +128,7 @@ export function getMusicBus() {
   return { ctx: AC, bus: BUS_MUS, unlocked: () => !!unl };
 }
 export function stopMenuAudioImmediate() {
+  menuMusic.stop(0.14);
   setMode(null);
   silenceContinuousFx();
 }
@@ -1481,18 +1484,23 @@ export function updateAudioAlways(dt) {
   const ld = _loadingVisible();
 
   if (ld) {
+    menuMusic.tick(AC, BUS_MUS || MG, { active: false, fadeSec: 0.14 });
     if (mode !== null) setMode(null);
     silenceContinuousFx();
     return;
   }
 
+  const menuEl = $('menu');
+  const isPauseMenu = !!(mu && menuEl && menuEl.classList.contains('pm'));
+  menuMusic.tick(AC, BUS_MUS || MG, { active: mu, paused: isPauseMenu, fadeSec: 0.34 });
+
   modeAcc += dt;
   if (modeAcc >= 0.15) {
     modeAcc = 0;
     if (P.veh && !P.veh.bike) runtime.rVeh = P.veh;
-    if (mu && $('menu') && $('menu').className !== 'pm') runtime.rVeh = null;
+    if (mu && !isPauseMenu) runtime.rVeh = null;
     const rb = rsrc();
-    setMode(mu ? MENU_TRACK : rb ? ST[rb.st] : null);
+    setMode(mu ? null : rb ? ST[rb.st] : null);
     if (mu || G.paused) {
       silenceContinuousFx();
     }

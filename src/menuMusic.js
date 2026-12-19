@@ -183,8 +183,8 @@ function getContextAssets(ctx) {
   const nd = noiseBuf.getChannelData(0);
   for (let i = 0; i < nLen; i++) nd[i] = rng() * 2 - 1;
 
-  /* Buffer estéreo de respuesta al impulso (plate/hall oscuro aterciopelado, ~2.1s, pre-delay 20ms) */
-  const irDur = 2.15;
+  /* Buffer estéreo de respuesta al impulso (plate/hall oscuro aterciopelado, ~1.65s, pre-delay 20ms) */
+  const irDur = 1.65;
   const irLen = Math.floor(sr * irDur);
   const preDelay = Math.floor(sr * 0.02);
   const irBuf = ctx.createBuffer(2, irLen, sr);
@@ -195,20 +195,20 @@ function getContextAssets(ctx) {
     for (let i = preDelay; i < irLen; i++) {
       const p = (i - preDelay) / (irLen - preDelay);
       // Envolvente exponencial suave con ataque progresivo
-      const env = Math.min(1, (i - preDelay) / (sr * 0.028)) * Math.pow(1 - p, 2.7);
+      const env = Math.min(1, (i - preDelay) / (sr * 0.024)) * Math.pow(1 - p, 2.8);
       // Amortiguación progresiva de agudos (suena como sala cálida real, nunca metálica)
-      const coef = 0.14 + 0.55 * p;
+      const coef = 0.16 + 0.56 * p;
       const white = rng() * 2 - 1;
       lp = lp + (1 - coef) * (white - lp);
       lp2 = lp2 + (1 - coef * 0.85) * (lp - lp2);
       // Reflexiones tempranas discretas
       let early = 0;
-      if (i - preDelay < sr * 0.09) {
+      if (i - preDelay < sr * 0.08) {
         const dt = i - preDelay;
         if (dt === Math.floor(sr * (ch === 0 ? 0.017 : 0.023)) ||
             dt === Math.floor(sr * (ch === 0 ? 0.041 : 0.049)) ||
-            dt === Math.floor(sr * (ch === 0 ? 0.068 : 0.074))) {
-          early = (ch === 0 ? 0.35 : -0.35);
+            dt === Math.floor(sr * (ch === 0 ? 0.064 : 0.071))) {
+          early = (ch === 0 ? 0.34 : -0.34);
         }
       }
       d[i] = (lp2 * 0.92 + early) * env;
@@ -601,7 +601,7 @@ function playPadChord(ctx, g, notes, t, dur, cutStart, cutPeak, vel = 1.0) {
   lp.frequency.linearRampToValueAtTime(cutStart * 1.05, t + dur);
 
   const env = ctx.createGain();
-  const voiceScale = (0.14 * vel) / Math.sqrt(notes.length);
+  const voiceScale = (0.084 * vel) / Math.sqrt(notes.length);
   env.gain.setValueAtTime(0.0001, t);
   env.gain.linearRampToValueAtTime(voiceScale, t + Math.min(0.55, dur * 0.25));
   env.gain.setValueAtTime(voiceScale * 0.92, t + Math.max(0.6, dur - 0.55));
@@ -615,9 +615,20 @@ function playPadChord(ctx, g, notes, t, dur, cutStart, cutPeak, vel = 1.0) {
   env.connect(rs);
   rs.connect(g.revSend);
 
+  // Reutilizar 2 panners L/R para abrir el pad en estéreo con pocos nodos
+  const pL = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+  const pR = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+  if (pL && pR) {
+    pL.pan.value = -0.46;
+    pR.pan.value = 0.46;
+    pL.connect(lp);
+    pR.connect(lp);
+  }
+  const destL = pL || lp;
+  const destR = pR || lp;
+
   for (let i = 0; i < notes.length; i++) {
     const f = midiToFreq(notes[i]);
-    const pan = notes.length > 1 ? ((i / (notes.length - 1)) * 2 - 1) * 0.56 : 0;
     const o1 = ctx.createOscillator();
     const o2 = ctx.createOscillator();
     o1.type = 'sawtooth';
@@ -625,11 +636,8 @@ function playPadChord(ctx, g, notes, t, dur, cutStart, cutPeak, vel = 1.0) {
     o1.frequency.setValueAtTime(f * 0.9965, t);
     o2.frequency.setValueAtTime(f * 1.0035, t);
 
-    const vSum = ctx.createGain();
-    vSum.gain.value = 0.6;
-    o1.connect(vSum);
-    o2.connect(vSum);
-    connectPanned(ctx, vSum, pan, lp);
+    o1.connect(i % 2 === 0 ? destL : destR);
+    o2.connect(i % 2 === 0 ? destR : destL);
 
     o1.start(t);
     o2.start(t);
@@ -699,6 +707,18 @@ function playBrassStab(ctx, g, notes, t, dur = 0.28, vel = 0.85) {
   env.connect(rs);
   rs.connect(g.revSend);
 
+  // Reutilizar 2 panners L/R para toda la sección de bronces (ahorra nodos en cada acorde)
+  const pL = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+  const pR = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+  if (pL && pR) {
+    pL.pan.value = -0.32;
+    pR.pan.value = 0.32;
+    pL.connect(lp);
+    pR.connect(lp);
+  }
+  const destL = pL || lp;
+  const destR = pR || lp;
+
   for (let i = 0; i < notes.length; i++) {
     const f = midiToFreq(notes[i]);
     const o1 = ctx.createOscillator();
@@ -711,8 +731,8 @@ function playBrassStab(ctx, g, notes, t, dur = 0.28, vel = 0.85) {
     o2.frequency.setValueAtTime(f * 1.012, t);
     o2.frequency.exponentialRampToValueAtTime(f * 1.004, t + 0.04);
 
-    connectPanned(ctx, o1, -0.32, lp);
-    connectPanned(ctx, o2, 0.32, lp);
+    o1.connect(destL);
+    o2.connect(destR);
 
     o1.start(t);
     o2.start(t);

@@ -106,6 +106,15 @@ export const LOADING_SLIDES = [
         to:   { x: 0, y: 0, scale: 1.085 }
       },
       {
+        role: 'mid',
+        src: 'assets/loading/slide3/moto.png',
+        zIndex: 2,
+        origin: '69% 93%',
+        /* Moto (capa intermedia entre fondo y personaje): se mueve lentamente a la izquierda como el auto de slide1 */
+        from: { x: 2.3,  y: 0, scale: 1.0 },
+        to:   { x: -3.2, y: 0, scale: 1.022 }
+      },
+      {
         role: 'fg',
         src: 'assets/loading/slide3/char.png',
         zIndex: 3,

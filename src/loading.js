@@ -60,12 +60,45 @@ export const LOADING_SLIDES = [
     ]
   },
   {
-    id: 'slide2_plaza_noche',
+    id: 'slide2_cerro_rambla',
     duration: 7.8,
     layers: [
       {
         role: 'bg',
         src: 'assets/loading/slide2/bg.jpg',
+        zIndex: 1,
+        origin: '54% 42%',
+        /* Fondo: mismo zoom lento que slide1 */
+        from: { x: 0, y: 0, scale: 1.02 },
+        to:   { x: 0, y: 0, scale: 1.085 }
+      },
+      {
+        role: 'mid',
+        src: 'assets/loading/slide2/car.png',
+        zIndex: 2,
+        origin: '33% 88%',
+        /* Auto (capa intermedia): se mueve lentamente a la derecha con el mismo zoom que slide1 */
+        from: { x: -2.3, y: 0, scale: 1.0 },
+        to:   { x: 3.2,  y: 0, scale: 1.022 }
+      },
+      {
+        role: 'fg',
+        src: 'assets/loading/slide2/char.png',
+        zIndex: 3,
+        origin: '79% 100%',
+        /* Personaje (primer plano, anclado abajo): se mueve lentamente a la izquierda con el mismo zoom que slide1 */
+        from: { x: 1.1,  y: 0.5, scale: 1.015 },
+        to:   { x: -1.5, y: 0.5, scale: 1.04 }
+      }
+    ]
+  },
+  {
+    id: 'slide3_plaza_noche',
+    duration: 7.8,
+    layers: [
+      {
+        role: 'bg',
+        src: 'assets/loading/slide3/bg.jpg',
         zIndex: 1,
         origin: '54% 46%',
         /* Fondo: mismo zoom lento que slide1, enfocado hacia la fuente y el camino iluminado */
@@ -74,7 +107,7 @@ export const LOADING_SLIDES = [
       },
       {
         role: 'fg',
-        src: 'assets/loading/slide2/char.png',
+        src: 'assets/loading/slide3/char.png',
         zIndex: 3,
         origin: '28% 97%',
         /* Personaje (primer plano, anclado en los pies): misma deriva a la derecha y escala que slide1 */
@@ -84,14 +117,14 @@ export const LOADING_SLIDES = [
     ]
   }
   /*
-   * Ejemplo para agregar la Foto 3 más adelante:
+   * Ejemplo para agregar la Foto 4 más adelante:
    * ,{
-   *   id: 'slide3_ejemplo',
+   *   id: 'slide4_ejemplo',
    *   duration: 7.8,
    *   layers: [
-   *     { role: 'bg',  src: 'assets/loading/slide2/bg.jpg',   zIndex: 1, origin: '50% 50%', from: { x: 0, y: 0, scale: 1.02 }, to: { x: 0, y: 0, scale: 1.08 } },
-   *     { role: 'mid', src: 'assets/loading/slide2/mid.png',  zIndex: 2, origin: '50% 85%', from: { x: 2, y: 0, scale: 1.0 },  to: { x: -2.5, y: 0, scale: 1.02 } },
-   *     { role: 'fg',  src: 'assets/loading/slide2/char.png', zIndex: 3, origin: '50% 100%', from: { x: -1.2, y: 0.5, scale: 1.015 }, to: { x: 1.4, y: 0.5, scale: 1.04 } }
+   *     { role: 'bg',  src: 'assets/loading/slide4/bg.jpg',   zIndex: 1, origin: '50% 50%', from: { x: 0, y: 0, scale: 1.02 }, to: { x: 0, y: 0, scale: 1.08 } },
+   *     { role: 'mid', src: 'assets/loading/slide4/mid.png',  zIndex: 2, origin: '50% 85%', from: { x: 2, y: 0, scale: 1.0 },  to: { x: -2.5, y: 0, scale: 1.02 } },
+   *     { role: 'fg',  src: 'assets/loading/slide4/char.png', zIndex: 3, origin: '50% 100%', from: { x: -1.2, y: 0.5, scale: 1.015 }, to: { x: 1.4, y: 0.5, scale: 1.04 } }
    *   ]
    * }
    */

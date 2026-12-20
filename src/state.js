@@ -29,6 +29,9 @@ export const CLE53_ANG = -2.35;
 export const PAGANI_X = 124.0;
 export const PAGANI_Z = 197.0;
 export const PAGANI_ANG = Math.PI;
+export const CORVETTE_X = 267.2;
+export const CORVETTE_Z = 48.0;
+export const CORVETTE_ANG = Math.PI;
 export const KAMIKAZE_X = -132.0;
 export const KAMIKAZE_Z = 101.2;
 export const KAMIKAZE_ANG = 1.66;
@@ -284,6 +287,7 @@ export const GameState = {
     saveiro: null,
     cle53: null,
     pagani: null,
+    corvette: null,
     mansionBoss: null,
     mansionKeyDrop: null,
     BALL: null,

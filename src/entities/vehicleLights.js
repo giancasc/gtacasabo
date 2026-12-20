@@ -56,6 +56,9 @@ function getVehicleHeadlightSpec(w) {
   if (t === 'pagani') {
     return { single: false, frontZ: 2.18, headX: 0.74, headY: 0.54, xenon: true };
   }
+  if (t === 'corvette') {
+    return { single: false, frontZ: 2.04, headX: 0.60, headY: 0.63, xenon: true };
+  }
   return { single: false, frontZ: 2.12, headX: 0.65, headY: 0.74, xenon: false };
 }
 

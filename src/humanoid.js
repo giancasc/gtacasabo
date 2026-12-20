@@ -98,7 +98,7 @@ export function setF(g, e) {
     }
     return;
   }
-  if (g.rig && (g.rig.skin === 'gian' || g.rig.skin === 'alexandro')) {
+  if (g.rig && (g.rig.skin === 'gian' || g.rig.skin === 'alexandro' || g.rig.skin === 'deiongress')) {
     g.fe = e;
     return;
   }
@@ -833,6 +833,126 @@ function mountAlexandroGlb(g) {
   }
   const active = (rig.skin === 'alexandro');
   rig.alexandroGroup.visible = active;
+  if (active) {
+    rig.mesh.visible = false;
+    rig.headVisuals.visible = false;
+  }
+}
+
+/* ---------- Modelo 3D NPC Deiongress desde Blender (assets/models/personaje_deiongress.glb, 17 huesos) ---------- */
+const DEIONGRESS_GLB_URL = 'assets/models/personaje_deiongress.glb';
+const _deiongressGlb = {
+  loading: false,
+  loaded: false,
+  failed: false,
+  parts: null,
+  waiters: []
+};
+
+const DEIONGRESS_MAT_TUNING = {
+  TShirt_Mat:          { specular: 0x16181d, shininess: 8 },
+  Raglan_Piping_Mat:   { specular: 0x181a1e, shininess: 10 },
+  Jeans_Mat:           { specular: 0x181a1f, shininess: 10 },
+  Sneaker_Leather_Mat: { specular: 0x2a2e36, shininess: 22 },
+  Sneaker_Sole_Mat:    { specular: 0x1a1c20, shininess: 12 },
+  Silver_Chain_Mat:    { specular: 0xf2f6fa, shininess: 120, emissive: 0x181c22 },
+  Hair_Mat:            { specular: 0x26201c, shininess: 18 },
+  Eyebrow_Mat:         { specular: 0x1a1412, shininess: 12 },
+  Skin_Face_Mat:       { specular: 0x30241c, shininess: 16 },
+  Skin_Mat:            { specular: 0x30241c, shininess: 16 },
+  Eye_Mat:             { specular: 0xffffff, shininess: 140 }
+};
+
+function convertDeiongressGlbMaterial(sm, _hasMorphs, _hasMorphNormals, cache, hasVertexColors = false) {
+  const nm = (sm && sm.name) ? sm.name : '';
+  const key = (sm ? (sm.uuid + '|' + nm) : 'null') + (hasVertexColors ? '|vc' : '');
+  if (cache.has(key)) return cache.get(key);
+
+  const map = sm && sm.map ? sm.map : null;
+  if (map) {
+    map.colorSpace = THREE.SRGBColorSpace;
+    markShared(map);
+  }
+  const tune = DEIONGRESS_MAT_TUNING[nm] || { specular: 0x22262e, shininess: 16 };
+  const opts = {
+    map,
+    color: (map || hasVertexColors) ? 0xffffff : (sm && sm.color ? sm.color.clone() : 0xcccccc),
+    vertexColors: !!hasVertexColors,
+    specular: tune.specular,
+    shininess: tune.shininess,
+    skinning: true,
+    side: sm && sm.side != null ? sm.side : THREE.FrontSide
+  };
+  if (tune.emissive != null) opts.emissive = tune.emissive;
+  const mat = markShared(new THREE.MeshPhongMaterial(opts));
+  mat.name = nm;
+  cache.set(key, mat);
+  return mat;
+}
+
+function loadDeiongressGlb(retryCount = 0) {
+  if (_deiongressGlb.loaded || _deiongressGlb.loading) return;
+  if (!THREE.GLTFLoader) {
+    if (retryCount < 25) setTimeout(() => loadDeiongressGlb(retryCount + 1), 250);
+    else console.warn('GLTFLoader no disponible para ' + DEIONGRESS_GLB_URL);
+    return;
+  }
+  _deiongressGlb.loading = true;
+  const loader = new THREE.GLTFLoader();
+  loader.load(
+    DEIONGRESS_GLB_URL,
+    gl => {
+      const parts = [];
+      const matCache = new Map();
+      gl.scene.updateMatrixWorld(true);
+      gl.scene.traverse(o => {
+        if (!o.isSkinnedMesh) return;
+        const geo = remapSkinnedGeometryToGameRig(o);
+        const hasVC = !!(geo.attributes && geo.attributes.color);
+        const mat = Array.isArray(o.material)
+          ? o.material.map(m => convertDeiongressGlbMaterial(m, false, false, matCache, hasVC))
+          : convertDeiongressGlbMaterial(o.material, false, false, matCache, hasVC);
+        parts.push({ name: o.name || '', geometry: geo, material: mat });
+      });
+      _deiongressGlb.parts = parts;
+      _deiongressGlb.loaded = true;
+      _deiongressGlb.loading = false;
+      const waiters = _deiongressGlb.waiters.splice(0, _deiongressGlb.waiters.length);
+      for (let i = 0; i < waiters.length; i++) mountDeiongressGlb(waiters[i]);
+    },
+    undefined,
+    err => {
+      _deiongressGlb.loading = false;
+      _deiongressGlb.failed = true;
+      console.warn('Error cargando ' + DEIONGRESS_GLB_URL + ':', err);
+    }
+  );
+}
+
+function mountDeiongressGlb(g) {
+  if (!g || !g.rig || !g.rig.deiongressGroup) return;
+  const rig = g.rig;
+  if (!_deiongressGlb.loaded) {
+    if (_deiongressGlb.waiters.indexOf(g) < 0) _deiongressGlb.waiters.push(g);
+    loadDeiongressGlb();
+    return;
+  }
+  if (!rig.deiongressMounted) {
+    rig.deiongressMounted = true;
+    const parts = _deiongressGlb.parts || [];
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      const sm = new THREE.SkinnedMesh(part.geometry, part.material);
+      sm.name = part.name;
+      sm.frustumCulled = false;
+      sm.castShadow = !!(rig.baseOpts && rig.baseOpts.castShadow);
+      sm.receiveShadow = true;
+      sm.bind(rig.skeleton, _IDENTITY_BIND);
+      rig.deiongressGroup.add(sm);
+    }
+  }
+  const active = (rig.skin === 'deiongress');
+  rig.deiongressGroup.visible = active;
   if (active) {
     rig.mesh.visible = false;
     rig.headVisuals.visible = false;
@@ -1602,7 +1722,7 @@ function buildHeadVisuals(g, skinCol, o) {
 /* ---------- Creación del Humanoide Completo ---------- */
 export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts = null) {
   const o = opts || {};
-  const skinId = o.skin === 'gigachad' ? 'gigachad' : (o.skin === 'gian' ? 'gian' : (o.skin === 'alexandro' ? 'alexandro' : 'classic'));
+  const skinId = o.skin === 'gigachad' ? 'gigachad' : (o.skin === 'gian' ? 'gian' : (o.skin === 'alexandro' ? 'alexandro' : (o.skin === 'deiongress' ? 'deiongress' : 'classic')));
   const classicStyle = o.style === 'jacket' ? 'jacket' : 'casual';
   const g = new THREE.Group();
   g.rotation.order = 'YXZ';
@@ -1666,6 +1786,11 @@ export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts 
   alexandroGroup.visible = false;
   g.add(alexandroGroup);
 
+  const deiongressGroup = new THREE.Group();
+  deiongressGroup.name = 'DeiongressGlbGroup';
+  deiongressGroup.visible = false;
+  g.add(deiongressGroup);
+
   /* 3. Contenedor de visuales de cabeza clásica */
   const headVisuals = new THREE.Group();
   bones.head.add(headVisuals);
@@ -1689,6 +1814,8 @@ export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts 
     gianMounted: false,
     alexandroGroup,
     alexandroMounted: false,
+    deiongressGroup,
+    deiongressMounted: false,
     headVisuals,
     skin: skinId,
     style: classicStyle,
@@ -1709,6 +1836,8 @@ export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts 
     mountGianGlb(g);
   } else if (skinId === 'alexandro') {
     mountAlexandroGlb(g);
+  } else if (skinId === 'deiongress') {
+    mountDeiongressGlb(g);
   } else if (useClassicGlb) {
     mountClassicPlayerGlb(g);
   }
@@ -1736,7 +1865,7 @@ export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts 
 
 export function setHumanoidSkin(g, skinId) {
   if (!g || !g.rig) return;
-  const nextSkin = skinId === 'gigachad' ? 'gigachad' : (skinId === 'gian' ? 'gian' : (skinId === 'alexandro' ? 'alexandro' : 'classic'));
+  const nextSkin = skinId === 'gigachad' ? 'gigachad' : (skinId === 'gian' ? 'gian' : (skinId === 'alexandro' ? 'alexandro' : (skinId === 'deiongress' ? 'deiongress' : 'classic')));
   const rig = g.rig;
   rig.skin = nextSkin;
   if (nextSkin === 'gigachad') {
@@ -1822,7 +1951,7 @@ export function setShirtColor(g, hex) {
   if (g.rig.classicShirtMat) {
     g.rig.classicShirtMat.color.setHex(hex);
   }
-  if (g.rig.skin === 'gigachad' || g.rig.skin === 'gian' || g.rig.skin === 'alexandro') return;
+  if (g.rig.skin === 'gigachad' || g.rig.skin === 'gian' || g.rig.skin === 'alexandro' || g.rig.skin === 'deiongress') return;
   const mats = g.rig.mesh.material;
   if (Array.isArray(mats) && mats.length > 1) {
     mats[1] = getSkinnedMat(hex);

@@ -583,6 +583,29 @@ export function initEntities(deps) {
     runtime.alexandroNpc = alexandroNpc;
   }
 
+  /* NPC único "Deiongress" (assets/models/personaje_deiongress.glb) estacionado cerca de la superbike Kamikaze */
+  {
+    const dx = KAMIKAZE_X + 2.4;
+    const dz = KAMIKAZE_Z + 1.4;
+    const dm = person(0xf3f3f0, 0x6b6d70, 0xdca886, WORLD_ROOT, {
+      skin: 'deiongress',
+      hair: 1,
+      hairCol: 0x24160e
+    });
+    const dY = onSlab(dx, dz);
+    const dFace = Math.atan2(KAMIKAZE_X - dx, KAMIKAZE_Z - dz);
+    dm.position.set(dx, dY, dz);
+    dm.rotation.y = dFace;
+    const deiongressNpc = {
+      m: dm, lb: null, x: dx, z: dz, hx: dx, hz: dz,
+      _origHx: dx, _origHz: dz, _origFace: dFace, _inInterior: -1,
+      face: dFace, pace: 1.6, ax: 0, dir: 1, ph: 0, pauseT: 0,
+      dn: 0, vx: 0, vz: 0, _deiongressNpc: 1
+    };
+    world.npcs.push(deiongressNpc);
+    runtime.deiongressNpc = deiongressNpc;
+  }
+
   /* Pasajeros esperando en el andén de Terminal Playa del Cerro */
   if (world.mapTerminalPlaya) {
     const tp = world.mapTerminalPlaya;
@@ -711,7 +734,7 @@ export function initEntities(deps) {
       RagdollSystem.stop(n.m);
       resetHumanoidPose(n.m);
       n.dn = 0; n.vx = n.vz = 0; n.m.visible = true; n.m.rotation.x = 0;
-      if (n._gianNpc || n._alexandroNpc) {
+      if (n._gianNpc || n._alexandroNpc || n._deiongressNpc) {
         n.x = n.hx; n.z = n.hz; n.ph = 0; n.pauseT = 0; n.dir = 1;
         const gyR = onSlab(n.x, n.z);
         n.m.position.set(n.x, gyR, n.z);

@@ -26,13 +26,14 @@ const COMP_FIGHT_SCAN_R = 18;
 const COMP_FIGHT_DROP_R = 26;
 
 export function isUniqueDapNpc(n) {
-  return !!(n && (n._gianNpc || n._alexandroNpc));
+  return !!(n && (n._gianNpc || n._alexandroNpc || n._deiongressNpc));
 }
 
 export function getNpcDisplayName(n) {
   if (!n) return 'Compa';
   if (n._gianNpc) return 'Gian';
   if (n._alexandroNpc) return 'Alexandro';
+  if (n._deiongressNpc) return 'Deiongress';
   return 'Compa';
 }
 

@@ -261,7 +261,7 @@ export function initEntities(deps) {
   /* Superbike Kamikaze 1000 estacionada en el lado izquierdo (oeste) de Casabó, sobre Av. del Estadio */
   const kamikaze = spawnVeh('kamikaze', KAMIKAZE_X, KAMIKAZE_Z, KAMIKAZE_ANG);
   runtime.kamikaze = kamikaze;
-  /* Moto Dragón iridiscente estacionada en la Rambla de Playa del Cerro */
+  /* Moto Dragón iridiscente estacionada en la Explanada del Cerro */
   const dragon = spawnVeh('dragon', DRAGON_X, DRAGON_Z, DRAGON_ANG);
   runtime.dragon = dragon;
   /* Bentley Continental GT estacionado cerca del inicio para probar sus puertas animadas */

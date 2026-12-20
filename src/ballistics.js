@@ -3,6 +3,7 @@ import { GameState, PERSON_SCALE, cl, rnd, pick, registerResetHandler } from './
 import { S, Cam, WORLD_ROOT, INTERIORS_ROOT, W2, markShared } from './graphics.js';
 import { onSlab, queryRoad, worldRefs } from './world.js';
 import { RagdollSystem, testCapsuleVsHumanoid } from './ragdoll.js';
+import { getRemotePlayersForCombat, reportHitRemotePlayer } from './multiplayer.js';
 
 /* ---------- Especificaciones balísticas por arma ---------- */
 export const BALLISTICS_SPEC = {
@@ -1211,6 +1212,18 @@ function testSegmentAllTargets(p0, p1, opts, outHit) {
     }
   }
 
+  /* 4b. Jugadores remotos en Multijugador (PvP) */
+  if (fromPlayer) {
+    const remotes = getRemotePlayersForCombat();
+    for (let i = 0; i < remotes.length; i++) {
+      const rp = remotes[i];
+      if (!rp || !rp.m || !rp.m.visible) continue;
+      const cx = rp.x, cz = rp.z;
+      const cy = rp.y + 0.95 * PERSON_SCALE;
+      tryHumanoid('remotePlayer', rp, null, rp.m, cx, cy, cz);
+    }
+  }
+
   /* 5. Jugador (para balas disparadas por policías/enemigos) */
   if (!fromPlayer && runtime.pm && !P.veh && P.hp > 0) {
     const isRag = RagdollSystem.isActive(runtime.pm);
@@ -1265,7 +1278,7 @@ export function updateCrosshairAim(maxRange = 130) {
   if (hit) {
     _recoilState.aimPoint.set(_aimHit.px, _aimHit.py, _aimHit.pz);
     _recoilState.aimDist = tStart + _aimHit.t;
-    const isLiving = _aimHit.kind === 'npc' || _aimHit.kind === 'officer' || _aimHit.kind === 'turro' || _aimHit.kind === 'receptionist' || _aimHit.kind === 'armoryVendor' || _aimHit.kind === 'zombie';
+    const isLiving = _aimHit.kind === 'npc' || _aimHit.kind === 'officer' || _aimHit.kind === 'turro' || _aimHit.kind === 'receptionist' || _aimHit.kind === 'armoryVendor' || _aimHit.kind === 'zombie' || _aimHit.kind === 'remotePlayer';
     _recoilState.aimHasLock = isLiving;
     _recoilState.aimTargetKind = _aimHit.kind;
     _recoilState.aimTargetRef = _aimHit.ref;
@@ -1982,6 +1995,30 @@ function resolveProjectileImpact(p, hit) {
       _deps.onHitmarkerSound?.(hit.zone === 'head');
     }
     _deps.onHitArmoryVendor?.(hit.ref, p.baseDmg || 25, hit.zone === 'head', hit.px, hit.py, hit.pz);
+    p.active = false;
+    p.m.visible = false;
+    return;
+  }
+
+  if (hit.kind === 'remotePlayer') {
+    const rp = hit.ref;
+    const isHead = hit.zone === 'head';
+    const zoneMul = isHead ? 2.1 : (hit.zone === 'chest' || hit.zone === 'abdomen' ? 1.0 : 0.78);
+    const finalDmg = Math.max(4, Math.round((p.baseDmg || 25) * dmgMul * zoneMul));
+    _deps.spawnBlood?.(hit.px, hit.py, hit.pz, isHead ? 18 : 11, fx, fy, fz);
+    if (p.fromPlayer) {
+      _recoilState.hitmarkerT = 0.18;
+      _recoilState.hitmarkerHead = isHead;
+      _deps.onHitmarkerSound?.(isHead);
+    }
+    if (rp && rp.id) {
+      reportHitRemotePlayer(rp.id, {
+        dmg: finalDmg,
+        weapon: p.weaponKey || 'pist',
+        head: isHead,
+        fx, fy, fz
+      });
+    }
     p.active = false;
     p.m.visible = false;
     return;

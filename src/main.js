@@ -18,8 +18,12 @@ import {
   initUI, isMenuVisible, say, fade, sms, closeShop,
   tickFPS, updateUI
 } from './ui.js';
+import {
+  MP, initMultiplayer, isMultiplayerActive, notifyLocalFaint, updateMultiplayer
+} from './multiplayer.js';
 
 function handlePlayerFaint() {
+  notifyLocalFaint();
   const { G, P, SH, SEAT, runtime } = GameState;
   GameState.hooks?.stopPlayerRagdoll?.();
   if (G.inside >= 0) exitNow();
@@ -52,6 +56,7 @@ initLoading({ getMusicBus });
 initPhysics({ dmg, say });
 initWorld({ person, say, sms, fade, invalidateHG });
 initEntities({ say, snd, sms, onPlayerFaint: handlePlayerFaint });
+initMultiplayer({ say, snd });
 initActivities({ person, say, snd, sms, fade });
 initIntro({ person, say, sms, snd });
 GameState.hooks = GameState.hooks || {};
@@ -100,6 +105,7 @@ export const systems = [
   { name: 'intro',    update: updateIntro },
   { name: 'frustum',  update: () => FrustumCull.update(Cam) },
   { name: 'entities',   update: updateEntities },
+  { name: 'multiplayer', update: updateMultiplayer },
   { name: 'activities', update: updateActivities },
   { name: 'world',      update: updateWorld },
   { name: 'weather',  update: updateWeather },
@@ -149,9 +155,14 @@ function loop(now) {
     }
     R.render(S, Cam);
     GraphicsController.needsRedraw = false;
-  } else if (GraphicsController.needsRedraw) {
-    R.render(S, Cam);
-    GraphicsController.needsRedraw = false;
+  } else {
+    if (isMultiplayerActive()) {
+      updateMultiplayer(dt);
+    }
+    if (GraphicsController.needsRedraw) {
+      R.render(S, Cam);
+      GraphicsController.needsRedraw = false;
+    }
   }
 }
 
@@ -161,7 +172,8 @@ window.__GAME = {
   graphics: GraphicsController,
   renderer: R,
   systems,
-  ragdoll: RagdollSystem
+  ragdoll: RagdollSystem,
+  multiplayer: MP
 };
 
 requestAnimationFrame(loop);

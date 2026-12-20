@@ -878,6 +878,111 @@ body.perf-mode *{box-shadow:none!important}
   #sg-wrap{bottom:calc(env(safe-area-inset-bottom,0px) + 6px)}
   #sg div{flex:0 0 110px;padding:6px}
 }
+
+/* ===== Multijugador (Badge, Chat, Panel de Jugadores y Formularios) ===== */
+#mp-pill{
+  display:none;align-items:center;gap:6px;
+  background:rgba(10,16,22,.88);border:1px solid rgba(103,179,87,.55);
+  border-radius:3px;padding:5px 10px;cursor:pointer;
+  font:700 12px var(--ui-font)!important;color:#e6f9e2;
+  box-shadow:0 2px 10px rgba(0,0,0,.6);white-space:nowrap;
+  transition:background .12s,border-color .12s;
+}
+#mp-pill:hover{background:rgba(103,179,87,.24);border-color:var(--gta-green)}
+#mp-pill .mp-dot{width:8px;height:8px;border-radius:50%;background:#4ade80;box-shadow:0 0 8px #4ade80;flex:0 0 auto}
+#mp-pill.is-host{border-color:rgba(240,200,80,.7);color:#fff6d6}
+#mp-pill.is-host .mp-dot{background:var(--gta-gold);box-shadow:0 0 8px var(--gta-gold)}
+#bChat{
+  display:none;background:var(--gta-bg);border:1px solid var(--gta-border);
+  border-radius:3px;padding:5px 10px;cursor:pointer;
+  font:700 12.5px var(--ui-font)!important;color:#f2f4f8;
+  box-shadow:0 2px 8px rgba(0,0,0,.55);white-space:nowrap;
+}
+#bChat:hover{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.45)}
+
+#mp-chat{
+  position:fixed;left:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 178px);
+  width:min(340px,calc(100vw - 32px));z-index:26;
+  display:none;flex-direction:column;gap:5px;pointer-events:none;
+  font-family:var(--ui-font)!important;
+}
+body.is-touch:not(.touch-hide) #mp-chat{bottom:calc(env(safe-area-inset-bottom,0px) + 290px);width:min(280px,calc(100vw - 28px))}
+body.shopping #mp-chat,body.shopping #mp-pill,body.shopping #bChat,body.shopping #mp-panel,
+body.intro-active #mp-chat,body.intro-active #mp-pill,body.intro-active #bChat,
+body.loading-active #mp-chat,body.loading-active #mp-pill,body.loading-active #bChat{display:none!important}
+#mp-chat-log{
+  display:flex;flex-direction:column;gap:3px;max-height:148px;overflow-y:auto;
+  padding:4px 0;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.2) transparent;
+}
+#mp-chat.open #mp-chat-log{pointer-events:auto;background:rgba(8,11,16,.72);border:1px solid rgba(255,255,255,.14);border-radius:4px;padding:6px 8px}
+.mp-chat-line{
+  font:600 12.5px/1.35 var(--ui-font)!important;color:#f1f5f9;
+  text-shadow:0 1px 3px #000,0 0 6px rgba(0,0,0,.95);
+  background:rgba(8,11,16,.46);padding:3px 7px;border-radius:3px;width:fit-content;max-width:100%;word-break:break-word;
+}
+#mp-chat.open .mp-chat-line{background:transparent;padding:2px 2px}
+.mp-chat-line.sys{color:#f8d866;font-style:italic}
+.mp-chat-line b{font-weight:800;margin-right:4px}
+#mp-chat-form{display:none;gap:5px;pointer-events:auto}
+#mp-chat.open #mp-chat-form{display:flex}
+#mp-chat-in{
+  flex:1;min-width:0;padding:7px 10px;border-radius:3px;
+  border:1px solid rgba(255,255,255,.32);background:rgba(8,11,16,.92);color:#fff;
+  font:600 13px var(--ui-font)!important;outline:none;
+  user-select:text!important;-webkit-user-select:text!important;touch-action:auto!important;
+}
+#mp-chat-in:focus{border-color:var(--gta-green)}
+#mp-chat-send{
+  padding:7px 12px;border-radius:3px;border:1px solid var(--gta-green);
+  background:var(--gta-green);color:#081206;font:800 12px var(--ui-font)!important;cursor:pointer;
+}
+
+#mp-panel{
+  position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:65;
+  width:min(440px,92vw);max-height:82vh;display:none;flex-direction:column;gap:10px;
+  background:rgba(10,13,18,.96);backdrop-filter:blur(10px);
+  border:1px solid rgba(255,255,255,.22);border-top:3px solid var(--gta-green);
+  border-radius:4px;padding:14px 16px;color:#f1f5f9;
+  box-shadow:0 18px 48px rgba(0,0,0,.88);font-family:var(--ui-font)!important;
+}
+#mp-panel.on{display:flex}
+#mp-panel *{font-family:var(--ui-font)!important;touch-action:pan-y}
+.mp-p-hdr{display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid rgba(255,255,255,.12);padding-bottom:8px}
+.mp-p-title{font-size:16px;font-weight:800;color:#fff}
+.mp-p-sub{font-size:11.5px;color:#94a3b8;margin-top:2px}
+.mp-p-close{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.2);color:#fff;border-radius:3px;padding:4px 9px;cursor:pointer;font-weight:700}
+.mp-p-list{display:flex;flex-direction:column;gap:6px;overflow-y:auto;max-height:42vh;padding-right:2px}
+.mp-p-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:3px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);font-size:13px}
+.mp-p-l{display:flex;align-items:center;gap:8px;min-width:0}
+.mp-p-dot{width:10px;height:10px;border-radius:50%;flex:0 0 auto}
+.mp-p-r{display:flex;align-items:center;gap:8px;font-size:11.5px;color:#94a3b8;flex:0 0 auto}
+.mp-p-kick{background:rgba(224,72,72,.2);border:1px solid rgba(224,72,72,.5);color:#fca5a5;border-radius:3px;padding:2px 7px;font-size:11px;font-weight:700;cursor:pointer}
+.mp-p-kick:hover{background:#e04848;color:#fff}
+.mp-p-acts{display:flex;flex-wrap:wrap;gap:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,.12)}
+.mp-p-btn{flex:1;min-width:120px;padding:8px 10px;border-radius:3px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.1);color:#fff;font-size:12px;font-weight:700;cursor:pointer;text-align:center}
+.mp-p-btn:hover{background:rgba(255,255,255,.2)}
+.mp-p-btn.green{background:var(--gta-green);border-color:var(--gta-green);color:#081206}
+.mp-p-btn.danger{background:rgba(224,72,72,.22);border-color:rgba(224,72,72,.55);color:#fecaca}
+.mp-p-btn.danger:hover{background:#e04848;color:#fff}
+
+/* Formularios de Multijugador en el Menú Principal */
+.mp-form{display:flex;flex-direction:column;gap:8px;background:rgba(12,16,22,.92);border:1px solid rgba(255,255,255,.18);border-left:3px solid var(--gta-green);border-radius:3px;padding:12px;font-family:var(--ui-font)!important}
+.mp-form *{font-family:var(--ui-font)!important}
+.mp-field{display:flex;flex-direction:column;gap:3px}
+.mp-field label{font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:#cbd5e1}
+.mp-field input,.mp-field select{
+  width:100%;padding:9px 10px;border-radius:3px;
+  border:1px solid rgba(255,255,255,.22);background:rgba(5,8,13,.9);color:#fff;
+  font:600 14px var(--ui-font)!important;outline:none;
+  user-select:text!important;-webkit-user-select:text!important;touch-action:auto!important;
+}
+.mp-field input:focus,.mp-field select:focus{border-color:var(--gta-green)}
+.mp-row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.mp-hint{font-size:11.5px;line-height:1.35;color:#94a3b8}
+.mp-status-box{display:none;padding:8px 10px;border-radius:3px;font-size:12.5px;font-weight:700;line-height:1.35}
+.mp-status-box.info{display:block;background:rgba(69,166,229,.18);border:1px solid rgba(69,166,229,.55);color:#bae6fd}
+.mp-status-box.err{display:block;background:rgba(224,72,72,.2);border:1px solid rgba(224,72,72,.6);color:#fecaca}
+.mp-status-box.ok{display:block;background:rgba(103,179,87,.22);border:1px solid rgba(103,179,87,.65);color:#bbf7d0}
 </style></head><body>
 <canvas id="c"></canvas>
 <div id="vignette"></div>
@@ -886,6 +991,7 @@ body.perf-mode *{box-shadow:none!important}
 <div id="top-ctrl">
   <b id="pz" title="Pausa (Esc)">⏸</b>
   <b id="bMute" title="Silenciar (N)">🔊</b>
+  <b id="mp-pill" title="Panel Multijugador (Tab)"><span class="mp-dot"></span><span id="mp-pill-txt">ONLINE</span></b>
   <div id="fpsd"></div>
 </div>
 
@@ -900,6 +1006,7 @@ body.perf-mode *{box-shadow:none!important}
     <div id="inv"><span id="slots">🎒 0/5</span></div>
   </div>
   <div id="right-btns">
+    <b id="bChat" title="Chat Multijugador (T)">💬</b>
     <b id="bW" title="Cambiar arma (Q)">👊</b>
     <b id="bP" title="Celular (P)">📱</b>
     <b id="bWl" title="Willy">WILLY</b>
@@ -962,6 +1069,14 @@ body.perf-mode *{box-shadow:none!important}
 <div id="faint-banner"><span>DESMAYADO</span><small>Te llevaron a la esquina...</small></div>
 
 <div id="ph"></div>
+<div id="mp-chat">
+  <div id="mp-chat-log"></div>
+  <form id="mp-chat-form" autocomplete="off">
+    <input id="mp-chat-in" type="text" maxlength="160" placeholder="Escribí un mensaje... (Enter enviar · Esc cerrar)">
+    <button id="mp-chat-send" type="submit">Enviar</button>
+  </form>
+</div>
+<div id="mp-panel" role="dialog" aria-label="Panel Multijugador"></div>
 <canvas id="fm"></canvas>
 <div id="mapx">✕ Cerrar (M)</div>
 <div id="map-legend">Clic: marcar/quitar destino · <span class="lg-o">◆</span> Objetivo · <b>M</b> cerrar</div>
@@ -991,5 +1106,6 @@ if(location.protocol==='file:'){var fw=document.getElementById('file-warn');if(f
   }
 }
 </script>
+<script src="vendor/peerjs/peerjs.min.js"></script>
 <script type="module" src="src/main.js"></script>
 </body></html>

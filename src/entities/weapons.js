@@ -12,6 +12,9 @@ import { _muzzlePos, getWeaponMuzzleWorldPos, muzzleSprite, puff, spawnSparks } 
 import { looseOfficers, reportCrime } from './police.js';
 import { dmg, hitOfficer, hurt, ragdollPlayer, turHit } from './damage.js';
 import { hurtZombie, summonPalancaDealer } from './zombies.js';
+import {
+  getRemotePlayersForCombat, notifyLocalMelee, notifyLocalShoot, reportHitRemotePlayer
+} from '../multiplayer.js';
 
 export function shoot() {
   const { G, P, input, runtime } = GameState;
@@ -56,7 +59,15 @@ export function shoot() {
   const muzzleY = _muzzlePos.y;
   const muzzleZ = _muzzlePos.z;
 
-  firePlayerWeapon(P.cur, _muzzlePos);
+  const fireRes = firePlayerWeapon(P.cur, _muzzlePos);
+  if (fireRes && fireRes.aimDir) {
+    notifyLocalShoot({
+      cur: P.cur,
+      ox: muzzleX, oy: muzzleY, oz: muzzleZ,
+      dx: fireRes.aimDir.x, dy: fireRes.aimDir.y, dz: fireRes.aimDir.z,
+      yaw: aimYaw
+    });
+  }
 
   /* Disparar resorte de recoil visual realista por arma */
   entCtx._recoilWeapon = P.cur;
@@ -165,6 +176,14 @@ function testMeleeSegmentAllTargets(p0, p1, strikeRad) {
         tryHumanoid('zombie', z, null, z.m, z.x, z.z);
       }
     }
+  }
+
+  /* 3c. Jugadores remotos en Multijugador (PvP cuerpo a cuerpo) */
+  const remotes = getRemotePlayersForCombat();
+  for (let i = 0; i < remotes.length; i++) {
+    const rp = remotes[i];
+    if (!rp || !rp.m || !rp.m.visible) continue;
+    tryHumanoid('remotePlayer', rp, null, rp.m, rp.x, rp.z);
   }
 
   /* 4. Cajas empujables 3D */
@@ -340,6 +359,18 @@ function stepPlayerMeleeHitbox(pm, mode, side, u) {
     turHit(_meleeBestHit.trRef, _meleeBestHit.ref, impVx, impVz, hitOpts);
   } else if (_meleeBestHit.kind === 'zombie') {
     hurtZombie(_meleeBestHit.ref, impVx, impVz, dmgAmt, hitOpts);
+  } else if (_meleeBestHit.kind === 'remotePlayer') {
+    const rp = _meleeBestHit.ref;
+    if (rp && rp.id) {
+      reportHitRemotePlayer(rp.id, {
+        dmg: Math.round(dmgAmt * 0.65),
+        weapon: isBat ? 'bate' : 'fist',
+        head: zone === 'head',
+        fx: dirX / dLen,
+        fy: 0.25,
+        fz: dirZ / dLen
+      });
+    }
   }
 
   /* Audio, hitstop, shake y chispas en el punto exacto 3D donde el puño/bate tocó el hueso */
@@ -451,6 +482,7 @@ export function punch() {
   P._meleePitch = cl(input.camPitch || 0, -0.65, 0.72);
   P._meleePending = true;
   P._meleePrevValid = false;
+  notifyLocalMelee(isBat ? 'bat' : 'fist', P._meleeSide);
   GameState.hooks?.onSwing?.(isBat, isUppercut);
 }
 

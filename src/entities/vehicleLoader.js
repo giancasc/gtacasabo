@@ -471,7 +471,7 @@ export function loadVehicleModels() {
       applyKamikazeModel(KAMIKAZE_MODEL_URL);
     }
 
-    /* Moto Dragón iridiscente (Playa del Cerro) */
+    /* Moto Dragón iridiscente (Explanada del Cerro) */
     if (DRAGON_MODEL_URL) {
       applyDragonModel(DRAGON_MODEL_URL);
     }

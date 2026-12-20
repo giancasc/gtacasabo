@@ -1078,7 +1078,7 @@ export function updateMultiplayer(dt) {
 
       /* Mostrar arma o bate equipado */
       const hasGun = !!rp.cur;
-      const hasBat = !hasGun && rp.hold === 'bat';
+      const hasBat = !hasGun && (rp.hold === 'bate' || rp.hold === 'bat');
       if (rp.gunM) {
         rp.gunM.visible = hasGun;
         if (hasGun && rp.gunBox) {

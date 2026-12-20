@@ -408,7 +408,7 @@ export function catTick(dt) {
 export function mood(n, dt) {
   const { P, world } = GameState;
   const g = n.m;
-  if (!g.fm && g.rig?.skin !== 'gian') return;
+  if (!g.fm && g.rig?.skin !== 'gian' && g.rig?.skin !== 'alexandro') return;
   const d = Math.hypot(n.x - P.x, n.z - P.z);
   if (d > 45) return;
   let e;

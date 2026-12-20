@@ -1023,9 +1023,11 @@ function getQuickGpsPlaces() {
   const base = dedupeLandmarks(GameState.world.LM || []);
   const home = GameState.home;
   const gian = GameState.runtime.gianNpc;
+  const alexandro = GameState.runtime.alexandroNpc;
   const prefix = [];
   if (home && home.assigned) prefix.push({ x: home.x, z: home.z, n: '🏠 Mi Casa' });
   if (gian) prefix.push({ x: gian.x, z: gian.z, n: '🧑 Gian' });
+  if (alexandro) prefix.push({ x: alexandro.x, z: alexandro.z, n: '🧑 Alexandro' });
   return prefix.length ? prefix.concat(base) : base;
 }
 

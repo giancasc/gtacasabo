@@ -98,7 +98,7 @@ export function setF(g, e) {
     }
     return;
   }
-  if (g.rig && g.rig.skin === 'gian') {
+  if (g.rig && (g.rig.skin === 'gian' || g.rig.skin === 'alexandro')) {
     g.fe = e;
     return;
   }
@@ -749,6 +749,90 @@ function mountGianGlb(g) {
   }
   const active = (rig.skin === 'gian');
   rig.gianGroup.visible = active;
+  if (active) {
+    rig.mesh.visible = false;
+    rig.headVisuals.visible = false;
+  }
+}
+
+/* ---------- Modelo 3D NPC Alexandro desde Blender (assets/models/alexandro.glb, 17 huesos) ---------- */
+const ALEXANDRO_GLB_URL = 'assets/models/alexandro.glb';
+const _alexandroGlb = {
+  loading: false,
+  loaded: false,
+  failed: false,
+  parts: null,
+  waiters: []
+};
+
+const ALEXANDRO_MAT_TUNING = {
+  Mat_Coat_Exterior: { specular: 0x1a1d24, shininess: 10 },
+  Mat_Coat_Lining:   { specular: 0x261214, shininess: 12 },
+  Mat_Coat_Zipper:   { specular: 0x554040, shininess: 42 },
+  Mat_Coat_Sleeve:   { specular: 0x1a1d24, shininess: 10 },
+  Mat_TShirt:        { specular: 0x14161b, shininess: 8 },
+  Mat_Cap:           { specular: 0x24221e, shininess: 10 },
+  Mat_Cap_Strap:     { specular: 0x24221e, shininess: 12 },
+  Mat_Hair:          { specular: 0x26221e, shininess: 18 },
+  Mat_Head_Skin:     { specular: 0x32261e, shininess: 18 },
+  Mat_Body_Skin:     { specular: 0x32261e, shininess: 18 },
+  Mat_Shorts:        { specular: 0x181a20, shininess: 10 },
+  Mat_Shorts_Stripe: { specular: 0x22201c, shininess: 14 },
+  Mat_Socks:         { specular: 0x14161a, shininess: 8 },
+  Mat_Sneaker_Upper: { specular: 0x2a2e36, shininess: 20 },
+  Mat_Sneaker_Cage:  { specular: 0x484f5a, shininess: 44 },
+  Mat_Sneaker_Lace:  { specular: 0x22262c, shininess: 14 },
+  Mat_Sneaker_Sole:  { specular: 0x626b78, shininess: 76 }
+};
+
+function convertAlexandroGlbMaterial(sm, _hasMorphs, _hasMorphNormals, cache) {
+  const nm = (sm && sm.name) ? sm.name : '';
+  const key = sm ? (sm.uuid + '|' + nm) : 'null';
+  if (cache.has(key)) return cache.get(key);
+
+  const map = sm && sm.map ? sm.map : null;
+  if (map) {
+    map.colorSpace = THREE.SRGBColorSpace;
+    markShared(map);
+  }
+  const tune = ALEXANDRO_MAT_TUNING[nm] || { specular: 0x22262e, shininess: 16 };
+  const mat = markShared(new THREE.MeshPhongMaterial({
+    map,
+    color: map ? 0xffffff : (sm && sm.color ? sm.color.clone() : 0xcccccc),
+    specular: tune.specular,
+    shininess: tune.shininess,
+    skinning: true,
+    side: sm && sm.side != null ? sm.side : THREE.FrontSide
+  }));
+  mat.name = nm;
+  cache.set(key, mat);
+  return mat;
+}
+
+function mountAlexandroGlb(g) {
+  if (!g || !g.rig || !g.rig.alexandroGroup) return;
+  const rig = g.rig;
+  if (!_alexandroGlb.loaded) {
+    if (_alexandroGlb.waiters.indexOf(g) < 0) _alexandroGlb.waiters.push(g);
+    loadSkinnedCharacterGlb(_alexandroGlb, ALEXANDRO_GLB_URL, convertAlexandroGlbMaterial, mountAlexandroGlb);
+    return;
+  }
+  if (!rig.alexandroMounted) {
+    rig.alexandroMounted = true;
+    const parts = _alexandroGlb.parts || [];
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      const sm = new THREE.SkinnedMesh(part.geometry, part.material);
+      sm.name = part.name;
+      sm.frustumCulled = false;
+      sm.castShadow = !!(rig.baseOpts && rig.baseOpts.castShadow);
+      sm.receiveShadow = true;
+      sm.bind(rig.skeleton, _IDENTITY_BIND);
+      rig.alexandroGroup.add(sm);
+    }
+  }
+  const active = (rig.skin === 'alexandro');
+  rig.alexandroGroup.visible = active;
   if (active) {
     rig.mesh.visible = false;
     rig.headVisuals.visible = false;
@@ -1518,7 +1602,7 @@ function buildHeadVisuals(g, skinCol, o) {
 /* ---------- Creación del Humanoide Completo ---------- */
 export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts = null) {
   const o = opts || {};
-  const skinId = o.skin === 'gigachad' ? 'gigachad' : (o.skin === 'gian' ? 'gian' : 'classic');
+  const skinId = o.skin === 'gigachad' ? 'gigachad' : (o.skin === 'gian' ? 'gian' : (o.skin === 'alexandro' ? 'alexandro' : 'classic'));
   const classicStyle = o.style === 'jacket' ? 'jacket' : 'casual';
   const g = new THREE.Group();
   g.rotation.order = 'YXZ';
@@ -1577,6 +1661,11 @@ export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts 
   gianGroup.visible = false;
   g.add(gianGroup);
 
+  const alexandroGroup = new THREE.Group();
+  alexandroGroup.name = 'AlexandroGlbGroup';
+  alexandroGroup.visible = false;
+  g.add(alexandroGroup);
+
   /* 3. Contenedor de visuales de cabeza clásica */
   const headVisuals = new THREE.Group();
   bones.head.add(headVisuals);
@@ -1598,6 +1687,8 @@ export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts 
     classicShirtMat: null,
     gianGroup,
     gianMounted: false,
+    alexandroGroup,
+    alexandroMounted: false,
     headVisuals,
     skin: skinId,
     style: classicStyle,
@@ -1616,6 +1707,8 @@ export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts 
     mountGigaChadGlb(g);
   } else if (skinId === 'gian') {
     mountGianGlb(g);
+  } else if (skinId === 'alexandro') {
+    mountAlexandroGlb(g);
   } else if (useClassicGlb) {
     mountClassicPlayerGlb(g);
   }
@@ -1643,7 +1736,7 @@ export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts 
 
 export function setHumanoidSkin(g, skinId) {
   if (!g || !g.rig) return;
-  const nextSkin = skinId === 'gigachad' ? 'gigachad' : (skinId === 'gian' ? 'gian' : 'classic');
+  const nextSkin = skinId === 'gigachad' ? 'gigachad' : (skinId === 'gian' ? 'gian' : (skinId === 'alexandro' ? 'alexandro' : 'classic'));
   const rig = g.rig;
   rig.skin = nextSkin;
   if (nextSkin === 'gigachad') {
@@ -1651,12 +1744,14 @@ export function setHumanoidSkin(g, skinId) {
     rig.headVisuals.visible = false;
     if (rig.classicGroup) rig.classicGroup.visible = false;
     if (rig.gianGroup) rig.gianGroup.visible = false;
+    if (rig.alexandroGroup) rig.alexandroGroup.visible = false;
     rig.gigaGroup.visible = true;
     rig.baseScale = PERSON_SCALE * GIGACHAD_SCALE_MULT;
     mountGigaChadGlb(g);
   } else if (nextSkin === 'gian') {
     rig.gigaGroup.visible = false;
     if (rig.classicGroup) rig.classicGroup.visible = false;
+    if (rig.alexandroGroup) rig.alexandroGroup.visible = false;
     rig.baseScale = PERSON_SCALE;
     if (rig.gianMounted) {
       rig.mesh.visible = false;
@@ -1671,9 +1766,28 @@ export function setHumanoidSkin(g, skinId) {
     }
     g.scale.setScalar(rig.baseScale);
     return;
+  } else if (nextSkin === 'alexandro') {
+    rig.gigaGroup.visible = false;
+    if (rig.classicGroup) rig.classicGroup.visible = false;
+    if (rig.gianGroup) rig.gianGroup.visible = false;
+    rig.baseScale = PERSON_SCALE;
+    if (rig.alexandroMounted) {
+      rig.mesh.visible = false;
+      rig.headVisuals.visible = false;
+      rig.alexandroGroup.visible = true;
+    } else {
+      rig.mesh.geometry = BODY_GEOS[rig.style || 'casual'];
+      rig.mesh.material = rig.classicMats;
+      rig.mesh.visible = true;
+      buildHeadVisuals(g, rig.baseSkinCol, Object.assign({}, rig.baseOpts || {}, { skin: nextSkin }));
+      mountAlexandroGlb(g);
+    }
+    g.scale.setScalar(rig.baseScale);
+    return;
   } else {
     rig.gigaGroup.visible = false;
     if (rig.gianGroup) rig.gianGroup.visible = false;
+    if (rig.alexandroGroup) rig.alexandroGroup.visible = false;
     rig.baseScale = PERSON_SCALE;
     if (rig.useClassicGlb) {
       if (rig.classicGlbMounted) {
@@ -1708,7 +1822,7 @@ export function setShirtColor(g, hex) {
   if (g.rig.classicShirtMat) {
     g.rig.classicShirtMat.color.setHex(hex);
   }
-  if (g.rig.skin === 'gigachad' || g.rig.skin === 'gian') return;
+  if (g.rig.skin === 'gigachad' || g.rig.skin === 'gian' || g.rig.skin === 'alexandro') return;
   const mats = g.rig.mesh.material;
   if (Array.isArray(mats) && mats.length > 1) {
     mats[1] = getSkinnedMat(hex);

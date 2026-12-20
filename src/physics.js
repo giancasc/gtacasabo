@@ -2632,7 +2632,7 @@ export function updatePhysics(dt) {
         if (pm.rig && pm.rig.bones && pm.rig.bones.head) {
           const hs = fpOnFoot ? 0.001 : 1;
           if (pm.rig.bones.head.scale.x !== hs) pm.rig.bones.head.scale.setScalar(hs);
-          if (pm.rig.headVisuals && pm.rig.skin !== 'gigachad' && pm.rig.skin !== 'gian' && !pm.rig.classicGlbMounted && !pm.rig.gianMounted) {
+          if (pm.rig.headVisuals && pm.rig.skin !== 'gigachad' && pm.rig.skin !== 'gian' && pm.rig.skin !== 'alexandro' && !pm.rig.classicGlbMounted && !pm.rig.gianMounted && !pm.rig.alexandroMounted) {
             pm.rig.headVisuals.visible = !fpOnFoot;
           }
         }

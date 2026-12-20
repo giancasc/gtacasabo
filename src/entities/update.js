@@ -212,7 +212,7 @@ export function updateEntities(dt) {
       if (!n.dead) n.dn = Math.max(0, n.dn - dt);
       if (RagdollSystem.isActive(n.m)) {
         const pPos = RagdollSystem.getPelvisPos(n.m);
-        if (n._terminalWaiter || n._gianNpc) {
+        if (n._terminalWaiter || n._gianNpc || n._alexandroNpc) {
           n.x = pPos.x;
           n.z = pPos.z;
         } else {
@@ -220,7 +220,7 @@ export function updateEntities(dt) {
           n.z = cl(pPos.z, -188, 188);
         }
       }
-      if ((n._mansionBoss && n.dead && n.lb) || (n._gianNpc && n.lb)) n.lb.visible = false;
+      if ((n._mansionBoss && n.dead && n.lb) || ((n._gianNpc || n._alexandroNpc) && n.lb)) n.lb.visible = false;
     } else if (n._mansionBoss) {
       if (n.dead) {
         n.m.visible = false;
@@ -284,10 +284,10 @@ export function updateEntities(dt) {
         n.lb.position.set(n.x, bg + 3.0 * PERSON_SCALE, n.z);
         n.lb.visible = dSq < 4225;
       }
-    } else if (n._terminalWaiter || n._gianNpc) {
+    } else if (n._terminalWaiter || n._gianNpc || n._alexandroNpc) {
       n.m.rotation.x = 0;
       let moving = false;
-      if (n._gianNpc) {
+      if (n._gianNpc || n._alexandroNpc) {
         if ((n.pauseT || 0) > 0) {
           n.pauseT = Math.max(0, n.pauseT - dt);
           n.m.rotation.y = n.face || 0;
@@ -332,7 +332,7 @@ export function updateEntities(dt) {
       }
       if (step) {
         if (moving) {
-          _walkParams.ph = n.ph; _walkParams.speed = n._gianNpc ? 1.35 : 1.2; _walkParams.lockArmR = false;
+          _walkParams.ph = n.ph; _walkParams.speed = (n._gianNpc || n._alexandroNpc) ? 1.35 : 1.2; _walkParams.lockArmR = false;
           animateHumanoid(n.m, 'walk', _walkParams, dt * step);
         } else {
           _idleParams.noArm = false; _idleParams.lockArmR = false; _idleParams.onPuff = null;

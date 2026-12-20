@@ -547,6 +547,29 @@ export function initEntities(deps) {
     runtime.gianNpc = gianNpc;
   }
 
+  /* NPC único "Alexandro" (assets/models/alexandro.glb) en la zona de la Explanada del Cerro */
+  {
+    const ax = 496.5;
+    const az = 103.0;
+    const am = person(0x1d1e23, 0x26282e, 0xdca886, WORLD_ROOT, {
+      skin: 'alexandro',
+      hair: 1,
+      hairCol: 0x181512
+    });
+    const aY = onSlab(ax, az);
+    const aFace = 0;
+    am.position.set(ax, aY, az);
+    am.rotation.y = aFace;
+    const alb = label('🧑 ALEXANDRO', ax, aY + 2.4 * PERSON_SCALE, az, 0.26, WORLD_ROOT, false);
+    const alexandroNpc = {
+      m: am, lb: alb, x: ax, z: az, hx: ax, hz: az,
+      face: aFace, pace: 2.8, ax: 0, dir: 1, ph: 0, pauseT: 0,
+      dn: 0, vx: 0, vz: 0, _alexandroNpc: 1
+    };
+    world.npcs.push(alexandroNpc);
+    runtime.alexandroNpc = alexandroNpc;
+  }
+
   /* Pasajeros esperando en el andén de Terminal Playa del Cerro */
   if (world.mapTerminalPlaya) {
     const tp = world.mapTerminalPlaya;
@@ -674,7 +697,7 @@ export function initEntities(deps) {
       RagdollSystem.stop(n.m);
       resetHumanoidPose(n.m);
       n.dn = 0; n.vx = n.vz = 0; n.m.visible = true; n.m.rotation.x = 0;
-      if (n._gianNpc) {
+      if (n._gianNpc || n._alexandroNpc) {
         n.x = n.hx; n.z = n.hz; n.ph = 0; n.pauseT = 0; n.dir = 1;
         const gyR = onSlab(n.x, n.z);
         n.m.position.set(n.x, gyR, n.z);

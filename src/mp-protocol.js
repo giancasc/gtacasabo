@@ -165,6 +165,8 @@ export class MultiplayerServerCore {
     this.pending = new Map();
     this.chatHistory = [];
     this.world = { T: 9, dayN: 0, wx: 'sol' };
+    this.simOwnerId = this.isDedicated ? null : 'host';
+    this.worldSnapshot = null;
 
     this._onLog = opts.onLog || (() => {});
     this._onPlayersChange = opts.onPlayersChange || (() => {});
@@ -389,8 +391,13 @@ export class MultiplayerServerCore {
       this.broadcast(entry);
       return;
     }
-    if (msg.t === 'shoot' || msg.t === 'melee' || msg.t === 'horn' || msg.t === 'door') {
+    if (msg.t === 'shoot' || msg.t === 'melee' || msg.t === 'horn' || msg.t === 'door' || msg.t === 'veh_park') {
       this.broadcast({ ...msg, id: 'host' }, 'host');
+      return;
+    }
+    if (msg.t === 'world_sync') {
+      this.worldSnapshot = msg.ws || null;
+      this.broadcast({ t: 'world_sync', ws: msg.ws }, 'host');
       return;
     }
     if (msg.t === 'hit') {
@@ -494,6 +501,9 @@ export class MultiplayerServerCore {
       meta.playerId = id;
       this.pending.delete(conn);
       this.players.set(id, player);
+      if (!this.simOwnerId || !this.players.has(this.simOwnerId)) {
+        this.simOwnerId = this.isDedicated ? id : 'host';
+      }
 
       this._safeSend(conn, {
         t: 'welcome',
@@ -501,7 +511,9 @@ export class MultiplayerServerCore {
         serverName: this.serverName,
         maxPlayers: this.maxPlayers,
         pvp: this.pvp,
+        simOwnerId: this.simOwnerId,
         world: { ...this.world },
+        worldSync: this.worldSnapshot || null,
         players: this.getPlayerSummaries(),
         chat: this.chatHistory.slice(-20)
       });
@@ -516,6 +528,10 @@ export class MultiplayerServerCore {
         state: null
       };
       this.broadcast({ t: 'join', player: summary }, id);
+      if (this.isDedicated && this.simOwnerId === id) {
+        this.broadcast({ t: 'sim_owner', id: this.simOwnerId });
+        this._log('Autoridad de NPCs/vehículos asignada a ' + player.nick + ' (' + id + ')', 'ok');
+      }
       this._onPlayersChange(this.getPlayerSummaries());
       this._onEvent({ t: 'join', player: summary });
       this._broadcastSystemChat('🟢 ' + player.nick + ' entró al servidor');
@@ -599,6 +615,42 @@ export class MultiplayerServerCore {
         this._onEvent(pkt);
         break;
       }
+      case 'world_sync': {
+        if (player.id !== this.simOwnerId) return;
+        if (!data.ws || typeof data.ws !== 'object') return;
+        this.worldSnapshot = data.ws;
+        this.broadcast({ t: 'world_sync', ws: data.ws }, player.id);
+        break;
+      }
+      case 'veh_park': {
+        const wid = sanitizeDisplayText(data.wid || '', 32);
+        if (!wid) return;
+        const pkt = {
+          t: 'veh_park',
+          id: player.id,
+          wid,
+          x: Number(data.x) || 0,
+          z: Number(data.z) || 0,
+          y: Number(data.y) || 0,
+          a: Number(data.a) || 0
+        };
+        if (this.worldSnapshot && Array.isArray(this.worldSnapshot.v)) {
+          for (let i = 0; i < this.worldSnapshot.v.length; i++) {
+            const row = this.worldSnapshot.v[i];
+            if (row && row[0] === wid) {
+              row[2] = Math.round(pkt.x * 100) / 100;
+              row[3] = Math.round(pkt.z * 100) / 100;
+              row[4] = Math.round(pkt.y * 100) / 100;
+              row[5] = Math.round(pkt.a * 1000) / 1000;
+              row[6] = 0;
+              break;
+            }
+          }
+        }
+        this.broadcast(pkt, player.id);
+        this._onEvent(pkt);
+        break;
+      }
       case 'hit': {
         this._handleHitEvent(player.id, data);
         break;
@@ -663,6 +715,16 @@ export class MultiplayerServerCore {
       try { p.conn.close(); } catch (_) {}
     }
     this.broadcast({ t: 'leave', id: playerId, nick: p.nick });
+    if (this.isDedicated && this.simOwnerId === playerId) {
+      const nextP = this.players.values().next().value || null;
+      this.simOwnerId = nextP ? nextP.id : null;
+      if (this.simOwnerId) {
+        this.broadcast({ t: 'sim_owner', id: this.simOwnerId });
+        this._log('Autoridad de NPCs/vehículos transferida a ' + nextP.nick + ' (' + this.simOwnerId + ')', 'ok');
+      } else {
+        this.worldSnapshot = null;
+      }
+    }
     this._onPlayersChange(this.getPlayerSummaries());
     this._onEvent({ t: 'leave', id: playerId, nick: p.nick });
     this._broadcastSystemChat('🔴 ' + p.nick + ' ' + reason);
@@ -719,6 +781,8 @@ export class MultiplayerServerCore {
       if (p.conn) { try { p.conn.close(); } catch (_) {} }
     }
     this.players.clear();
+    this.worldSnapshot = null;
+    this.simOwnerId = this.isDedicated ? null : 'host';
     if (this.peer) {
       try { this.peer.destroy(); } catch (_) {}
       this.peer = null;

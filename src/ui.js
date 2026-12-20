@@ -2222,6 +2222,56 @@ function dedupeLandmarks(list) {
   return out;
 }
 
+function getUniqueNpcsForMap() {
+  const { runtime, mansion } = GameState;
+  const out = [];
+  const named = [
+    { ref: runtime.gianNpc, name: 'Gian' },
+    { ref: runtime.alexandroNpc, name: 'Alexandro' },
+    { ref: runtime.deiongressNpc, name: 'Deiongress' }
+  ];
+  for (let i = 0; i < named.length; i++) {
+    const n = named[i].ref;
+    if (!n || !Number.isFinite(n.x) || !Number.isFinite(n.z)) continue;
+    if (n._inInterior != null && n._inInterior >= 0) continue;
+    const isComp = runtime.companion === n;
+    out.push({
+      x: n.x,
+      z: n.z,
+      name: named[i].name,
+      fill: '#22d3ee',
+      stroke: isComp ? '#4ade80' : '#ffffff',
+      textColor: isComp ? '#86efac' : '#a5f3fc'
+    });
+  }
+  if (!mansion || !mansion.hasDoorKey) {
+    const kd = runtime.mansionKeyDrop;
+    const boss = runtime.mansionBoss;
+    if (kd && kd.active && Number.isFinite(kd.x) && Number.isFinite(kd.z)) {
+      out.push({
+        x: kd.x,
+        z: kd.z,
+        name: 'Llave Mansión',
+        fill: '#ffd54a',
+        stroke: '#111111',
+        textColor: '#ffe082',
+        isKey: true
+      });
+    } else if (boss && !boss.dead && Number.isFinite(boss.x) && Number.isFinite(boss.z)) {
+      out.push({
+        x: boss.x,
+        z: boss.z,
+        name: 'El Reja',
+        fill: '#ffd54a',
+        stroke: '#111111',
+        textColor: '#ffd54a',
+        isBoss: true
+      });
+    }
+  }
+  return out;
+}
+
 function getActiveObjectiveSafe() {
   if (GameState.hooks && typeof GameState.hooks.getActiveObjective === 'function') {
     const res = GameState.hooks.getActiveObjective();
@@ -2761,19 +2811,32 @@ export function drawMM() {
     if (bx_ < -8 || bx_ > wLim || by_ < -8 || by_ > hLim) continue;
     c.fillRect(bx_ - 2, by_ - 2, 4, 4);
   }
-  if (!GameState.mansion.hasDoorKey) {
-    const tgtBoss = (runtime.mansionKeyDrop && runtime.mansionKeyDrop.active)
-      ? runtime.mansionKeyDrop
-      : (runtime.mansionBoss && !runtime.mansionBoss.dead ? runtime.mansionBoss : null);
-    if (tgtBoss) {
+  /* NPCs únicos (Gian, Alexandro, Deiongress, El Reja / llave) con nombre en minimapa */
+  const uniqueNpcs = getUniqueNpcsForMap();
+  if (uniqueNpcs.length) {
+    c.save();
+    c.font = 'bold 10px "Segoe UI", sans-serif';
+    c.textAlign = 'center';
+    c.textBaseline = 'top';
+    c.lineWidth = 2.8;
+    for (let i = 0; i < uniqueNpcs.length; i++) {
+      const npc = uniqueNpcs[i];
+      const bx_ = cx + (npc.x - po.x) * k, by_ = cy + (npc.z - po.z) * k;
+      if (bx_ < -10 || bx_ > w + 10 || by_ < -10 || by_ > h + 10) continue;
       c.beginPath();
-      c.arc(cx + (tgtBoss.x - po.x) * k, cy + (tgtBoss.z - po.z) * k, 4.5, 0, 7);
-      c.fillStyle = '#ffd54a';
+      c.arc(bx_, by_, 4.5, 0, 7);
+      c.fillStyle = npc.fill;
       c.fill();
-      c.strokeStyle = '#111';
-      c.lineWidth = 1.5;
+      c.strokeStyle = npc.stroke;
+      c.lineWidth = 1.6;
       c.stroke();
+      c.lineWidth = 2.8;
+      c.strokeStyle = '#000';
+      c.strokeText(npc.name, bx_, by_ + 6);
+      c.fillStyle = npc.textColor;
+      c.fillText(npc.name, bx_, by_ + 6);
     }
+    c.restore();
   }
 
   /* Ruta y Waypoint rosa */
@@ -2981,16 +3044,6 @@ export function drawMap() {
   }
   g.fillStyle = '#2979ff';
   for (const v of world.cops) g.fillRect(X(v.x) - 3, Z(v.z) - 3, 6, 6);
-  if (!GameState.mansion.hasDoorKey) {
-    const tgtBoss = (runtime.mansionKeyDrop && runtime.mansionKeyDrop.active)
-      ? runtime.mansionKeyDrop
-      : (runtime.mansionBoss && !runtime.mansionBoss.dead ? runtime.mansionBoss : null);
-    if (tgtBoss) {
-      g.beginPath(); g.arc(X(tgtBoss.x), Z(tgtBoss.z), 8, 0, 7);
-      g.fillStyle = '#ffd54a'; g.fill();
-      g.lineWidth = 2.5; g.strokeStyle = '#111'; g.stroke();
-    }
-  }
   if (runtime.fOn) {
     const fp = world.feriaPos || { x: 12, z: -70 };
     g.font = '22px sans-serif'; g.textAlign = 'center'; g.fillText('🛍', X(fp.x), Z(fp.z) + 8);
@@ -3050,6 +3103,33 @@ export function drawMap() {
     g.strokeRect(-7, -7, 14, 14);
     g.restore();
   }
+  /* NPCs únicos (Gian, Alexandro, Deiongress, El Reja / llave) con nombre en mapa completo HD */
+  const uniqueMapNpcs = getUniqueNpcsForMap();
+  if (uniqueMapNpcs.length) {
+    g.save();
+    g.font = 'bold 12px "Segoe UI", sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'top';
+    for (let i = 0; i < uniqueMapNpcs.length; i++) {
+      const npc = uniqueMapNpcs[i];
+      const nx = X(npc.x), nz = Z(npc.z);
+      const r = npc.isBoss || npc.isKey ? 8 : 6.5;
+      g.beginPath();
+      g.arc(nx, nz, r, 0, 7);
+      g.fillStyle = npc.fill;
+      g.fill();
+      g.lineWidth = 2.4;
+      g.strokeStyle = npc.stroke;
+      g.stroke();
+      g.lineWidth = 3.5;
+      g.strokeStyle = '#000';
+      g.strokeText(npc.name, nx, nz + r + 3);
+      g.fillStyle = npc.textColor;
+      g.fillText(npc.name, nx, nz + r + 3);
+    }
+    g.restore();
+  }
+
   /* Jugadores remotos en Multijugador (Mapa completo HD) */
   const mpMapRemotes = getRemotePlayersForMap();
   for (let i = 0; i < mpMapRemotes.length; i++) {

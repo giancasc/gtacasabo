@@ -542,6 +542,11 @@ let _uHouseDriveY = NaN;
 /* Parámetros del Bowl de Skate (hueco + relieve/rampa curva elevada al Norte) */
 const BOWL_X = 475, BOWL_Z = 90.5, BOWL_RX = 6.8, BOWL_RZ = 4.4;
 let _bowlRimY = 4.8;
+/* Parámetros de la losa gris de la Explanada del Cerro y la Pista de Skate (para onSlab) */
+const EXP_X = 492, EXP_Z = 105.5, EXP_W = 58, EXP_D = 17;
+const SKATE_X = 474, SKATE_Z = 106, SKATE_W = 20, SKATE_D = 12;
+let _explanadaTopY = NaN;
+let _skatepadTopY = NaN;
 
 /* Elevación progresiva del borde del bowl: empieza a ras de piso desde el SE (más atrás/izquierda visto desde la derecha) y sube por el Norte hasta el NO */
 function bowlRimLift(ang) {
@@ -1234,6 +1239,18 @@ export function onSlab(x, z) {
       return _bowlRimY + lift + 0.14;
     }
     return _bowlRimY + 0.14;
+  }
+
+  /* Piso gris de la Explanada del Cerro y base de la Pista de Skate */
+  if (!Number.isNaN(_explanadaTopY) &&
+      x >= EXP_X - EXP_W * 0.5 && x <= EXP_X + EXP_W * 0.5 &&
+      z >= EXP_Z - EXP_D * 0.5 && z <= EXP_Z + EXP_D * 0.5) {
+    if (!Number.isNaN(_skatepadTopY) &&
+        x >= SKATE_X - SKATE_W * 0.5 && x <= SKATE_X + SKATE_W * 0.5 &&
+        z >= SKATE_Z - SKATE_D * 0.5 && z <= SKATE_Z + SKATE_D * 0.5) {
+      return _skatepadTopY;
+    }
+    return _explanadaTopY;
   }
 
   /* Meseta de la Fortaleza en la cima del Cerro */
@@ -8680,15 +8697,17 @@ export function initWorld(deps) {
 
     /* 7. Explanada del Cerro + Pista de Skate (abajo a la izquierda en las explanadas) + Techito al borde Norte */
     {
-      const exX = 492, exZ = 105.5, exW = 58, exD = 17;
+      const exX = EXP_X, exZ = EXP_Z, exW = EXP_W, exD = EXP_D;
       const exY = getTerrainHeight(exX, exZ);
+      _explanadaTopY = exY + 0.18;
       B(exW, 0.2, exD, 0xccc6ba, exX, exY - 0.02, exZ, false, false);
       /* Borde / cordón perimetral de hormigón */
       B(exW + 0.8, 0.14, 0.5, 0xa8a296, exX, exY + 0.08, exZ + exD * 0.5, false, false);
 
       /* Pista de Skate street (abajo a la izquierda dentro de la Explanada: x = 464..484, z = 100..112) */
-      const skX = 474, skZ = 106, skW = 20, skD = 12;
+      const skX = SKATE_X, skZ = SKATE_Z, skW = SKATE_W, skD = SKATE_D;
       const skY = getTerrainHeight(skX, skZ);
+      _skatepadTopY = skY + 0.21;
       B(skW, 0.22, skD, 0xd6d1c6, skX, skY - 0.01, skZ, false, false);
 
       /* Quarter-pipes escalonados en extremos Oeste y Este (con coping metálico) */

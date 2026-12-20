@@ -291,12 +291,16 @@ def build_huracan_wb(save_blend_path=None, export_glb_path=None):
         metallic=0.08, roughness=0.11, clearcoat=1.0, cc_rough=0.04, specular=0.78
     )
     mat_gold = make_mat(
-        "Mat_Huracan_Gold", (0.88, 0.66, 0.18),
-        metallic=0.96, roughness=0.16, clearcoat=0.45, cc_rough=0.07, specular=0.95
+        "Mat_Huracan_Gold", (0.86, 0.58, 0.11),
+        metallic=0.96, roughness=0.19, clearcoat=0.35, cc_rough=0.08, specular=0.95
     )
     mat_gold_caliper = make_mat(
-        "Mat_Huracan_GoldCaliper", (0.84, 0.62, 0.14),
-        metallic=0.84, roughness=0.20, clearcoat=0.88, cc_rough=0.05, specular=0.85
+        "Mat_Huracan_GoldCaliper", (0.84, 0.57, 0.10),
+        metallic=0.84, roughness=0.22, clearcoat=0.82, cc_rough=0.06, specular=0.85
+    )
+    mat_head_inner = make_mat(
+        "Mat_Huracan_HeadInner", (0.005, 0.006, 0.008),
+        metallic=0.04, roughness=0.45, clearcoat=0.0, specular=0.20
     )
     mat_chrome = make_mat(
         "Mat_Huracan_Chrome", (0.88, 0.90, 0.94),
@@ -372,8 +376,8 @@ def build_huracan_wb(save_blend_path=None, export_glb_path=None):
     PTS_Z_CENTER = [
         (-2.20, 0.345), (-2.10, 0.455), (-1.92, 0.560), (-1.65, 0.655),
         (-1.335, 0.735), (-1.00, 0.795), (-0.84, 0.848), (-0.54, 0.992),
-        (-0.20, 1.124), (0.06, 1.166),  (0.38, 1.162),  (0.70, 1.125),
-        (1.06, 1.062),  (1.44, 0.992),  (1.78, 0.928),  (2.02, 0.884),
+        (-0.20, 1.124), (0.06, 1.168),  (0.38, 1.166),  (0.70, 1.142),
+        (1.06, 1.092),  (1.44, 1.022),  (1.78, 0.946),  (2.02, 0.888),
         (2.14, 0.848),
     ]
     PTS_HW_MAX = [
@@ -581,29 +585,23 @@ def build_huracan_wb(save_blend_path=None, export_glb_path=None):
     # ==========================================================================
     #  3. REAR DECK, FLYING BUTTRESSES & CLOSED C-PILLAR SHOULDER (No Side Gap!)
     # ==========================================================================
-    ny_rh, nx_rh = 22, 8
+    ny_rh, nx_rh = 20, 8
     vrh, frh = [], []
     for i in range(ny_rh + 1):
         ty = i / ny_rh
-        # Start smoothly at y=0.42 right behind the side window rear edge so NO dark gap appears!
-        y = 0.42 + ty * (1.94 - 0.42)
+        # Start smoothly behind the side window rear quarter edge (tucked flush into roof rail!)
+        y = 0.64 + ty * (1.94 - 0.64)
         xr = pchip(PTS_X_ROOF, min(y, 1.98))
         zr = pchip(PTS_Z_ROOF, min(y, 1.98))
         xb = pchip(PTS_X_BELT, y)
         zb = pchip(PTS_Z_BELT, y)
-        # Taper front leading edge of C-pillar cleanly behind the hexagonal rear quarter glass
-        if y < 0.84:
-            tt = smoothstep(0.42, 0.84, y)
-            z_low_blend = zb + (zr - zb) * (0.48 * (1.0 - tt))
-            zb_eff = zb * tt + z_low_blend * (1.0 - tt)
-        else:
-            zb_eff = zb
+        tuck_f = 1.0 - smoothstep(0.64, 0.88, y)
         for j in range(nx_rh + 1):
             tx = j / nx_rh
-            x = xr + tx * (xb - xr)
-            z = zr + (zb_eff - zr) * (tx ** 1.15) + 0.012 * math.sin(tx * math.pi)
+            x = xr + tx * (xb - xr) - 0.016 * tuck_f * (1.0 - tx)
+            z = zr + (zb - zr) * (tx ** 1.18) + 0.010 * math.sin(tx * math.pi) * (1.0 - 0.6 * tuck_f)
             if j == nx_rh:
-                z = zb_eff
+                z = zb
             vrh.append((x, y, z))
     for i in range(ny_rh):
         for j in range(nx_rh):
@@ -771,10 +769,10 @@ def build_huracan_wb(save_blend_path=None, export_glb_path=None):
     #  5. REAR ENGINE LOUVERS (4 Bold Stepped White Slats Clearly Visible in Rear & 3/4 Views — Image 1!)
     # ==========================================================================
     louver_specs = [
-        (0.68, 0.90),
-        (0.95, 1.17),
-        (1.22, 1.44),
-        (1.49, 1.71),
+        (0.66, 0.86),
+        (0.94, 1.14),
+        (1.22, 1.42),
+        (1.50, 1.69),
     ]
     for idx, (y0, y1) in enumerate(louver_specs):
         bm_lv = bmesh.new()
@@ -782,16 +780,16 @@ def build_huracan_wb(save_blend_path=None, export_glb_path=None):
         top_f, top_b, bot_f, bot_b = [], [], [], []
         for j in range(nx_l + 1):
             tx = j / nx_l
-            xr0 = pchip(PTS_X_ROOF, y0) - 0.054
-            xr1 = pchip(PTS_X_ROOF, y1) - 0.058
+            xr0 = pchip(PTS_X_ROOF, y0) - 0.056
+            xr1 = pchip(PTS_X_ROOF, y1) - 0.060
             x0, x1 = tx * xr0, tx * xr1
-            zc0, zr0 = pchip(PTS_Z_CENTER, y0), pchip(PTS_Z_ROOF, y0) + 0.010
-            zc1, zr1 = pchip(PTS_Z_CENTER, y1), pchip(PTS_Z_ROOF, y1) + 0.010
-            # Bold stepped slat angle: rear edge rises slightly for crisp dark vent shadow underneath!
-            rib = 0.010 * math.exp(-((tx - 0.56) / 0.14) ** 2)
-            z0 = zr0 + (zc0 - zr0) * (1.0 - tx ** 2.2) + 0.018 + rib
-            z1 = zr1 + (zc1 - zr1) * (1.0 - tx ** 2.2) + 0.002 + rib
-            thick = 0.018
+            zc0, zr0 = pchip(PTS_Z_CENTER, y0), pchip(PTS_Z_ROOF, y0) + 0.008
+            zc1, zr1 = pchip(PTS_Z_CENTER, y1), pchip(PTS_Z_ROOF, y1) + 0.008
+            # Crisp stepped Huracan louver: raised rear lip so dark vent slot shows from rear view (Image 1!)
+            rib = 0.011 * math.exp(-((tx - 0.56) / 0.14) ** 2)
+            z0 = zr0 + (zc0 - zr0) * (1.0 - tx ** 2.2) + 0.016 + rib
+            z1 = zr1 + (zc1 - zr1) * (1.0 - tx ** 2.2) + 0.022 + rib
+            thick = 0.020
             top_f.append(bm_lv.verts.new((x0, y0, z0)))
             top_b.append(bm_lv.verts.new((x1, y1, z1)))
             bot_f.append(bm_lv.verts.new((x0, y0 + 0.014, z0 - thick)))
@@ -803,6 +801,21 @@ def build_huracan_wb(save_blend_path=None, export_glb_path=None):
             bm_lv.faces.new((top_b[j], top_b[j + 1], bot_b[j + 1], bot_b[j]))
         bm_lv.faces.new((top_f[-1], top_b[-1], bot_b[-1], bot_f[-1]))
         make_obj_bm(f"Huracan_EngineLouver_{idx}", bm_lv, col_rear, mat_white, mirror=True, subsurf=1)
+
+        # Dark louvered shadow back-baffle directly behind each white slat (reads boldly in Rear view!)
+        bm_lb = bmesh.new()
+        bf_t, bf_b = [], []
+        for j in range(nx_l + 1):
+            tx = j / nx_l
+            xr1 = pchip(PTS_X_ROOF, y1) - 0.064
+            x1 = tx * xr1
+            zc1, zr1 = pchip(PTS_Z_CENTER, y1), pchip(PTS_Z_ROOF, y1) + 0.008
+            z_top = zr1 + (zc1 - zr1) * (1.0 - tx ** 2.2) + 0.006
+            bf_t.append(bm_lb.verts.new((x1, y1 + 0.004, z_top)))
+            bf_b.append(bm_lb.verts.new((x1, y1 + 0.036, z_top - 0.036)))
+        for j in range(nx_l):
+            bm_lb.faces.new((bf_t[j], bf_t[j + 1], bf_b[j + 1], bf_b[j]))
+        make_obj_bm(f"Huracan_LouverVent_{idx}", bm_lb, col_rear, mat_matte_blk, mirror=True, subsurf=0)
 
     # Dark lower engine heat-extraction vent at rear of louvers (y = 1.71..1.85)
     build_roof_band("Huracan_RearHeatVent", 1.70, 1.85, 4, 8, mat_grille, z_off=-0.018, inset=0.14)
@@ -1044,10 +1057,13 @@ def build_huracan_wb(save_blend_path=None, export_glb_path=None):
     # Front bottom lip runs from (0.47, -1.99) to (0.84, -1.80),
     # Rear top brow runs from (0.47, -1.86) to (0.84, -1.56)!
     def hl_surf(tu, tv):
-        x = 0.46 + 0.385 * tu
-        y_front = -2.00 + 0.24 * (tu ** 1.15)
-        y_rear  = -1.84 + 0.28 * (tu ** 1.05) - 0.04 * (tu ** 2.0)
-        y = y_front + (y_rear - y_front) * tv
+        # Sharp tapered Huracan hexagonal/angular wedge headlight!
+        x = 0.45 + 0.395 * tu
+        # Taper inner (tu=0) and outer (tu=1) width into razor points like Image 3
+        taper = math.sin(tu * math.pi) ** 0.32
+        y_center = -1.94 + 0.25 * (tu ** 1.12)
+        half_len = (0.045 + 0.065 * taper) * (0.85 + 0.35 * tu)
+        y = y_center + (tv - 0.5) * 2.0 * half_len
         p, n = hood_ray(x, y)
         return p, n
 
@@ -1059,33 +1075,31 @@ def build_huracan_wb(save_blend_path=None, export_glb_path=None):
         rc, rl = [], []
         for iu in range(nu_h + 1):
             p, n = hl_surf(iu / nu_h, iv / nv_h)
-            # Gloss-black recessed housing sits flush on top of hood surface (+0.005)
-            # Clear glass lens floats cleanly above it (+0.016)
             rc.append(bm_hlc.verts.new(p + n * 0.005))
-            rl.append(bm_hll.verts.new(p + n * 0.018))
+            rl.append(bm_hll.verts.new(p + n * 0.017))
         cg.append(rc)
         lg.append(rl)
     for iv in range(nv_h):
         for iu in range(nu_h):
             bm_hlc.faces.new((cg[iv][iu], cg[iv][iu + 1], cg[iv + 1][iu + 1], cg[iv + 1][iu]))
             bm_hll.faces.new((lg[iv][iu], lg[iv][iu + 1], lg[iv + 1][iu + 1], lg[iv + 1][iu]))
-    make_obj_bm("Front_Headlight_Housing", bm_hlc, col_front, mat_gloss_blk, mirror=True, subsurf=1)
+    make_obj_bm("Front_Headlight_Housing", bm_hlc, col_front, mat_head_inner, mirror=True, subsurf=1)
     make_obj_bm("Front_Headlight_Lens", bm_hll, col_front, mat_head_lens, mirror=True, subsurf=1)
 
-    # Crisp black bezel rim outlining each angular Huracan headlight
-    bezel_uvs = [(0, 0), (0.33, 0), (0.66, 0), (1, 0), (1, 0.5), (1, 1), (0.66, 1), (0.33, 1), (0, 1), (0, 0.5)]
-    bezel_pts = [hl_surf(u, v)[0] + hl_surf(u, v)[1] * 0.010 for u, v in bezel_uvs]
-    build_tube("Front_Headlight_Bezel", bezel_pts, 0.0055, col_front, mat_gloss_blk, closed=True, mirror=True, bev_res=2)
+    # Crisp jet-black bezel rim outlining each angular Huracan headlight
+    bezel_uvs = [(0, 0.25), (0.30, 0), (0.68, 0), (1, 0.35), (1, 0.72), (0.68, 1), (0.30, 1), (0, 0.72)]
+    bezel_pts = [hl_surf(u, v)[0] + hl_surf(u, v)[1] * 0.009 for u, v in bezel_uvs]
+    build_tube("Front_Headlight_Bezel", bezel_pts, 0.0062, col_front, mat_head_inner, closed=True, mirror=True, bev_res=2)
 
     # Iconic Glowing White Twin "Double-Y / W" DRL LEDs inside each headlight (Image 3!)
     for idx, seg in enumerate((
-        [(0.08, 0.22), (0.34, 0.14), (0.45, 0.80)],
-        [(0.34, 0.14), (0.22, 0.78)],
-        [(0.52, 0.24), (0.78, 0.16), (0.94, 0.84)],
-        [(0.78, 0.16), (0.64, 0.82)],
+        [(0.09, 0.34), (0.34, 0.14), (0.45, 0.84)],
+        [(0.34, 0.14), (0.24, 0.80)],
+        [(0.52, 0.24), (0.76, 0.14), (0.93, 0.82)],
+        [(0.76, 0.14), (0.64, 0.84)],
     )):
-        pts = [hl_surf(u, v)[0] + hl_surf(u, v)[1] * 0.013 for u, v in seg]
-        build_tube(f"Front_HeadDRL_{idx}", pts, 0.0075, col_front, mat_head_drl, mirror=True, bev_res=2)
+        pts = [hl_surf(u, v)[0] + hl_surf(u, v)[1] * 0.012 for u, v in seg]
+        build_tube(f"Front_HeadDRL_{idx}", pts, 0.0072, col_front, mat_head_drl, mirror=True, bev_res=2)
 
     # Hood shutlines framing the frunk lid (clearly visible in Image 3!)
     hood_seam = []
@@ -1123,7 +1137,7 @@ def build_huracan_wb(save_blend_path=None, export_glb_path=None):
     inner_pts = [(px * 0.78, py * 0.78, 0.004) for px, py, _ in shield_pts]
     add_prism_strip(bm_em_b, inner_pts, (0.0, 0.0, 0.007))
     bmesh.ops.transform(bm_em_b, matrix=em_mt, verts=bm_em_b.verts)
-    make_obj_bm("Front_Emblem_Inner", bm_em_b, col_front, mat_gloss_blk, mirror=False, smooth=False)
+    make_obj_bm("Front_Emblem_Inner", bm_em_b, col_front, mat_head_inner, mirror=False, smooth=False)
 
     bm_bull = bmesh.new()
     add_box_oriented(bm_bull, (0.0, -0.002, 0.013), (0.028, 0.020, 0.005), (0, 0, -12))

@@ -3,7 +3,8 @@ import './entities/shared.js';
 export { bx, wheel, person, mkHead, shirt, setVehicleDetail } from './entities/builders.js';
 export {
   car, electricCar, applyElectricCarModel, lamboCar, applyLamboModel, bentleyCar, applyBentleyModel,
-  rollsCar, applyRollsModel, saveiroCar, applySaveiroModel, cle53Car, applyCle53Model, paganiCar, applyPaganiModel, moto, truck, bus, bike, patrol, spawnVeh
+  rollsCar, applyRollsModel, saveiroCar, applySaveiroModel, cle53Car, applyCle53Model, paganiCar, applyPaganiModel,
+  kamikazeMoto, applyKamikazeModel, moto, truck, bus, bike, patrol, spawnVeh
 } from './entities/vehicleModels.js';
 export { loadVehicleModels } from './entities/vehicleLoader.js';
 export { cash, spawnTracer, puff, spawnSparks } from './entities/fx.js';

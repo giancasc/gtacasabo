@@ -21,6 +21,9 @@ function getVehicleHeadlightSpec(w) {
   if (!w || w.bike) return null;
   const t = w.type || 'car';
   if (t === 'moto') {
+    if (w.isKamikaze) {
+      return { single: false, frontZ: 0.90, headX: 0.14, headY: 0.74, xenon: true };
+    }
     return { single: true, frontZ: 0.62, headX: 0, headY: 0.86, xenon: false };
   }
   if (t === 'bus') {

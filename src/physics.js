@@ -169,11 +169,11 @@ const _seatEulerTmp = new THREE.Euler(0, 0, 0, 'YXZ');
 const _seatPoseTmp = { spec: null, x: 0, y: 0, z: 0, pitch: 0, yaw: 0, roll: 0 };
 
 /* Calcula posición y rotación mundiales del asiento siguiendo el pitch, roll, pendiente, wheelie y squat exactos del chasis */
-export function getVehicleSeatWorldPose(v, localX = null, localZ = null, out = null) {
+export function getVehicleSeatWorldPose(v, localX = null, localZ = null, out = null, localYOffset = 0) {
   const spec = getVehicleSeatSpec(v);
   const lx = localX != null ? localX : spec.lx;
   const lz = localZ != null ? localZ : spec.lz;
-  const ly = spec.baseYOff + 0.78 * spec.baseScale * (1 - PERSON_SCALE);
+  const ly = spec.baseYOff + 0.78 * spec.baseScale * (1 - PERSON_SCALE) + localYOffset;
   const isTwoWheel = (v.type === 'moto' || !!v.bike);
   const inWheelie = isTwoWheel && (v.wp || 0) > 0.01;
   const slopeP = v._slopeP || 0;

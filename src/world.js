@@ -6995,9 +6995,8 @@ export function initWorld(deps) {
     const recNpc = _personFn(0x111318, 0x0c0e12, 0xf1c27d, WORLD_ROOT, { style: 'jacket', hair: 2, hairCol: 0x1a1410 });
     recNpc.position.set(recX, recBaseY, recZ);
     recNpc.rotation.y = -Math.PI / 2;
-    const recLb = label('💼 RECEPCIÓN · VENTAS', recX, recBaseY + 2.75 * PERSON_SCALE, recZ, 0.42, WORLD_ROOT);
     const recState = {
-      m: recNpc, lb: recLb, x: recX, z: recZ, baseY: recBaseY, baseRotY: -Math.PI / 2,
+      m: recNpc, lb: null, x: recX, z: recZ, baseY: recBaseY, baseRotY: -Math.PI / 2,
       handsUp: false, aimT: 0, shot: false, scaredT: 0
     };
 

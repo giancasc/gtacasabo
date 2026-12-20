@@ -3,7 +3,7 @@ import { GameState, PERSON_SCALE, cl, es_ } from '../state.js';
 import { INTERIORS_ROOT, WORLD_ROOT } from '../graphics.js';
 import { onSlab } from '../world.js';
 import {
-  ensureVehicleDoors, getVehicleContactLift, getVehicleSeatSpec, hit, setVehicleDoor
+  ensureVehicleDoors, getVehicleSeatSpec, getVehicleSeatWorldPose, hit, setVehicleDoor
 } from '../physics.js';
 import { animateHumanoid, bubble, resetHumanoidPose, setF } from '../humanoid.js';
 import { RagdollSystem } from '../ragdoll.js';
@@ -15,6 +15,7 @@ import { looseOfficers } from './police.js';
 const _handA = new THREE.Vector3();
 const _handB = new THREE.Vector3();
 const _probe = { x: 0, z: 0 };
+const _compSeatPose = { spec: null, x: 0, y: 0, z: 0, pitch: 0, yaw: 0, roll: 0 };
 
 const DAP_RANGE = 2.9;
 const DAP_DURATION = 1.22;
@@ -79,7 +80,7 @@ function ensureCompState(n) {
       isMoto: false,
       backSeat: false,
       stageT: 0,
-      startX: 0, startY: 0, startZ: 0, startA: 0, startScale: 1,
+      startX: 0, startY: 0, startZ: 0, startA: 0, startPitch: 0, startRoll: 0, startScale: 1,
       endX: 0, endY: 0, endZ: 0, endA: 0,
       target: null,
       targetKind: '',
@@ -108,30 +109,26 @@ function getCompPassengerGeo(v, backSeat) {
   const cs = Math.cos(v.a);
   const sn_ = Math.sin(v.a);
   const isMoto = !!(v.bike || v.type === 'moto');
-  let seatLx, seatLz, doorLx, doorLz, seatYOff;
+  let seatLx, seatLz, doorLx, doorLz, seatYOffExtra;
   if (isMoto) {
     seatLx = 0;
     seatLz = spec.lz - (v.bike ? 0.42 : 0.48);
     doorLx = -0.82;
     doorLz = seatLz;
-    seatYOff = spec.baseYOff + (v.bike ? 0.08 : 0.06);
+    seatYOffExtra = v.bike ? 0.08 : 0.06;
   } else {
     const backShift = backSeat ? (v.type === 'bus' ? -1.0 : -0.82) : 0;
     seatLx = -spec.lx;
     seatLz = spec.lz + backShift;
     doorLx = -spec.doorLx;
     doorLz = spec.doorLz + backShift;
-    seatYOff = spec.baseYOff;
+    seatYOffExtra = 0;
   }
   const doorSide = doorLx >= 0 ? 'fl' : 'fr';
   const armSide = doorSide === 'fr' ? 'R' : 'L';
   const doorWorldX = v.x + cs * doorLx + sn_ * doorLz;
   const doorWorldZ = v.z - sn_ * doorLx + cs * doorLz;
-  const seatWorldX = v.x + cs * seatLx + sn_ * seatLz;
-  const seatWorldZ = v.z - sn_ * seatLx + cs * seatLz;
-  const flipLift = getVehicleContactLift(v, v.roll || 0, v.pitch || 0);
-  const squat = (!v.airborne && v.squat) ? v.squat : 0;
-  const seatWorldY = (v.y != null ? v.y : onSlab(v.x, v.z)) + seatYOff + 0.78 * spec.baseScale * (1 - PERSON_SCALE) + flipLift + squat;
+  const pose = getVehicleSeatWorldPose(v, seatLx, seatLz, _compSeatPose, seatYOffExtra);
   return {
     spec,
     isMoto,
@@ -139,9 +136,12 @@ function getCompPassengerGeo(v, backSeat) {
     armSide,
     doorWorldX,
     doorWorldZ,
-    seatWorldX,
-    seatWorldY,
-    seatWorldZ
+    seatWorldX: pose.x,
+    seatWorldY: pose.y,
+    seatWorldZ: pose.z,
+    seatPitch: pose.pitch,
+    seatYaw: pose.yaw,
+    seatRoll: pose.roll
   };
 }
 
@@ -535,7 +535,8 @@ function teleportCompanionToSeat(n, c, v) {
   n.x = geo.seatWorldX;
   n.z = geo.seatWorldZ;
   n.m.position.set(geo.seatWorldX, geo.seatWorldY, geo.seatWorldZ);
-  n.m.rotation.set(v.pitch || 0, v.a, v.roll || 0);
+  n.m.rotation.order = 'YXZ';
+  n.m.rotation.set(geo.seatPitch, geo.seatYaw, geo.seatRoll);
   n.m.scale.setScalar(geo.spec.baseScale * PERSON_SCALE);
   if (n.lb) n.lb.visible = false;
   if (isEnclosedVeh(v)) setVehicleDoor(v, geo.doorSide, false, false);
@@ -599,10 +600,11 @@ export function stepCompanion(dt) {
     n.x = geo.seatWorldX;
     n.z = geo.seatWorldZ;
     n.m.position.set(geo.seatWorldX, geo.seatWorldY, geo.seatWorldZ);
-    n.m.rotation.set(v.pitch || 0, v.a, v.roll || 0);
+    n.m.rotation.order = 'YXZ';
+    n.m.rotation.set(geo.seatPitch, geo.seatYaw, geo.seatRoll);
     n.m.scale.setScalar(geo.spec.baseScale * PERSON_SCALE);
     if (n.lb) n.lb.visible = false;
-    animateHumanoid(n.m, geo.isMoto ? 'sit_moto' : 'sit_car', { steer: 0 }, dt);
+    animateHumanoid(n.m, geo.isMoto ? 'sit_moto' : 'sit_car', { steer: geo.isMoto ? (v.steerAngle || 0) * 0.35 : 0 }, dt);
     return;
   }
 
@@ -617,7 +619,8 @@ export function stepCompanion(dt) {
     n.x = geo.seatWorldX;
     n.z = geo.seatWorldZ;
     n.m.position.set(geo.seatWorldX, geo.seatWorldY, geo.seatWorldZ);
-    n.m.rotation.set(v.pitch || 0, v.a, v.roll || 0);
+    n.m.rotation.order = 'YXZ';
+    n.m.rotation.set(geo.seatPitch, geo.seatYaw, geo.seatRoll);
     n.m.scale.setScalar(geo.spec.baseScale * PERSON_SCALE);
     if (n.lb) n.lb.visible = false;
     animateHumanoid(n.m, 'sit_car', { steer: 0 }, dt);
@@ -627,7 +630,9 @@ export function stepCompanion(dt) {
       c.startX = geo.seatWorldX;
       c.startY = geo.seatWorldY;
       c.startZ = geo.seatWorldZ;
-      c.startA = v.a;
+      c.startA = geo.seatYaw;
+      c.startPitch = geo.seatPitch;
+      c.startRoll = geo.seatRoll;
       c.startScale = geo.spec.baseScale;
       _probe.x = geo.doorWorldX;
       _probe.z = geo.doorWorldZ;
@@ -654,6 +659,8 @@ export function stepCompanion(dt) {
     const pz = c.startZ + (c.endZ - c.startZ) * k;
     const pa = c.startA + angleDiff(c.endA, c.startA) * k;
     setNpcGroundPose(n, px, py, pz, pa, c.startScale + (1 - c.startScale) * k);
+    n.m.rotation.order = 'YXZ';
+    n.m.rotation.set(c.startPitch * (1 - k), pa, c.startRoll * (1 - k));
     animateHumanoid(n.m, 'clip', { clip: c.armSide === 'R' ? 'CarExitR' : 'CarExitL', t: u * 0.43 }, dt);
     if (u >= 1) {
       setVehicleDoor(v, c.doorSide, false, true);
@@ -803,14 +810,15 @@ export function stepCompanion(dt) {
     const px = c.startX + (geo.seatWorldX - c.startX) * k;
     const py = c.startY + (geo.seatWorldY - c.startY) * k + (c.isMoto ? Math.sin(u * Math.PI) * 0.25 : 0);
     const pz = c.startZ + (geo.seatWorldZ - c.startZ) * k;
-    const pa = c.startA + angleDiff(v.a, c.startA) * k;
+    const pa = c.startA + angleDiff(geo.seatYaw, c.startA) * k;
     n.x = px; n.z = pz;
     n.m.position.set(px, py, pz);
-    n.m.rotation.set(0, pa, 0);
+    n.m.rotation.order = 'YXZ';
+    n.m.rotation.set(geo.seatPitch * k, pa, geo.seatRoll * k);
     n.m.scale.setScalar((1 + (geo.spec.baseScale - 1) * k) * PERSON_SCALE);
     if (n.lb) n.lb.visible = false;
     if (c.isMoto) {
-      animateHumanoid(n.m, 'sit_moto', { steer: 0 }, dt);
+      animateHumanoid(n.m, 'sit_moto', { steer: (v.steerAngle || 0) * 0.35 }, dt);
     } else {
       animateHumanoid(n.m, 'clip', { clip: c.armSide === 'R' ? 'CarEnterR' : 'CarEnterL', t: u * 0.43 }, dt);
     }

@@ -93,7 +93,6 @@ export function summonPalancaDealer() {
   let dealer = runtime.palancaDealer;
   if (!dealer) {
     const m = person(0x2b1d2e, 0x161820, 0xd69f72, WORLD_ROOT, { style: 'jacket', hair: 1, hairCol: 0x141210 });
-    label('🚬 PALANCA $450', 0, 2.35, 0, 0.25, m, false);
     m.visible = false;
     dealer = { m, active: false, timer: 0, x: door.npcX, y: 0, z: door.npcZ, rotY: door.rotY };
     runtime.palancaDealer = dealer;

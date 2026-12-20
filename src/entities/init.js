@@ -435,9 +435,8 @@ export function initEntities(deps) {
     band.scale.set(0.38, 0.05, 0.38);
     attachAuto(bm, band, 0, 1.96, 0);
     bm.position.set(bx0, onSlab(bx0, bz0), bz0);
-    const lb = label('👔 EL REJA', bx0, onSlab(bx0, bz0) + 3.0 * PERSON_SCALE, bz0, 0.48, WORLD_ROOT);
     const boss = {
-      m: bm, lb, x: bx0, z: bz0, hx: bx0, hz: bz0, ax: 0, dir: 1, ph: 0,
+      m: bm, lb: null, x: bx0, z: bz0, hx: bx0, hz: bz0, ax: 0, dir: 1, ph: 0,
       dn: 0, dead: 0, hp: 100, aggro: 0, atkCd: 0, ang: 0, vx: 0, vz: 0, _mansionBoss: 1
     };
     world.npcs.push(boss);
@@ -539,9 +538,8 @@ export function initEntities(deps) {
     const gFace = -Math.PI * 0.72;
     gm.position.set(gx, gY, gz);
     gm.rotation.y = gFace;
-    const glb = label('🧑 GIAN', gx, gY + 2.4 * PERSON_SCALE, gz, 0.26, WORLD_ROOT, false);
     const gianNpc = {
-      m: gm, lb: glb, x: gx, z: gz, hx: gx, hz: gz,
+      m: gm, lb: null, x: gx, z: gz, hx: gx, hz: gz,
       _origHx: gx, _origHz: gz, _origFace: gFace, _inInterior: -1,
       face: gFace, pace: 2.2, ax: 0, dir: 1, ph: 0, pauseT: 0,
       dn: 0, vx: 0, vz: 0, _gianNpc: 1
@@ -563,9 +561,8 @@ export function initEntities(deps) {
     const aFace = 0;
     am.position.set(ax, aY, az);
     am.rotation.y = aFace;
-    const alb = label('🧑 ALEXANDRO', ax, aY + 2.4 * PERSON_SCALE, az, 0.26, WORLD_ROOT, false);
     const alexandroNpc = {
-      m: am, lb: alb, x: ax, z: az, hx: ax, hz: az,
+      m: am, lb: null, x: ax, z: az, hx: ax, hz: az,
       _origHx: ax, _origHz: az, _origFace: aFace, _inInterior: -1,
       face: aFace, pace: 2.8, ax: 0, dir: 1, ph: 0, pauseT: 0,
       dn: 0, vx: 0, vz: 0, _alexandroNpc: 1

@@ -33,7 +33,8 @@ export function updateEntities(dt) {
   const fx = GameState.fx || (GameState.fx = {});
   const pm = runtime.pm;
   const v = P.veh;
-  const sit = !!(v && !SH.open);
+  const isRidingPass = !!(P.passenger && (P.passenger.phase === 'seated' || P.passenger.phase === 'exitOpenDoor'));
+  const sit = !!((v || isRidingPass) && !SH.open);
   const out2 = G.inside < 0;
   const perf = !!GameState.O.perf;
 
@@ -117,7 +118,7 @@ export function updateEntities(dt) {
   updateBallistics(dt);
 
   /* Retícula 3D exacta al crosshair + asalto a recepcionista + fuego continuo */
-  const gunReady = !!P.cur && !P.veh && !SH.open && !G.busy && !runtime.mOpen;
+  const gunReady = !!P.cur && !P.veh && !P.passenger && !SH.open && !G.busy && !runtime.mOpen;
   fx.reticle = gunReady;
   if (gunReady) {
     const g = GUN[P.cur];
@@ -239,7 +240,7 @@ export function updateEntities(dt) {
       if (n.punchT > 0) n.punchT = Math.max(0, n.punchT - dt);
       const dp = Math.sqrt(dSq);
       let mv = false;
-      if (n.aggro && !P.veh && out2 && dp < 28) {
+      if (n.aggro && !P.veh && !P.passenger && out2 && dp < 28) {
         const ang = Math.atan2(P.x - n.x, P.z - n.z);
         n.m.rotation.y = ang;
         if (dp > 1.02 && !(n.punchT > 0)) {
@@ -426,7 +427,7 @@ export function updateEntities(dt) {
     if (P.cur && P.hold !== P.cur) { P.hold = P.cur; runtime.eqT = 0.4; }
     if (!P.cur && GUN[P.hold]) P.hold = 'fist';
     if (P.hold === 'palanca' && !(P.inv.palanca > 0) && !(runtime.palancaSmokeT > 0)) P.hold = 'fist';
-    if (!sit && !SEAT.on && !pRag && !P.enteringVeh && !inDap) {
+    if (!sit && !SEAT.on && !pRag && !P.enteringVeh && !P.passenger && !inDap) {
       const wantAimPose = !!(P.cur && input.aiming && !SH.open && !G.busy && !runtime.mOpen && !runtime.phO);
       entCtx._aimPoseT += ((wantAimPose ? 1 : 0) - entCtx._aimPoseT) * (1 - Math.exp(-13 * dt));
       if (entCtx._aimPoseT < 1e-4) entCtx._aimPoseT = 0;
@@ -568,6 +569,7 @@ export function updateEntities(dt) {
             GameState.hooks?.stopPlayerRagdoll?.();
             SEAT.on = 0;
             P.enteringVeh = null;
+            GameState.hooks?.cancelPassengerImmediate?.(false);
             if (P.veh) {
               P.veh.v = 0;
               P.veh.wl = 0;
@@ -734,7 +736,7 @@ export function updateEntities(dt) {
   /* Desmayo si HP <= 0 con guardia contra re-entrada (fx.fainting) y hook onFaint */
   if (P.hp <= 0 && !fx.fainting) {
     fx.fainting = true;
-    if (pm && !P.veh && !RagdollSystem.isActive(pm)) {
+    if (pm && !P.veh && !P.passenger && !RagdollSystem.isActive(pm)) {
       ragdollPlayer(-Math.sin(P.a) * 2.5, 1.8, -Math.cos(P.a) * 2.5, 'chest', 99, true);
     }
     const doRespawn = () => {
@@ -757,7 +759,7 @@ export function updateEntities(dt) {
     const nShadow = 0.95 * PERSON_SCALE;
     const maxBlobD = perf ? 45 : (R.shadowMap.enabled ? 45 : 70);
     const maxBlobD2 = maxBlobD * maxBlobD;
-    if (!P.veh && pm && pm.visible) BlobShadows.add(P.x, onSlab(P.x, P.z), P.z, pShadow, pShadow);
+    if (!P.veh && !P.passenger && pm && pm.visible) BlobShadows.add(P.x, onSlab(P.x, P.z), P.z, pShadow, pShadow);
     for (let i = 0; i < world.vehs.length; i++) {
       const w = world.vehs[i];
       if (!w.m.visible) continue;

@@ -1023,7 +1023,7 @@ export function updateVehicleDoors(v, dt) {
 export function toggleNearbyCarDoor() {
   const { G, P, SH, SEAT, world, runtime } = GameState;
   if (G.paused || G.busy || SH.open || SEAT.on || G.inside >= 0 || runtime.dap) return null;
-  if (P.enteringVeh || P.exitingVeh || P.doorAction) return null;
+  if (P.enteringVeh || P.exitingVeh || P.doorAction || P.passenger) return null;
 
   /* Desde adentro de un auto cerrado: abre/cierra la puerta del conductor (o frente del ómnibus) */
   if (P.veh) {
@@ -1074,7 +1074,7 @@ export function toggleNearbyCarDoor() {
 /* Entrada con caminata hacia la puerta del conductor */
 export function enterVehicle(v) {
   const { G, P, SH, SEAT, runtime } = GameState;
-  if (!v || v.npcDriven || P.veh || G.inside >= 0 || G.paused || G.busy || SH.open || SEAT.on || runtime.dap) return;
+  if (!v || v.npcDriven || P.veh || P.passenger || G.inside >= 0 || G.paused || G.busy || SH.open || SEAT.on || runtime.dap) return;
   if (v.destroyed) {
     _sayFn('💥 Este vehículo está destruido');
     return;
@@ -1399,7 +1399,7 @@ function updateWheeliePhysics(v, st, throttle, hb, ix, wheelieInput, vLong, spd2
 /* Salto con coyote time ~100ms */
 export function jump() {
   const { G, P, SH, runtime } = GameState;
-  if (G.paused || G.busy || runtime.mOpen || runtime.dap || P.veh || SH.open) return;
+  if (G.paused || G.busy || runtime.mOpen || runtime.dap || P.veh || P.passenger || SH.open) return;
   if (P.ragdollT > 0 || RagdollSystem.isActive(runtime.pm)) return;
   if (P.y <= onSlab(P.x, P.z) + 0.04 || _coyoteT > 0) {
     P.vy = 8.5;
@@ -2165,6 +2165,10 @@ export function updatePhysics(dt) {
         P.vz = 0;
         P.vy = 0;
         P.pc = 0;
+      } else if (P.passenger) {
+        P.enteringVeh = null;
+        P.pc = 0;
+        GameState.hooks?.stepLocalPassenger?.(simDt, ix, iy);
       } else if (P.enteringVeh) {
         const ent = P.enteringVeh;
         const tv = ent.v;
@@ -2738,7 +2742,7 @@ export function updatePhysics(dt) {
     }
 
     /* Vehículos en movimiento golpeando al jugador a pie -> ragdoll */
-    if (!v && G.inside < 0 && !SH.open && !SEAT.on) {
+    if (!v && !P.passenger && G.inside < 0 && !SH.open && !SEAT.on) {
       for (let i = 0; i < vehs.length; i++) {
         const w = vehs[i];
         const wSpd = Math.hypot(w.vx || 0, w.vz || 0);
@@ -2754,8 +2758,9 @@ export function updatePhysics(dt) {
       }
     }
 
-    /* Jugador sentado en vehículo */
-    const sit = !!(P.veh && !SH.open);
+    /* Jugador sentado en vehículo (conductor o pasajero) */
+    const isRidingPass = !!(P.passenger && (P.passenger.phase === 'seated' || P.passenger.phase === 'exitOpenDoor'));
+    const sit = !!((P.veh || isRidingPass) && !SH.open);
     if (pm) {
       if (!SH.open && !(G.inside === 4 && SEAT.on)) {
         /* Primera persona a pie: mostrar cuerpo completo y arma, ocultando solo la cabeza */
@@ -2769,14 +2774,14 @@ export function updatePhysics(dt) {
           }
         }
       }
-      if (sit) {
+      if (P.veh && !SH.open) {
         const seatPose = getVehicleSeatWorldPose(v, null, null, _seatPoseTmp);
         const baseScale = seatPose.spec.baseScale;
         pm.scale.setScalar(baseScale * PERSON_SCALE);
         pm.position.set(seatPose.x, seatPose.y, seatPose.z);
         pm.rotation.set(seatPose.pitch, seatPose.yaw, seatPose.roll);
         animateHumanoid(pm, seatPose.spec.isMoto ? 'sit_moto' : 'sit_car', { steer: v.steerAngle || 0 }, dt);
-      } else if (!RagdollSystem.isActive(pm) && !P.enteringVeh && !P.exitingVeh) {
+      } else if (!P.passenger && !RagdollSystem.isActive(pm) && !P.enteringVeh && !P.exitingVeh) {
         pm.scale.setScalar(pm.rig?.baseScale || PERSON_SCALE);
         pm.rotation.x = 0;
         pm.rotation.z = 0;
@@ -2814,7 +2819,15 @@ export function updatePhysics(dt) {
   }
 
   /* Cámara con spring follow, anti-muros contra HG, shake y FOV dinámico */
-  const aimingCam = !!(input.aiming && !v && !SH.open && !G.busy && !runtime.mOpen && !runtime.phO && !(G.inside === 4 && SEAT.on));
+  const isRidingPassCam = !!(P.passenger && (P.passenger.phase === 'seated' || P.passenger.phase === 'exitOpenDoor') && P.passenger.veh);
+  const camVeh = v || (isRidingPassCam ? P.passenger.veh : null);
+  const vehSpd = camVeh ? Math.hypot(camVeh.vx || 0, camVeh.vz || 0) : 0;
+  if (isRidingPassCam && !input.fp && input.dragCooldown <= 0 && !input.did && vehSpd > 2) {
+    let dPassAng = (camVeh.a || 0) - input.camYaw;
+    dPassAng = Math.atan2(Math.sin(dPassAng), Math.cos(dPassAng));
+    input.camYaw += dPassAng * (1 - Math.exp(-3.1 * dt));
+  }
+  const aimingCam = !!(input.aiming && !camVeh && !SH.open && !G.busy && !runtime.mOpen && !runtime.phO && !(G.inside === 4 && SEAT.on));
   _aimT += ((aimingCam ? 1 : 0) - _aimT) * (1 - Math.exp(-14 * dt));
   if (_aimT < 1e-4) _aimT = 0;
   /* Con puños/bate el acercamiento de guardia es sutil y cómodo (~28%) sin el zoom cerrado de armas de fuego */
@@ -2823,13 +2836,12 @@ export function updatePhysics(dt) {
   const e = SH.t * SH.t * (3 - 2 * SH.t);
   const camK = 1 - Math.exp(-10 * dt);
   /* Zoom-out vehicular suave (smoothstep + amortiguación asimétrica) */
-  const vehSpd = v ? Math.hypot(v.vx || 0, v.vz || 0) : 0;
-  const spdT = v ? cl(vehSpd / 52, 0, 1) : 0;
+  const spdT = camVeh ? cl(vehSpd / 52, 0, 1) : 0;
   const spdEase = spdT * spdT * (3 - 2 * spdT);
-  const vehZoomRate = v ? (spdEase > _vehZoomT ? 2.4 : 3.4) : 4.0;
+  const vehZoomRate = camVeh ? (spdEase > _vehZoomT ? 2.4 : 3.4) : 4.0;
   _vehZoomT += (spdEase - _vehZoomT) * (1 - Math.exp(-vehZoomRate * dt));
   if (_vehZoomT < 1e-4) _vehZoomT = 0;
-  if (!(v && !input.fp && G.inside < 0 && !SH.open && SH.t <= 0)) {
+  if (!(camVeh && !input.fp && G.inside < 0 && !SH.open && SH.t <= 0)) {
     _camAnchorValid = false;
   }
   runtime.fpCamReady = false;
@@ -2847,14 +2859,18 @@ export function updatePhysics(dt) {
     const pitch = input.camPitch || 0;
     const cosPitch = Math.cos(pitch);
     const sinPitch = Math.sin(pitch);
-    if (v) {
-      const fpY = v.type === 'moto' ? 1.38 : v.type === 'bus' ? 1.72 : v.type === 'truck' ? 1.62 : v.type === 'yukon' ? 1.65 : v.type === 'huracan' ? 1.00 : (v.type === 'lambo' || v.type === 'electric') ? 1.08 : v.type === 'saveiro' ? 1.18 : 1.28;
-      const fpFwd = v.type === 'moto' ? 0.16 : v.type === 'bus' ? 3.55 : v.type === 'truck' ? 0.35 : 0.32;
-      Cam.position.set(
-        v.x + Math.sin(v.a) * fpFwd,
-        P.y + fpY,
-        v.z + Math.cos(v.a) * fpFwd
-      );
+    if (camVeh) {
+      const fpY = camVeh.type === 'moto' ? 1.38 : camVeh.type === 'bus' ? 1.72 : camVeh.type === 'truck' ? 1.62 : camVeh.type === 'yukon' ? 1.65 : camVeh.type === 'huracan' ? 1.00 : (camVeh.type === 'lambo' || camVeh.type === 'electric') ? 1.08 : camVeh.type === 'saveiro' ? 1.18 : 1.28;
+      if (isRidingPassCam) {
+        Cam.position.set(P.x, P.y + (camVeh.type === 'moto' || camVeh.bike ? 1.05 : 0.88), P.z);
+      } else {
+        const fpFwd = camVeh.type === 'moto' ? 0.16 : camVeh.type === 'bus' ? 3.55 : camVeh.type === 'truck' ? 0.35 : 0.32;
+        Cam.position.set(
+          camVeh.x + Math.sin(camVeh.a) * fpFwd,
+          P.y + fpY,
+          camVeh.z + Math.cos(camVeh.a) * fpFwd
+        );
+      }
       SCRATCH.lk.set(
         Cam.position.x + Math.sin(input.camYaw) * 14 * cosPitch,
         Cam.position.y - 0.18 + sinPitch * 14,
@@ -2922,46 +2938,49 @@ export function updatePhysics(dt) {
     }
     Cam.lookAt(SCRATCH.lk);
   } else {
-    const baseDist = v
-      ? (v.type === 'bus' ? 10.5 + 1.1 * _vehZoomT : 4.9 + 0.85 * _vehZoomT)
+    const camAnchorX = camVeh ? camVeh.x : P.x;
+    const camAnchorZ = camVeh ? camVeh.z : P.z;
+    const camAnchorY = camVeh ? (camVeh.y != null ? camVeh.y : onSlab(camVeh.x, camVeh.z)) : P.y;
+    const baseDist = camVeh
+      ? (camVeh.type === 'bus' ? 10.5 + 1.1 * _vehZoomT : 4.9 + 0.85 * _vehZoomT)
       : (2.5 - 0.65 * aimCamK);
     const backX = -Math.sin(input.camYaw);
     const backZ = -Math.cos(input.camYaw);
     let safeDist = baseDist;
     if (G.inside < 0 && !SH.open && SH.t <= 0) {
-      const dC = rayWall(P.x, P.z, backX, backZ, baseDist + 0.6, 0.5);
+      const dC = rayWall(camAnchorX, camAnchorZ, backX, backZ, baseDist + 0.6, 0.5);
       const sideX = Math.cos(input.camYaw) * 0.35;
       const sideZ = -Math.sin(input.camYaw) * 0.35;
       const lite = !!GameState.O.perf;
-      const dL = lite ? dC : rayWall(P.x + sideX, P.z + sideZ, backX, backZ, baseDist + 0.4, 0.75);
-      const dR = lite ? dC : rayWall(P.x - sideX, P.z - sideZ, backX, backZ, baseDist + 0.4, 0.75);
+      const dL = lite ? dC : rayWall(camAnchorX + sideX, camAnchorZ + sideZ, backX, backZ, baseDist + 0.4, 0.75);
+      const dR = lite ? dC : rayWall(camAnchorX - sideX, camAnchorZ - sideZ, backX, backZ, baseDist + 0.4, 0.75);
       const minW = Math.min(dC, dL, dR);
       safeDist = Math.max(1.25, Math.min(baseDist, minW - 0.65));
     }
     const pitch = input.camPitch || 0;
-    const yBase = v
-      ? (v.type === 'bus' ? 3.9 : v.type === 'truck' ? 2.3 : v.type === 'yukon' ? 2.15 : 2.05)
+    const yBase = camVeh
+      ? (camVeh.type === 'bus' ? 3.9 : camVeh.type === 'truck' ? 2.3 : camVeh.type === 'yukon' ? 2.15 : 2.05)
       : (1.85 - 0.25 * aimCamK);
-    const shoulder = v ? 0 : (0.55 + 0.15 * aimCamK);
+    const shoulder = camVeh ? 0 : (0.55 + 0.15 * aimCamK);
     const rightX = -Math.cos(input.camYaw) * shoulder;
     const rightZ = Math.sin(input.camYaw) * shoulder;
-    const useSpringFollow = !!(v || SH.open || SH.t > 0 || P.exitingVeh);
+    const useSpringFollow = !!(camVeh || SH.open || SH.t > 0 || P.exitingVeh);
 
     if (useSpringFollow) {
-      const isVehChase = !!(v && !SH.open && SH.t <= 0);
+      const isVehChase = !!(camVeh && !SH.open && SH.t <= 0);
       const yOff = Math.max(0.55, yBase * (0.68 + 0.32 * (safeDist / baseDist)) - Math.sin(pitch) * safeDist * 0.75);
-      const camX = P.x + backX * safeDist + rightX;
-      const camZ = P.z + backZ * safeDist + rightZ;
+      const camX = camAnchorX + backX * safeDist + rightX;
+      const camZ = camAnchorZ + backZ * safeDist + rightZ;
       const minCamY = (G.inside < 0 && !SH.open && SH.t <= 0) ? (onSlab(camX, camZ) + 0.65) : -1e9;
       SCRATCH.camTarget.set(
         camX,
-        Math.max(P.y + yOff, minCamY),
+        Math.max(camAnchorY + yOff, minCamY),
         camZ
       );
-      const vehLookY = v
-        ? (v.type === 'bus' ? 1.95 : v.type === 'truck' ? 1.48 : v.type === 'yukon' ? 1.42 : 1.38)
+      const vehLookY = camVeh
+        ? (camVeh.type === 'bus' ? 1.95 : camVeh.type === 'truck' ? 1.48 : camVeh.type === 'yukon' ? 1.42 : 1.38)
         : (1.55 * PERSON_SCALE);
-      SCRATCH.lk.set(P.x + rightX, P.y + vehLookY + Math.sin(pitch) * 1.6, P.z + rightZ);
+      SCRATCH.lk.set(camAnchorX + rightX, camAnchorY + vehLookY + Math.sin(pitch) * 1.6, camAnchorZ + rightZ);
 
       if (SH.s && e > 0) {
         SCRATCH.v1.set(SH.s.cam[0], SH.s.cam[1], SH.s.cam[2]);
@@ -2975,8 +2994,8 @@ export function updatePhysics(dt) {
       } else {
         /* Acompañar el desplazamiento del vehículo para evitar lag brusco por velocidad */
         if (isVehChase && _camAnchorValid) {
-          const dxA = P.x - _camAnchorX;
-          const dzA = P.z - _camAnchorZ;
+          const dxA = camAnchorX - _camAnchorX;
+          const dzA = camAnchorZ - _camAnchorZ;
           if (Math.hypot(dxA, dzA) < 10) {
             Cam.position.x += dxA;
             Cam.position.z += dzA;
@@ -2985,13 +3004,13 @@ export function updatePhysics(dt) {
         Cam.position.lerp(SCRATCH.camTarget, camK);
       }
       if (isVehChase) {
-        _camAnchorX = P.x;
-        _camAnchorZ = P.z;
+        _camAnchorX = camAnchorX;
+        _camAnchorZ = camAnchorZ;
         _camAnchorValid = true;
       } else {
         _camAnchorValid = false;
       }
-      _camDist = cl(Math.hypot(Cam.position.x - (P.x + rightX), Cam.position.z - (P.z + rightZ)), 1.25, 12);
+      _camDist = cl(Math.hypot(Cam.position.x - (camAnchorX + rightX), Cam.position.z - (camAnchorZ + rightZ)), 1.25, 12);
       _camY = Cam.position.y;
     } else {
       const farReset = !_camInited || _camDist == null || _camY == null ||
@@ -3029,10 +3048,10 @@ export function updatePhysics(dt) {
   }
 
   /* FOV dinámico vehicular + zoom tienda + efecto relax */
-  const baseFov = v ? (62 + _vehZoomT * 11) : (62 - (input.fp ? 16 : 15) * aimCamK);
+  const baseFov = camVeh ? (62 + _vehZoomT * 11) : (62 - (input.fp ? 16 : 15) * aimCamK);
   const targetFov = baseFov - 24 * e + (P.fx > 0 ? Math.sin(time.last / 600) * 2.5 : 0);
   _curFov += (targetFov - _curFov) * (1 - Math.exp(-8 * dt));
-  const targetNear = (input.fp && !v && !SH.open && SH.t <= 0 && P.cur === 'ak' && _aimT > 0.05) ? 0.045 : 0.1;
+  const targetNear = (input.fp && !camVeh && !SH.open && SH.t <= 0 && P.cur === 'ak' && _aimT > 0.05) ? 0.045 : 0.1;
   if (Math.abs(_curFov - Cam.fov) > 1e-3 || Math.abs(targetNear - Cam.near) > 1e-4) {
     Cam.fov = _curFov;
     Cam.near = targetNear;

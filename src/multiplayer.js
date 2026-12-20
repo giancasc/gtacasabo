@@ -1,12 +1,16 @@
 /* ===== src/multiplayer.js — Motor Multijugador In-Game (Host + Cliente WebRTC, Jugadores 3D, Vehículos, PvP y Chat) ===== */
-import { GameState, PERSON_SCALE, cl } from './state.js';
+import { GameState, PERSON_SCALE, cl, es_ } from './state.js';
 import { M, S, UNIT_BOX, WORLD_ROOT } from './graphics.js';
 import { onSlab } from './world.js';
 import {
   animateHumanoid, applyWeaponAim, attachToBone, disposeHumanoid,
   setHumanoidSkin, triggerWeaponRecoil
 } from './humanoid.js';
-import { getVehicleSeatWorldPose, updateVehicleWheels } from './physics.js';
+import {
+  ensureVehicleDoors, getVehicleSeatSpec, getVehicleSeatWorldPose, hit,
+  setVehicleDoor, updateVehicleDoors, updateVehicleWheels
+} from './physics.js';
+import { RagdollSystem } from './ragdoll.js';
 import { person } from './entities/builders.js';
 import {
   bentleyCar, bike, bus, car, cle53Car, corvetteCar, dragonMoto, electricCar,
@@ -49,11 +53,183 @@ let _bgTimer = null;
 let _pingTimer = null;
 let _sendAcc = 0;
 let _lastHitNoticeT = 0;
+let _mpStepFrame = 1;
+const _passProbe = { x: 0, z: 0 };
+const _passSeatTmp = { spec: null, x: 0, y: 0, z: 0, pitch: 0, yaw: 0, roll: 0 };
+const _passRunParams = { ph: 0, speed: 4.8, lockArmR: false };
 let _deps = {
   say: () => {},
   snd: () => {},
   onDisconnect: null
 };
+
+function angleDiff(target, cur) {
+  return Math.atan2(Math.sin(target - cur), Math.cos(target - cur));
+}
+
+function isEnclosedVeh(v) {
+  return !!v && !v.bike && v.type !== 'moto';
+}
+
+export function getMaxPassengerSeats(v) {
+  if (!v) return 0;
+  if (v.bike || v.type === 'moto') return 1;
+  if (v.type === 'bus') return 8;
+  return 3;
+}
+
+export function getPassengerSeatGeo(v, seatIdx = 1, out = null) {
+  const spec = getVehicleSeatSpec(v);
+  const cs = Math.cos(v.a || 0);
+  const sn_ = Math.sin(v.a || 0);
+  const isMoto = !!(v.bike || v.type === 'moto');
+  const isBus = v.type === 'bus';
+  const idx = Math.max(1, seatIdx | 0);
+  let seatLx, seatLz, doorLx, doorLz, seatYOffExtra, doorSide;
+
+  if (isMoto) {
+    seatLx = 0;
+    seatLz = spec.lz - (v.bike ? 0.42 : 0.48);
+    doorLx = -0.82;
+    doorLz = seatLz;
+    seatYOffExtra = v.bike ? 0.08 : 0.06;
+    doorSide = 'fr';
+  } else if (isBus) {
+    if (idx === 1) {
+      seatLx = -spec.lx;
+      seatLz = spec.lz;
+    } else {
+      const row = Math.floor(idx / 2);
+      seatLx = (idx % 2 === 0) ? -spec.lx : spec.lx;
+      seatLz = spec.lz - row * 1.0;
+    }
+    doorLx = spec.doorLx;
+    doorLz = spec.doorLz;
+    seatYOffExtra = 0;
+    doorSide = 'both';
+  } else {
+    if (idx === 1) {
+      seatLx = -spec.lx;
+      seatLz = spec.lz;
+      doorLx = -spec.doorLx;
+      doorLz = spec.doorLz;
+    } else if (idx === 2) {
+      seatLx = -spec.lx;
+      seatLz = spec.lz - 0.82;
+      doorLx = -spec.doorLx;
+      doorLz = spec.doorLz - 0.82;
+    } else {
+      seatLx = spec.lx;
+      seatLz = spec.lz - 0.82;
+      doorLx = spec.doorLx;
+      doorLz = spec.doorLz - 0.82;
+    }
+    seatYOffExtra = 0;
+    doorSide = doorLx >= 0 ? 'fl' : 'fr';
+  }
+
+  const armSide = doorLx >= 0 ? 'L' : 'R';
+  const doorWorldX = v.x + cs * doorLx + sn_ * doorLz;
+  const doorWorldZ = v.z - sn_ * doorLx + cs * doorLz;
+  const pose = getVehicleSeatWorldPose(v, seatLx, seatLz, out || _passSeatTmp, seatYOffExtra);
+  return {
+    spec,
+    isMoto,
+    seatIdx: idx,
+    seatLx,
+    seatLz,
+    doorLx,
+    doorLz,
+    doorSide,
+    armSide,
+    doorWorldX,
+    doorWorldZ,
+    seatWorldX: pose.x,
+    seatWorldY: pose.y,
+    seatWorldZ: pose.z,
+    seatPitch: pose.pitch,
+    seatYaw: pose.yaw,
+    seatRoll: pose.roll
+  };
+}
+
+function getOccupiedPassengerSeats(driverId, excludeLocal = false) {
+  const used = new Set();
+  for (const rp of _remotes.values()) {
+    if (!rp.hasState || !rp.rideTarget) continue;
+    if (rp.rideTarget.d === driverId && rp.rideTarget.ph !== 'walkDoor') {
+      used.add(rp.rideTarget.s | 0);
+    }
+  }
+  const lp = GameState.P.passenger;
+  if (!excludeLocal && lp && lp.driverId === driverId) {
+    used.add(lp.seatIdx | 0);
+  }
+  return used;
+}
+
+function getFreePassengerSeat(driverId, veh, excludeLocal = false) {
+  const maxSeats = getMaxPassengerSeats(veh);
+  const used = getOccupiedPassengerSeats(driverId, excludeLocal);
+  for (let s = 1; s <= maxSeats; s++) {
+    if (!used.has(s)) return s;
+  }
+  return 0;
+}
+
+export function isFrontPassengerSeatTakenByMP(v) {
+  if (!isMultiplayerActive() || !v || GameState.P.veh !== v || !MP.myId) return false;
+  for (const rp of _remotes.values()) {
+    if (!rp.hasState || !rp.rideTarget) continue;
+    if (rp.rideTarget.d === MP.myId && (rp.rideTarget.s | 0) === 1) return true;
+  }
+  return false;
+}
+
+export function isLocalRidingPassenger() {
+  const p = GameState.P.passenger;
+  return !!(p && (p.phase === 'seated' || p.phase === 'exitOpenDoor'));
+}
+
+export function findNearbyRemoteDriverVehicle() {
+  if (!isMultiplayerActive()) return null;
+  const { G, P } = GameState;
+  if (G.inside >= 0 || P.veh || P.passenger || P.enteringVeh || P.exitingVeh) return null;
+  const curInside = G.inside | 0;
+  let best = null;
+  let bestD = 4.8;
+
+  for (const rp of _remotes.values()) {
+    if (!rp.hasState || rp.inside !== curInside) continue;
+    const rv = rp.vehObj;
+    if (!rv || !rv.m || !rv.m.visible) continue;
+    let d;
+    if (rv.type === 'bus') {
+      const sn = Math.sin(rv.a || 0);
+      const cs = Math.cos(rv.a || 0);
+      const proj = cl((P.x - rv.x) * sn + (P.z - rv.z) * cs, -4.2, 4.2);
+      d = Math.hypot(rv.x + sn * proj - P.x, rv.z + cs * proj - P.z);
+      if (d > 3.6) continue;
+    } else {
+      d = Math.hypot(rv.x - P.x, rv.z - P.z);
+    }
+    if (d < bestD) {
+      bestD = d;
+      best = rp;
+    }
+  }
+  if (!best) return null;
+  const seatIdx = getFreePassengerSeat(best.id, best.vehObj, false);
+  return {
+    driverId: best.id,
+    driverNick: best.nick,
+    veh: best.vehObj,
+    dist: bestD,
+    seatIdx,
+    full: seatIdx === 0,
+    isMoto: !!(best.vehObj.bike || best.vehObj.type === 'moto')
+  };
+}
 
 /* ---------- Listeners reactivos para la UI ---------- */
 export function onMPChange(fn) {
@@ -69,6 +245,11 @@ function emitChange(kind = 'update', payload = null) {
 
 export function initMultiplayer(deps = {}) {
   _deps = Object.assign(_deps, deps);
+  GameState.hooks = GameState.hooks || {};
+  GameState.hooks.isFrontPassengerTaken = isFrontPassengerSeatTakenByMP;
+  GameState.hooks.stepLocalPassenger = stepLocalPassenger;
+  GameState.hooks.exitLocalPassenger = exitLocalPassenger;
+  GameState.hooks.cancelPassengerImmediate = cancelLocalPassengerImmediate;
   window.addEventListener('beforeunload', () => {
     if (MP.mode !== 'off') {
       try { disconnectMultiplayer(true); } catch (_) {}
@@ -207,18 +388,23 @@ function createRemoteVehicleMesh(vehKey) {
     isKamikaze,
     isDragon,
     x: 0, z: 0, y: 0, a: 0,
-    v: 0, wl: 0, wp: 0, pitch: 0, roll: 0,
-    steerAngle: 0,
+    v: 0, vx: 0, vz: 0, wl: 0, wp: 0, pitch: 0, roll: 0,
+    steerAngle: 0, airborne: false,
     r: isBike ? 0.65 : effType === 'moto' ? 1.05 : effType === 'bus' ? 2.2 : 1.8
   };
 }
 
+function disposeVehicleObj(vObj) {
+  if (!vObj || !vObj.m) return;
+  if (vObj.m.parent) vObj.m.parent.remove(vObj.m);
+}
+
 function disposeRemoteVehicle(rp) {
   if (!rp || !rp.vehObj) return;
-  const g = rp.vehObj.m;
-  if (g && g.parent) g.parent.remove(g);
+  disposeVehicleObj(rp.vehObj);
   rp.vehObj = null;
   rp.vehKey = null;
+  rp._vehStepFrame = 0;
 }
 
 /* ---------- Crear / destruir entidad visual de jugador remoto ---------- */
@@ -305,6 +491,10 @@ function ensureRemoteVisual(summary) {
     punchKind: 'fist',
     punchSide: 0,
     vehTarget: (initSt && initSt.veh) || null,
+    rideTarget: (initSt && initSt.ride) || null,
+    _lastRidePh: '',
+    _rideAnimT: 0,
+    _vehStepFrame: 0,
     lastRx: performance.now(),
     hasState: !!initSt
   };
@@ -355,7 +545,19 @@ function buildLocalSnapshot() {
       wl: Math.round((v.wl || 0) * 100) / 100,
       wp: Math.round((v.wp || 0) * 100) / 100,
       p: Math.round((v.pitch || 0) * 1000) / 1000,
-      r: Math.round((v.roll || 0) * 1000) / 1000
+      r: Math.round((v.roll || 0) * 1000) / 1000,
+      sa: Math.round((v.steerAngle || 0) * 1000) / 1000
+    };
+  }
+  const pass = P.passenger;
+  let ride = null;
+  if (pass && pass.driverId && pass.phase && pass.phase !== 'walkDoor') {
+    ride = {
+      d: pass.driverId,
+      s: pass.seatIdx | 0,
+      ph: pass.phase,
+      a: pass.armSide || 'R',
+      m: pass.isMoto ? 1 : 0
     };
   }
   return {
@@ -372,7 +574,8 @@ function buildLocalSnapshot() {
     aim: input.aiming ? 1 : 0,
     ins: G.inside | 0,
     skin: Opt.skin === 'gigachad' ? 'gigachad' : 'classic',
-    veh
+    veh,
+    ride
   };
 }
 
@@ -420,6 +623,7 @@ function applyRemoteState(id, s) {
   rp.aiming = !!s.aim;
   rp.inside = s.ins != null ? s.ins : -1;
   rp.vehTarget = s.veh || null;
+  rp.rideTarget = s.ride || null;
   if (s.skin && s.skin !== rp.skin) {
     rp.skin = s.skin;
     if (rp.m) setHumanoidSkin(rp.m, rp.skin);
@@ -488,6 +692,20 @@ function handleIncomingEvent(pkt) {
     case 'horn': {
       const dist = Math.hypot((pkt.x || 0) - P.x, (pkt.z || 0) - P.z);
       if (dist < 65) GameState.hooks?.onHorn?.();
+      break;
+    }
+    case 'door': {
+      const targetId = pkt.targetId;
+      const side = (pkt.side === 'fr' || pkt.side === 'fl' || pkt.side === 'both') ? pkt.side : 'fr';
+      const open = !!pkt.open;
+      if (targetId === MP.myId && GameState.P.veh && GameState.G.inside < 0) {
+        setVehicleDoor(GameState.P.veh, side, open, true);
+      } else {
+        const driverRp = _remotes.get(targetId);
+        if (driverRp && driverRp.vehObj) {
+          setVehicleDoor(driverRp.vehObj, side, open, true);
+        }
+      }
       break;
     }
     case 'hit': {
@@ -818,6 +1036,7 @@ export function disconnectMultiplayer(silent = false) {
     _clientPeer = null;
   }
 
+  cancelLocalPassengerImmediate(true);
   clearAllRemotes();
   const wasActive = MP.mode !== 'off';
   MP.mode = 'off';
@@ -881,6 +1100,599 @@ export function notifyLocalHorn() {
   const pkt = { t: 'horn', x: Math.round(P.x), z: Math.round(P.z) };
   if (MP.mode === 'host' && _serverCore) _serverCore.emitLocalHostEvent(pkt);
   else if (_clientConn && _clientConn.open) { try { _clientConn.send(pkt); } catch (_) {} }
+}
+
+export function notifyVehicleDoor(targetId, side, open) {
+  if (!isMultiplayerActive() || !targetId) return;
+  const pkt = { t: 'door', targetId, side, open: !!open };
+  if (MP.mode === 'host' && _serverCore) _serverCore.emitLocalHostEvent(pkt);
+  else if (_clientConn && _clientConn.open) { try { _clientConn.send(pkt); } catch (_) {} }
+}
+
+/* ---------- Pasajero Local (subir/bajar como NPC único en el vehículo de otro jugador) ---------- */
+function saveLastVehSnapshot(p, v) {
+  if (!v) return;
+  p.lastVehX = v.x || 0;
+  p.lastVehY = v.y != null ? v.y : onSlab(v.x || 0, v.z || 0);
+  p.lastVehZ = v.z || 0;
+  p.lastVehA = v.a || 0;
+  p.lastVehVx = v.vx || 0;
+  p.lastVehVz = v.vz || 0;
+  p.lastVehPitch = v.pitch || 0;
+  p.lastVehRoll = v.roll || 0;
+  if (v.key) p.vehKey = v.key;
+}
+
+function cleanupDetachedPassengerVeh(p) {
+  if (p && p.detached && p.veh) {
+    disposeVehicleObj(p.veh);
+    p.veh = null;
+    p.detached = false;
+  }
+}
+
+function attachDetachedExitVeh(p) {
+  if (p.detached) return p.veh;
+  const ghost = createRemoteVehicleMesh(p.vehKey || 'car');
+  ghost.x = p.lastVehX || GameState.P.x;
+  ghost.z = p.lastVehZ || GameState.P.z;
+  ghost.y = p.lastVehY != null ? p.lastVehY : onSlab(ghost.x, ghost.z);
+  ghost.a = p.lastVehA || 0;
+  ghost.pitch = p.lastVehPitch || 0;
+  ghost.roll = p.lastVehRoll || 0;
+  ghost.m.position.set(ghost.x, ghost.y, ghost.z);
+  ghost.m.rotation.set(ghost.pitch, ghost.a, ghost.roll);
+  ghost.m.visible = true;
+  p.veh = ghost;
+  p.detached = true;
+  return ghost;
+}
+
+function popLocalPassengerOut(safeSpot = true, msg = '') {
+  const { G, P, runtime } = GameState;
+  const p = P.passenger;
+  if (!p) return;
+  const pm = runtime.pm;
+  const v = p.veh;
+  const baseV = v || {
+    x: p.lastVehX || P.x,
+    y: p.lastVehY != null ? p.lastVehY : P.y,
+    z: p.lastVehZ || P.z,
+    a: p.lastVehA || P.a,
+    type: p.vehKey || 'car',
+    bike: p.vehKey === 'bike' ? 1 : 0
+  };
+  let ex = P.x, ez = P.z, ey = P.y, ea = baseV.a || 0;
+  if (safeSpot) {
+    const geo = getPassengerSeatGeo(baseV, p.seatIdx || 1);
+    _passProbe.x = geo.doorWorldX;
+    _passProbe.z = geo.doorWorldZ;
+    hit(_passProbe, 0.45);
+    const LIM = G.lim || 190;
+    ex = cl(_passProbe.x, -LIM, LIM);
+    ez = cl(_passProbe.z, -LIM, LIM);
+    ey = G.inside >= 0 ? (P.y || 0) : onSlab(ex, ez);
+    ea = Math.atan2(ex - baseV.x, ez - baseV.z);
+  }
+  if (!p.isMoto && !p.detached && v && p.driverId) {
+    notifyVehicleDoor(p.driverId, p.doorSide, false);
+  }
+  cleanupDetachedPassengerVeh(p);
+  P.passenger = null;
+  P.x = ex;
+  P.y = ey;
+  P.z = ez;
+  P.a = ea;
+  P.vx = 0;
+  P.vz = 0;
+  P.vy = 0;
+  if (pm) {
+    pm.position.set(P.x, P.y, P.z);
+    pm.rotation.set(0, P.a, 0);
+    pm.scale.setScalar(pm.rig?.baseScale || PERSON_SCALE);
+    pm.visible = true;
+  }
+  if (msg) _deps.say(msg);
+}
+
+export function cancelLocalPassengerImmediate(safeSpot = false) {
+  if (!GameState.P.passenger) return;
+  popLocalPassengerOut(safeSpot, '');
+}
+
+export function cancelLocalPassengerBoarding() {
+  const { P, runtime } = GameState;
+  const p = P.passenger;
+  if (!p) return;
+  if (p.phase !== 'walkDoor' && p.phase !== 'openDoor') return;
+  if (p.phase === 'openDoor' && !p.isMoto && p.veh) {
+    setVehicleDoor(p.veh, p.doorSide, false, true);
+    notifyVehicleDoor(p.driverId, p.doorSide, false);
+  }
+  cleanupDetachedPassengerVeh(p);
+  P.passenger = null;
+  P.vx = 0;
+  P.vz = 0;
+  if (runtime.pm) {
+    runtime.pm.scale.setScalar(runtime.pm.rig?.baseScale || PERSON_SCALE);
+    runtime.pm.rotation.x = 0;
+    runtime.pm.rotation.z = 0;
+  }
+}
+
+export function startPassengerBoarding(driverId, preferredSeatIdx = 0) {
+  const { G, P, SH, SEAT, input, runtime } = GameState;
+  if (!isMultiplayerActive()) return false;
+  if (P.veh || P.passenger || P.enteringVeh || P.exitingVeh || G.inside >= 0 || G.paused || G.busy || SH.open || SEAT.on || runtime.dap) return false;
+  if (P.ragdollT > 0 || (runtime.pm && RagdollSystem.isActive(runtime.pm))) return false;
+
+  const driverRp = _remotes.get(driverId);
+  if (!driverRp || !driverRp.vehObj || driverRp.inside !== G.inside) {
+    _deps.say('Ese vehículo ya no está disponible.');
+    return false;
+  }
+  const rv = driverRp.vehObj;
+  let seatIdx = preferredSeatIdx | 0;
+  const used = getOccupiedPassengerSeats(driverId, true);
+  if (!seatIdx || used.has(seatIdx) || seatIdx > getMaxPassengerSeats(rv)) {
+    seatIdx = getFreePassengerSeat(driverId, rv, true);
+  }
+  if (!seatIdx) {
+    _deps.say('🚫 No hay asientos libres en el vehículo de ' + driverRp.nick);
+    return false;
+  }
+
+  const geo = getPassengerSeatGeo(rv, seatIdx);
+  P.doorAction = null;
+  P.pc = 0;
+  P._meleePending = false;
+  P._meleePrevValid = false;
+  input.firing = 0;
+  input.aiming = 0;
+
+  /* Si el jugador está del lado opuesto al asiento del pasajero, rodear por delante o detrás */
+  const cs = Math.cos(rv.a || 0);
+  const sn_ = Math.sin(rv.a || 0);
+  const localX = (P.x - rv.x) * cs - (P.z - rv.z) * sn_;
+  const localZ = (P.x - rv.x) * sn_ + (P.z - rv.z) * cs;
+  const waypoints = [];
+  if (localX * geo.doorLx < -0.25) {
+    const clearZ = (rv.type === 'bus' ? 5.1 : rv.r) + 0.75;
+    const endZ = localZ >= 0 ? clearZ : -clearZ;
+    waypoints.push({ lx: geo.doorLx * 0.65, lz: endZ });
+  }
+  waypoints.push({ lx: geo.doorLx, lz: geo.doorLz });
+
+  P.passenger = {
+    driverId,
+    driverNick: driverRp.nick,
+    seatIdx,
+    veh: rv,
+    vehKey: rv.key || rv.type || 'car',
+    isMoto: geo.isMoto,
+    doorSide: geo.doorSide,
+    armSide: geo.armSide,
+    phase: 'walkDoor',
+    stageT: 0,
+    stuckT: 0,
+    wpIdx: 0,
+    waypoints,
+    startX: P.x, startY: P.y, startZ: P.z, startA: P.a,
+    startPitch: 0, startRoll: 0, startScale: 1,
+    endX: P.x, endY: P.y, endZ: P.z, endA: P.a,
+    detached: false,
+    lastVehX: rv.x, lastVehY: rv.y, lastVehZ: rv.z, lastVehA: rv.a,
+    lastVehVx: rv.vx || 0, lastVehVz: rv.vz || 0,
+    lastVehPitch: rv.pitch || 0, lastVehRoll: rv.roll || 0
+  };
+  return true;
+}
+
+export function exitLocalPassenger() {
+  const { G, P, runtime } = GameState;
+  const p = P.passenger;
+  if (!p || p.phase !== 'seated') return false;
+
+  const driverRp = _remotes.get(p.driverId);
+  const liveVeh = (driverRp && driverRp.vehObj && driverRp.inside === G.inside) ? driverRp.vehObj : null;
+  if (liveVeh) saveLastVehSnapshot(p, liveVeh);
+  const v = liveVeh || p.veh;
+  const spd = Math.hypot(p.lastVehVx || 0, p.lastVehVz || 0);
+
+  if (!v || spd > 13) {
+    const ejectVx = p.lastVehVx || 0;
+    const ejectVz = p.lastVehVz || 0;
+    popLocalPassengerOut(true, '');
+    if (spd > 13) {
+      GameState.hooks?.ragdollPlayer?.(ejectVx * 0.72, 2.8, ejectVz * 0.72, 'chest', 1.3);
+    }
+    return true;
+  }
+
+  const geo = getPassengerSeatGeo(v, p.seatIdx);
+  if (p.isMoto) {
+    _passProbe.x = geo.doorWorldX;
+    _passProbe.z = geo.doorWorldZ;
+    hit(_passProbe, 0.42);
+    const LIM = G.lim || 190;
+    p.phase = 'exit';
+    p.stageT = 0;
+    p.startX = geo.seatWorldX;
+    p.startY = geo.seatWorldY;
+    p.startZ = geo.seatWorldZ;
+    p.startA = geo.seatYaw;
+    p.startPitch = geo.seatPitch;
+    p.startRoll = geo.seatRoll;
+    p.startScale = geo.spec.baseScale;
+    p.endX = cl(_passProbe.x, -LIM, LIM);
+    p.endZ = cl(_passProbe.z, -LIM, LIM);
+    p.endY = onSlab(p.endX, p.endZ);
+    p.endA = Math.atan2(p.endX - v.x, p.endZ - v.z);
+    if (runtime.pm) {
+      runtime.pm.position.set(p.startX, p.startY, p.startZ);
+      runtime.pm.visible = !GameState.input.fp;
+    }
+  } else {
+    p.phase = 'exitOpenDoor';
+    p.stageT = 0;
+    p.doorSide = geo.doorSide;
+    p.armSide = geo.armSide;
+    setVehicleDoor(v, geo.doorSide, true, true);
+    if (!p.detached) notifyVehicleDoor(p.driverId, geo.doorSide, true);
+  }
+  return true;
+}
+
+function teleportLocalPassengerToSeat(p, v) {
+  const { P, runtime } = GameState;
+  const geo = getPassengerSeatGeo(v, p.seatIdx);
+  p.phase = 'seated';
+  p.stageT = 0;
+  p.veh = v;
+  saveLastVehSnapshot(p, v);
+  P.x = geo.seatWorldX;
+  P.y = geo.seatWorldY;
+  P.z = geo.seatWorldZ;
+  P.a = geo.seatYaw;
+  P.vx = v.vx || 0;
+  P.vz = v.vz || 0;
+  P.vy = 0;
+  if (runtime.pm) {
+    runtime.pm.position.set(P.x, P.y, P.z);
+    runtime.pm.rotation.order = 'YXZ';
+    runtime.pm.rotation.set(geo.seatPitch, geo.seatYaw, geo.seatRoll);
+    runtime.pm.scale.setScalar(geo.spec.baseScale * PERSON_SCALE);
+  }
+  if (!p.isMoto && !p.detached) {
+    setVehicleDoor(v, p.doorSide, false, false);
+    notifyVehicleDoor(p.driverId, p.doorSide, false);
+  }
+}
+
+export function stepLocalPassenger(dt, ix = 0, iy = 0) {
+  const { G, P, SH, runtime } = GameState;
+  const p = P.passenger;
+  if (!p) return;
+  const pm = runtime.pm;
+  const LIM = G.lim || 190;
+
+  if (G.inside >= 0 || SH.open) {
+    popLocalPassengerOut(true, '');
+    return;
+  }
+
+  /* Avanzar el vehículo del conductor primero en este frame (cero lag de cámara/asiento) */
+  const driverRp = _remotes.get(p.driverId);
+  let liveVeh = null;
+  if (driverRp && driverRp.hasState && driverRp.inside === G.inside && driverRp.vehTarget && driverRp.vehTarget.t) {
+    liveVeh = stepRemoteVehicleMesh(driverRp, dt);
+    if (liveVeh) {
+      p.veh = liveVeh;
+      saveLastVehSnapshot(p, liveVeh);
+    }
+  }
+
+  /* Durante salida con vehículo fantasma separado (el conductor ya se bajó) */
+  if (p.detached && p.veh) {
+    updateVehicleDoors(p.veh, dt);
+  }
+
+  /* Si el conductor salió, se desconectó o entró a un interior */
+  if (!liveVeh && !p.detached) {
+    if (p.phase === 'walkDoor' || p.phase === 'openDoor' || p.phase === 'board') {
+      cancelLocalPassengerBoarding();
+      _deps.say('🚗 El vehículo se fue');
+      return;
+    }
+    if (!driverRp || p.isMoto) {
+      popLocalPassengerOut(true, !driverRp ? '🚗 El conductor salió del servidor' : '');
+      return;
+    }
+    /* Auto cerrado detenido: crear copia fantasma un instante para bajar abriendo la puerta */
+    const ghost = attachDetachedExitVeh(p);
+    if (p.phase === 'seated') {
+      const geo = getPassengerSeatGeo(ghost, p.seatIdx);
+      p.phase = 'exitOpenDoor';
+      p.stageT = 0;
+      p.doorSide = geo.doorSide;
+      p.armSide = geo.armSide;
+      setVehicleDoor(ghost, geo.doorSide, true, true);
+    }
+  }
+
+  const v = p.detached ? p.veh : liveVeh;
+  if (!v) {
+    popLocalPassengerOut(true, '');
+    return;
+  }
+
+  /* Si el asiento quedó ocupado por otro mientras caminábamos hacia la puerta, pasar al siguiente libre */
+  if (p.phase === 'walkDoor' || p.phase === 'openDoor') {
+    const used = getOccupiedPassengerSeats(p.driverId, true);
+    if (used.has(p.seatIdx)) {
+      const nextSeat = getFreePassengerSeat(p.driverId, v, true);
+      if (!nextSeat) {
+        cancelLocalPassengerBoarding();
+        _deps.say('🚫 Se ocupó el último asiento');
+        return;
+      }
+      p.seatIdx = nextSeat;
+      const ng = getPassengerSeatGeo(v, nextSeat);
+      p.doorSide = ng.doorSide;
+      p.armSide = ng.armSide;
+      p.waypoints = [{ lx: ng.doorLx, lz: ng.doorLz }];
+      p.wpIdx = 0;
+    }
+  }
+
+  const geo = getPassengerSeatGeo(v, p.seatIdx);
+  const vSpd = Math.hypot(v.vx || 0, v.vz || 0);
+
+  if (p.phase === 'walkDoor') {
+    if (Math.abs(ix) > 0.25 || Math.abs(iy) > 0.25) {
+      cancelLocalPassengerBoarding();
+      return;
+    }
+    const cs = Math.cos(v.a || 0);
+    const sn_ = Math.sin(v.a || 0);
+    const wp = p.waypoints[p.wpIdx] || { lx: geo.doorLx, lz: geo.doorLz };
+    const tx = v.x + cs * wp.lx + sn_ * wp.lz;
+    const tz = v.z - sn_ * wp.lx + cs * wp.lz;
+    const dx = tx - P.x;
+    const dz = tz - P.z;
+    const dist = Math.hypot(dx, dz);
+    const distDoor = Math.hypot(geo.doorWorldX - P.x, geo.doorWorldZ - P.z);
+
+    if (distDoor > 16) {
+      cancelLocalPassengerBoarding();
+      _deps.say('🚗 El vehículo se alejó');
+      return;
+    }
+    if ((vSpd > 7.5 && distDoor < 4.5) || p.stuckT > 3.2) {
+      teleportLocalPassengerToSeat(p, v);
+      return;
+    }
+
+    if (dist < (vSpd > 1.5 ? 1.15 : 0.45)) {
+      p.wpIdx++;
+      if (p.wpIdx >= p.waypoints.length) {
+        p.stageT = 0;
+        p.startX = P.x;
+        p.startY = P.y;
+        p.startZ = P.z;
+        p.startA = P.a;
+        if (geo.isMoto) {
+          p.phase = 'board';
+        } else {
+          const dState = ensureVehicleDoors(v);
+          const alreadyOpen = dState && ((geo.doorSide === 'fr' ? dState.fr.open : dState.fl.open) > 0.6);
+          if (!alreadyOpen) {
+            setVehicleDoor(v, geo.doorSide, true, true);
+            notifyVehicleDoor(p.driverId, geo.doorSide, true);
+          }
+          p.phase = alreadyOpen ? 'board' : 'openDoor';
+        }
+      }
+      return;
+    }
+
+    const spd = distDoor > 5 ? 6.4 : 4.8;
+    const stepD = Math.min(dist, spd * dt);
+    const prevX = P.x, prevZ = P.z;
+    P.x = cl(P.x + (dx / dist) * stepD, -LIM, LIM);
+    P.z = cl(P.z + (dz / dist) * stepD, -LIM, LIM);
+    hit(P, 0.42);
+    P.y = onSlab(P.x, P.z);
+    P.vx = 0; P.vz = 0; P.vy = 0;
+    const tgtA = Math.atan2(dx, dz);
+    P.a += angleDiff(tgtA, P.a) * (1 - Math.exp(-14 * dt));
+    P.ph = (P.ph || 0) + dt * spd * 1.55;
+    if (pm) {
+      pm.position.set(P.x, P.y, P.z);
+      pm.rotation.set(0, P.a, 0);
+      pm.scale.setScalar(PERSON_SCALE);
+      _passRunParams.ph = P.ph;
+      _passRunParams.speed = spd;
+      _passRunParams.lockArmR = false;
+      animateHumanoid(pm, 'run', _passRunParams, dt);
+    }
+    if (Math.hypot(P.x - prevX, P.z - prevZ) < dt * 0.5) p.stuckT += dt;
+    else p.stuckT = Math.max(0, p.stuckT - dt * 0.5);
+    return;
+  }
+
+  if (p.phase === 'openDoor') {
+    if (vSpd > 9.0) {
+      teleportLocalPassengerToSeat(p, v);
+      return;
+    }
+    p.stageT += dt;
+    const faceA = Math.atan2(v.x - P.x, v.z - P.z);
+    P.a += angleDiff(faceA, P.a) * (1 - Math.exp(-14 * dt));
+    P.y = onSlab(P.x, P.z);
+    P.vx = 0; P.vz = 0; P.vy = 0;
+    if (pm) {
+      pm.position.set(P.x, P.y, P.z);
+      pm.rotation.set(0, P.a, 0);
+      animateHumanoid(pm, 'clip', { clip: p.armSide === 'R' ? 'DoorOpenR' : 'DoorOpenL', t: p.stageT }, dt);
+    }
+    if (p.stageT >= 0.36) {
+      p.phase = 'board';
+      p.stageT = 0;
+      p.startX = P.x;
+      p.startY = P.y;
+      p.startZ = P.z;
+      p.startA = P.a;
+    }
+    return;
+  }
+
+  if (p.phase === 'board') {
+    p.stageT += dt;
+    const dur = p.isMoto ? 0.30 : 0.40;
+    const u = cl(p.stageT / dur, 0, 1);
+    const k = es_(u);
+    P.x = p.startX + (geo.seatWorldX - p.startX) * k;
+    P.y = p.startY + (geo.seatWorldY - p.startY) * k + (p.isMoto ? Math.sin(u * Math.PI) * 0.25 : 0);
+    P.z = p.startZ + (geo.seatWorldZ - p.startZ) * k;
+    P.a = p.startA + angleDiff(geo.seatYaw, p.startA) * k;
+    P.vx = v.vx || 0;
+    P.vz = v.vz || 0;
+    P.vy = 0;
+    if (pm) {
+      pm.position.set(P.x, P.y, P.z);
+      pm.rotation.order = 'YXZ';
+      pm.rotation.set(geo.seatPitch * k, P.a, geo.seatRoll * k);
+      pm.scale.setScalar((1 + (geo.spec.baseScale - 1) * k) * PERSON_SCALE);
+      if (p.isMoto) {
+        animateHumanoid(pm, 'sit_moto', { steer: (v.steerAngle || 0) * 0.35 }, dt);
+      } else {
+        animateHumanoid(pm, 'clip', { clip: p.armSide === 'R' ? 'CarEnterR' : 'CarEnterL', t: u * 0.43 }, dt);
+      }
+    }
+    if (u >= 1) {
+      if (!p.isMoto) {
+        setVehicleDoor(v, p.doorSide, false, true);
+        notifyVehicleDoor(p.driverId, p.doorSide, false);
+      }
+      p.phase = 'seated';
+      p.stageT = 0;
+      _deps.say((p.isMoto ? '🏍️ Subiste atrás con ' : '🚗 Subiste de pasajero con ') + p.driverNick);
+    }
+    return;
+  }
+
+  if (p.phase === 'seated') {
+    P.x = geo.seatWorldX;
+    P.y = geo.seatWorldY;
+    P.z = geo.seatWorldZ;
+    P.a = geo.seatYaw;
+    P.vx = v.vx || 0;
+    P.vz = v.vz || 0;
+    P.vy = 0;
+    if (pm) {
+      pm.position.set(P.x, P.y, P.z);
+      pm.rotation.order = 'YXZ';
+      pm.rotation.set(geo.seatPitch, geo.seatYaw, geo.seatRoll);
+      pm.scale.setScalar(geo.spec.baseScale * PERSON_SCALE);
+      animateHumanoid(pm, geo.isMoto ? 'sit_moto' : 'sit_car', { steer: geo.isMoto ? (v.steerAngle || 0) * 0.35 : 0 }, dt);
+    }
+    return;
+  }
+
+  if (p.phase === 'exitOpenDoor') {
+    p.stageT += dt;
+    P.x = geo.seatWorldX;
+    P.y = geo.seatWorldY;
+    P.z = geo.seatWorldZ;
+    P.a = geo.seatYaw;
+    P.vx = v.vx || 0;
+    P.vz = v.vz || 0;
+    P.vy = 0;
+    if (pm) {
+      pm.position.set(P.x, P.y, P.z);
+      pm.rotation.order = 'YXZ';
+      pm.rotation.set(geo.seatPitch, geo.seatYaw, geo.seatRoll);
+      pm.scale.setScalar(geo.spec.baseScale * PERSON_SCALE);
+      animateHumanoid(pm, 'sit_car', { steer: 0 }, dt);
+    }
+    if (p.stageT >= 0.30) {
+      p.phase = 'exit';
+      p.stageT = 0;
+      p.startX = geo.seatWorldX;
+      p.startY = geo.seatWorldY;
+      p.startZ = geo.seatWorldZ;
+      p.startA = geo.seatYaw;
+      p.startPitch = geo.seatPitch;
+      p.startRoll = geo.seatRoll;
+      p.startScale = geo.spec.baseScale;
+      _passProbe.x = geo.doorWorldX;
+      _passProbe.z = geo.doorWorldZ;
+      hit(_passProbe, 0.42);
+      p.endX = cl(_passProbe.x, -LIM, LIM);
+      p.endZ = cl(_passProbe.z, -LIM, LIM);
+      p.endY = onSlab(p.endX, p.endZ);
+      p.endA = Math.atan2(p.endX - v.x, p.endZ - v.z);
+    }
+    return;
+  }
+
+  if (p.phase === 'exit') {
+    p.stageT += dt;
+    const dur = p.isMoto ? 0.24 : 0.40;
+    const u = cl(p.stageT / dur, 0, 1);
+    const k = es_(u);
+    P.x = p.startX + (p.endX - p.startX) * k;
+    P.y = p.startY + (p.endY - p.startY) * k + Math.sin(u * Math.PI) * 0.11;
+    P.z = p.startZ + (p.endZ - p.startZ) * k;
+    P.a = p.startA + angleDiff(p.endA, p.startA) * k;
+    P.vx = 0; P.vz = 0; P.vy = 0;
+    if (pm) {
+      pm.position.set(P.x, P.y, P.z);
+      pm.rotation.order = 'YXZ';
+      pm.rotation.set(p.startPitch * (1 - k), P.a, p.startRoll * (1 - k));
+      pm.scale.setScalar((p.startScale + (1 - p.startScale) * k) * PERSON_SCALE);
+      if (p.isMoto) {
+        animateHumanoid(pm, u < 0.45 ? 'sit_moto' : 'walk', { ph: u * 3.2, speed: 4.0, steer: 0, lockArmR: false }, dt);
+      } else {
+        animateHumanoid(pm, 'clip', { clip: p.armSide === 'R' ? 'CarExitR' : 'CarExitL', t: u * 0.43 }, dt);
+      }
+    }
+    if (u >= 1) {
+      if (p.isMoto) {
+        popLocalPassengerOut(false, '');
+        return;
+      }
+      setVehicleDoor(v, p.doorSide, false, true);
+      if (!p.detached) notifyVehicleDoor(p.driverId, p.doorSide, false);
+      p.phase = 'closeDoor';
+      p.stageT = 0;
+      p.startA = P.a;
+      p.endA = Math.atan2(v.x - p.endX, v.z - p.endZ);
+    }
+    return;
+  }
+
+  if (p.phase === 'closeDoor') {
+    p.stageT += dt;
+    const distFromVeh = Math.hypot(v.x - p.endX, v.z - p.endZ);
+    P.x = p.endX;
+    P.z = p.endZ;
+    P.y = onSlab(P.x, P.z);
+    P.vx = 0; P.vz = 0; P.vy = 0;
+    P.a = p.startA + angleDiff(p.endA, p.startA) * (1 - Math.exp(-14 * dt));
+    p.startA = P.a;
+    if (pm) {
+      pm.position.set(P.x, P.y, P.z);
+      pm.rotation.set(0, P.a, 0);
+      pm.scale.setScalar(pm.rig?.baseScale || PERSON_SCALE);
+      animateHumanoid(pm, 'clip', { clip: p.armSide === 'R' ? 'DoorOpenR' : 'DoorOpenL', t: Math.max(0, 0.34 - p.stageT) }, dt);
+    }
+    if (p.stageT >= 0.28 || distFromVeh > 6.5) {
+      cleanupDetachedPassengerVeh(p);
+      P.passenger = null;
+    }
+  }
 }
 
 export function reportHitRemotePlayer(targetId, info) {
@@ -973,6 +1785,57 @@ const _animWalk = { ph: 0, speed: 4.5, lockArmR: false };
 const _animIdle = { noArm: false, lockArmR: false };
 const _animPunch = { u: 0, side: 0, isMoving: false, pitch: 0 };
 
+function stepRemoteVehicleMesh(rp, dt) {
+  const vt = rp.vehTarget;
+  if (!vt || !vt.t) return null;
+  if (rp._vehStepFrame === _mpStepFrame && rp.vehObj) return rp.vehObj;
+
+  if (!rp.vehObj || rp.vehKey !== vt.t) {
+    disposeRemoteVehicle(rp);
+    rp.vehObj = createRemoteVehicleMesh(vt.t);
+    rp.vehKey = vt.t;
+    rp.vehObj.x = vt.x;
+    rp.vehObj.z = vt.z;
+    rp.vehObj.y = vt.y;
+    rp.vehObj.a = vt.a;
+  }
+  const v = rp.vehObj;
+  v.m.visible = true;
+  const kPos = 1 - Math.exp(-14 * Math.min(dt, 0.05));
+  const kAng = 1 - Math.exp(-16 * Math.min(dt, 0.05));
+  const prevX = v.x, prevZ = v.z;
+  const distSq = (vt.x - v.x) ** 2 + (vt.z - v.z) ** 2;
+  if (distSq > 900) {
+    v.x = vt.x; v.z = vt.z; v.y = vt.y; v.a = vt.a;
+    v.vx = 0; v.vz = 0;
+  } else {
+    v.x += (vt.x - v.x) * kPos;
+    v.z += (vt.z - v.z) * kPos;
+    v.y += (vt.y - v.y) * kPos;
+    v.a = lerpAngle(v.a, vt.a, kAng);
+    if (dt > 0.001) {
+      v.vx = (v.x - prevX) / dt;
+      v.vz = (v.z - prevZ) / dt;
+    }
+  }
+  v.v = vt.v || 0;
+  v.wl = vt.wl || 0;
+  v.wp += ((vt.wp || 0) - v.wp) * kPos;
+  v.pitch += ((vt.p || 0) - v.pitch) * kPos;
+  v.roll += ((vt.r || 0) - v.roll) * kPos;
+  v.steerAngle = vt.sa != null ? vt.sa : 0;
+
+  const groundY = onSlab(v.x, v.z);
+  const drawY = Math.max(groundY, v.y);
+  v.airborne = v.y > groundY + 0.08;
+  v.m.position.set(v.x, drawY, v.z);
+  v.m.rotation.set(v.wp > 0.01 ? -v.wp : v.pitch, v.a, v.roll);
+  try { updateVehicleWheels(v, dt); } catch (_) {}
+  try { updateVehicleDoors(v, dt); } catch (_) {}
+  rp._vehStepFrame = _mpStepFrame;
+  return v;
+}
+
 export function updateMultiplayer(dt) {
   if (!isMultiplayerActive()) return;
 
@@ -983,86 +1846,100 @@ export function updateMultiplayer(dt) {
     sendLocalSnapshot();
   }
 
-  /* 2. Actualizar visuales interpolados de cada jugador remoto */
+  /* 2. Paso 1: actualizar vehículos de conductores remotos (si no fueron actualizados ya en physics) */
   const curInside = GameState.G.inside | 0;
   const kPos = 1 - Math.exp(-14 * Math.min(dt, 0.05));
   const kAng = 1 - Math.exp(-16 * Math.min(dt, 0.05));
 
   for (const rp of _remotes.values()) {
     if (!rp.hasState || !rp.m) continue;
-
     const sameSpace = rp.inside === curInside;
-    const vt = rp.vehTarget;
-
     if (!sameSpace) {
       rp.m.visible = false;
       if (rp.tag) rp.tag.visible = false;
       if (rp.vehObj && rp.vehObj.m) rp.vehObj.m.visible = false;
       continue;
     }
-
-    if (vt && vt.t && curInside < 0) {
-      /* Jugador remoto conduciendo un vehículo */
-      if (!rp.vehObj || rp.vehKey !== vt.t) {
-        disposeRemoteVehicle(rp);
-        rp.vehObj = createRemoteVehicleMesh(vt.t);
-        rp.vehKey = vt.t;
-        rp.vehObj.x = vt.x;
-        rp.vehObj.z = vt.z;
-        rp.vehObj.y = vt.y;
-        rp.vehObj.a = vt.a;
+    const isDriving = !rp.rideTarget && rp.vehTarget && rp.vehTarget.t && curInside < 0;
+    if (isDriving) {
+      const v = stepRemoteVehicleMesh(rp, dt);
+      if (v) {
+        const groundY = onSlab(v.x, v.z);
+        const drawY = Math.max(groundY, v.y);
+        getVehicleSeatWorldPose(v, null, null, _seatTmp);
+        rp.x = _seatTmp.x;
+        rp.y = _seatTmp.y;
+        rp.z = _seatTmp.z;
+        rp.a = _seatTmp.yaw;
+        rp.m.visible = true;
+        rp.m.position.set(rp.x, rp.y, rp.z);
+        rp.m.rotation.order = 'YXZ';
+        rp.m.rotation.set(_seatTmp.pitch, _seatTmp.yaw, _seatTmp.roll);
+        rp.m.scale.setScalar((_seatTmp.spec ? _seatTmp.spec.baseScale : 1) * PERSON_SCALE);
+        if (rp.gunM) rp.gunM.visible = false;
+        if (rp.batM) rp.batM.visible = false;
+        const isMoto = v.type === 'moto' || !!v.bike;
+        animateHumanoid(rp.m, isMoto ? 'sit_moto' : 'sit_car', { steer: v.steerAngle || 0, wheelie: v.wp || 0 }, dt);
+        if (rp.tag) {
+          rp.tag.visible = true;
+          rp.tag.position.set(v.x, drawY + (v.type === 'bus' ? 3.7 : isMoto ? 2.3 : 2.55), v.z);
+          updateNameTag(rp.tag, rp.nick, rp.color, rp.isHost, rp.hp);
+        }
       }
-      const v = rp.vehObj;
-      v.m.visible = true;
-      const distSq = (vt.x - v.x) ** 2 + (vt.z - v.z) ** 2;
-      if (distSq > 900) {
-        v.x = vt.x; v.z = vt.z; v.y = vt.y; v.a = vt.a;
+    }
+  }
+
+  /* 3. Paso 2: actualizar pasajeros remotos (en nuestro P.veh o en el vehículo de otro jugador) y peatones */
+  for (const rp of _remotes.values()) {
+    if (!rp.hasState || !rp.m || rp.inside !== curInside) continue;
+    const isDriving = !rp.rideTarget && rp.vehTarget && rp.vehTarget.t && curInside < 0;
+    if (isDriving) continue;
+
+    if (rp.vehObj) disposeRemoteVehicle(rp);
+
+    const rt = rp.rideTarget;
+    if (rt && curInside < 0) {
+      if (rp._lastRidePh !== rt.ph) {
+        rp._lastRidePh = rt.ph;
+        rp._rideAnimT = 0;
       } else {
-        v.x += (vt.x - v.x) * kPos;
-        v.z += (vt.z - v.z) * kPos;
-        v.y += (vt.y - v.y) * kPos;
-        v.a = lerpAngle(v.a, vt.a, kAng);
+        rp._rideAnimT += dt;
       }
-      v.v = vt.v || 0;
-      v.wl = vt.wl || 0;
-      v.wp += ((vt.wp || 0) - v.wp) * kPos;
-      v.pitch += ((vt.p || 0) - v.pitch) * kPos;
-      v.roll += ((vt.r || 0) - v.roll) * kPos;
 
-      const groundY = onSlab(v.x, v.z);
-      const drawY = Math.max(groundY, v.y);
-      v.m.position.set(v.x, drawY, v.z);
-      v.m.rotation.set(v.wp > 0.01 ? -v.wp : v.pitch, v.a, v.roll);
-      try { updateVehicleWheels(v, dt); } catch (_) {}
-
-      /* Sentar al jugador remoto dentro del vehículo */
-      getVehicleSeatWorldPose(v, null, null, _seatTmp);
-      rp.x = _seatTmp.x;
-      rp.y = _seatTmp.y;
-      rp.z = _seatTmp.z;
-      rp.a = _seatTmp.yaw;
-      rp.m.visible = true;
-      rp.m.position.set(rp.x, rp.y, rp.z);
-      rp.m.rotation.set(_seatTmp.pitch, _seatTmp.yaw, _seatTmp.roll);
-      rp.m.scale.setScalar((_seatTmp.spec ? _seatTmp.spec.baseScale : 1) * PERSON_SCALE);
-      if (rp.gunM) rp.gunM.visible = false;
-      if (rp.batM) rp.batM.visible = false;
-
-      const isMoto = v.type === 'moto' || !!v.bike;
-      animateHumanoid(rp.m, isMoto ? 'sit_moto' : 'sit_car', { steer: 0, wheelie: v.wp || 0 }, dt);
-
-      if (rp.tag) {
-        rp.tag.visible = true;
-        rp.tag.position.set(v.x, drawY + (v.type === 'bus' ? 3.7 : isMoto ? 2.3 : 2.55), v.z);
-        updateNameTag(rp.tag, rp.nick, rp.color, rp.isHost, rp.hp);
+      if (rt.ph === 'seated' || rt.ph === 'exitOpenDoor') {
+        const driverVeh = (rt.d === MP.myId)
+          ? (GameState.G.inside < 0 ? GameState.P.veh : null)
+          : (_remotes.get(rt.d)?.vehObj || null);
+        if (driverVeh) {
+          const geo = getPassengerSeatGeo(driverVeh, rt.s || 1);
+          rp.x = geo.seatWorldX;
+          rp.y = geo.seatWorldY;
+          rp.z = geo.seatWorldZ;
+          rp.a = geo.seatYaw;
+          rp.m.visible = true;
+          rp.m.position.set(rp.x, rp.y, rp.z);
+          rp.m.rotation.order = 'YXZ';
+          rp.m.rotation.set(geo.seatPitch, geo.seatYaw, geo.seatRoll);
+          rp.m.scale.setScalar(geo.spec.baseScale * PERSON_SCALE);
+          if (rp.gunM) rp.gunM.visible = false;
+          if (rp.batM) rp.batM.visible = false;
+          animateHumanoid(rp.m, geo.isMoto ? 'sit_moto' : 'sit_car', { steer: geo.isMoto ? (driverVeh.steerAngle || 0) * 0.35 : 0 }, dt);
+          if (rp.tag) {
+            const dGroundY = onSlab(driverVeh.x, driverVeh.z);
+            const dDrawY = driverVeh.airborne ? (driverVeh.y != null ? driverVeh.y : dGroundY) : Math.max(dGroundY, driverVeh.y != null ? driverVeh.y : dGroundY);
+            const roofOff = driverVeh.type === 'bus' ? 3.7 : geo.isMoto ? 2.3 : 2.55;
+            const seatExtra = (rt.s | 0) <= 1 ? 0.58 : 0.96;
+            rp.tag.visible = true;
+            rp.tag.position.set(geo.seatWorldX, dDrawY + roofOff + seatExtra, geo.seatWorldZ);
+            updateNameTag(rp.tag, rp.nick, rp.color, rp.isHost, rp.hp);
+          }
+          continue;
+        }
       }
-    } else {
-      /* Jugador remoto a pie */
-      if (rp.vehObj) disposeRemoteVehicle(rp);
 
-      const prevX = rp.x, prevZ = rp.z;
-      const distSq = (rp.tx - rp.x) ** 2 + (rp.tz - rp.z) ** 2;
-      if (distSq > 784) {
+      /* Fases de transición (abrir puerta, subir, bajar, cerrar puerta) */
+      const distSqR = (rp.tx - rp.x) ** 2 + (rp.tz - rp.z) ** 2;
+      if (distSqR > 784) {
         rp.x = rp.tx; rp.y = rp.ty; rp.z = rp.tz; rp.a = rp.ta;
       } else {
         rp.x += (rp.tx - rp.x) * kPos;
@@ -1070,58 +1947,101 @@ export function updateMultiplayer(dt) {
         rp.z += (rp.tz - rp.z) * kPos;
         rp.a = lerpAngle(rp.a, rp.ta, kAng);
       }
-
-      const groundY = curInside >= 0 ? rp.y : Math.max(onSlab(rp.x, rp.z), rp.y);
       rp.m.visible = true;
-      rp.m.scale.setScalar(PERSON_SCALE);
-      rp.m.position.set(rp.x, groundY, rp.z);
+      rp.m.position.set(rp.x, rp.y, rp.z);
+      rp.m.rotation.order = 'YXZ';
       rp.m.rotation.set(0, rp.a, 0);
-
-      /* Mostrar arma o bate equipado */
-      const hasGun = !!rp.cur;
-      const hasBat = !hasGun && (rp.hold === 'bate' || rp.hold === 'bat');
-      if (rp.gunM) {
-        rp.gunM.visible = hasGun;
-        if (hasGun && rp.gunBox) {
-          const longGun = rp.cur === 'ak' || rp.cur === 'esc';
-          rp.gunBox.scale.set(0.055, 0.09, longGun ? 0.68 : rp.cur === 'smg' ? 0.42 : 0.28);
-          rp.gunBox.position.set(0, 0.06, longGun ? 0.26 : 0.12);
-        }
-      }
-      if (rp.batM) rp.batM.visible = hasBat;
-
-      const moveSpd = dt > 0.001 ? Math.hypot(rp.x - prevX, rp.z - prevZ) / dt : 0;
-      const isMoving = moveSpd > 0.45;
-      const isRunning = moveSpd > 5.2;
-
-      if (rp.punchT > 0) {
-        rp.punchT = Math.max(0, rp.punchT - dt);
-        _animPunch.u = 1 - rp.punchT / 0.42;
-        _animPunch.side = rp.punchSide;
-        _animPunch.isMoving = isMoving;
-        _animPunch.pitch = 0;
-        animateHumanoid(rp.m, rp.punchKind === 'bat' ? 'bat' : 'punch', _animPunch, dt);
-      } else if (isMoving) {
-        rp.ph += dt * (isRunning ? 10.5 : 6.4);
-        _animWalk.ph = rp.ph;
-        _animWalk.speed = cl(moveSpd, 1.5, 9.5);
-        _animWalk.lockArmR = hasGun;
-        animateHumanoid(rp.m, isRunning ? 'run' : 'walk', _animWalk, dt);
+      rp.m.scale.setScalar(PERSON_SCALE);
+      if (rp.gunM) rp.gunM.visible = false;
+      if (rp.batM) rp.batM.visible = false;
+      const arm = rt.a === 'L' ? 'L' : 'R';
+      const isMotoR = !!rt.m;
+      if (rt.ph === 'openDoor') {
+        animateHumanoid(rp.m, 'clip', { clip: arm === 'R' ? 'DoorOpenR' : 'DoorOpenL', t: rp._rideAnimT }, dt);
+      } else if (rt.ph === 'board') {
+        animateHumanoid(rp.m, isMotoR ? 'sit_moto' : 'clip', isMotoR ? { steer: 0 } : { clip: arm === 'R' ? 'CarEnterR' : 'CarEnterL', t: Math.min(0.43, rp._rideAnimT) }, dt);
+      } else if (rt.ph === 'exit') {
+        animateHumanoid(rp.m, isMotoR ? 'walk' : 'clip', isMotoR ? { ph: rp._rideAnimT * 8, speed: 4.0, lockArmR: false } : { clip: arm === 'R' ? 'CarExitR' : 'CarExitL', t: Math.min(0.43, rp._rideAnimT) }, dt);
+      } else if (rt.ph === 'closeDoor') {
+        animateHumanoid(rp.m, 'clip', { clip: arm === 'R' ? 'DoorOpenR' : 'DoorOpenL', t: Math.max(0, 0.34 - rp._rideAnimT) }, dt);
       } else {
-        _animIdle.noArm = false;
-        _animIdle.lockArmR = hasGun;
-        animateHumanoid(rp.m, 'idle', _animIdle, dt);
+        animateHumanoid(rp.m, isMotoR ? 'sit_moto' : 'sit_car', { steer: 0 }, dt);
       }
-
-      if (hasGun) {
-        try { applyWeaponAim(rp.m, rp.cur, 0, !!rp.aiming, dt); } catch (_) {}
-      }
-
       if (rp.tag) {
         rp.tag.visible = true;
-        rp.tag.position.set(rp.x, groundY + 2.45 * PERSON_SCALE + 0.35, rp.z);
+        rp.tag.position.set(rp.x, rp.y + 2.45 * PERSON_SCALE + 0.35, rp.z);
         updateNameTag(rp.tag, rp.nick, rp.color, rp.isHost, rp.hp);
       }
+      continue;
+    }
+
+    rp._lastRidePh = '';
+    rp._rideAnimT = 0;
+
+    /* Jugador remoto a pie */
+    const prevX = rp.x, prevZ = rp.z;
+    const distSq = (rp.tx - rp.x) ** 2 + (rp.tz - rp.z) ** 2;
+    if (distSq > 784) {
+      rp.x = rp.tx; rp.y = rp.ty; rp.z = rp.tz; rp.a = rp.ta;
+    } else {
+      rp.x += (rp.tx - rp.x) * kPos;
+      rp.y += (rp.ty - rp.y) * kPos;
+      rp.z += (rp.tz - rp.z) * kPos;
+      rp.a = lerpAngle(rp.a, rp.ta, kAng);
+    }
+
+    const groundY = curInside >= 0 ? rp.y : Math.max(onSlab(rp.x, rp.z), rp.y);
+    rp.m.visible = true;
+    rp.m.scale.setScalar(PERSON_SCALE);
+    rp.m.position.set(rp.x, groundY, rp.z);
+    rp.m.rotation.set(0, rp.a, 0);
+
+    /* Mostrar arma o bate equipado */
+    const hasGun = !!rp.cur;
+    const hasBat = !hasGun && (rp.hold === 'bate' || rp.hold === 'bat');
+    if (rp.gunM) {
+      rp.gunM.visible = hasGun;
+      if (hasGun && rp.gunBox) {
+        const longGun = rp.cur === 'ak' || rp.cur === 'esc';
+        rp.gunBox.scale.set(0.055, 0.09, longGun ? 0.68 : rp.cur === 'smg' ? 0.42 : 0.28);
+        rp.gunBox.position.set(0, 0.06, longGun ? 0.26 : 0.12);
+      }
+    }
+    if (rp.batM) rp.batM.visible = hasBat;
+
+    const moveSpd = dt > 0.001 ? Math.hypot(rp.x - prevX, rp.z - prevZ) / dt : 0;
+    const isMoving = moveSpd > 0.45;
+    const isRunning = moveSpd > 5.2;
+
+    if (rp.punchT > 0) {
+      rp.punchT = Math.max(0, rp.punchT - dt);
+      _animPunch.u = 1 - rp.punchT / 0.42;
+      _animPunch.side = rp.punchSide;
+      _animPunch.isMoving = isMoving;
+      _animPunch.pitch = 0;
+      animateHumanoid(rp.m, rp.punchKind === 'bat' ? 'bat' : 'punch', _animPunch, dt);
+    } else if (isMoving) {
+      rp.ph += dt * (isRunning ? 10.5 : 6.4);
+      _animWalk.ph = rp.ph;
+      _animWalk.speed = cl(moveSpd, 1.5, 9.5);
+      _animWalk.lockArmR = hasGun;
+      animateHumanoid(rp.m, isRunning ? 'run' : 'walk', _animWalk, dt);
+    } else {
+      _animIdle.noArm = false;
+      _animIdle.lockArmR = hasGun;
+      animateHumanoid(rp.m, 'idle', _animIdle, dt);
+    }
+
+    if (hasGun) {
+      try { applyWeaponAim(rp.m, rp.cur, 0, !!rp.aiming, dt); } catch (_) {}
+    }
+
+    if (rp.tag) {
+      rp.tag.visible = true;
+      rp.tag.position.set(rp.x, groundY + 2.45 * PERSON_SCALE + 0.35, rp.z);
+      updateNameTag(rp.tag, rp.nick, rp.color, rp.isHost, rp.hp);
     }
   }
+
+  _mpStepFrame++;
 }

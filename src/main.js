@@ -29,6 +29,7 @@ function handlePlayerFaint() {
   P.hp = 100;
   P.money = Math.floor(P.money / 2);
   P.enteringVeh = null;
+  GameState.hooks?.cancelPassengerImmediate?.(false);
   if (P.veh) {
     P.veh.v = 0;
     P.veh.wl = 0;

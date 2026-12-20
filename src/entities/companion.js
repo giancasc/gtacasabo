@@ -207,7 +207,7 @@ export function releaseCompanion(n, keepHome = false) {
 
 export function dapActionNear() {
   const { G, P, SH, SEAT, runtime, world } = GameState;
-  if (P.veh || P.enteringVeh || P.exitingVeh || runtime.dap || SH.open || G.busy || runtime.mOpen || SEAT.on) return null;
+  if (P.veh || P.passenger || P.enteringVeh || P.exitingVeh || runtime.dap || SH.open || G.busy || runtime.mOpen || SEAT.on) return null;
   if (P.ragdollT > 0 || (runtime.pm && RagdollSystem.isActive(runtime.pm))) return null;
 
   let best = null;
@@ -238,7 +238,7 @@ export function dapActionNear() {
 export function startDap(n) {
   const { G, P, SH, SEAT, input, runtime } = GameState;
   const pm = runtime.pm;
-  if (!n || !pm || runtime.dap || P.veh || P.enteringVeh || P.exitingVeh || SH.open || G.busy || runtime.mOpen || SEAT.on) return false;
+  if (!n || !pm || runtime.dap || P.veh || P.passenger || P.enteringVeh || P.exitingVeh || SH.open || G.busy || runtime.mOpen || SEAT.on) return false;
   if (P.ragdollT > 0 || RagdollSystem.isActive(pm)) return false;
   if (n.dn > 0 || RagdollSystem.isActive(n.m)) return false;
 
@@ -610,7 +610,7 @@ export function stepCompanion(dt) {
       }
       return;
     }
-    if (isEnclosedVeh(v)) c.backSeat = isBuberOccupyingFrontPassenger(v);
+    if (isEnclosedVeh(v)) c.backSeat = isBuberOccupyingFrontPassenger(v) || !!GameState.hooks?.isFrontPassengerTaken?.(v);
     const geo = getCompPassengerGeo(v, c.backSeat);
     n.x = geo.seatWorldX;
     n.z = geo.seatWorldZ;
@@ -731,7 +731,7 @@ export function stepCompanion(dt) {
   if (c.state === 'walkDoor') {
     const v = c.veh;
     if (!v || v.destroyed || v.flipped) { c.veh = null; c.state = 'follow'; return; }
-    const back = isEnclosedVeh(v) && isBuberOccupyingFrontPassenger(v);
+    const back = isEnclosedVeh(v) && (isBuberOccupyingFrontPassenger(v) || !!GameState.hooks?.isFrontPassengerTaken?.(v));
     c.backSeat = back;
     const geo = getCompPassengerGeo(v, back);
     c.isMoto = geo.isMoto;

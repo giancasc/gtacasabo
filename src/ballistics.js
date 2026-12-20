@@ -1225,7 +1225,7 @@ function testSegmentAllTargets(p0, p1, opts, outHit) {
   }
 
   /* 5. Jugador (para balas disparadas por policías/enemigos) */
-  if (!fromPlayer && runtime.pm && !P.veh && P.hp > 0) {
+  if (!fromPlayer && runtime.pm && !P.veh && !P.passenger && P.hp > 0) {
     const isRag = RagdollSystem.isActive(runtime.pm);
     let cx = P.x, cy = P.y + 0.95 * PERSON_SCALE, cz = P.z;
     if (isRag) {
@@ -2167,7 +2167,7 @@ export function updateBallistics(dt) {
     }
   }
 
-  if (!P.cur || P.veh || G.busy) {
+  if (!P.cur || P.veh || P.passenger || G.busy) {
     _recoilState.holdT = 0;
     _recoilState.targetPitch *= Math.exp(-12 * dt);
     _recoilState.targetYaw *= Math.exp(-12 * dt);

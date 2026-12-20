@@ -26,7 +26,7 @@ export function dmg(n) {
 export function ragdollPlayer(vx, vy, vz, hitZone = 'chest', duration = 1.4, stayDown = false, hitOpts = null) {
   const { G, P, SH, SEAT, runtime } = GameState;
   const pm = runtime.pm;
-  if (!pm || P.veh || G.busy || SH.open || SEAT.on) return false;
+  if (!pm || P.veh || P.passenger || G.busy || SH.open || SEAT.on) return false;
   if (!stayDown && hitZone !== 'pelvis' && P.ragdollImmunity > 0 && !RagdollSystem.isActive(pm)) return false;
 
   const h = hitOpts || {};

@@ -17,9 +17,11 @@ import {
 } from './activities.js';
 import { ST, snd, tn, isAudioUnlocked, getMasterGain, setMasterVolume, suspendAudio, resumeAudio } from './audio.js';
 import {
-  MP, buildInviteUrl, disconnectMultiplayer, getRemotePlayersForMap, hostGameServer,
-  isMultiplayerActive, joinGameServer, kickRemotePlayer, loadMPPrefs, notifyLocalHorn,
-  onMPChange, sendChat, setServerPvp
+  MP, buildInviteUrl, cancelLocalPassengerBoarding, disconnectMultiplayer,
+  exitLocalPassenger, findNearbyRemoteDriverVehicle, getRemotePlayersForMap,
+  hostGameServer, isLocalRidingPassenger, isMultiplayerActive, joinGameServer,
+  kickRemotePlayer, loadMPPrefs, notifyLocalHorn, onMPChange, sendChat,
+  setServerPvp, startPassengerBoarding
 } from './multiplayer.js';
 
 /* Inicialización defensiva del contrato compartido */
@@ -1622,6 +1624,16 @@ export function getContextAction() {
   if (G.inside === 4 && !xNear() && P.z > SZ0 + 10) {
     return { type: 'sitDown', label: 'SENTARSE', run: () => { SEAT.on = 1; SEAT.x = cl(P.x, SX0 - 24, SX0 + 24); } };
   }
+  if (P.passenger) {
+    const ph = P.passenger.phase;
+    if (ph === 'walkDoor' || ph === 'openDoor') {
+      return { type: 'cancelPassenger', label: 'CANCELAR', run: cancelLocalPassengerBoarding };
+    }
+    if (ph === 'seated') {
+      return { type: 'exitPassenger', label: 'BAJAR', run: exitLocalPassenger };
+    }
+    return { type: 'busyPassenger', label: '...', run: null };
+  }
   if (P.enteringVeh) {
     return { type: 'cancelEnter', label: 'CANCELAR', run: () => { P.enteringVeh = null; } };
   }
@@ -1695,8 +1707,32 @@ export function getContextAction() {
   const dapAct = GameState.hooks?.dapActionNear?.();
   if (dapAct) return dapAct;
   const v = vehNear();
+  const remoteVeh = findNearbyRemoteDriverVehicle();
   const copTarget = patrolNear();
   const vDist = v ? Math.hypot(v.x - P.x, v.z - P.z) : 999;
+  if (remoteVeh && (!v || remoteVeh.dist <= vDist + 2.0) && (!copTarget || remoteVeh.dist <= copTarget.dist + 1.5)) {
+    const nickShort = String(remoteVeh.driverNick || 'Jugador').slice(0, 14);
+    if (remoteVeh.full) {
+      return {
+        type: 'vehFull',
+        label: '🚫 LLENO · ' + nickShort,
+        run: () => say('🚫 No hay asientos libres en el vehículo de ' + remoteVeh.driverNick)
+      };
+    }
+    const rv = remoteVeh.veh;
+    const pLbl = rv.bike
+      ? ('🚲 ATRÁS · ' + nickShort)
+      : rv.type === 'moto'
+        ? ('🏍️ ATRÁS · ' + nickShort)
+        : rv.type === 'bus'
+          ? ('🚌 PASAJERO · ' + nickShort)
+          : ('🚗 PASAJERO · ' + nickShort);
+    return {
+      type: 'enterPassenger',
+      label: pLbl,
+      run: () => startPassengerBoarding(remoteVeh.driverId, remoteVeh.seatIdx)
+    };
+  }
   if (copTarget && copTarget.dist < vDist) {
     return {
       type: 'stealPatrol',
@@ -4047,7 +4083,8 @@ export function updateUI(dt) {
   const inIntro = !!(GameState.intro && GameState.intro.active);
   setClass(document.body, 'intro-active', inIntro);
   const playing = G.started && !G.paused && !G.busy && !SH.open && !runtime.mOpen && !inIntro;
-  const armedReticle = (typeof fx.reticle === 'boolean' ? fx.reticle : !!P.cur) && !P.veh;
+  const isPass = isLocalRidingPassenger();
+  const armedReticle = (typeof fx.reticle === 'boolean' ? fx.reticle : !!P.cur) && !P.veh && !isPass;
   setDisplay(D.reticle, playing ? 'block' : 'none');
   setClass(D.reticle, 'dot-only', true);
   setClass(D.reticle, 'lock', armedReticle && !!fx.reticleLock);
@@ -4064,7 +4101,8 @@ export function updateUI(dt) {
     const showHint = playing && !runtime.phO && !isTouchUIActive() && (
       act.type === 'enterDoor' || act.type === 'exitInterior' ||
       act.type === 'mansionLocked' || act.type === 'mansionKey' ||
-      act.type === 'enterGate' || act.type === 'shop' || act.type === 'dap'
+      act.type === 'enterGate' || act.type === 'shop' || act.type === 'dap' ||
+      act.type === 'enterPassenger' || act.type === 'exitPassenger' || act.type === 'vehFull'
     );
     setDisplay(D.ctxHint, showHint ? 'block' : 'none');
     if (showHint) setText(D.ctxHint, '[E] ' + act.label);
@@ -4096,7 +4134,9 @@ export function updateUI(dt) {
       resetDrvHoldBtns();
     }
   }
-  setDisplay(D.bD, inVeh ? 'none' : '');
+  setDisplay(D.bD, (inVeh || isPass) ? 'none' : '');
+  setDisplay(D.bC, isPass ? 'none' : '');
+  setDisplay(D.bA, isPass ? 'none' : '');
   setText(D.bC, inVeh ? '🛑 FRENO' : 'SALTAR');
   setText(D.bA, inVeh
     ? (P.veh.type === 'patrol' ? (P.veh.sirenOn ? '🚨 SIRENA ON' : '🚨 SIRENA') : '📯 BOCINA')

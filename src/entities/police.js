@@ -673,7 +673,7 @@ function copTick(c, dt) {
 /* ---------- Robo de autos policiales (patrullas activas) ---------- */
 export function patrolNear(maxDist = 4.8) {
   const { G, P, world } = GameState;
-  if (G.inside >= 0 || P.veh) return null;
+  if (G.inside >= 0 || P.veh || P.passenger) return null;
   let best = null, bestD = maxDist, bestSource = null;
 
   for (let i = 0; i < world.cops.length; i++) {

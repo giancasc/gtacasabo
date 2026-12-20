@@ -398,7 +398,7 @@ function stepPlayerMeleeHitbox(pm, mode, side, u) {
 export function stepEnemyFistHit(stateObj, mesh, u, side, force, vy, dur, dmgAmt, sayMsg) {
   const { G, P, SH, SEAT, runtime } = GameState;
   const pm = runtime.pm;
-  if (!pm || !mesh || !mesh.rig || P.veh || G.busy || SH.open || SEAT.on) return false;
+  if (!pm || !mesh || !mesh.rig || P.veh || P.passenger || G.busy || SH.open || SEAT.on) return false;
 
   /* Avance esquelético local en hips.z durante el golpe (sin mutar coordenadas de colisión del enemigo) */
   const lungeLocal = u < 0.38 ? 0.44 * es_(u / 0.38) : 0.44 * (1 - es_((u - 0.38) / 0.62));
@@ -441,7 +441,7 @@ export function stepEnemyFistHit(stateObj, mesh, u, side, force, vy, dur, dmgAmt
 
 export function punch() {
   const { G, P, SH, input, runtime } = GameState;
-  if (G.paused || G.busy || runtime.mOpen || runtime.dap || P.veh || SH.open) return;
+  if (G.paused || G.busy || runtime.mOpen || runtime.dap || P.veh || P.passenger || SH.open) return;
   if (P.ragdollT > 0 || RagdollSystem.isActive(runtime.pm)) return;
   if (P.hold === 'palanca') {
     if (!(P.inv.palanca > 0)) { P.hold = 'fist'; return; }
@@ -523,7 +523,7 @@ export function idle(g, dt, noArm, lockArmL = false, lockArmR = false) {
 export function punchAnim(dt) {
   const { P, SEAT, input, runtime } = GameState;
   const pm = runtime.pm;
-  if (!pm || P.cur || P.veh || SEAT.on || !(P.pc > 0) || RagdollSystem.isActive(pm)) {
+  if (!pm || P.cur || P.veh || P.passenger || SEAT.on || !(P.pc > 0) || RagdollSystem.isActive(pm)) {
     if (P.cur && P.pc > 0) P.pc = 0;
     P._meleePending = false;
     P._meleePrevValid = false;

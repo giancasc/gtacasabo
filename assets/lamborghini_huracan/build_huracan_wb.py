@@ -823,10 +823,7 @@ def build_huracan_wb(save_blend_path=None, export_glb_path=None):
     # ==========================================================================
     bpy.context.view_layer.update()
     deps = bpy.context.evaluated_depsgraph_get()
-    bs_ev = bs.evaluated_get(deps)
-    me_ev = bs_ev.to_mesh()
-    bvh = BVHTree.FromMesh(me_ev)
-    bs_ev.to_mesh_clear()
+    bvh = BVHTree.FromObject(bs, deps)
 
     def front_hit(x, z):
         loc, norm, _, _ = bvh.ray_cast(Vector((x, -3.5, z)), Vector((0, 1, 0)))

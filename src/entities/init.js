@@ -1,7 +1,7 @@
 /* ===== src/entities/init.js — initEntities: creación del jugador, NPCs, vehículos y registro de hooks ===== */
 import {
   DEALERSHIP_BI, DEALERSHIP_BJ, EVX, EVZ, GameState, LAMBO_ANG, LAMBO_X, LAMBO_Z, MANSION_BI,
-  MANSION_BJ, O, PERSON_SCALE, P_, SAVEIRO_ANG, SAVEIRO_X, SAVEIRO_Z, CLE53_ANG, CLE53_X, CLE53_Z, PAGANI_ANG, PAGANI_X, PAGANI_Z, SX0, SZ0, YKX, YKZ, YK_ANG,
+  MANSION_BJ, O, PERSON_SCALE, P_, SAVEIRO_ANG, SAVEIRO_X, SAVEIRO_Z, CLE53_ANG, CLE53_X, CLE53_Z, PAGANI_ANG, PAGANI_X, PAGANI_Z, KAMIKAZE_ANG, KAMIKAZE_X, KAMIKAZE_Z, SX0, SZ0, YKX, YKZ, YK_ANG,
   cl, pick, registerResetHandler, rnd
 } from '../state.js';
 import {
@@ -256,8 +256,8 @@ export function initEntities(deps) {
   initNpcPeugeotAI(npcPeu);
   runtime.npcPeugeot = npcPeu;
   spawnVeh('moto', O + 4 * P_ - 3, O + 3 * P_ + 20, 0);
-  /* Superbike Kamikaze 1000 estacionada en el spawn junto al Bentley */
-  const kamikaze = spawnVeh('kamikaze', O + 4 * P_ - 1.2, O + 3 * P_ + 16, Math.PI);
+  /* Superbike Kamikaze 1000 estacionada en el lado izquierdo (oeste) de Casabó, sobre Av. del Estadio */
+  const kamikaze = spawnVeh('kamikaze', KAMIKAZE_X, KAMIKAZE_Z, KAMIKAZE_ANG);
   runtime.kamikaze = kamikaze;
   /* Bentley Continental GT estacionado cerca del inicio para probar sus puertas animadas */
   const bentley = spawnVeh('bentley', O + 4 * P_ + 3.4, O + 3 * P_ + 16, Math.PI);
@@ -820,9 +820,9 @@ export function initEntities(deps) {
       runtime.pagani.vz = 0;
     }
     if (runtime.kamikaze) {
-      runtime.kamikaze.x = O + 4 * P_ - 1.2;
-      runtime.kamikaze.z = O + 3 * P_ + 16;
-      runtime.kamikaze.a = Math.PI;
+      runtime.kamikaze.x = KAMIKAZE_X;
+      runtime.kamikaze.z = KAMIKAZE_Z;
+      runtime.kamikaze.a = KAMIKAZE_ANG;
       runtime.kamikaze.v = 0;
       runtime.kamikaze.vx = 0;
       runtime.kamikaze.vz = 0;

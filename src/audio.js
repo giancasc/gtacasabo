@@ -1503,6 +1503,7 @@ export function initAudio(deps = {}) {
       if (h) h.remove();
       mp3Sync();
       syncNpcPeugeotAudio();
+      ensureDapMp3Loaded();
     }
   };
   ['pointerdown', 'keydown', 'touchstart'].forEach(e => addEventListener(e, unlock, { passive: true }));

@@ -1208,7 +1208,7 @@ function ejectFromMoto(v, impX, impY, impZ, dmgAmt, msg) {
   const { G, P, fx, input, runtime, hooks } = GameState;
   const LIM = G.lim || 190;
   const seatPose = getVehicleSeatWorldPose(v, null, null, _seatPoseTmp);
-  const sn_ = Math.sin(v.a);
+  const cs = Math.cos(v.a), sn_ = Math.sin(v.a);
   P.x = cl(seatPose.x, -LIM, LIM);
   P.z = cl(seatPose.z, -LIM, LIM);
   P.y = seatPose.y;

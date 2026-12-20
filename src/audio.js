@@ -528,8 +528,48 @@ export const SFX = {
     o1.start(t); o2.start(t); lfo.start(t);
     o1.stop(t + dur + 0.04); o2.stop(t + dur + 0.04); lfo.stop(t + dur + 0.04);
     nz(dur * 0.85, 0.05, 3200, 0, 'bandpass', 2.5);
+  },
+  dap: () => {
+    if (!AC || !unl) return;
+    if (_dapMp3.status === 'ready' && _dapMp3.buffer) {
+      const src = AC.createBufferSource();
+      const g = AC.createGain();
+      src.buffer = _dapMp3.buffer;
+      g.gain.value = 0.95;
+      src.connect(g);
+      g.connect(OUT || BUS_SFX || MG);
+      src.start();
+      return;
+    }
+    ensureDapMp3Loaded();
+    /* Palmada seca procedural (fallback mientras no exista assets/audio/dap.mp3) */
+    nz(0.048, 0.52, 1850, 0, 'bandpass', 1.45);
+    nz(0.024, 0.34, 3600, 0, 'highpass');
+    tn(275, 0.075, 'triangle', 0.28, 0, 92);
+    nz(0.06, 0.16, 980, 0.012, 'bandpass', 2.0);
   }
 };
+
+/* Carga única opcional de assets/audio/dap.mp3 (si no existe, usa la palmada procedural) */
+const DAP_MP3_URL = 'assets/audio/dap.mp3';
+const _dapMp3 = { status: 'idle', buffer: null };
+function ensureDapMp3Loaded() {
+  if (_dapMp3.status !== 'idle' || !AC || typeof fetch !== 'function') return;
+  _dapMp3.status = 'loading';
+  fetch(DAP_MP3_URL)
+    .then(res => {
+      if (!res.ok) throw new Error('missing');
+      return res.arrayBuffer();
+    })
+    .then(buf => AC.decodeAudioData(buf))
+    .then(decoded => {
+      _dapMp3.buffer = decoded;
+      _dapMp3.status = 'ready';
+    })
+    .catch(() => {
+      _dapMp3.status = 'missing';
+    });
+}
 
 export function snd(n) {
   if (unl && SFX[n]) SFX[n]();

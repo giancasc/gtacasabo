@@ -2350,6 +2350,89 @@ export function animateHumanoid(g, mode, params, dt = 0.016) {
     lerpR(b.lowerArmL, -0.18, 0, 0);
     lerpR(b.upperArmR, -2.35 + Math.sin(t * 7) * 0.25, 0, 0.25);
     lerpR(b.lowerArmR, -0.45 + Math.cos(t * 7) * 0.25, 0, 0);
+  } else if (mode === 'dap') {
+    /* Dap estilo barrio: envión lateral del brazo derecho (upperArmL en -X), choque a la altura del pecho y leve saludo de cabeza */
+    const u = cl(p.u || 0, 0, 1);
+    const inW = es_(u / 0.12);
+    const outW = u > 0.82 ? 1 - es_((u - 0.82) / 0.18) : 1;
+    const w = inW * outW;
+    let armX = -0.15, armY = 0, armZ = -0.10, foreX = -0.25, handX = 0, handZ = 0;
+    let chestY = 0, chestX = 0, nod = 0, leanZ = 0;
+    if (u < 0.24) {
+      /* Preparación: brazo derecho abierto hacia el costado */
+      const k = es_(u / 0.24);
+      armX = -0.15 + (-1.05 - (-0.15)) * k;
+      armY = -0.22 * k;
+      armZ = -0.10 + (-0.98 - (-0.10)) * k;
+      foreX = -0.25 - 0.42 * k;
+      handX = -0.12 * k;
+      handZ = -0.20 * k;
+      chestY = -0.24 * k;
+      leanZ = -0.02 * k;
+    } else if (u < 0.44) {
+      /* Envión fuerte hacia el centro a la altura del pecho */
+      const t = (u - 0.24) / 0.20;
+      const k = 1 - Math.pow(1 - t, 3);
+      armX = -1.05 + (-1.50 - (-1.05)) * k;
+      armY = -0.22 + (0.28 - (-0.22)) * k;
+      armZ = -0.98 + (0.34 - (-0.98)) * k;
+      foreX = -0.67 + (-0.26 - (-0.67)) * k;
+      handX = -0.12 + (-0.22 - (-0.12)) * k;
+      handZ = -0.20 + (0.12 - (-0.20)) * k;
+      chestY = -0.24 + (0.22 - (-0.24)) * k;
+      chestX = 0.08 * k;
+      leanZ = -0.02 + 0.08 * k;
+    } else if (u < 0.60) {
+      /* Choque / rebote corto mano con mano */
+      const k = es_((u - 0.44) / 0.16);
+      const bounce = Math.sin(k * Math.PI) * 0.12;
+      armX = -1.50 + 0.12 * k;
+      armY = 0.28 - 0.08 * k;
+      armZ = 0.34 - 0.16 * k - bounce;
+      foreX = -0.26 - 0.34 * k;
+      handX = -0.22 + 0.06 * k;
+      handZ = 0.12 * (1 - k);
+      chestY = 0.22 * (1 - k * 0.55);
+      chestX = 0.08 * (1 - k * 0.3);
+      leanZ = 0.06 - 0.03 * k;
+      nod = 0.10 * k;
+    } else if (u < 0.82) {
+      /* Pullback relajado + saludo de cabeza */
+      const k = es_((u - 0.60) / 0.22);
+      armX = -1.38 + (-0.30 - (-1.38)) * k;
+      armY = 0.20 * (1 - k);
+      armZ = 0.18 + (-0.10 - 0.18) * k;
+      foreX = -0.60 + (-0.28 - (-0.60)) * k;
+      handX = -0.16 * (1 - k);
+      chestY = 0.10 * (1 - k);
+      chestX = 0.056 * (1 - k);
+      leanZ = 0.03 * (1 - k);
+      nod = 0.10 + Math.sin(k * Math.PI) * 0.22;
+    } else {
+      const k = es_((u - 0.82) / 0.18);
+      armX = -0.30 * (1 - k);
+      armZ = -0.10 * (1 - k);
+      foreX = -0.28 * (1 - k);
+      nod = 0.10 * (1 - k);
+    }
+    hipY = 0.88 - 0.03 * w;
+    hipZ = leanZ * w;
+    lerpR(b.hips, 0, -chestY * 0.35 * w, 0, 0.9);
+    lerpR(b.spine, chestX * 0.5 * w, chestY * 0.35 * w, 0, 0.9);
+    lerpR(b.chest, chestX * w, chestY * w, 0, 0.9);
+    lerpR(b.neck, nod * 0.5 * w, 0, 0, 0.9);
+    lerpR(b.head, nod * w, -chestY * 0.45 * w, 0, 0.9);
+    lerpR(b.thighL, -0.06 * w, 0, -0.04 * w, 0.9);
+    lerpR(b.thighR, 0.08 * w, 0, 0.04 * w, 0.9);
+    lerpR(b.shinL, 0.10 * w, 0, 0, 0.9);
+    lerpR(b.shinR, 0.06 * w, 0, 0, 0.9);
+    lerpR(b.upperArmL, armX, armY, armZ, 0.92);
+    lerpR(b.lowerArmL, foreX, 0, 0, 0.92);
+    lerpR(b.handL, handX, 0, handZ, 0.92);
+    /* Brazo izquierdo relajado acompañando el balanceo */
+    lerpR(b.upperArmR, 0.08 * w, 0, 0.16 * w, 0.85);
+    lerpR(b.lowerArmR, -0.26 * w, 0, 0, 0.85);
+    lerpR(b.handR, 0, 0, 0, 0.85);
   } else {
     /* idle (Blender Idle + Comb automático + giro de cabeza y fumar por código) */
     const a = g.ia;

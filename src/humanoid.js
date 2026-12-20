@@ -1874,6 +1874,7 @@ export function setHumanoidSkin(g, skinId) {
     if (rig.classicGroup) rig.classicGroup.visible = false;
     if (rig.gianGroup) rig.gianGroup.visible = false;
     if (rig.alexandroGroup) rig.alexandroGroup.visible = false;
+    if (rig.deiongressGroup) rig.deiongressGroup.visible = false;
     rig.gigaGroup.visible = true;
     rig.baseScale = PERSON_SCALE * GIGACHAD_SCALE_MULT;
     mountGigaChadGlb(g);
@@ -1881,6 +1882,7 @@ export function setHumanoidSkin(g, skinId) {
     rig.gigaGroup.visible = false;
     if (rig.classicGroup) rig.classicGroup.visible = false;
     if (rig.alexandroGroup) rig.alexandroGroup.visible = false;
+    if (rig.deiongressGroup) rig.deiongressGroup.visible = false;
     rig.baseScale = PERSON_SCALE;
     if (rig.gianMounted) {
       rig.mesh.visible = false;
@@ -1899,6 +1901,7 @@ export function setHumanoidSkin(g, skinId) {
     rig.gigaGroup.visible = false;
     if (rig.classicGroup) rig.classicGroup.visible = false;
     if (rig.gianGroup) rig.gianGroup.visible = false;
+    if (rig.deiongressGroup) rig.deiongressGroup.visible = false;
     rig.baseScale = PERSON_SCALE;
     if (rig.alexandroMounted) {
       rig.mesh.visible = false;
@@ -1913,10 +1916,30 @@ export function setHumanoidSkin(g, skinId) {
     }
     g.scale.setScalar(rig.baseScale);
     return;
+  } else if (nextSkin === 'deiongress') {
+    rig.gigaGroup.visible = false;
+    if (rig.classicGroup) rig.classicGroup.visible = false;
+    if (rig.gianGroup) rig.gianGroup.visible = false;
+    if (rig.alexandroGroup) rig.alexandroGroup.visible = false;
+    rig.baseScale = PERSON_SCALE;
+    if (rig.deiongressMounted) {
+      rig.mesh.visible = false;
+      rig.headVisuals.visible = false;
+      rig.deiongressGroup.visible = true;
+    } else {
+      rig.mesh.geometry = BODY_GEOS[rig.style || 'casual'];
+      rig.mesh.material = rig.classicMats;
+      rig.mesh.visible = true;
+      buildHeadVisuals(g, rig.baseSkinCol, Object.assign({}, rig.baseOpts || {}, { skin: nextSkin }));
+      mountDeiongressGlb(g);
+    }
+    g.scale.setScalar(rig.baseScale);
+    return;
   } else {
     rig.gigaGroup.visible = false;
     if (rig.gianGroup) rig.gianGroup.visible = false;
     if (rig.alexandroGroup) rig.alexandroGroup.visible = false;
+    if (rig.deiongressGroup) rig.deiongressGroup.visible = false;
     rig.baseScale = PERSON_SCALE;
     if (rig.useClassicGlb) {
       if (rig.classicGlbMounted) {

@@ -7,7 +7,7 @@ import {
 } from './graphics.js';
 import { spot, nearP, onSlab } from './world.js';
 import {
-  hit, setVehicleDoor, ensureVehicleDoors, getVehicleSeatSpec, getVehicleContactLift
+  hit, setVehicleDoor, ensureVehicleDoors, getVehicleSeatSpec, getVehicleSeatWorldPose
 } from './physics.js';
 import { animateHumanoid } from './humanoid.js';
 
@@ -939,15 +939,16 @@ function getPassengerDoorGeometry(v) {
   const armSide = doorSide === 'fr' ? 'R' : 'L';
   const doorWorldX = v.x + cs * doorLx + sn_ * doorLz;
   const doorWorldZ = v.z - sn_ * doorLx + cs * doorLz;
-  const seatWorldX = v.x + cs * seatLx + sn_ * seatLz;
-  const seatWorldZ = v.z - sn_ * seatLx + cs * seatLz;
-  const flipLift = getVehicleContactLift(v, v.roll || 0, v.pitch || 0);
-  const squat = (!v.airborne && v.squat) ? v.squat : 0;
-  const seatWorldY = (v.y != null ? v.y : onSlab(v.x, v.z)) + spec.baseYOff + 0.78 * spec.baseScale * (1 - PERSON_SCALE) + flipLift + squat;
+  const seatPose = getVehicleSeatWorldPose(v, seatLx, seatLz);
   return {
     spec, doorSide, armSide,
     doorWorldX, doorWorldZ,
-    seatWorldX, seatWorldY, seatWorldZ
+    seatWorldX: seatPose.x,
+    seatWorldY: seatPose.y,
+    seatWorldZ: seatPose.z,
+    seatPitch: seatPose.pitch,
+    seatYaw: seatPose.yaw,
+    seatRoll: seatPose.roll
   };
 }
 
@@ -1199,7 +1200,7 @@ function updateBuber(dt) {
       const pa = sub.startA + dA * k;
       if (npc) {
         npc.position.set(px, py, pz);
-        npc.rotation.set(0, pa, 0);
+        npc.rotation.set(geo.seatPitch * k, pa, geo.seatRoll * k);
         npc.scale.setScalar((1 + (geo.spec.baseScale - 1) * k) * PERSON_SCALE);
         animateHumanoid(npc, 'clip', { clip: geo.armSide === 'R' ? 'CarEnterR' : 'CarEnterL', t: u * 0.43 }, dt);
       }
@@ -1246,7 +1247,7 @@ function updateBuber(dt) {
     const geo = getPassengerDoorGeometry(v);
     if (ride.npc) {
       ride.npc.position.set(geo.seatWorldX, geo.seatWorldY, geo.seatWorldZ);
-      ride.npc.rotation.set(v.pitch || 0, v.a, v.roll || 0);
+      ride.npc.rotation.set(geo.seatPitch, geo.seatYaw, geo.seatRoll);
       ride.npc.scale.setScalar(geo.spec.baseScale * PERSON_SCALE);
       animateHumanoid(ride.npc, 'sit_car', { steer: 0 }, dt);
     }
@@ -1306,7 +1307,7 @@ function updateBuber(dt) {
       const geo = getPassengerDoorGeometry(v);
       if (npc) {
         npc.position.set(geo.seatWorldX, geo.seatWorldY, geo.seatWorldZ);
-        npc.rotation.set(v.pitch || 0, v.a, v.roll || 0);
+        npc.rotation.set(geo.seatPitch, geo.seatYaw, geo.seatRoll);
         npc.scale.setScalar(geo.spec.baseScale * PERSON_SCALE);
         animateHumanoid(npc, 'sit_car', { steer: 0 }, dt);
       }
@@ -1317,6 +1318,8 @@ function updateBuber(dt) {
         sub.startY = geo.seatWorldY;
         sub.startZ = geo.seatWorldZ;
         sub.startA = v.a;
+        sub.startPitch = geo.seatPitch;
+        sub.startRoll = geo.seatRoll;
         sub.startScale = geo.spec.baseScale;
         sub.endX = geo.doorWorldX;
         sub.endY = onSlab(geo.doorWorldX, geo.doorWorldZ);
@@ -1334,7 +1337,7 @@ function updateBuber(dt) {
       const pa = sub.startA + dA * k;
       if (npc) {
         npc.position.set(px, py, pz);
-        npc.rotation.set(0, pa, 0);
+        npc.rotation.set((sub.startPitch || 0) * (1 - k), pa, (sub.startRoll || 0) * (1 - k));
         npc.scale.setScalar((sub.startScale + (1 - sub.startScale) * k) * PERSON_SCALE);
         animateHumanoid(npc, 'clip', { clip: sub.armSide === 'R' ? 'CarExitR' : 'CarExitL', t: u * 0.43 }, dt);
       }

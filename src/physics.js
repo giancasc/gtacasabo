@@ -159,6 +159,44 @@ export function getVehicleSeatSpec(v) {
   return { isMoto, lx, lz, baseScale, baseYOff, doorLx, doorLz };
 }
 
+const _seatPosTmp = new THREE.Vector3();
+const _seatQuatTmp = new THREE.Quaternion();
+const _seatEulerTmp = new THREE.Euler(0, 0, 0, 'YXZ');
+const _seatPoseTmp = { spec: null, x: 0, y: 0, z: 0, pitch: 0, yaw: 0, roll: 0 };
+
+/* Calcula posición y rotación mundiales del asiento siguiendo el pitch, roll, pendiente, wheelie y squat exactos del chasis */
+export function getVehicleSeatWorldPose(v, localX = null, localZ = null, out = null) {
+  const spec = getVehicleSeatSpec(v);
+  const lx = localX != null ? localX : spec.lx;
+  const lz = localZ != null ? localZ : spec.lz;
+  const ly = spec.baseYOff + 0.78 * spec.baseScale * (1 - PERSON_SCALE);
+  const isTwoWheel = (v.type === 'moto' || !!v.bike);
+  const inWheelie = isTwoWheel && (v.wp || 0) > 0.01;
+  const slopeP = v._slopeP || 0;
+  const slopeR = isTwoWheel ? 0 : (v._slopeR || 0);
+  const effPitch = inWheelie ? (-v.wp + (v.pitch || 0) * 0.3 + slopeP) : ((v.pitch || 0) + slopeP);
+  const effRoll = (v.roll || 0) + slopeR;
+  const effYaw = v.a || 0;
+  const baseY = v.airborne ? (v.y != null ? v.y : onSlab(v.x, v.z)) : (onSlab(v.x, v.z) + (v._liftY || 0));
+  const yExtra = inWheelie
+    ? Math.sin(v.wp) * (v.bike ? 0.75 : 0.8)
+    : ((!isTwoWheel ? getVehicleContactLift(v, v.roll || 0, v.pitch || 0) : 0) + (v.squat && !v.airborne ? v.squat : 0));
+
+  _seatEulerTmp.set(effPitch, effYaw, effRoll, 'YXZ');
+  _seatQuatTmp.setFromEuler(_seatEulerTmp);
+  _seatPosTmp.set(lx, ly, lz).applyQuaternion(_seatQuatTmp);
+
+  const res = out || {};
+  res.spec = spec;
+  res.x = v.x + _seatPosTmp.x;
+  res.y = baseY + yExtra + _seatPosTmp.y;
+  res.z = v.z + _seatPosTmp.z;
+  res.pitch = effPitch;
+  res.yaw = effYaw;
+  res.roll = effRoll;
+  return res;
+}
+
 function resetVehState(v) {
   v.vx = 0;
   v.vz = 0;
@@ -1130,26 +1168,26 @@ export function exitVehicle() {
     }
     GameState.hooks?.ragdollPlayer?.(ejectVx * 0.72, 2.8, ejectVz * 0.72, 'chest', 1.3);
   } else {
-    const spec = getVehicleSeatSpec(v);
-    const seatX = v.x + cs * spec.lx + sn_ * spec.lz;
-    const seatZ = v.z - sn_ * spec.lx + cs * spec.lz;
-    const seatY = onSlab(v.x, v.z) + spec.baseYOff + 0.78 * spec.baseScale * (1 - PERSON_SCALE);
-    P.x = seatX;
-    P.y = seatY;
-    P.z = seatZ;
+    const seatPose = getVehicleSeatWorldPose(v, null, null, _seatPoseTmp);
+    const spec = seatPose.spec;
+    P.x = seatPose.x;
+    P.y = seatPose.y;
+    P.z = seatPose.z;
     P.a = v.a;
     P.exitingVeh = {
       v,
       t: 0,
       dur: spec.isMoto ? 0.24 : 0.40,
-      startX: seatX,
-      startY: seatY,
-      startZ: seatZ,
+      startX: seatPose.x,
+      startY: seatPose.y,
+      startZ: seatPose.z,
       endX: _probe.x,
       endY,
       endZ: _probe.z,
       startA: v.a,
-      endA: Math.atan2(_probe.x - seatX, _probe.z - seatZ),
+      endA: Math.atan2(_probe.x - seatPose.x, _probe.z - seatPose.z),
+      startPitch: seatPose.pitch,
+      startRoll: seatPose.roll,
       startScale: spec.baseScale,
       isMoto: spec.isMoto,
       doorSide: exitDoorSide,
@@ -1158,7 +1196,7 @@ export function exitVehicle() {
     };
     if (runtime.pm) {
       runtime.pm.position.set(P.x, P.y, P.z);
-      runtime.pm.rotation.set(0, P.a, 0);
+      runtime.pm.rotation.set(seatPose.pitch, P.a, seatPose.roll);
       runtime.pm.scale.setScalar(spec.baseScale * PERSON_SCALE);
       runtime.pm.visible = !GameState.input.fp;
     }
@@ -1169,12 +1207,11 @@ export function exitVehicle() {
 function ejectFromMoto(v, impX, impY, impZ, dmgAmt, msg) {
   const { G, P, fx, input, runtime, hooks } = GameState;
   const LIM = G.lim || 190;
-  const spec = getVehicleSeatSpec(v);
-  const cs = Math.cos(v.a), sn_ = Math.sin(v.a);
-  const wlLift = Math.sin(v.wp || 0) * (v.bike ? 0.75 : 0.8);
-  P.x = cl(v.x + cs * spec.lx + sn_ * spec.lz, -LIM, LIM);
-  P.z = cl(v.z - sn_ * spec.lx + cs * spec.lz, -LIM, LIM);
-  P.y = onSlab(v.x, v.z) + spec.baseYOff + 0.78 * spec.baseScale * (1 - PERSON_SCALE) + wlLift;
+  const seatPose = getVehicleSeatWorldPose(v, null, null, _seatPoseTmp);
+  const sn_ = Math.sin(v.a);
+  P.x = cl(seatPose.x, -LIM, LIM);
+  P.z = cl(seatPose.z, -LIM, LIM);
+  P.y = seatPose.y;
   P.vy = 0;
   P.vx = 0;
   P.vz = 0;
@@ -2115,18 +2152,16 @@ export function updatePhysics(dt) {
             const dur = spec.isMoto ? 0.24 : 0.40;
             const u = cl(ent.t / dur, 0, 1);
             const k = es_(u);
-            const seatX = tv.x + cs * spec.lx + sn_ * spec.lz;
-            const seatZ = tv.z - sn_ * spec.lx + cs * spec.lz;
-            const seatY = onSlab(tv.x, tv.z) + spec.baseYOff + 0.78 * spec.baseScale * (1 - PERSON_SCALE);
-            P.x = ent.startX + (seatX - ent.startX) * k;
-            P.y = ent.startY + (seatY - ent.startY) * k;
-            P.z = ent.startZ + (seatZ - ent.startZ) * k;
+            const seatPose = getVehicleSeatWorldPose(tv, null, null, _seatPoseTmp);
+            P.x = ent.startX + (seatPose.x - ent.startX) * k;
+            P.y = ent.startY + (seatPose.y - ent.startY) * k;
+            P.z = ent.startZ + (seatPose.z - ent.startZ) * k;
             const dA = Math.atan2(Math.sin(tv.a - ent.startA), Math.cos(tv.a - ent.startA));
             P.a = ent.startA + dA * k;
             if (pm) {
               pm.position.set(P.x, P.y, P.z);
               pm.scale.setScalar((1 + (spec.baseScale - 1) * k) * PERSON_SCALE);
-              pm.rotation.set(0, P.a, 0);
+              pm.rotation.set(seatPose.pitch * k, P.a, seatPose.roll * k);
               if (spec.isMoto) {
                 animateHumanoid(pm, 'sit_moto', { steer: tv.steerAngle || 0 }, dt);
               } else {
@@ -2153,7 +2188,7 @@ export function updatePhysics(dt) {
         if (pm) {
           pm.position.set(P.x, P.y, P.z);
           pm.scale.setScalar((ex.startScale + (1 - ex.startScale) * k) * PERSON_SCALE);
-          pm.rotation.set(0, P.a, 0);
+          pm.rotation.set((ex.startPitch || 0) * (1 - k), P.a, (ex.startRoll || 0) * (1 - k));
           if (ex.isMoto) {
             animateHumanoid(pm, u < 0.45 ? 'sit_moto' : 'walk', { ph: u * 3.2, speed: 4.0, steer: 0, lockArmR: false }, dt);
           } else {
@@ -2165,6 +2200,7 @@ export function updatePhysics(dt) {
           P.y = onSlab(P.x, P.z);
           if (pm) {
             pm.position.set(P.x, P.y, P.z);
+            pm.rotation.set(0, P.a, 0);
             pm.scale.setScalar(PERSON_SCALE);
           }
           if (ex.enclosed && ex.v) {
@@ -2638,26 +2674,15 @@ export function updatePhysics(dt) {
         }
       }
       if (sit) {
-        const spec = getVehicleSeatSpec(v);
-        const cs = Math.cos(v.a), sn_ = Math.sin(v.a);
-        const baseScale = spec.baseScale;
+        const seatPose = getVehicleSeatWorldPose(v, null, null, _seatPoseTmp);
+        const baseScale = seatPose.spec.baseScale;
         pm.scale.setScalar(baseScale * PERSON_SCALE);
-        const wlLift = ((v.type === 'moto' || v.bike) && (v.wp || 0) > 0.01) ? Math.sin(v.wp) * (v.bike ? 0.75 : 0.8) : 0;
-        const flipLiftP = !spec.isMoto ? getVehicleContactLift(v, v.roll || 0, v.pitch || 0) : 0;
-        const squatP = (!v.airborne && v.squat) ? v.squat : 0;
-        pm.position.set(
-          v.x + cs * spec.lx + sn_ * spec.lz,
-          (v.y != null ? v.y : onSlab(v.x, v.z)) + spec.baseYOff + 0.78 * baseScale * (1 - PERSON_SCALE) + wlLift + flipLiftP + squatP,
-          v.z - sn_ * spec.lx + cs * spec.lz
-        );
-        pm.rotation.set(
-          ((v.type === 'moto' || v.bike) && (v.wp || 0) > 0.01 ? -v.wp : (v.pitch || 0)),
-          v.a,
-          v.roll || 0
-        );
-        animateHumanoid(pm, spec.isMoto ? 'sit_moto' : 'sit_car', { steer: v.steerAngle || 0 }, dt);
-      } else if (!RagdollSystem.isActive(pm) && !P.enteringVeh) {
+        pm.position.set(seatPose.x, seatPose.y, seatPose.z);
+        pm.rotation.set(seatPose.pitch, seatPose.yaw, seatPose.roll);
+        animateHumanoid(pm, seatPose.spec.isMoto ? 'sit_moto' : 'sit_car', { steer: v.steerAngle || 0 }, dt);
+      } else if (!RagdollSystem.isActive(pm) && !P.enteringVeh && !P.exitingVeh) {
         pm.scale.setScalar(pm.rig?.baseScale || PERSON_SCALE);
+        pm.rotation.x = 0;
         pm.rotation.z = 0;
         if (input.fp) {
           P.a = input.camYaw;

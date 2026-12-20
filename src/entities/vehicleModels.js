@@ -1377,6 +1377,162 @@ export function applyKamikazeModel(url, targetLen = 2.05) {
   }, undefined, e => console.warn('Kamikaze GLB load error:', e));
 }
 
+export const DRAGON_MODEL_URL = 'assets/models/moto_dragon.glb';
+export const dragonStore = { tpl: null, list: [] };
+
+export function useDragon(g) {
+  if (!dragonStore.tpl || g.userData.dragon) return;
+  g.userData.dragon = 1;
+  attachGlbDetail(g, dragonStore.tpl.clone());
+}
+
+export function dragonMoto() {
+  const g = new THREE.Group();
+  g.userData.vehicleType = 'moto';
+  g.userData.isDragon = true;
+  /* Fallback low-poly mientras carga assets/models/moto_dragon.glb */
+  bx(g, 0.46, 0.58, 1.90, 0x5c2c8e, 0, 0.72, 0.02, null, true);
+  bx(g, 0.36, 0.24, 0.70, 0x1a1c20, 0, 0.94, 0.12, null, false);
+  bx(g, 0.38, 0.18, 0.65, 0x5c2c8e, 0, 0.92, -0.58, null, false);
+  bx(g, 0.68, 0.06, 0.08, 0x181a1e, 0, 0.98, 0.52, null, false);
+  bx(g, 0.28, 0.08, 0.08, 0xff2208, 0, 0.80, 0.90, hl, false);
+  wheel(g, 0, 0.71, 0.310);
+  wheel(g, 0, -0.71, 0.315);
+  wrapLowPoly(g);
+  dragonStore.tpl ? useDragon(g) : dragonStore.list.push(g);
+  return g;
+}
+
+export function applyDragonModel(url, targetLen = 2.08) {
+  if (!url || !THREE.GLTFLoader || dragonStore.tpl) return;
+  const loader = new THREE.GLTFLoader();
+  loader.load(url, gl => {
+    const root = gl.scene;
+    const matMap = new Map();
+    const convertMat = sm => {
+      if (!sm) return M(0x5c2c8e);
+      if (matMap.has(sm)) return matMap.get(sm);
+      const nm = sm.name || '';
+      if (sm.map) { sm.map.colorSpace = THREE.SRGBColorSpace; markShared(sm.map); }
+      if (sm.emissiveMap) { sm.emissiveMap.colorSpace = THREE.SRGBColorSpace; markShared(sm.emissiveMap); }
+
+      if (nm === 'Mat_Dragon_Eye_Glow') {
+        const m = new THREE.MeshPhongMaterial({
+          color: 0xff1e06, emissive: 0xff2808, emissiveIntensity: 1.6,
+          specular: 0xffb090, shininess: 145, side: THREE.FrontSide
+        });
+        m.name = nm;
+        markShared(m); _nightFrontMats.push(m); matMap.set(sm, m); return m;
+      }
+      if (nm === 'Mat_Windscreen_Smoked') {
+        const m = new THREE.MeshPhongMaterial({
+          color: 0x181822, specular: 0xffffff, shininess: 140,
+          transparent: true, opacity: 0.52, depthWrite: false, side: THREE.DoubleSide
+        });
+        m.name = nm;
+        m.userData = { nc: true };
+        markShared(m); matMap.set(sm, m); return m;
+      }
+      if (nm === 'Mat_LCD_Screen') {
+        const m = new THREE.MeshPhongMaterial({
+          color: 0x7090aa, emissive: 0x4ca0e0, emissiveIntensity: 0.85,
+          specular: 0xaad8ff, shininess: 100, side: THREE.FrontSide
+        });
+        m.name = nm;
+        markShared(m); matMap.set(sm, m); return m;
+      }
+
+      let m;
+      if (nm === 'Mat_Dragon_Iridescent_Scales') {
+        if (sm.map) { sm.map.wrapS = sm.map.wrapT = THREE.RepeatWrapping; }
+        m = new THREE.MeshPhongMaterial({
+          map: sm.map || null,
+          color: sm.map ? 0xffffff : 0x7d3fb8,
+          specular: 0xc2a8ff,
+          shininess: 122,
+          side: THREE.DoubleSide
+        });
+      } else if (nm === 'Mat_Dragon_Horn') {
+        m = new THREE.MeshPhongMaterial({ color: 0x1e1a24, specular: 0x625a70, shininess: 56, side: THREE.FrontSide });
+      } else if (nm === 'Mat_Dragon_Teeth') {
+        m = new THREE.MeshPhongMaterial({ color: 0xf0ead6, specular: 0xffffff, shininess: 95, side: THREE.FrontSide });
+      } else if (nm === 'Mat_Dragon_Eye_Pupil' || nm === 'Mat_Dark_Cavity') {
+        m = new THREE.MeshPhongMaterial({ color: 0x0a090d, specular: 0x222026, shininess: 22, side: THREE.FrontSide });
+      } else if (nm === 'Mat_Gold_Accent') {
+        m = new THREE.MeshPhongMaterial({ color: 0xe6ae18, specular: 0xfff0a0, shininess: 135, side: THREE.FrontSide });
+      } else if (nm === 'Mat_Caliper_Yellow') {
+        m = new THREE.MeshPhongMaterial({ color: 0xf0bd08, specular: 0xfff4aa, shininess: 118, side: THREE.FrontSide });
+      } else if (nm === 'Mat_Chrome_Steel' || nm === 'Mat_Mirror_Glass') {
+        m = new THREE.MeshPhongMaterial({ color: 0xe6edf4, specular: 0xffffff, shininess: 150, side: THREE.DoubleSide });
+      } else if (nm === 'Mat_Brake_Rotor') {
+        m = new THREE.MeshPhongMaterial({ color: 0xb2b8c0, specular: 0xf4f8fc, shininess: 115, side: THREE.FrontSide });
+      } else if (nm === 'Mat_Exhaust_Titanium') {
+        m = new THREE.MeshPhongMaterial({ color: 0x988274, specular: 0xffdfc4, shininess: 112, side: THREE.FrontSide });
+      } else if (nm === 'Mat_Rim_GlossBlack') {
+        m = new THREE.MeshPhongMaterial({ color: 0x101116, specular: 0x808a98, shininess: 115, side: THREE.FrontSide });
+      } else if (nm === 'Mat_Tire_Rubber' || nm === 'Mat_Seat_Alcantara') {
+        m = new THREE.MeshPhongMaterial({ color: 0x141519, specular: 0x242830, shininess: 16, side: THREE.FrontSide });
+      } else if (nm === 'Mat_Carbon_Grip') {
+        m = new THREE.MeshPhongMaterial({ color: 0x20222a, specular: 0x626a7a, shininess: 52, side: THREE.FrontSide });
+      } else if (nm === 'Mat_Brake_Fluid') {
+        m = new THREE.MeshPhongMaterial({ color: 0xc2942c, specular: 0xfff0b0, shininess: 110, side: THREE.FrontSide });
+      } else if (nm === 'Mat_Engine_Gunmetal') {
+        m = new THREE.MeshPhongMaterial({ color: 0x22242a, specular: 0x606875, shininess: 72, side: THREE.FrontSide });
+      } else if (nm === 'Mat_Frame_SatinBlack') {
+        m = new THREE.MeshPhongMaterial({ color: 0x181a20, specular: 0x525866, shininess: 60, side: THREE.FrontSide });
+      } else {
+        m = new THREE.MeshPhongMaterial({
+          map: sm.map || null,
+          color: sm.map ? 0xffffff : (sm.color ? sm.color.getHex() : 0x7d3fb8),
+          specular: 0x807095,
+          shininess: 70,
+          side: THREE.FrontSide
+        });
+      }
+      m.name = nm;
+      m.userData = m.userData || { nc: false };
+      markShared(m);
+      matMap.set(sm, m);
+      return m;
+    };
+    root.traverse(o => {
+      if (!o.isMesh) return;
+      markShared(o.geometry);
+      o.material = Array.isArray(o.material) ? o.material.map(convertMat) : convertMat(o.material);
+      const isGlass = !Array.isArray(o.material) && o.material.userData && o.material.userData.nc;
+      o.castShadow = !isGlass;
+      o.receiveShadow = true;
+    });
+    root.updateMatrixWorld(true);
+    let bb = new THREE.Box3().setFromObject(root);
+    let sz = bb.getSize(new THREE.Vector3());
+    if (sz.x > sz.z * 1.15) {
+      root.rotation.y = Math.PI / 2;
+      root.updateMatrixWorld(true);
+      bb = new THREE.Box3().setFromObject(root);
+      sz = bb.getSize(new THREE.Vector3());
+    }
+    const refLen = sz.z > 0.01 ? sz.z : Math.max(sz.x, 0.01);
+    const scaleFactor = targetLen / refLen;
+    root.scale.multiplyScalar(scaleFactor);
+    root.updateMatrixWorld(true);
+    bb = new THREE.Box3().setFromObject(root);
+    root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+    const w = new THREE.Group();
+    w.add(root);
+    const wf = root.getObjectByName('Wheel_Front');
+    const wr = root.getObjectByName('Wheel_Rear');
+    const dEntries = [];
+    if (wf) dEntries.push({ spin: [wf], isFront: true, radius: 0.310 * scaleFactor });
+    if (wr) dEntries.push({ spin: [wr], isFront: false, radius: 0.315 * scaleFactor });
+    if (dEntries.length) rigWheelObjects(w, dEntries);
+    optimizeGlbMeshes(w);
+    dragonStore.tpl = w;
+    dragonStore.list.forEach(useDragon);
+    dragonStore.list.length = 0;
+  }, undefined, e => console.warn('Dragon Moto GLB load error:', e));
+}
+
 export const vespa = { tpl: null, list: [] };
 
 export function useBikeModel(store, key, g) {
@@ -1508,17 +1664,22 @@ export function patrol() {
 /* ---------- Spawns y utilidades de entidades ---------- */
 export function spawnVeh(t, x, z, a, opts = null) {
   const isKamikaze = t === 'kamikaze';
-  const effType = isKamikaze ? 'moto' : t;
-  const g = isKamikaze ? kamikazeMoto() : t === 'moto' ? moto() : t === 'truck' ? truck() : t === 'bus' ? bus() : t === 'electric' ? electricCar() : t === 'lambo' ? lamboCar() : t === 'bentley' ? bentleyCar() : t === 'rolls' ? rollsCar() : t === 'saveiro' ? saveiroCar() : t === 'cle53' ? cle53Car() : t === 'pagani' ? paganiCar() : t === 'corvette' ? corvetteCar() : car(opts);
+  const isDragon = t === 'dragon';
+  const effType = (isKamikaze || isDragon) ? 'moto' : t;
+  const g = isDragon ? dragonMoto() : isKamikaze ? kamikazeMoto() : t === 'moto' ? moto() : t === 'truck' ? truck() : t === 'bus' ? bus() : t === 'electric' ? electricCar() : t === 'lambo' ? lamboCar() : t === 'bentley' ? bentleyCar() : t === 'rolls' ? rollsCar() : t === 'saveiro' ? saveiroCar() : t === 'cle53' ? cle53Car() : t === 'pagani' ? paganiCar() : t === 'corvette' ? corvetteCar() : car(opts);
   g.rotation.order = 'YXZ';
   WORLD_ROOT.add(g);
   const v = {
     m: g, x, z, a, v: 0, vx: 0, vz: 0, roll: 0, pitch: 0,
-    type: effType, r: isKamikaze ? 1.05 : ({ car: 1.7, moto: 1, truck: 2.1, bus: 2.2, electric: 1.85, lambo: 1.85, bentley: 1.9, rolls: 2.0, saveiro: 1.8, cle53: 1.9, pagani: 1.85, corvette: 1.88 }[effType] || 1.7)
+    type: effType, r: (isKamikaze || isDragon) ? 1.05 : ({ car: 1.7, moto: 1, truck: 2.1, bus: 2.2, electric: 1.85, lambo: 1.85, bentley: 1.9, rolls: 2.0, saveiro: 1.8, cle53: 1.9, pagani: 1.85, corvette: 1.88 }[effType] || 1.7)
   };
   if (isKamikaze) {
     v.isKamikaze = true;
     v.model = 'kamikaze';
+  }
+  if (isDragon) {
+    v.isDragon = true;
+    v.model = 'dragon';
   }
   if (opts && opts.locked) v.locked = 1;
   GameState.world.vehs.push(v);

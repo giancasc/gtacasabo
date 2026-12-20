@@ -1,7 +1,7 @@
 /* ===== src/entities/init.js — initEntities: creación del jugador, NPCs, vehículos y registro de hooks ===== */
 import {
   DEALERSHIP_BI, DEALERSHIP_BJ, EVX, EVZ, GameState, LAMBO_ANG, LAMBO_X, LAMBO_Z, MANSION_BI,
-  MANSION_BJ, O, PERSON_SCALE, P_, SAVEIRO_ANG, SAVEIRO_X, SAVEIRO_Z, CLE53_ANG, CLE53_X, CLE53_Z, PAGANI_ANG, PAGANI_X, PAGANI_Z, CORVETTE_ANG, CORVETTE_X, CORVETTE_Z, KAMIKAZE_ANG, KAMIKAZE_X, KAMIKAZE_Z, SX0, SZ0, YKX, YKZ, YK_ANG,
+  MANSION_BJ, O, PERSON_SCALE, P_, SAVEIRO_ANG, SAVEIRO_X, SAVEIRO_Z, CLE53_ANG, CLE53_X, CLE53_Z, PAGANI_ANG, PAGANI_X, PAGANI_Z, CORVETTE_ANG, CORVETTE_X, CORVETTE_Z, KAMIKAZE_ANG, KAMIKAZE_X, KAMIKAZE_Z, DRAGON_ANG, DRAGON_X, DRAGON_Z, SX0, SZ0, YKX, YKZ, YK_ANG,
   cl, pick, registerResetHandler, rnd
 } from '../state.js';
 import {
@@ -259,6 +259,9 @@ export function initEntities(deps) {
   /* Superbike Kamikaze 1000 estacionada en el lado izquierdo (oeste) de Casabó, sobre Av. del Estadio */
   const kamikaze = spawnVeh('kamikaze', KAMIKAZE_X, KAMIKAZE_Z, KAMIKAZE_ANG);
   runtime.kamikaze = kamikaze;
+  /* Moto Dragón iridiscente estacionada en la Rambla de Playa del Cerro */
+  const dragon = spawnVeh('dragon', DRAGON_X, DRAGON_Z, DRAGON_ANG);
+  runtime.dragon = dragon;
   /* Bentley Continental GT estacionado cerca del inicio para probar sus puertas animadas */
   const bentley = spawnVeh('bentley', O + 4 * P_ + 3.4, O + 3 * P_ + 16, Math.PI);
   runtime.bentley = bentley;
@@ -386,6 +389,7 @@ export function initEntities(deps) {
       ['veh_pagani', runtime.pagani],
       ['veh_corvette', runtime.corvette],
       ['veh_kamikaze', runtime.kamikaze],
+      ['veh_dragon', runtime.dragon],
       ['veh_yk', runtime.yk],
       ['veh_ev', runtime.ev]
     ];
@@ -838,6 +842,14 @@ export function initEntities(deps) {
       runtime.kamikaze.v = 0;
       runtime.kamikaze.vx = 0;
       runtime.kamikaze.vz = 0;
+    }
+    if (runtime.dragon) {
+      runtime.dragon.x = DRAGON_X;
+      runtime.dragon.z = DRAGON_Z;
+      runtime.dragon.a = DRAGON_ANG;
+      runtime.dragon.v = 0;
+      runtime.dragon.vx = 0;
+      runtime.dragon.vz = 0;
     }
     if (runtime.yk) {
       runtime.yk.x = dpR ? dpR.ykX : YKX;

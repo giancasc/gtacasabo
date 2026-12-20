@@ -3,7 +3,7 @@ import './three-globals.js';
 import {
   GameState,
   DEALERSHIP_BI, DEALERSHIP_BJ, LAMBO_X, LAMBO_Z, LAMBO_ANG,
-  YKX, YKZ, YK_ANG, EVX, EVZ, SAVEIRO_X, SAVEIRO_Z, SAVEIRO_ANG, CLE53_X, CLE53_Z, CLE53_ANG, PAGANI_X, PAGANI_Z, PAGANI_ANG, CORVETTE_X, CORVETTE_Z, CORVETTE_ANG,
+  YKX, YKZ, YK_ANG, EVX, EVZ, SAVEIRO_X, SAVEIRO_Z, SAVEIRO_ANG, CLE53_X, CLE53_Z, CLE53_ANG, PAGANI_X, PAGANI_Z, PAGANI_ANG, CORVETTE_X, CORVETTE_Z, CORVETTE_ANG, DRAGON_X, DRAGON_Z, DRAGON_ANG,
   O, P_, cl
 } from './state.js';
 import {
@@ -141,6 +141,7 @@ const VEH_LABELS = {
   cle53: 'Mercedes-AMG CLE 53 Coupe',
   pagani: 'Pagani Zonda (Negro Opaco)',
   corvette: 'Chevrolet Corvette C5',
+  dragon: 'Moto Dragón',
   yukon: 'Black SUV Mercedes',
   electric: 'Superauto Eléctrico',
   bus: 'Ómnibus Cutcsa 561',
@@ -309,6 +310,9 @@ function spawnStaticVehicles() {
 
   runtime.corvette = spawnVeh('corvette', CORVETTE_X, CORVETTE_Z, CORVETTE_ANG);
   registerEditableVehicle(runtime.corvette, 'veh_corvette');
+
+  runtime.dragon = spawnVeh('dragon', DRAGON_X, DRAGON_Z, DRAGON_ANG);
+  registerEditableVehicle(runtime.dragon, 'veh_dragon');
 
   /* Autos estacionados deterministas repartidos por las calles */
   const vRng = createSeededRng(202604);

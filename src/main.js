@@ -11,8 +11,7 @@ import { initEntities, person, dmg, updateEntities } from './entities.js';
 import { RagdollSystem } from './ragdoll.js';
 import { initActivities, updateActivities } from './activities.js';
 import { initIntro, startNewGameIntro, skipIntro, updateIntro } from './intro.js';
-import { initWeather, updateWeather } from './weather.js';
-import { initAudio, snd, playThunder, updateAudio, updateAudioAlways, getMusicBus, stopMenuAudioImmediate } from './audio.js';
+import { initAudio, snd, updateAudio, updateAudioAlways, getMusicBus, stopMenuAudioImmediate } from './audio.js';
 import { installAssetLoadingTracker, initLoading, isLoadingActive, startLoadingScreen } from './loading.js';
 import {
   initUI, isMenuVisible, say, fade, sms, closeShop,
@@ -67,7 +66,6 @@ GameState.hooks.startLoadingScreen = (onDone) => {
   startLoadingScreen(onDone);
 };
 GameState.hooks.isLoadingActive = isLoadingActive;
-initWeather({ say, onThunder: playThunder });
 initUI();
 
 /* 3. Aplicar configuración gráfica única */
@@ -108,7 +106,6 @@ export const systems = [
   { name: 'multiplayer', update: updateMultiplayer },
   { name: 'activities', update: updateActivities },
   { name: 'world',      update: updateWorld },
-  { name: 'weather',  update: updateWeather },
   { name: 'audio',    update: updateAudio },
   { name: 'ui',       update: updateUI }
 ];

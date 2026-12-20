@@ -198,7 +198,7 @@ export const GameState = {
   SEAT: { on: 0, x: 0, y: 1.2 },
   LIGHT: { on: 0 },
   PR: { x: 0, z: 0, st: 0, pt: 1 },
-  W: { ty: 'sol', cl: 0, rn: 0, w: 0.15, fg: 0, tt: 70, fl: 0, lt: 8 },
+  W: { ty: 'sol', cl: 0, rn: 0, w: 0, fg: 0, tt: 0, fl: 0, lt: 0 },
   MV: { g: [], nn: 0, np: 0, ann: 0, done: 0, lg: 0 },
   mansion: { hasDoorKey: 0, hasKey: 0 },
   dealership: { owned: { yk: 0, lambo: 0, huracan: 0 }, robbed: 0, alarmT: 0 },
@@ -622,10 +622,12 @@ export function applySave(s, onSlabFn, validWeatherMap) {
     time.dayN = s.dayN;
     time.pT = time.T;
   }
-  if (s.wx && (!validWeatherMap || validWeatherMap[s.wx])) {
-    W.ty = s.wx;
-    W.tt = 90;
-  }
+  W.ty = 'sol';
+  W.cl = 0;
+  W.rn = 0;
+  W.w = 0;
+  W.fg = 0;
+  W.fl = 0;
   PR.st = s.prt || 0;
   if (s.mansion && typeof s.mansion === 'object') {
     GameState.mansion.hasDoorKey = s.mansion.hasDoorKey ? 1 : 0;

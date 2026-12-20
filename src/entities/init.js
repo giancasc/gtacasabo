@@ -778,7 +778,7 @@ export function initEntities(deps) {
     entCtx._emptyGunCd = 0;
     entCtx._kickoffWhistled = -1;
     entCtx._fulltimeWhistled = -1;
-    if (entCtx._wasInStadium) { entCtx._wasInStadium = false; GameState.hooks?.onCrowd?.(false); }
+    if (entCtx._wasInStadium) { entCtx._wasInStadium = false; }
     if (entCtx._sirenWasActive) { entCtx._sirenWasActive = false; GameState.hooks?.onSiren?.(999, 0, false); }
     if (GameState.fx) {
       GameState.fx.fainting = false;

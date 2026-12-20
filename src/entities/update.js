@@ -713,11 +713,10 @@ export function updateEntities(dt) {
     ? (fw.team === 'na' ? [0xff2222, 0x2a62ff, 0xffffff] : [0xffd600, 0xffc107, 0xffee58])
     : null);
 
-  /* Estadio + hooks onCrowd / onWhistle */
+  /* Estadio + hook onWhistle */
   const inStad = G.inside === 4;
   if (inStad !== entCtx._wasInStadium) {
     entCtx._wasInStadium = inStad;
-    GameState.hooks?.onCrowd?.(inStad);
     if (inStad && isMatchDay() && time.T >= 17 && time.T < 18.5) {
       GameState.hooks?.onWhistle?.();
     }

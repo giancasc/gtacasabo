@@ -241,9 +241,77 @@ body.is-desktop #spd{bottom:44px}
 @media (hover:hover) and (pointer:fine){
   body.touch-auto #js,body.touch-auto #bt{display:none}
 }
-body.touch-hide #js,body.touch-hide #bt{display:none !important}
+body.touch-hide #js,body.touch-hide #bt,body.touch-hide #drv-left,body.touch-hide #drv-right{display:none !important}
 body.touch-show #js{display:block}
 body.touch-show #bt{display:grid}
+
+/* ===== Controles táctiles de conducción (botones de dirección + pedales + 6ª marcha) ===== */
+#drv-left,#drv-right{display:none;position:fixed;bottom:calc(env(safe-area-inset-bottom,0px) + 20px);z-index:12;pointer-events:none}
+#drv-left{left:calc(env(safe-area-inset-left,0px) + 16px);flex-direction:row;align-items:flex-end;gap:12px}
+#drv-right{right:calc(env(safe-area-inset-right,0px) + 14px);flex-direction:column;align-items:flex-end;gap:10px}
+#drv-top,#drv-pedals{display:flex;align-items:flex-end;gap:8px}
+#drv-left b,#drv-right b{
+  pointer-events:auto;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
+  background:var(--gta-bg);border:1.5px solid rgba(255,255,255,.5);color:#fff;
+  font:800 13px var(--ui-font);line-height:1.05;
+  box-shadow:0 3px 12px rgba(0,0,0,.68);
+  touch-action:none;cursor:pointer;
+}
+#bL,#bR{width:74px;height:74px;border-radius:50%;font-size:26px!important}
+#bRev{width:68px;height:74px;border-radius:14px;font-size:20px!important}
+#bGas{width:78px;height:96px;border-radius:16px;font-size:22px!important;border-color:rgba(103,179,87,.85)!important}
+#bRev span,#bGas span{font-size:10.5px;letter-spacing:.6px;margin-top:2px;font-weight:800}
+#bG6,#bHb,#bHn,#bEx{height:44px;min-width:44px;padding:0 9px;border-radius:22px;font-size:12px!important}
+#bG6{min-width:52px;font-weight:900!important;letter-spacing:.4px}
+#bG6.ready{border-color:#45e5ff!important;color:#45e5ff!important;animation:bl .6s infinite}
+#bG6.od{background:rgba(69,229,255,.32)!important;border-color:#45e5ff!important;color:#e6fbff!important;box-shadow:0 0 12px rgba(69,229,255,.55)!important}
+#drv-left b.pressed,#drv-right b.pressed,#drv-left b:active,#drv-right b:active{transform:scale(.94)}
+
+/* En vehículo + modo táctil: ocultar joystick/botones de caminar y mostrar controles de conducción */
+body.is-touch:not(.touch-hide).in-veh #js,
+body.is-touch:not(.touch-hide).in-veh #bt{display:none !important}
+body.is-touch:not(.touch-hide).in-veh #drv-left,
+body.is-touch:not(.touch-hide).in-veh #drv-right{display:flex}
+
+/* En modo táctil: mover botones (Radio, Willy, Celular, Arma, FP, Mapa, Chat) arriba al medio */
+body.is-touch:not(.touch-hide) #right-btns{
+  position:fixed;
+  left:50%;
+  top:calc(env(safe-area-inset-top,0px) + 8px);
+  transform:translateX(-50%);
+  flex-wrap:nowrap;
+  justify-content:center;
+  align-items:center;
+  gap:5px;
+  margin-top:0;
+  max-width:calc(100vw - 176px);
+  overflow-x:auto;
+  scrollbar-width:none;
+  z-index:16;
+  pointer-events:auto;
+}
+body.is-touch:not(.touch-hide) #right-btns::-webkit-scrollbar{display:none}
+body.is-touch:not(.touch-hide) #right-btns *{touch-action:manipulation}
+body.is-touch:not(.touch-hide) #right-btns b{
+  flex:0 0 auto;min-width:36px;height:34px;padding:0 8px;font-size:12px;
+}
+body.is-touch:not(.touch-hide) #center-stack{
+  top:calc(env(safe-area-inset-top,0px) + 48px);
+}
+body.is-touch:not(.touch-hide).in-veh #spd{
+  bottom:calc(env(safe-area-inset-bottom,0px) + 182px);
+  right:calc(env(safe-area-inset-right,0px) + 14px);
+}
+@media (max-width:560px){
+  body.is-touch:not(.touch-hide) #right-btns{
+    top:calc(env(safe-area-inset-top,0px) + 50px);
+    max-width:calc(100vw - 20px);
+  }
+  body.is-touch:not(.touch-hide) #center-stack{
+    top:calc(env(safe-area-inset-top,0px) + 92px);
+  }
+}
 
 /* En modo táctil, elevamos #hud-bottom-left y #msg por encima del joystick/botones para que no se pisen */
 body.is-touch:not(.touch-hide) #hud-bottom-left{
@@ -281,10 +349,9 @@ body.is-touch:not(.touch-hide) #mm{width:160px;height:94px}
 #sx{position:absolute;right:14px;top:calc(env(safe-area-inset-top,0px) + 12px);background:var(--gta-bg-solid);border:1px solid var(--gta-border);color:#fff;border-radius:3px;padding:7px 14px;pointer-events:auto;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.7)}
 #sx:hover{border-color:var(--gta-red);color:#ff8a80}
 
-/* ===== Efectos pantalla (relax, daño rojo radial, relámpago, fade, desmayado) ===== */
+/* ===== Efectos pantalla (relax, daño rojo radial, fade, desmayado) ===== */
 #fx{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity 1s;background:radial-gradient(transparent 35%,#2e7d3299);z-index:3}
 #dmg-fx{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center,transparent 40%,#e5393588 100%);z-index:35;transition:opacity .08s linear}
-#lt{position:fixed;inset:0;background:#dfe9ff;opacity:0;pointer-events:none;z-index:4}
 #fade{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity .5s;z-index:40}
 #faint-banner{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:41;pointer-events:none;opacity:0;transition:opacity .35s;background:radial-gradient(ellipse at center,rgba(0,0,0,.35),rgba(0,0,0,.72))}
 #faint-banner.on{opacity:1}
@@ -292,7 +359,7 @@ body.is-touch:not(.touch-hide) #mm{width:160px;height:94px}
 #faint-banner small{margin-top:10px;font:600 15px var(--ui-font);color:#e6eaf0;background:var(--gta-bg-solid);border:1px solid var(--gta-border);padding:6px 16px;border-radius:3px}
 
 /* ===== Ocultar HUD en tienda ===== */
-body.shopping #bt,body.shopping #js,body.shopping #inv,body.shopping #mm,body.shopping #radar-wrap,body.shopping #hud-bottom-left,body.shopping #hud-top-right,body.shopping #pz,body.shopping #bMute,body.shopping #top-ctrl,body.shopping #bW,body.shopping #bP,body.shopping #job,body.shopping #ph,body.shopping #bWl,body.shopping #bRd,body.shopping #bFp,body.shopping #nt,body.shopping #msg,body.shopping #bMap,body.shopping #center-stack,body.shopping #spd,body.shopping #reticle{display:none !important}
+body.shopping #bt,body.shopping #js,body.shopping #drv-left,body.shopping #drv-right,body.shopping #inv,body.shopping #mm,body.shopping #radar-wrap,body.shopping #hud-bottom-left,body.shopping #hud-top-right,body.shopping #pz,body.shopping #bMute,body.shopping #top-ctrl,body.shopping #bW,body.shopping #bP,body.shopping #job,body.shopping #ph,body.shopping #bWl,body.shopping #bRd,body.shopping #bFp,body.shopping #nt,body.shopping #msg,body.shopping #bMap,body.shopping #center-stack,body.shopping #spd,body.shopping #reticle{display:none !important}
 
 /* ===== Mapa HD + leyenda HTML ===== */
 #fm{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:60;display:none;border:2px solid rgba(255,255,255,.35);box-shadow:0 0 0 1px #000,0 16px 40px rgba(0,0,0,.88);background:#000;cursor:crosshair}
@@ -618,6 +685,8 @@ body.loading-active #center-stack,
 body.loading-active #msg,
 body.loading-active #js,
 body.loading-active #bt,
+body.loading-active #drv-left,
+body.loading-active #drv-right,
 body.loading-active #spd,
 body.loading-active #reticle,
 body.loading-active #ctx-hint{opacity:0!important;pointer-events:none!important}
@@ -750,10 +819,18 @@ body.perf-mode *{box-shadow:none!important}
     min-height:32px;padding:6px 11px;touch-action:manipulation;
   }
 
-  /* Arriba centro: trabajo / marcador / waypoint sin chocar con laterales */
-  #center-stack{
+  /* Arriba centro: botones (radio, willy, arma, celu, etc.) + trabajo/marcador/waypoint debajo */
+  body.is-touch:not(.touch-hide) #right-btns{
     top:calc(env(safe-area-inset-top,0px) + 6px);
-    max-width:min(220px,calc(100vw - 320px));
+    max-width:calc(100vw - 230px);
+    gap:4px;
+  }
+  body.is-touch:not(.touch-hide) #right-btns b{
+    min-width:34px;height:32px;padding:0 7px;font-size:11.5px;
+  }
+  #center-stack{
+    top:calc(env(safe-area-inset-top,0px) + 44px);
+    max-width:min(260px,calc(100vw - 320px));
     gap:3px;
   }
   #job,#wpt{font-size:11px;padding:3px 8px}
@@ -815,6 +892,44 @@ body.perf-mode *{box-shadow:none!important}
     right:calc(env(safe-area-inset-right,0px) + 154px);
     bottom:calc(env(safe-area-inset-bottom,0px) + 14px);
     padding:4px 8px;
+  }
+  body.is-touch:not(.touch-hide).in-veh #drv-left{
+    left:calc(env(safe-area-inset-left,0px) + 12px);
+    bottom:calc(env(safe-area-inset-bottom,0px) + 12px);
+    gap:10px;
+  }
+  body.is-touch:not(.touch-hide).in-veh #bL,
+  body.is-touch:not(.touch-hide).in-veh #bR{
+    width:66px;height:66px;font-size:24px!important;
+  }
+  body.is-touch:not(.touch-hide).in-veh #drv-right{
+    right:calc(env(safe-area-inset-right,0px) + 10px);
+    bottom:calc(env(safe-area-inset-bottom,0px) + 10px);
+    gap:7px;
+  }
+  body.is-touch:not(.touch-hide).in-veh #drv-top,
+  body.is-touch:not(.touch-hide).in-veh #drv-pedals{
+    gap:6px;
+  }
+  body.is-touch:not(.touch-hide).in-veh #bG6,
+  body.is-touch:not(.touch-hide).in-veh #bHb,
+  body.is-touch:not(.touch-hide).in-veh #bHn,
+  body.is-touch:not(.touch-hide).in-veh #bEx{
+    height:38px;min-width:40px;padding:0 8px;font-size:11px!important;
+  }
+  body.is-touch:not(.touch-hide).in-veh #bG6{min-width:48px}
+  body.is-touch:not(.touch-hide).in-veh #bRev{
+    width:62px;height:66px;border-radius:12px;font-size:18px!important;
+  }
+  body.is-touch:not(.touch-hide).in-veh #bGas{
+    width:70px;height:82px;border-radius:14px;font-size:20px!important;
+  }
+  body.is-touch:not(.touch-hide).in-veh #spd{
+    right:calc(env(safe-area-inset-right,0px) + 12px);
+    bottom:calc(env(safe-area-inset-bottom,0px) + 144px);
+  }
+  body.is-touch:not(.touch-hide).in-veh #msg{
+    max-width:min(360px,calc(100vw - 340px));
   }
   #gear,#spd strong{font-size:22px}
 
@@ -1050,7 +1165,6 @@ body.loading-active #mp-chat,body.loading-active #mp-pill,body.loading-active #b
 </div>
 <div id="fx"></div>
 <div id="dmg-fx"></div>
-<div id="lt"></div>
 
 <div id="shop">
   <div id="sb"></div>
@@ -1064,6 +1178,22 @@ body.loading-active #mp-chat,body.loading-active #mp-pill,body.loading-active #b
 
 <div id="js"><i id="kn"></i></div>
 <div id="bt"><b id="bC">SALTAR</b><b id="bA">👊 PEGAR</b><b id="bD">CORRER</b><b id="bB">ACCIÓN</b></div>
+<div id="drv-left" aria-label="Dirección">
+  <b id="bL" aria-label="Doblar izquierda">◀</b>
+  <b id="bR" aria-label="Doblar derecha">▶</b>
+</div>
+<div id="drv-right" aria-label="Conducción">
+  <div id="drv-top">
+    <b id="bG6" aria-label="Sexta marcha">6ª</b>
+    <b id="bHb" aria-label="Freno de mano">🛑</b>
+    <b id="bHn" aria-label="Bocina">📯</b>
+    <b id="bEx" aria-label="Salir del vehículo">SALIR</b>
+  </div>
+  <div id="drv-pedals">
+    <b id="bRev" aria-label="Reversa o frenar">▼<span>REV</span></b>
+    <b id="bGas" aria-label="Acelerar">▲<span>GAS</span></b>
+  </div>
+</div>
 
 <div id="fade"></div>
 <div id="faint-banner"><span>DESMAYADO</span><small>Te llevaron a la esquina...</small></div>

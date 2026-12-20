@@ -789,16 +789,7 @@ export function getStreetlightActivation() {
     nightLevel = 1 - smoothstep01(6.2, 6.95, T);
   }
 
-  /* Encendido inteligente en tormenta eléctrica o niebla densa incluso de día */
-  let weatherLevel = 0;
-  if (W) {
-    const fogAmt = smoothstep01(0.42, 0.78, W.fg || 0) * 0.88;
-    const stormAmt = (W.ty === 'tormenta' ? 0.85 * Math.max(0.4, W.cl || 0) : 0)
-      + smoothstep01(0.60, 0.92, (W.cl || 0) * 0.55 + (W.rn || 0) * 0.55) * 0.75;
-    weatherLevel = Math.min(0.92, Math.max(fogAmt, stormAmt));
-  }
-
-  return Math.max(nightLevel, weatherLevel);
+  return nightLevel;
 }
 
 function evalPoleLitFactor(pole, baseLevel, elapsedSec) {

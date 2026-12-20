@@ -27,7 +27,7 @@ const menuMusic = createMenuMusicController();
 let AC = null, MG = null, COMP = null;
 let BUS_SFX = null, BUS_MUS = null, BUS_AMB = null;
 let RDB = null, RDBass = null, RDCab = null, RDMid = null, RDF = null, RDP = null, NBF = null;
-let OUT = null, ag = null, mpG = null;
+let OUT = null, mpG = null;
 let unl = 0;
 
 let mode = null, step = 0, nextT = 0;
@@ -54,17 +54,11 @@ const WSC = (() => {
   return c;
 })();
 
-/* Nodos continuos: clima, derrape, sirena policial, hinchada */
-let wxSnd = null;
+/* Nodos continuos: derrape y sirena policial */
 let skidNode = null;
 let sirenNode = null;
-let crowdNode = null;
 let extSirenT = 0;
-let crowdExt = null;
-let crowdExtT = 0;
 
-/* Ambiente ciudad */
-let aT = 8, bdT = 0;
 let seqAcc = 0, spaceAcc = 0, modeAcc = 0;
 let _menuVisible = () => false;
 let _loadingVisible = () => !!(GameState.runtime && GameState.runtime.loading);
@@ -575,21 +569,6 @@ export function snd(n) {
   if (unl && SFX[n]) SFX[n]();
 }
 
-export function playThunder(delaySec) {
-  setTimeout(() => {
-    if (!unl || document.hidden) return;
-    const prev = OUT;
-    OUT = BUS_AMB || MG;
-    try {
-      nz(2.4, 0.55, 260, 0, 'lowpass');
-      tn(55, 1.7, 'sine', 0.5, 0, 28);
-      nz(1.3, 0.3, 120, 0.5, 'lowpass');
-    } finally {
-      OUT = prev;
-    }
-  }, delaySec * 1000);
-}
-
 /* ---------- Chirrido continuo de frenada / derrape (bandpass 1800-2400Hz) ---------- */
 function ensureSkidNode() {
   if (skidNode || !AC || !NBF) return;
@@ -677,60 +656,6 @@ export function updateSpatialSiren(dist, pan, active) {
   if (sirenNode.pan) {
     sirenNode.pan.pan.setTargetAtTime(cl(Number.isFinite(pan) ? pan : 0, -1, 1), t, 0.08);
   }
-}
-
-/* ---------- Bucle de murmullo de hinchada en el Estadio (bandpass ~600Hz en BUS_AMB) ---------- */
-function ensureCrowdNode() {
-  if (crowdNode || !AC || !NBF) return;
-  const s = AC.createBufferSource();
-  const bp = AC.createBiquadFilter();
-  const mod = AC.createGain();
-  const lfo = AC.createOscillator();
-  const lfoG = AC.createGain();
-  const g = AC.createGain();
-
-  s.buffer = NBF;
-  s.loop = true;
-  bp.type = 'bandpass';
-  bp.frequency.value = 600;
-  bp.Q.value = 1.1;
-
-  mod.gain.value = 0.85;
-  lfo.type = 'sine';
-  lfo.frequency.value = 0.23;
-  lfoG.gain.value = 0.15;
-
-  g.gain.value = 0;
-
-  lfo.connect(lfoG);
-  lfoG.connect(mod.gain);
-  s.connect(bp);
-  bp.connect(mod);
-  mod.connect(g);
-  g.connect(BUS_AMB || MG);
-
-  s.start();
-  lfo.start();
-  crowdNode = { s, bp, g, lfo };
-}
-
-export function setCrowdActive(active) {
-  crowdExt = !!active;
-  crowdExtT = 1.2;
-  applyCrowdGain(crowdExt);
-}
-
-function applyCrowdGain(active) {
-  if (!AC || !unl) return;
-  const { G } = GameState;
-  const on = !!active && !G.paused && !_menuVisible();
-  if (!on) {
-    if (crowdNode) crowdNode.g.gain.setTargetAtTime(0, AC.currentTime, 0.25);
-    return;
-  }
-  ensureCrowdNode();
-  if (!crowdNode) return;
-  crowdNode.g.gain.setTargetAtTime(0.16, AC.currentTime, 0.35);
 }
 
 /* ---------- Streaming MP3 vía <audio> + MediaElementAudioSourceNode (ítem 2.1) ---------- */
@@ -1306,65 +1231,12 @@ function playSpatialBackfire(dist, pan = 0) {
   sEcho.start(t + 0.04); sEcho.stop(t + 0.27);
 }
 
-/* ---------- Ambiente clima (en BUS_AMB) ---------- */
-function ensureWxSnd() {
-  if (wxSnd || !AC) return;
-  const mk = (ft, f, q) => {
-    const s = AC.createBufferSource(), b = AC.createBiquadFilter(), g = AC.createGain();
-    s.buffer = NBF; s.loop = true;
-    b.type = ft; b.frequency.value = f;
-    if (q) b.Q.value = q;
-    g.gain.value = 0;
-    s.connect(b); b.connect(g); g.connect(BUS_AMB || MG);
-    s.start();
-    return { b, g };
-  };
-  wxSnd = { rain: mk('highpass', 1600), wind: mk('bandpass', 500, 0.8) };
-}
-
-/* Ambiente aleatorio de barrio (sin duplicado de grillos nocturnos) */
-function ambRandom(dt) {
-  const { G, time } = GameState;
-  aT -= dt;
-  if (aT > 0 || !unl || G.inside >= 0) return;
-  aT = 8 + Math.random() * 14;
-  const T = time.T;
-  const r = Math.random();
-  const prev = OUT;
-  OUT = BUS_AMB || MG;
-  try {
-    if (T > 5.5 && T < 8 && r < 0.4) {
-      /* Gallo al amanecer */
-      tn(500, 0.25, 'sawtooth', 0.04, 0, 800);
-      tn(700, 0.2, 'sawtooth', 0.04, 0.3, 520);
-      tn(650, 0.5, 'sawtooth', 0.04, 0.55, 900);
-    } else if (r < 0.32) {
-      /* Ladrido lejano */
-      tn(420, 0.12, 'sawtooth', 0.055, 0, 220);
-      tn(380, 0.12, 'sawtooth', 0.055, 0.22, 200);
-      nz(0.1, 0.05, 900, 0);
-    } else if (r < 0.48) {
-      /* Bocina lejana de ciudad */
-      tn(390, 0.35, 'square', 0.024, 0);
-      tn(490, 0.35, 'square', 0.02, 0);
-    }
-  } finally {
-    OUT = prev;
-  }
-}
-
 function silenceContinuousFx() {
   if (!AC) return;
   const t = AC.currentTime;
-  if (ag) ag.gain.setTargetAtTime(0, t, 0.08);
   engOff();
-  if (wxSnd) {
-    wxSnd.rain.g.gain.setTargetAtTime(0, t, 0.15);
-    wxSnd.wind.g.gain.setTargetAtTime(0, t, 0.15);
-  }
   if (skidNode) skidNode.g.gain.setTargetAtTime(0, t, 0.04);
   if (sirenNode) sirenNode.g.gain.setTargetAtTime(0, t, 0.08);
-  if (crowdNode) crowdNode.g.gain.setTargetAtTime(0, t, 0.15);
 }
 
 /* ---------- Inicialización y registro de hooks ---------- */
@@ -1409,7 +1281,6 @@ export function initAudio(deps = {}) {
     onBatHit: () => { if (unl) SFX.batHit(); },
     onClick: () => { if (unl) SFX.click(); },
     onWhistle: () => { if (unl) SFX.whistle(); },
-    onCrowd: (active) => setCrowdActive(active),
     onSiren: (dist, pan, active) => {
       extSirenT = 0.5;
       updateSpatialSiren(dist, pan, active);
@@ -1486,15 +1357,6 @@ export function initAudio(deps = {}) {
   const nd = NBF.getChannelData(0);
   for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
 
-  /* Fondo urbano suave -> BUS_AMB */
-  const AMB = AC.createBufferSource(), af = AC.createBiquadFilter();
-  ag = AC.createGain();
-  AMB.buffer = NBF; AMB.loop = true;
-  af.type = 'lowpass'; af.frequency.value = 380;
-  ag.gain.value = 0;
-  AMB.connect(af); af.connect(ag); ag.connect(BUS_AMB);
-  AMB.start();
-
   const unlock = () => {
     if (AC.state !== 'running') AC.resume();
     if (!unl) {
@@ -1511,8 +1373,6 @@ export function initAudio(deps = {}) {
   registerResetHandler(() => {
     engPV = null;
     extSirenT = 0;
-    crowdExt = null;
-    crowdExtT = 0;
     silenceContinuousFx();
   });
 }
@@ -1582,42 +1442,13 @@ export function updateAudioAlways(dt) {
   }
 }
 
-let _wxAcc = 0;
 let _sirenAcc = 0;
 
 /* Tick de gameplay (solo cuando !G.paused) */
 export function updateAudio(dt) {
   if (!AC || !unl) return;
-  const { G, P, W, input, world, time } = GameState;
+  const { G, P, input, world } = GameState;
   const out2 = G.inside < 0;
-  const tSec = time.last * 0.001;
-
-  _wxAcc += dt;
-  const doWx = _wxAcc >= 0.1;
-  if (doWx) {
-    _wxAcc = 0;
-    if (ag) ag.gain.setTargetAtTime(out2 ? 0.05 + 0.02 * Math.sin(tSec * 0.3) : 0, AC.currentTime, 0.15);
-  }
-
-  /* Pájaros de día y un único generador limpio de grillos de noche (en BUS_AMB) */
-  bdT -= dt;
-  if (out2 && bdT <= 0) {
-    bdT = rnd(2.4, 5.4);
-    const prev = OUT;
-    OUT = BUS_AMB || MG;
-    try {
-      if (time.T > 7 && time.T < 19) {
-        tn(rnd(2800, 3700), 0.09, 'sine', 0.038, 0, rnd(2000, 4200));
-        tn(rnd(2800, 3700), 0.09, 'sine', 0.038, 0.14);
-      } else if (time.T > 20 || time.T < 5.5) {
-        const cf = rnd(4200, 4550);
-        const pulses = 3 + ((Math.random() * 3) | 0);
-        for (let i = 0; i < pulses; i++) tn(cf, 0.045, 'sine', 0.024, i * 0.085);
-      }
-    } finally {
-      OUT = prev;
-    }
-  }
 
   engTick(dt);
 
@@ -1655,22 +1486,4 @@ export function updateAudio(dt) {
       }
     }
   }
-
-  /* Murmullo de hinchada en el Estadio (room 4) o controlado por onCrowd */
-  if (crowdExtT > 0) {
-    crowdExtT -= dt;
-    applyCrowdGain(crowdExt && G.inside === 4);
-  } else {
-    applyCrowdGain(G.inside === 4);
-  }
-
-  ensureWxSnd();
-  if (wxSnd && doWx) {
-    const t = AC.currentTime;
-    const o = out2 ? 1 : 0.25;
-    wxSnd.rain.g.gain.setTargetAtTime(W.rn * 0.1 * o, t, 0.3);
-    wxSnd.wind.g.gain.setTargetAtTime(W.w * 0.15 * o, t, 0.4);
-    wxSnd.wind.b.frequency.setTargetAtTime(350 + W.w * 450 + Math.sin(time.last / 1300) * 120, t, 0.5);
-  }
-  ambRandom(dt);
 }

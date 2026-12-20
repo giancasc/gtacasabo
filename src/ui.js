@@ -15,7 +15,6 @@ import {
   getBuberState, toggleBuberActive, acceptBuberOffer, rejectBuberOffer, cancelBuberRide,
   buberHasOffer, isValidBuberVeh
 } from './activities.js';
-import { TG } from './weather.js';
 import { ST, snd, tn, isAudioUnlocked, getMasterGain, setMasterVolume, suspendAudio, resumeAudio } from './audio.js';
 import {
   MP, buildInviteUrl, disconnectMultiplayer, getRemotePlayersForMap, hostGameServer,
@@ -1888,7 +1887,7 @@ export function view(v, a) {
         setSt('ok', '✅ ¡Servidor "' + srv + '" abierto! Entrando a Casabó...');
         if (!G.started) {
           const s0 = loadSlot(0);
-          if (s0) { applySave(s0, onSlab, TG); G.slot = 0; }
+          if (s0) { applySave(s0, onSlab); G.slot = 0; }
           else { newGame(); G.slot = 0; }
         }
         start({ isNewGame: false });
@@ -1931,7 +1930,7 @@ export function view(v, a) {
         setSt('ok', '✅ ¡Conectado a "' + srv + '"! Entrando a Casabó...');
         if (!G.started) {
           const s0 = loadSlot(0);
-          if (s0) { applySave(s0, onSlab, TG); G.slot = 0; }
+          if (s0) { applySave(s0, onSlab); G.slot = 0; }
           else { newGame(); G.slot = 0; }
         }
         start({ isNewGame: false });
@@ -1984,7 +1983,7 @@ export function view(v, a) {
           saveSlot(i, say);
           view('slots', 'save');
         } else if (s) {
-          applySave(s, onSlab, TG);
+          applySave(s, onSlab);
           G.slot = i;
           start();
         } else {

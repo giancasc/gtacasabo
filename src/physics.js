@@ -66,6 +66,13 @@ const VEH_STATS = {
     yawDamp: 7.2, hbYawBoost: 1.20, drag: 0.0062, rollRes: 0.42,
     rollScale: 0.56, pitchScale: 0.0036, motoLean: true
   },
+  dragon: {
+    mass: 205, mxs: 66, ac: 39, brake: 46, rev: -6,
+    steerMax: 0.60, steerRate: 6.8, steerReturn: 8.5,
+    wheelbase: 1.45, latGrip: 20.8, driftGrip: 5.4, gripPeak: 12.2,
+    yawDamp: 7.2, hbYawBoost: 1.20, drag: 0.0060, rollRes: 0.42,
+    rollScale: 0.54, pitchScale: 0.0035, motoLean: true
+  },
   car: {
     mass: 1350, mxs: 34, ac: 16.5, brake: 29, rev: -11,
     steerMax: 0.56, steerRate: 5.0, steerReturn: 6.7,
@@ -161,13 +168,14 @@ const VEH_STATS = {
 
 function getVehStats(v) {
   if (v.bike) return VEH_STATS.bike;
+  if (v.isDragon) return VEH_STATS.dragon;
   if (v.isKamikaze) return VEH_STATS.kamikaze;
   return VEH_STATS[v.type] || VEH_STATS.car;
 }
 
 export function getVehicleSeatSpec(v) {
   const isMoto = v.type === 'moto' || !!v.bike;
-  const isKam = !!v.isKamikaze;
+  const isKam = !!v.isKamikaze || !!v.isDragon;
   const isBus = v.type === 'bus';
   const isCarLike = v.type === 'car' || v.type === 'electric' || v.type === 'patrol' || v.type === 'lambo' || v.type === 'bentley' || v.type === 'rolls' || v.type === 'saveiro' || v.type === 'cle53' || v.type === 'pagani' || v.type === 'corvette';
   const lx = isMoto ? 0 : isBus ? 0.58 : v.type === 'saveiro' ? 0.36 : v.type === 'pagani' ? 0.32 : v.type === 'corvette' ? 0.36 : isCarLike ? 0.38 : v.type === 'yukon' ? 0.42 : -0.45;

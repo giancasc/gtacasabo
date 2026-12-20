@@ -1,0 +1,716 @@
+/* ===== src/mp-protocol.js — Protocolo Multijugador WebRTC (PeerJS), SHA-256 y Núcleo del Servidor ===== */
+
+export const MP_PROTOCOL_VERSION = 1;
+export const MP_PEER_PREFIX = 'gtacasabo-v1-';
+
+export const PLAYER_COLORS = [
+  '#45a6e5', '#67b357', '#f0c850', '#ff6b6b', '#c084fc',
+  '#22d3ee', '#fb923c', '#f472b6', '#a3e635', '#38bdf8',
+  '#facc15', '#34d399', '#e879f9', '#fb7185', '#60a5fa', '#fde047'
+];
+
+export const PEER_OPTIONS = {
+  host: '0.peerjs.com',
+  port: 443,
+  path: '/',
+  secure: true,
+  pingInterval: 5000,
+  debug: 0,
+  config: {
+    iceServers: [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:stun2.l.google.com:19302' },
+      { urls: 'stun:stun.cloudflare.com:3478' }
+    ]
+  }
+};
+
+/* ---------- SHA-256 en JavaScript puro (funciona en HTTP, HTTPS y cualquier navegador) ---------- */
+const _K = new Uint32Array([
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+]);
+
+export function sha256Hex(input) {
+  const bytes = new TextEncoder().encode(String(input ?? ''));
+  const bitLen = bytes.length * 8;
+  const padLen = ((bytes.length + 9 + 63) >> 6) << 6;
+  const buf = new Uint8Array(padLen);
+  buf.set(bytes);
+  buf[bytes.length] = 0x80;
+  const view = new DataView(buf.buffer);
+  view.setUint32(padLen - 8, Math.floor(bitLen / 0x100000000), false);
+  view.setUint32(padLen - 4, bitLen >>> 0, false);
+
+  let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
+  let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
+  const w = new Uint32Array(64);
+
+  for (let off = 0; off < padLen; off += 64) {
+    for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4, false);
+    for (let i = 16; i < 64; i++) {
+      const s0 = ((w[i - 15] >>> 7) | (w[i - 15] << 25)) ^ ((w[i - 15] >>> 18) | (w[i - 15] << 14)) ^ (w[i - 15] >>> 3);
+      const s1 = ((w[i - 2] >>> 17) | (w[i - 2] << 15)) ^ ((w[i - 2] >>> 19) | (w[i - 2] << 13)) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+    let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+    for (let i = 0; i < 64; i++) {
+      const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+      const ch = (e & f) ^ (~e & g);
+      const temp1 = (h + S1 + ch + _K[i] + w[i]) >>> 0;
+      const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (S0 + maj) >>> 0;
+      h = g; g = f; f = e; e = (d + temp1) >>> 0;
+      d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+    }
+    h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0;
+    h4 = (h4 + e) >>> 0; h5 = (h5 + f) >>> 0; h6 = (h6 + g) >>> 0; h7 = (h7 + h) >>> 0;
+  }
+
+  return [h0, h1, h2, h3, h4, h5, h6, h7]
+    .map(v => v.toString(16).padStart(8, '0'))
+    .join('');
+}
+
+export function randomNonce() {
+  const arr = new Uint8Array(16);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(arr);
+  } else {
+    for (let i = 0; i < 16; i++) arr[i] = (Math.random() * 256) | 0;
+  }
+  return Array.from(arr, b => b.toString(16).padStart(2, '0')).join('');
+}
+
+export function normalizeServerName(name) {
+  return String(name ?? '')
+    .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+export function sanitizeDisplayText(str, maxLen = 28) {
+  return String(str ?? '')
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .trim()
+    .slice(0, maxLen);
+}
+
+export function serverNameToPeerId(name) {
+  const norm = normalizeServerName(name);
+  const slug = norm.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 18) || 'sala';
+  const hash = sha256Hex('gtacasabo-room-v1:' + norm).slice(0, 14);
+  return MP_PEER_PREFIX + slug + '-' + hash;
+}
+
+export function computeAuthProof(nonce, password, serverName) {
+  const norm = normalizeServerName(serverName);
+  return sha256Hex('auth-v1:' + String(nonce) + ':' + String(password ?? '') + ':' + norm);
+}
+
+export function getPeerCtor() {
+  const ctor = (typeof window !== 'undefined' && window.Peer) || (typeof globalThis !== 'undefined' && globalThis.Peer);
+  return typeof ctor === 'function' ? ctor : null;
+}
+
+export function describePeerError(err, context = 'client', serverName = '') {
+  const type = err && err.type ? err.type : '';
+  if (type === 'unavailable-id') {
+    return 'Ya existe un servidor abierto con el nombre "' + serverName + '". Elegí otro nombre o cerrá la otra pestaña.';
+  }
+  if (type === 'peer-unavailable') {
+    return 'No se encontró ningún servidor abierto con el nombre "' + serverName + '". Verificá que el anfitrión lo haya iniciado.';
+  }
+  if (type === 'network' || type === 'server-error' || type === 'socket-error' || type === 'socket-closed') {
+    return 'No se pudo conectar al servicio de señalización (revisá tu conexión a internet).';
+  }
+  if (type === 'webrtc') {
+    return 'Error de conexión WebRTC con el servidor. Intentá de nuevo.';
+  }
+  if (type === 'browser-incompatible') {
+    return 'Tu navegador no soporta WebRTC para multijugador.';
+  }
+  return (err && err.message) ? err.message : (context === 'host' ? 'No se pudo iniciar el servidor.' : 'Error al conectar con el servidor.');
+}
+
+/* ---------- Núcleo autoritativo del Servidor (compartido entre Host In-Game y Servidor Dedicado) ---------- */
+export class MultiplayerServerCore {
+  constructor(opts = {}) {
+    this.serverName = sanitizeDisplayText(opts.serverName || 'Casabo Server', 32) || 'Casabo Server';
+    this.password = String(opts.password ?? '');
+    this.maxPlayers = Math.max(2, Math.min(32, Number(opts.maxPlayers) || 16));
+    this.pvp = opts.pvp !== false;
+    this.isDedicated = !!opts.isDedicated;
+    this.peerId = serverNameToPeerId(this.serverName);
+
+    this.peer = null;
+    this.running = false;
+    this._stopped = false;
+    this._nextNum = 1;
+    this._colorIdx = 0;
+
+    /* Map<playerId, { id, nick, skin, color, isHost, ping, joinedAt, conn, state }> */
+    this.players = new Map();
+    /* Map<DataConnection, { nonce, timer, authed, playerId }> */
+    this.pending = new Map();
+    this.chatHistory = [];
+    this.world = { T: 9, dayN: 0, wx: 'sol' };
+
+    this._onLog = opts.onLog || (() => {});
+    this._onPlayersChange = opts.onPlayersChange || (() => {});
+    this._onChat = opts.onChat || (() => {});
+    this._onStatusChange = opts.onStatusChange || (() => {});
+    this._onEvent = opts.onEvent || (() => {});
+    this._heartbeatTimer = null;
+    this._worldSyncTimer = null;
+  }
+
+  _pickColor() {
+    const c = PLAYER_COLORS[this._colorIdx % PLAYER_COLORS.length];
+    this._colorIdx++;
+    return c;
+  }
+
+  _uniqueNick(raw) {
+    let base = sanitizeDisplayText(raw, 20) || 'Jugador';
+    const existing = new Set();
+    for (const p of this.players.values()) existing.add(p.nick.toLowerCase());
+    if (!existing.has(base.toLowerCase())) return base;
+    for (let i = 2; i < 99; i++) {
+      const cand = base.slice(0, 16) + ' (' + i + ')';
+      if (!existing.has(cand.toLowerCase())) return cand;
+    }
+    return base + '_' + ((Math.random() * 90 + 10) | 0);
+  }
+
+  _log(text, level = 'info') {
+    this._onLog({ ts: Date.now(), text, level });
+  }
+
+  _pushChat(entry) {
+    this.chatHistory.push(entry);
+    if (this.chatHistory.length > 40) this.chatHistory.shift();
+    this._onChat(entry);
+  }
+
+  _safeSend(conn, payload) {
+    if (!conn || !conn.open) return;
+    try {
+      conn.send(payload);
+    } catch (_) {}
+  }
+
+  broadcast(payload, exceptPlayerId = null) {
+    for (const p of this.players.values()) {
+      if (p.id === exceptPlayerId) continue;
+      if (p.conn && p.conn.open) {
+        this._safeSend(p.conn, payload);
+      }
+    }
+  }
+
+  getPlayerSummaries() {
+    const out = [];
+    for (const p of this.players.values()) {
+      out.push({
+        id: p.id,
+        nick: p.nick,
+        skin: p.skin,
+        color: p.color,
+        isHost: !!p.isHost,
+        ping: p.ping | 0,
+        state: p.state || null
+      });
+    }
+    return out;
+  }
+
+  start() {
+    return new Promise((resolve, reject) => {
+      const PeerCtor = getPeerCtor();
+      if (!PeerCtor) {
+        reject(new Error('No se cargó la librería PeerJS. Recargá la página.'));
+        return;
+      }
+      this._stopped = false;
+      this._onStatusChange('starting', 'Abriendo servidor "' + this.serverName + '"...');
+      this._log('Registrando servidor "' + this.serverName + '" (' + this.peerId + ')...');
+
+      let settled = false;
+      const peer = new PeerCtor(this.peerId, PEER_OPTIONS);
+      this.peer = peer;
+
+      const startTimeout = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          this.stop();
+          reject(new Error('Tiempo de espera agotado al conectar con el servidor de señalización.'));
+        }
+      }, 15000);
+
+      peer.on('open', id => {
+        if (this._stopped) return;
+        clearTimeout(startTimeout);
+        this.running = true;
+        this._onStatusChange('open', 'Servidor activo');
+        this._log('Servidor "' + this.serverName + '" ONLINE (ID: ' + id + ')', 'ok');
+        this._startTimers();
+        if (!settled) {
+          settled = true;
+          resolve({ peerId: id, serverName: this.serverName });
+        }
+      });
+
+      peer.on('connection', conn => {
+        if (this._stopped || !this.running) {
+          try { conn.close(); } catch (_) {}
+          return;
+        }
+        this._handleIncomingConnection(conn);
+      });
+
+      peer.on('disconnected', () => {
+        if (this._stopped) return;
+        this._log('Señalización desconectada temporalmente, reconectando...', 'warn');
+        this._onStatusChange('reconnecting', 'Reconectando señalización...');
+        setTimeout(() => {
+          if (!this._stopped && this.peer && !this.peer.destroyed && this.peer.disconnected) {
+            try { this.peer.reconnect(); } catch (_) {}
+          }
+        }, 1800);
+      });
+
+      peer.on('error', err => {
+        const msg = describePeerError(err, 'host', this.serverName);
+        this._log('Error PeerJS: ' + msg, 'err');
+        if (!settled) {
+          settled = true;
+          clearTimeout(startTimeout);
+          this.stop();
+          reject(new Error(msg));
+        } else if (err && err.type === 'unavailable-id') {
+          this._onStatusChange('error', msg);
+        }
+      });
+
+      peer.on('close', () => {
+        if (!this._stopped) {
+          this.running = false;
+          this._onStatusChange('closed', 'Servidor cerrado');
+        }
+      });
+    });
+  }
+
+  _startTimers() {
+    this._stopTimers();
+    this._worldSyncTimer = setInterval(() => {
+      if (!this.running) return;
+      if (this.isDedicated) {
+        /* Avanzar reloj del mundo en servidor dedicado (igual que clockSystem: +dt/60) */
+        const prevT = this.world.T;
+        this.world.T = (this.world.T + 2.5 / 60) % 24;
+        if (this.world.T < prevT - 5) this.world.dayN++;
+      }
+      this.broadcast({ t: 'world', T: this.world.T, dayN: this.world.dayN, wx: this.world.wx });
+    }, 2500);
+
+    this._heartbeatTimer = setInterval(() => {
+      if (!this.running) return;
+      const now = Date.now();
+      for (const p of Array.from(this.players.values())) {
+        if (p.isHost) continue;
+        if (!p.conn || !p.conn.open || (p.lastSeen && now - p.lastSeen > 22000)) {
+          this._removePlayer(p.id, 'se desconectó (timeout)');
+        }
+      }
+    }, 4000);
+  }
+
+  _stopTimers() {
+    if (this._worldSyncTimer) { clearInterval(this._worldSyncTimer); this._worldSyncTimer = null; }
+    if (this._heartbeatTimer) { clearInterval(this._heartbeatTimer); this._heartbeatTimer = null; }
+  }
+
+  addLocalHostPlayer({ nick, skin = 'classic' }) {
+    const id = 'host';
+    const player = {
+      id,
+      nick: this._uniqueNick(nick || 'Anfitrión'),
+      skin: skin === 'gigachad' ? 'gigachad' : 'classic',
+      color: this._pickColor(),
+      isHost: true,
+      ping: 0,
+      joinedAt: Date.now(),
+      lastSeen: Date.now(),
+      conn: null,
+      state: null
+    };
+    this.players.set(id, player);
+    this._onPlayersChange(this.getPlayerSummaries());
+    return player;
+  }
+
+  updateLocalHostState(state) {
+    const hostP = this.players.get('host');
+    if (!hostP) return;
+    hostP.state = state;
+    hostP.lastSeen = Date.now();
+    if (state.skin) hostP.skin = state.skin;
+    this.broadcast({ t: 'state', id: 'host', s: state }, 'host');
+  }
+
+  emitLocalHostEvent(msg) {
+    if (!this.running) return;
+    if (msg.t === 'chat') {
+      const hostP = this.players.get('host');
+      const text = sanitizeDisplayText(msg.text, 160);
+      if (!text) return;
+      const entry = {
+        t: 'chat',
+        id: hostP ? hostP.id : 'server',
+        nick: hostP ? hostP.nick : 'SERVIDOR',
+        color: hostP ? hostP.color : '#f0c850',
+        text,
+        ts: Date.now(),
+        sys: !hostP
+      };
+      this._pushChat(entry);
+      this.broadcast(entry);
+      return;
+    }
+    if (msg.t === 'shoot' || msg.t === 'melee' || msg.t === 'horn') {
+      this.broadcast({ ...msg, id: 'host' }, 'host');
+      return;
+    }
+    if (msg.t === 'hit') {
+      this._handleHitEvent('host', msg);
+      return;
+    }
+    if (msg.t === 'killed') {
+      const hostP = this.players.get('host');
+      const killer = msg.killerId ? this.players.get(msg.killerId) : null;
+      const line = killer
+        ? '💀 ' + killer.nick + ' desmayó a ' + (hostP ? hostP.nick : 'Anfitrión')
+        : '💀 ' + (hostP ? hostP.nick : 'Anfitrión') + ' se desmayó';
+      this._broadcastSystemChat(line);
+    }
+  }
+
+  _handleIncomingConnection(conn) {
+    const nonce = randomNonce();
+    const meta = { nonce, authed: false, playerId: null, timer: null };
+    this.pending.set(conn, meta);
+
+    meta.timer = setTimeout(() => {
+      if (!meta.authed) {
+        this._safeSend(conn, { t: 'auth_fail', msg: 'Tiempo de autenticación agotado.' });
+        try { conn.close(); } catch (_) {}
+        this.pending.delete(conn);
+      }
+    }, 10000);
+
+    const sendChallenge = () => {
+      this._safeSend(conn, {
+        t: 'challenge',
+        v: MP_PROTOCOL_VERSION,
+        nonce,
+        serverName: this.serverName,
+        count: this.players.size,
+        maxPlayers: this.maxPlayers,
+        pvp: this.pvp,
+        needPass: this.password.length > 0
+      });
+    };
+
+    if (conn.open) sendChallenge();
+    else conn.on('open', sendChallenge);
+
+    conn.on('data', data => {
+      if (!data || typeof data !== 'object') return;
+      this._handleClientData(conn, meta, data);
+    });
+
+    conn.on('close', () => {
+      clearTimeout(meta.timer);
+      this.pending.delete(conn);
+      if (meta.playerId && this.players.has(meta.playerId)) {
+        this._removePlayer(meta.playerId, 'salió del servidor');
+      }
+    });
+
+    conn.on('error', () => {
+      clearTimeout(meta.timer);
+      this.pending.delete(conn);
+      if (meta.playerId && this.players.has(meta.playerId)) {
+        this._removePlayer(meta.playerId, 'perdió conexión');
+      }
+    });
+  }
+
+  _handleClientData(conn, meta, data) {
+    if (!meta.authed) {
+      if (data.t !== 'auth') return;
+      clearTimeout(meta.timer);
+      const expected = computeAuthProof(meta.nonce, this.password, this.serverName);
+      if (data.proof !== expected) {
+        this._log('Intento fallido de acceso (contraseña incorrecta) desde ' + sanitizeDisplayText(data.nick || 'Desconocido', 20), 'warn');
+        this._safeSend(conn, { t: 'auth_fail', msg: 'Contraseña incorrecta.' });
+        setTimeout(() => { try { conn.close(); } catch (_) {} }, 150);
+        this.pending.delete(conn);
+        return;
+      }
+      if (this.players.size >= this.maxPlayers) {
+        this._safeSend(conn, { t: 'auth_fail', msg: 'El servidor está lleno (' + this.maxPlayers + '/' + this.maxPlayers + ').' });
+        setTimeout(() => { try { conn.close(); } catch (_) {} }, 150);
+        this.pending.delete(conn);
+        return;
+      }
+
+      const id = 'p' + (this._nextNum++);
+      const player = {
+        id,
+        nick: this._uniqueNick(data.nick || 'Jugador'),
+        skin: data.skin === 'gigachad' ? 'gigachad' : 'classic',
+        color: this._pickColor(),
+        isHost: false,
+        ping: 0,
+        joinedAt: Date.now(),
+        lastSeen: Date.now(),
+        conn,
+        state: null
+      };
+      meta.authed = true;
+      meta.playerId = id;
+      this.pending.delete(conn);
+      this.players.set(id, player);
+
+      this._safeSend(conn, {
+        t: 'welcome',
+        id,
+        serverName: this.serverName,
+        maxPlayers: this.maxPlayers,
+        pvp: this.pvp,
+        world: { ...this.world },
+        players: this.getPlayerSummaries(),
+        chat: this.chatHistory.slice(-20)
+      });
+
+      const summary = {
+        id: player.id,
+        nick: player.nick,
+        skin: player.skin,
+        color: player.color,
+        isHost: false,
+        ping: 0,
+        state: null
+      };
+      this.broadcast({ t: 'join', player: summary }, id);
+      this._onPlayersChange(this.getPlayerSummaries());
+      this._onEvent({ t: 'join', player: summary });
+      this._broadcastSystemChat('🟢 ' + player.nick + ' entró al servidor');
+      this._log(player.nick + ' (' + id + ') conectado. Total: ' + this.players.size + '/' + this.maxPlayers, 'ok');
+      return;
+    }
+
+    const player = this.players.get(meta.playerId);
+    if (!player) return;
+    player.lastSeen = Date.now();
+
+    switch (data.t) {
+      case 'ping': {
+        if (typeof data.rtt === 'number' && Number.isFinite(data.rtt)) {
+          player.ping = Math.max(0, Math.min(999, Math.round(data.rtt)));
+        }
+        this._safeSend(conn, { t: 'pong', ts: data.ts, pings: this._collectPings() });
+        break;
+      }
+      case 'state': {
+        if (!data.s || typeof data.s !== 'object') return;
+        player.state = data.s;
+        if (data.s.skin === 'classic' || data.s.skin === 'gigachad') player.skin = data.s.skin;
+        const pkt = { t: 'state', id: player.id, s: data.s };
+        this.broadcast(pkt, player.id);
+        this._onEvent(pkt);
+        break;
+      }
+      case 'chat': {
+        const text = sanitizeDisplayText(data.text, 160);
+        if (!text) return;
+        const entry = {
+          t: 'chat',
+          id: player.id,
+          nick: player.nick,
+          color: player.color,
+          text,
+          ts: Date.now(),
+          sys: false
+        };
+        this._pushChat(entry);
+        this.broadcast(entry);
+        this._log('[CHAT] ' + player.nick + ': ' + text);
+        break;
+      }
+      case 'shoot': {
+        const pkt = {
+          t: 'shoot',
+          id: player.id,
+          cur: data.cur,
+          ox: +data.ox || 0, oy: +data.oy || 0, oz: +data.oz || 0,
+          dx: +data.dx || 0, dy: +data.dy || 0, dz: +data.dz || 1,
+          yaw: +data.yaw || 0
+        };
+        this.broadcast(pkt, player.id);
+        this._onEvent(pkt);
+        break;
+      }
+      case 'melee': {
+        const pkt = { t: 'melee', id: player.id, kind: data.kind === 'bat' ? 'bat' : 'fist', side: data.side ? 1 : 0 };
+        this.broadcast(pkt, player.id);
+        this._onEvent(pkt);
+        break;
+      }
+      case 'horn': {
+        const pkt = { t: 'horn', id: player.id, x: +data.x || 0, z: +data.z || 0 };
+        this.broadcast(pkt, player.id);
+        this._onEvent(pkt);
+        break;
+      }
+      case 'hit': {
+        this._handleHitEvent(player.id, data);
+        break;
+      }
+      case 'killed': {
+        const killer = data.killerId ? this.players.get(data.killerId) : null;
+        const line = killer
+          ? '💀 ' + killer.nick + ' desmayó a ' + player.nick
+          : '💀 ' + player.nick + ' se desmayó';
+        this._broadcastSystemChat(line);
+        break;
+      }
+      case 'leave': {
+        this._removePlayer(player.id, 'salió del servidor');
+        break;
+      }
+    }
+  }
+
+  _handleHitEvent(fromId, data) {
+    if (!this.pvp) return;
+    const attacker = this.players.get(fromId);
+    const target = this.players.get(data.targetId);
+    if (!attacker || !target || attacker.id === target.id) return;
+    const dmg = Math.max(1, Math.min(120, Math.round(Number(data.dmg) || 10)));
+    const pkt = {
+      t: 'hit',
+      fromId: attacker.id,
+      fromNick: attacker.nick,
+      targetId: target.id,
+      dmg,
+      weapon: sanitizeDisplayText(data.weapon || 'fist', 16),
+      head: !!data.head,
+      fx: Number(data.fx) || 0,
+      fy: Number(data.fy) || 0,
+      fz: Number(data.fz) || 0
+    };
+    if (target.isHost) {
+      this._onEvent(pkt);
+    } else if (target.conn && target.conn.open) {
+      this._safeSend(target.conn, pkt);
+    }
+  }
+
+  _collectPings() {
+    const out = {};
+    for (const p of this.players.values()) out[p.id] = p.ping | 0;
+    return out;
+  }
+
+  _broadcastSystemChat(text) {
+    const entry = { t: 'chat', id: 'sys', nick: 'SERVIDOR', color: '#f0c850', text, ts: Date.now(), sys: true };
+    this._pushChat(entry);
+    this.broadcast(entry);
+  }
+
+  _removePlayer(playerId, reason = 'salió') {
+    const p = this.players.get(playerId);
+    if (!p) return;
+    this.players.delete(playerId);
+    if (p.conn) {
+      try { p.conn.close(); } catch (_) {}
+    }
+    this.broadcast({ t: 'leave', id: playerId, nick: p.nick });
+    this._onPlayersChange(this.getPlayerSummaries());
+    this._onEvent({ t: 'leave', id: playerId, nick: p.nick });
+    this._broadcastSystemChat('🔴 ' + p.nick + ' ' + reason);
+    this._log(p.nick + ' (' + playerId + ') ' + reason + '. Total: ' + this.players.size, 'info');
+  }
+
+  kickPlayer(playerId, reason = 'Expulsado por el anfitrión') {
+    const p = this.players.get(playerId);
+    if (!p || p.isHost) return false;
+    if (p.conn && p.conn.open) {
+      this._safeSend(p.conn, { t: 'kicked', msg: reason });
+    }
+    setTimeout(() => this._removePlayer(playerId, 'fue expulsado'), 120);
+    return true;
+  }
+
+  setPvp(enabled) {
+    this.pvp = !!enabled;
+    this.broadcast({ t: 'config', pvp: this.pvp });
+    this._onEvent({ t: 'config', pvp: this.pvp });
+    this._broadcastSystemChat(this.pvp ? '⚔️ PvP ACTIVADO por el anfitrión' : '🛡️ PvP DESACTIVADO por el anfitrión');
+  }
+
+  setWorld(T, dayN, wx) {
+    if (Number.isFinite(T)) this.world.T = ((T % 24) + 24) % 24;
+    if (Number.isFinite(dayN)) this.world.dayN = dayN | 0;
+    if (wx) this.world.wx = wx;
+    this.broadcast({ t: 'world', T: this.world.T, dayN: this.world.dayN, wx: this.world.wx });
+    this._onEvent({ t: 'world', T: this.world.T, dayN: this.world.dayN, wx: this.world.wx });
+  }
+
+  sendServerChat(text) {
+    const clean = sanitizeDisplayText(text, 160);
+    if (!clean) return;
+    const entry = { t: 'chat', id: 'server', nick: 'SERVIDOR', color: '#f0c850', text: clean, ts: Date.now(), sys: true };
+    this._pushChat(entry);
+    this.broadcast(entry);
+    this._log('[SERVIDOR] ' + clean);
+  }
+
+  stop() {
+    this._stopped = true;
+    this._stopTimers();
+    if (this.running) {
+      this.broadcast({ t: 'server_close', msg: 'El anfitrión cerró el servidor.' });
+    }
+    this.running = false;
+    for (const [conn, meta] of this.pending.entries()) {
+      clearTimeout(meta.timer);
+      try { conn.close(); } catch (_) {}
+    }
+    this.pending.clear();
+    for (const p of this.players.values()) {
+      if (p.conn) { try { p.conn.close(); } catch (_) {} }
+    }
+    this.players.clear();
+    if (this.peer) {
+      try { this.peer.destroy(); } catch (_) {}
+      this.peer = null;
+    }
+    this._onPlayersChange([]);
+    this._onStatusChange('closed', 'Servidor detenido');
+  }
+}

@@ -56,8 +56,6 @@ const _topDay = new THREE.Color(0x1a56b8);
 const _topNight = new THREE.Color(0x020512);
 const _topSunset = new THREE.Color(0x282756);
 const _skyTop = new THREE.Color();
-const _skyGrayTop = new THREE.Color();
-const _skyFlash = new THREE.Color(0xdce8ff);
 const _zombiePlaneBg = new THREE.Color(0x0a0d12);
 
 export const worldRefs = {
@@ -90,13 +88,8 @@ export const worldRefs = {
   houseGlassMats: [],
   houseInstancedMeshes: [],
   treeInstancedMeshes: [],
-  treeWindUniforms: {
-    uTreeWindTime: { value: 0 },
-    uTreeWindStr: { value: 0.25 }
-  },
   zombiePlaneGroup: null,
   zombiePlaneLights: [],
-  cloudMat: null,
   graffitiMesh: null,
   clutterMesh: null,
   lighthouseBeacon: null,
@@ -1814,26 +1807,6 @@ export function fSet(on) {
   if (on) _say('🛍 ¡Abrió la feria en la plaza!');
 }
 
-/* Sincronización del domo celeste con clima (nubes/niebla/relámpagos, sin alocaciones) */
-export function updateSkyDomeWeather(cloudFrac, fogFrac, flashAmt) {
-  const u = worldRefs.skyUniforms;
-  if (!u) return;
-  const wc = cloudFrac || 0;
-  const wf = fogFrac || 0;
-  const fl = flashAmt || 0;
-  u.uHorizonColor.value.copy(sk);
-  const wMix = Math.min(0.88, wc * 0.72 + wf * 0.45);
-  _skyGrayTop.copy(sk).multiplyScalar(0.75);
-  u.uTopColor.value.lerp(_skyGrayTop, wMix);
-  if (fl > 0.01) {
-    const fm = Math.min(0.45, fl * 0.38);
-    u.uTopColor.value.lerp(_skyFlash, fm);
-    u.uHorizonColor.value.lerp(_skyFlash, fm);
-  }
-  u.uGroundColor.value.copy(u.uHorizonColor.value).multiplyScalar(0.42);
-  u.uSunGlow.value *= Math.max(0, 1 - wc * 0.9);
-}
-
 /* Ciclo solar / emisivos / domo celeste */
 export function skyU() {
   const { G, P, time } = GameState;
@@ -1848,6 +1821,13 @@ export function skyU() {
   const isZombiePlane = G.inside === 10;
   S.background = isZombiePlane ? _zombiePlaneBg : sk;
   S.fog.color.copy(isZombiePlane ? _zombiePlaneBg : sk);
+  if (isZombiePlane) {
+    S.fog.near = 12;
+    S.fog.far = 58;
+  } else {
+    S.fog.near = Math.max(2, Cam.far * 0.18);
+    S.fog.far = Cam.far * 0.78;
+  }
   if (worldRefs.skyDome) {
     worldRefs.skyDome.visible = !GameState.O.perf && !isZombiePlane;
   }
@@ -5219,16 +5199,6 @@ function buildSkyAndHills() {
   worldRefs.skyUniforms = skyUniforms;
 
   const spr = (t, o) => new THREE.Sprite(new THREE.SpriteMaterial(Object.assign({ map: t, transparent: true, depthWrite: false, fog: false }, o)));
-  const ct = markShared(rg('rgba(255,255,255,.9)', 'rgba(255,255,255,0)'));
-  const cloudMat = markShared(new THREE.SpriteMaterial({ map: ct, transparent: true, opacity: 0.6, depthWrite: false, fog: false }));
-  worldRefs.cloudMat = cloudMat;
-  for (let i = 0; i < 16; i++) {
-    const m = new THREE.Sprite(cloudMat);
-    m.scale.set(70 + rn() * 60, 30 + rn() * 15, 1);
-    m.position.set(rn() * 880 - 300, 100 + rn() * 25, rn() * 600 - 300);
-    WORLD_ROOT.add(m);
-    worldRefs.cls.push(m);
-  }
   const sn = spr(markShared(rg('rgba(255,244,200,1)', 'rgba(255,200,100,0)')));
   sn.scale.set(70, 70, 1);
   WORLD_ROOT.add(sn);
@@ -10189,42 +10159,6 @@ export function initWorld(deps) {
     return true;
   };
 
-  const attachTreeWindShader = (mat, cacheTag) => {
-    mat.customProgramCacheKey = () => 'gta-casabo-tree-wind-' + cacheTag;
-    mat.onBeforeCompile = shader => {
-      shader.uniforms.uTreeWindTime = worldRefs.treeWindUniforms.uTreeWindTime;
-      shader.uniforms.uTreeWindStr = worldRefs.treeWindUniforms.uTreeWindStr;
-      shader.vertexShader = shader.vertexShader
-        .replace(
-          '#include <common>',
-          `#include <common>
-attribute vec2 aWind;
-uniform float uTreeWindTime;
-uniform float uTreeWindStr;`
-        )
-        .replace(
-          '#include <begin_vertex>',
-          `#include <begin_vertex>
-float _wAmt = aWind.y;
-if (_wAmt > 0.001 && uTreeWindStr > 0.001) {
-  vec3 _tOrig = modelMatrix[3].xyz;
-  #ifdef USE_INSTANCING
-    _tOrig = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz;
-  #endif
-  float _wPhase = aWind.x * 6.2831853 + _tOrig.x * 0.13 + _tOrig.z * 0.17;
-  float _gust = 0.72 + 0.28 * sin(uTreeWindTime * 0.45 + _tOrig.x * 0.04 + _tOrig.z * 0.03);
-  float _sway1 = sin(uTreeWindTime * 1.85 + _wPhase);
-  float _sway2 = cos(uTreeWindTime * 2.95 + _wPhase * 1.7 + position.y * 0.35);
-  float _amp = (0.045 + 0.24 * uTreeWindStr) * _gust * _wAmt;
-  transformed.x += (_sway1 * 0.75 + _sway2 * 0.25) * _amp;
-  transformed.z += (cos(uTreeWindTime * 1.60 + _wPhase * 1.15) * 0.70 + _sway2 * 0.30) * _amp * 0.85;
-  transformed.y += _sway2 * _amp * 0.22;
-}`
-        );
-    };
-    return mat;
-  };
-
   const hydrateCustomTreeMesh = (holder, modelId, colorHex) => {
     const tpl = worldRefs.treeTemplates[modelId];
     if (!tpl || !tpl.parts || !tpl.parts.length) return false;
@@ -10245,7 +10179,6 @@ if (_wAmt > 0.001 && uTreeWindStr > 0.001) {
           flatShading: true,
           side: part.side
         });
-        attachTreeWindShader(mat, part.side === THREE.DoubleSide ? 'double-custom' : 'front-custom');
       }
       const m = new THREE.Mesh(part.geom, mat);
       m.name = part.isFoliage ? ('foliage_' + def.id) : ('bark_' + def.id);
@@ -10580,20 +10513,20 @@ if (_wAmt > 0.001 && uTreeWindStr > 0.001) {
     vertexColors: true,
     flatShading: true
   }));
-  const treeFoliageFrontMat = markShared(attachTreeWindShader(new THREE.MeshLambertMaterial({
+  const treeFoliageFrontMat = markShared(new THREE.MeshLambertMaterial({
     name: 'foliage_tree',
     color: 0xffffff,
     vertexColors: true,
     flatShading: true,
     side: THREE.FrontSide
-  }), 'front'));
-  const treeFoliageDoubleMat = markShared(attachTreeWindShader(new THREE.MeshLambertMaterial({
+  }));
+  const treeFoliageDoubleMat = markShared(new THREE.MeshLambertMaterial({
     name: 'foliage_palm',
     color: 0xffffff,
     vertexColors: true,
     flatShading: true,
     side: THREE.DoubleSide
-  }), 'double'));
+  }));
 
   const loadTreeModels = (tries = 0) => {
     if (typeof THREE.GLTFLoader === 'undefined') {
@@ -10676,23 +10609,13 @@ if (_wAmt > 0.001 && uTreeWindStr > 0.001) {
             }
             src.geometry.dispose();
 
-            /* Garantizar atributo vertex color (RGB) y atributo aWind para GPU wind sway */
+            /* Garantizar atributo vertex color (RGB) */
             const posAttr = geom.attributes.position;
             const vCount = posAttr ? posAttr.count : 0;
             if (!geom.attributes.color && vCount > 0) {
               const ones = new Float32Array(vCount * 3);
               ones.fill(1);
               geom.setAttribute('color', new THREE.BufferAttribute(ones, 3));
-            }
-            if (isFoliage && vCount > 0) {
-              const windArr = new Float32Array(vCount * 2);
-              const uvAttr = geom.attributes.uv;
-              const wScale = def.windScale != null ? def.windScale : 1.0;
-              for (let vi = 0; vi < vCount; vi++) {
-                windArr[vi * 2] = uvAttr ? uvAttr.getX(vi) : 0;
-                windArr[vi * 2 + 1] = (uvAttr ? uvAttr.getY(vi) : 0.5) * wScale;
-              }
-              geom.setAttribute('aWind', new THREE.BufferAttribute(windArr, 2));
             }
             geom.computeBoundingBox();
             geom.computeBoundingSphere();
@@ -11537,7 +11460,6 @@ if (_wAmt > 0.001 && uTreeWindStr > 0.001) {
     if (worldRefs.skyDome) worldRefs.skyDome.visible = !pf && GameState.G.inside !== 10;
     if (worldRefs.graffitiMesh) worldRefs.graffitiMesh.visible = !pf;
     if (worldRefs.clutterMesh && !worldRefs.clutterMesh.userData.isClutter) worldRefs.clutterMesh.visible = !pf;
-    for (const c of worldRefs.cls) c.visible = !pf;
     if (worldRefs.st && pf) worldRefs.st.visible = false;
     if (pf) {
       _landmarkPoolVisible = false;
@@ -11551,14 +11473,12 @@ if (_wAmt > 0.001 && uTreeWindStr > 0.001) {
 }
 
 export function updateWorld(dt) {
-  const { G, time, W, P, LIGHT, runtime, world } = GameState;
+  const { G, time, P, LIGHT, runtime, world } = GameState;
   const PI = Math.PI;
   const a = (time.T - 6) / 12 * PI;
   const s = Math.sin(a);
   const d = Math.max(0, s);
   const k = Math.min(1, d * 3);
-  const wc = W.cl || 0;
-  const wind = W.w || 0;
   const isOut = G.inside < 0;
 
   if (worldRefs.skyDome && worldRefs.skyDome.visible) {
@@ -11569,14 +11489,6 @@ export function updateWorld(dt) {
 
   if (isOut) {
     updateWorldChunks(P.x, P.z, perfOn, false);
-    if (worldRefs.treeWindUniforms) {
-      if (perfOn) {
-        worldRefs.treeWindUniforms.uTreeWindStr.value = 0;
-      } else {
-        worldRefs.treeWindUniforms.uTreeWindTime.value += dt * (0.85 + wind * 1.15);
-        worldRefs.treeWindUniforms.uTreeWindStr.value = 0.16 + wind * 0.84;
-      }
-    }
   }
 
   const lintOn_ = !!(LIGHT.on && ownsFlashlight());
@@ -11650,28 +11562,18 @@ export function updateWorld(dt) {
       if (l.sprite.visible !== vis) l.sprite.visible = vis;
     }
   }
-  if (!perfOn && worldRefs.cloudMat) {
-    for (let i = 0; i < worldRefs.cls.length; i++) {
-      const m = worldRefs.cls[i];
-      m.position.x += dt * (1.5 + 9 * wind);
-      if (m.position.x > 580) m.position.x = -300;
-    }
-    worldRefs.cloudMat.opacity = Math.min(1, (0.15 + 0.55 * k) * (1 + wc * 1.3));
-    worldRefs.cloudMat.color.setScalar(1 - 0.5 * wc);
-  }
-
   const skyDist = Math.min(270, (Cam.far || 270) * 0.88);
   SCRATCH.dv.set(Math.cos(a) * 90, s * 100, 35).normalize();
 
   if (worldRefs.sn) {
     worldRefs.sn.position.copy(Cam.position).addScaledVector(SCRATCH.dv, skyDist);
-    worldRefs.sn.material.opacity = Math.min(1, d * 4) * (1 - wc * 0.75);
+    worldRefs.sn.material.opacity = Math.min(1, d * 4);
     worldRefs.sn.visible = isOut && worldRefs.sn.material.opacity > 0.01;
   }
   if (worldRefs.moon) {
     worldRefs.moon.position.copy(Cam.position).addScaledVector(SCRATCH.dv, -skyDist);
     const moonElev = -SCRATCH.dv.y;
-    const moonOp = Math.min(1, Math.max(0, (moonElev + 0.08) * 3.5)) * (1 - k * 0.85) * (1 - wc * 0.85);
+    const moonOp = Math.min(1, Math.max(0, (moonElev + 0.08) * 3.5)) * (1 - k * 0.85);
     worldRefs.moon.material.opacity = moonOp;
     worldRefs.moon.visible = isOut && moonOp > 0.01;
   }
@@ -11679,7 +11581,7 @@ export function updateWorld(dt) {
     worldRefs.st.position.copy(Cam.position);
     const stScale = Math.min(1, ((Cam.far || 290) * 0.86) / 290);
     worldRefs.st.scale.setScalar(stScale);
-    const stOp = (1 - k) * (1 - wc) * (isOut ? 1 : 0);
+    const stOp = (1 - k) * (isOut ? 1 : 0);
     worldRefs.st.material.opacity = stOp;
     worldRefs.st.visible = stOp > 0.01;
   }

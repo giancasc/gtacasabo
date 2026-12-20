@@ -745,6 +745,11 @@ function unlockPointer() {
   }
 }
 
+const _drvHoldResets = [];
+function resetDrvHoldBtns() {
+  for (let i = 0; i < _drvHoldResets.length; i++) _drvHoldResets[i]();
+}
+
 /* ---------- Inputs ---------- */
 export function clearInputs() {
   unlockPointer();

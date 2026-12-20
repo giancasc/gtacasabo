@@ -17,6 +17,11 @@ import {
 } from './activities.js';
 import { TG } from './weather.js';
 import { ST, snd, tn, isAudioUnlocked, getMasterGain, setMasterVolume, suspendAudio, resumeAudio } from './audio.js';
+import {
+  MP, buildInviteUrl, disconnectMultiplayer, getRemotePlayersForMap, hostGameServer,
+  isMultiplayerActive, joinGameServer, kickRemotePlayer, loadMPPrefs, notifyLocalHorn,
+  onMPChange, sendChat, setServerPvp
+} from './multiplayer.js';
 
 /* Inicialización defensiva del contrato compartido */
 GameState.hooks = GameState.hooks || {};
@@ -82,6 +87,194 @@ function setClass(el, cls, active) {
     map[cls] = b;
     el.classList.toggle(cls, b);
   }
+}
+
+/* ---------- UI Multijugador (Badge, Chat en vivo y Panel de Servidor/Jugadores) ---------- */
+let _mpChatOpen = false;
+let _mpPanelOpen = false;
+let _mpChatFadeT = null;
+
+function escapeHtmlAttr(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function escapeHtmlText(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function syncMPHud() {
+  const pill = $('mp-pill');
+  const pillTxt = $('mp-pill-txt');
+  const bChat = $('bChat');
+  const chatEl = $('mp-chat');
+  const active = isMultiplayerActive();
+
+  if (pill) {
+    pill.style.display = active ? 'inline-flex' : 'none';
+    pill.classList.toggle('is-host', MP.mode === 'host');
+  }
+  if (pillTxt && active) {
+    const cnt = MP.players.length || 1;
+    const role = MP.mode === 'host' ? 'HOST' : (MP.ping > 0 ? MP.ping + 'ms' : 'ONLINE');
+    pillTxt.textContent = MP.serverName + ' · ' + cnt + '/' + MP.maxPlayers + ' · ' + role;
+  }
+  if (bChat) bChat.style.display = active ? 'inline-flex' : 'none';
+  if (chatEl) {
+    if (!active) {
+      chatEl.style.display = 'none';
+      chatEl.classList.remove('open');
+      _mpChatOpen = false;
+    } else if (_mpChatOpen || MP.chatLog.length > 0) {
+      chatEl.style.display = 'flex';
+    }
+  }
+  if (_mpPanelOpen) {
+    if (!active) closeMPPanel();
+    else renderMPPanel();
+  }
+}
+
+function renderMPChat(autoReveal = false) {
+  const chatEl = $('mp-chat');
+  const logEl = $('mp-chat-log');
+  if (!chatEl || !logEl) return;
+  if (!isMultiplayerActive()) {
+    chatEl.style.display = 'none';
+    return;
+  }
+  const items = MP.chatLog.slice(-18);
+  logEl.innerHTML = items.map(m => {
+    if (m.sys) {
+      return '<div class="mp-chat-line sys">' + escapeHtmlText(m.text) + '</div>';
+    }
+    return '<div class="mp-chat-line"><b style="color:' + escapeHtmlAttr(m.color || '#45a6e5') + '">' + escapeHtmlText(m.nick) + ':</b>' + escapeHtmlText(m.text) + '</div>';
+  }).join('');
+  logEl.scrollTop = logEl.scrollHeight;
+  chatEl.style.display = 'flex';
+  logEl.style.opacity = '1';
+  if (autoReveal && !_mpChatOpen) {
+    if (_mpChatFadeT) clearTimeout(_mpChatFadeT);
+    _mpChatFadeT = setTimeout(() => {
+      if (!_mpChatOpen && logEl) logEl.style.opacity = '0.45';
+    }, 9000);
+  }
+}
+
+function openMPChat() {
+  if (!isMultiplayerActive()) return;
+  const chatEl = $('mp-chat');
+  const inp = $('mp-chat-in');
+  const logEl = $('mp-chat-log');
+  if (!chatEl || !inp) return;
+  _mpChatOpen = true;
+  clearInputs();
+  unlockPointer();
+  chatEl.style.display = 'flex';
+  chatEl.classList.add('open');
+  if (logEl) logEl.style.opacity = '1';
+  renderMPChat(false);
+  setTimeout(() => { inp.focus(); }, 10);
+}
+
+function closeMPChat() {
+  const chatEl = $('mp-chat');
+  const inp = $('mp-chat-in');
+  if (!chatEl) return;
+  _mpChatOpen = false;
+  chatEl.classList.remove('open');
+  if (inp) { inp.value = ''; inp.blur(); }
+  if (!GameState.G.paused && !_mpPanelOpen) lockPointer();
+}
+
+function renderMPPanel() {
+  const panel = $('mp-panel');
+  if (!panel || !isMultiplayerActive()) return;
+  const isHost = MP.mode === 'host';
+  const rows = MP.players.map(p => {
+    const isMe = p.id === MP.myId;
+    const tag = p.isHost ? ' 👑' : (isMe ? ' (vos)' : '');
+    const pingTxt = p.isHost ? 'HOST' : ((p.ping | 0) > 0 ? (p.ping | 0) + ' ms' : 'online');
+    const kickBtn = (isHost && !p.isHost)
+      ? '<button type="button" class="mp-p-kick" data-kick="' + escapeHtmlAttr(p.id) + '">Expulsar</button>'
+      : '';
+    return '<div class="mp-p-row">' +
+      '<div class="mp-p-l"><span class="mp-p-dot" style="background:' + escapeHtmlAttr(p.color || '#45a6e5') + '"></span><strong>' + escapeHtmlText(p.nick) + tag + '</strong></div>' +
+      '<div class="mp-p-r"><span>' + pingTxt + '</span>' + kickBtn + '</div>' +
+    '</div>';
+  }).join('');
+
+  panel.innerHTML =
+    '<div class="mp-p-hdr">' +
+      '<div>' +
+        '<div class="mp-p-title">🌐 ' + escapeHtmlText(MP.serverName) + '</div>' +
+        '<div class="mp-p-sub">' + (isHost ? 'Anfitrión (esta PC)' : 'Conectado como cliente') + ' · ' + MP.players.length + '/' + MP.maxPlayers + ' jugadores · PvP: ' + (MP.pvp ? 'ON' : 'OFF') + '</div>' +
+      '</div>' +
+      '<button type="button" class="mp-p-close" id="mp-p-x">✕</button>' +
+    '</div>' +
+    '<div class="mp-p-list">' + (rows || '<div class="mp-hint">Sin jugadores</div>') + '</div>' +
+    '<div class="mp-p-acts">' +
+      '<button type="button" class="mp-p-btn green" id="mp-p-copy">📋 Copiar link de invitación</button>' +
+      (isHost ? '<button type="button" class="mp-p-btn" id="mp-p-pvp">' + (MP.pvp ? '⚔️ PvP: Activado' : '🛡️ PvP: Desactivado') + '</button>' : '') +
+      '<button type="button" class="mp-p-btn danger" id="mp-p-leave">' + (isHost ? '⛔ Cerrar Servidor' : '🔌 Desconectar') + '</button>' +
+    '</div>';
+
+  panel.querySelector('#mp-p-x')?.addEventListener('click', closeMPPanel);
+  panel.querySelector('#mp-p-copy')?.addEventListener('click', () => {
+    const url = buildInviteUrl(MP.serverName);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(() => say('📋 Link copiado (tus amigos solo ponen la contraseña)')).catch(() => say('Link: ' + url));
+    } else {
+      say('Servidor: ' + MP.serverName);
+    }
+  });
+  panel.querySelector('#mp-p-pvp')?.addEventListener('click', () => {
+    setServerPvp(!MP.pvp);
+    renderMPPanel();
+  });
+  panel.querySelector('#mp-p-leave')?.addEventListener('click', () => {
+    closeMPPanel();
+    disconnectMultiplayer(false);
+    GameState.G.pm = 0;
+    GameState.G.paused = 1;
+    showMenuEl(false);
+    view('main');
+  });
+  panel.querySelectorAll('[data-kick]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-kick');
+      if (id) kickRemotePlayer(id);
+    });
+  });
+}
+
+function openMPPanel() {
+  if (!isMultiplayerActive()) return;
+  const panel = $('mp-panel');
+  if (!panel) return;
+  _mpPanelOpen = true;
+  clearInputs();
+  unlockPointer();
+  renderMPPanel();
+  panel.classList.add('on');
+}
+
+function closeMPPanel() {
+  const panel = $('mp-panel');
+  _mpPanelOpen = false;
+  if (panel) panel.classList.remove('on');
+  if (!GameState.G.paused && !_mpChatOpen) lockPointer();
+}
+
+function toggleMPPanel() {
+  if (_mpPanelOpen) closeMPPanel();
+  else openMPPanel();
 }
 
 /* ---------- Helpers de audio compartido ---------- */
@@ -524,7 +717,7 @@ export function dlg(html, buttons) {
 /* ---------- Pointer Lock (Desktop) ---------- */
 function canLockPointer() {
   const { G, SH, runtime } = GameState;
-  return !isTouchUIActive() && G.started && !G.paused && !G.busy && !SH.open && !runtime.mOpen && !runtime.phO;
+  return !isTouchUIActive() && G.started && !G.paused && !G.busy && !SH.open && !runtime.mOpen && !runtime.phO && !_mpChatOpen && !_mpPanelOpen;
 }
 
 function lockPointer() {
@@ -1622,6 +1815,7 @@ export function view(v, a) {
   if (v === 'main') {
     add('▶ Nueva Partida', () => view('slots', 'new'));
     add('💾 Continuar Partida', () => view('slots', 'load'));
+    add('🌐 Multijugador', () => view('mp'));
     add('⚙ Opciones', () => view('opts'));
     add('✖ Salir del Juego', () => {
       try { close(); } catch (_) {}
@@ -1631,10 +1825,127 @@ export function view(v, a) {
     });
   } else if (v === 'pause') {
     add('▶ Continuar', resume);
+    if (isMultiplayerActive()) {
+      add('👥 Jugadores / Servidor (Tab)', () => { resume(); openMPPanel(); });
+    } else {
+      add('🌐 Multijugador', () => view('mp'));
+    }
     add('🗺 Mapa completo', openMap);
     add('💾 Guardar partida', () => view('slots', 'save'));
     add('⚙ Ajustes', () => view('opts'));
-    add('🏠 Menú principal', () => { G.pm = 0; showMenuEl(false); view('main'); });
+    if (isMultiplayerActive()) {
+      add(MP.mode === 'host' ? '⛔ Cerrar Servidor' : '🔌 Desconectar', () => {
+        disconnectMultiplayer(false);
+        G.pm = 0;
+        showMenuEl(false);
+        view('main');
+      }, 'danger');
+    } else {
+      add('🏠 Menú principal', () => { G.pm = 0; showMenuEl(false); view('main'); });
+    }
+  } else if (v === 'mp') {
+    const info = document.createElement('div');
+    info.className = 'rw';
+    info.innerHTML = '<b>🌐 Multijugador Online</b><div style="font-size:12.5px;font-weight:500;color:#cbd5e1;font-family:var(--ui-font)">Abrí un servidor desde tu PC o entrá al de un amigo poniendo el <b>nombre del servidor</b> y la <b>contraseña</b> (funciona desde PC local y desde GitHub Pages).</div>';
+    b.appendChild(info);
+    add('🖥️ Crear Servidor (Abrir desde esta PC)', () => view('mpHost'));
+    add('🔌 Unirse a un Servidor', () => view('mpJoin'));
+    add('← Volver', back);
+  } else if (v === 'mpHost') {
+    const prefs = loadMPPrefs();
+    const form = document.createElement('div');
+    form.className = 'mp-form';
+    form.innerHTML =
+      '<div class="mp-field"><label for="mp-h-nick">Tu Apodo</label><input id="mp-h-nick" type="text" maxlength="20" placeholder="Ej: Gabi" value="' + escapeHtmlAttr(prefs.nick) + '"></div>' +
+      '<div class="mp-field"><label for="mp-h-srv">Nombre del Servidor</label><input id="mp-h-srv" type="text" maxlength="32" placeholder="Ej: Casabo VIP" value="' + escapeHtmlAttr(prefs.hostName) + '"></div>' +
+      '<div class="mp-field"><label for="mp-h-pass">Contraseña</label><input id="mp-h-pass" type="password" maxlength="40" placeholder="Ej: 1234 (opcional)"></div>' +
+      '<div class="mp-row2">' +
+        '<div class="mp-field"><label for="mp-h-max">Máx. Jugadores</label><select id="mp-h-max"><option value="4">4</option><option value="8">8</option><option value="16" selected>16</option><option value="24">24</option></select></div>' +
+        '<div class="mp-field"><label for="mp-h-pvp">Combate PvP</label><select id="mp-h-pvp"><option value="1">Activado</option><option value="0">Desactivado</option></select></div>' +
+      '</div>' +
+      '<div class="mp-hint">Cualquier persona que abra el juego (incluso desde GitHub Pages) podrá entrar escribiendo este mismo nombre de servidor y contraseña.</div>' +
+      '<div id="mp-h-st" class="mp-status-box"></div>';
+    b.appendChild(form);
+    const maxSel = form.querySelector('#mp-h-max');
+    const pvpSel = form.querySelector('#mp-h-pvp');
+    if (maxSel) maxSel.value = String(prefs.maxPlayers || 16);
+    if (pvpSel) pvpSel.value = prefs.pvp === false ? '0' : '1';
+    const stBox = form.querySelector('#mp-h-st');
+    const setSt = (cls, txt) => { if (stBox) { stBox.className = 'mp-status-box ' + cls; stBox.textContent = txt; } };
+    let busy = false;
+    const doHost = async () => {
+      if (busy) return;
+      const nick = (form.querySelector('#mp-h-nick')?.value || '').trim();
+      const srv = (form.querySelector('#mp-h-srv')?.value || '').trim();
+      const pass = form.querySelector('#mp-h-pass')?.value || '';
+      const maxP = Number(maxSel?.value) || 16;
+      const pvp = pvpSel?.value !== '0';
+      if (!srv || srv.length < 2) { setSt('err', 'Ingresá un nombre de servidor (mínimo 2 caracteres).'); return; }
+      busy = true;
+      setSt('info', '⏳ Abriendo servidor "' + srv + '"...');
+      try {
+        await hostGameServer({ serverName: srv, password: pass, nick: nick || 'Anfitrión', maxPlayers: maxP, pvp });
+        setSt('ok', '✅ ¡Servidor "' + srv + '" abierto! Entrando a Casabó...');
+        if (!G.started) {
+          const s0 = loadSlot(0);
+          if (s0) { applySave(s0, onSlab, TG); G.slot = 0; }
+          else { newGame(); G.slot = 0; }
+        }
+        start({ isNewGame: false });
+        setTimeout(() => say('🖥️ Servidor "' + srv + '" abierto · Presioná T para chatear o Tab para ver jugadores'), 1200);
+      } catch (err) {
+        setSt('err', '❌ ' + (err && err.message ? err.message : 'No se pudo abrir el servidor.'));
+        busy = false;
+      }
+    };
+    form.querySelectorAll('input').forEach(inp => {
+      inp.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); doHost(); } });
+    });
+    add('▶ Abrir Servidor y Jugar', doHost);
+    add('← Volver', () => view('mp'));
+  } else if (v === 'mpJoin') {
+    const prefs = loadMPPrefs();
+    const preSrv = (a && a.serverName) ? a.serverName : prefs.serverName;
+    const form = document.createElement('div');
+    form.className = 'mp-form';
+    form.innerHTML =
+      '<div class="mp-field"><label for="mp-j-nick">Tu Apodo</label><input id="mp-j-nick" type="text" maxlength="20" placeholder="Ej: Lucas" value="' + escapeHtmlAttr(prefs.nick) + '"></div>' +
+      '<div class="mp-field"><label for="mp-j-srv">Nombre del Servidor</label><input id="mp-j-srv" type="text" maxlength="32" placeholder="Nombre exacto del servidor" value="' + escapeHtmlAttr(preSrv) + '"></div>' +
+      '<div class="mp-field"><label for="mp-j-pass">Contraseña</label><input id="mp-j-pass" type="password" maxlength="40" placeholder="Contraseña del servidor"></div>' +
+      '<div class="mp-hint">Escribí el nombre y contraseña que te pasó el anfitrión.</div>' +
+      '<div id="mp-j-st" class="mp-status-box"></div>';
+    b.appendChild(form);
+    const stBox = form.querySelector('#mp-j-st');
+    const setSt = (cls, txt) => { if (stBox) { stBox.className = 'mp-status-box ' + cls; stBox.textContent = txt; } };
+    let busy = false;
+    const doJoin = async () => {
+      if (busy) return;
+      const nick = (form.querySelector('#mp-j-nick')?.value || '').trim();
+      const srv = (form.querySelector('#mp-j-srv')?.value || '').trim();
+      const pass = form.querySelector('#mp-j-pass')?.value || '';
+      if (!srv || srv.length < 2) { setSt('err', 'Ingresá el nombre del servidor.'); return; }
+      busy = true;
+      setSt('info', '⏳ Buscando y conectando a "' + srv + '"...');
+      try {
+        await joinGameServer({ serverName: srv, password: pass, nick: nick || 'Jugador' });
+        setSt('ok', '✅ ¡Conectado a "' + srv + '"! Entrando a Casabó...');
+        if (!G.started) {
+          const s0 = loadSlot(0);
+          if (s0) { applySave(s0, onSlab, TG); G.slot = 0; }
+          else { newGame(); G.slot = 0; }
+        }
+        start({ isNewGame: false });
+        setTimeout(() => say('🟢 Conectado a "' + MP.serverName + '" · T: chat · Tab: jugadores'), 1200);
+      } catch (err) {
+        setSt('err', '❌ ' + (err && err.message ? err.message : 'No se pudo conectar.'));
+        busy = false;
+      }
+    };
+    form.querySelectorAll('input').forEach(inp => {
+      inp.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); doJoin(); } });
+    });
+    add('▶ Entrar al Servidor', doJoin);
+    add('← Volver', () => view('mp'));
   } else if (v === 'confirmSlot') {
     const { mode, idx, slot } = a;
     const h = document.createElement('div');
@@ -2474,6 +2785,22 @@ export function drawMM() {
     c.restore();
   }
 
+  /* Jugadores remotos en Multijugador (minimapa) */
+  const mpRemotes = getRemotePlayersForMap();
+  for (let i = 0; i < mpRemotes.length; i++) {
+    const rp = mpRemotes[i];
+    let rdx = (rp.x - po.x) * k, rdz = (rp.z - po.z) * k;
+    const rEdge = Math.max(Math.abs(rdx) / padX, Math.abs(rdz) / padY, 1);
+    rdx /= rEdge; rdz /= rEdge;
+    c.beginPath();
+    c.arc(cx + rdx, cy + rdz, rp.inVeh ? 5 : 4.2, 0, 7);
+    c.fillStyle = rp.color || '#45a6e5';
+    c.fill();
+    c.strokeStyle = '#ffffff';
+    c.lineWidth = 1.6;
+    c.stroke();
+  }
+
   /* Flecha del jugador */
   c.translate(cx, cy);
   c.rotate(Math.PI - a);
@@ -2665,6 +2992,30 @@ export function drawMap() {
     g.strokeRect(-7, -7, 14, 14);
     g.restore();
   }
+  /* Jugadores remotos en Multijugador (Mapa completo HD) */
+  const mpMapRemotes = getRemotePlayersForMap();
+  for (let i = 0; i < mpMapRemotes.length; i++) {
+    const rp = mpMapRemotes[i];
+    const rx = X(rp.x), rz = Z(rp.z);
+    g.save();
+    g.beginPath();
+    g.arc(rx, rz, 7, 0, 7);
+    g.fillStyle = rp.color || '#45a6e5';
+    g.fill();
+    g.lineWidth = 2.4;
+    g.strokeStyle = '#fff';
+    g.stroke();
+    g.font = 'bold 12px "Segoe UI", sans-serif';
+    g.textAlign = 'center';
+    g.lineWidth = 3.5;
+    g.strokeStyle = '#000';
+    const lbl = (rp.isHost ? '👑 ' : '') + rp.nick;
+    g.strokeText(lbl, rx, rz - 11);
+    g.fillStyle = '#fff';
+    g.fillText(lbl, rx, rz - 11);
+    g.restore();
+  }
+
   const o = G.inside >= 0 ? G.out : P;
   g.save(); g.translate(X(o.x), Z(o.z)); g.rotate(Math.PI - P.a);
   g.fillStyle = '#ffffff'; g.strokeStyle = '#111'; g.lineWidth = 2;
@@ -2877,10 +3228,11 @@ export function initUI() {
       return;
     }
     const ae = document.activeElement;
-    if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) {
+    if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT')) {
       if (e.code === 'Escape') {
         e.preventDefault();
-        ae.blur();
+        if (ae.id === 'mp-chat-in') closeMPChat();
+        else ae.blur();
       } else if (e.code === 'Enter' && ae.id === 'mm-amt') {
         e.preventDefault();
         const ok = mmTab === 'wd' ? bankWithdraw(ae.value) : bankDeposit(ae.value);
@@ -2898,12 +3250,26 @@ export function initUI() {
     if (e.code === 'Escape') {
       e.preventDefault();
       if (e.repeat) return;
+      if (_mpChatOpen) { closeMPChat(); return; }
+      if (_mpPanelOpen) { closeMPPanel(); return; }
       if (_cuotaModalEl && _cuotaModalEl.classList.contains('on')) { closeCuotaModal(); return; }
       if (runtime.mOpen) { closeMap(); return; }
       if (SH.open) { closeShop(); return; }
       if (runtime.phO) { phToggle(0); return; }
       if (G.pm) { resume(); return; }
       pause();
+      return;
+    }
+    if (e.code === 'Tab' && isMultiplayerActive()) {
+      e.preventDefault();
+      if (!e.repeat && !G.paused && !SH.open && !runtime.mOpen) toggleMPPanel();
+      return;
+    }
+    if (e.code === 'KeyT' && isMultiplayerActive()) {
+      if (!e.repeat && !G.paused && !SH.open && !G.busy && !runtime.mOpen && !_mpPanelOpen) {
+        e.preventDefault();
+        openMPChat();
+      }
       return;
     }
     if (e.code === 'KeyM') {
@@ -2971,7 +3337,10 @@ export function initUI() {
     } else if (e.code === 'KeyH') {
       if (P.veh) {
         input.horn = 1;
-        if (!e.repeat && P.veh.type !== 'patrol') GameState.hooks?.onHorn?.();
+        if (!e.repeat && P.veh.type !== 'patrol') {
+          GameState.hooks?.onHorn?.();
+          notifyLocalHorn();
+        }
       }
     } else if (!e.repeat && e.code >= 'Digit1' && e.code <= 'Digit5') {
       const idx = Number(e.code.charAt(5)) - 1;
@@ -3112,7 +3481,10 @@ export function initUI() {
     try { D.bA.setPointerCapture(e.pointerId); } catch (_) {}
     if (P.veh) {
       input.horn = 1;
-      if (P.veh.type !== 'patrol') GameState.hooks?.onHorn?.();
+      if (P.veh.type !== 'patrol') {
+        GameState.hooks?.onHorn?.();
+        notifyLocalHorn();
+      }
     } else {
       input.firing = 1;
       punch();
@@ -3360,8 +3732,45 @@ export function initUI() {
     if (runtime.mOpen) closeMap();
   });
 
+  /* Eventos y controles UI de Multijugador */
+  const mpPillEl = $('mp-pill');
+  if (mpPillEl) mpPillEl.onclick = () => { playClick(); toggleMPPanel(); };
+  const bChatEl = $('bChat');
+  if (bChatEl) bChatEl.onclick = () => { playClick(); if (_mpChatOpen) closeMPChat(); else openMPChat(); };
+  const mpChatForm = $('mp-chat-form');
+  if (mpChatForm) {
+    mpChatForm.addEventListener('submit', ev => {
+      ev.preventDefault();
+      const inp = $('mp-chat-in');
+      if (inp && inp.value.trim()) {
+        sendChat(inp.value.trim());
+      }
+      closeMPChat();
+    });
+  }
+  onMPChange((kind) => {
+    syncMPHud();
+    if (kind === 'chat' || kind === 'connected') renderMPChat(true);
+    if (kind === 'disconnected') {
+      closeMPPanel();
+      closeMPChat();
+    }
+  });
+  syncMPHud();
+
   showMenuEl(false);
-  view('main');
+  const urlParams = new URLSearchParams(location.search);
+  const urlSrv = urlParams.get('server');
+  const urlMp = urlParams.get('mp');
+  if (urlSrv) {
+    view('mpJoin', { serverName: urlSrv });
+  } else if (urlMp === 'host') {
+    view('mpHost');
+  } else if (urlMp === 'join') {
+    view('mpJoin');
+  } else {
+    view('main');
+  }
 }
 
 /* ---------- Tick FPS dentro del único RAF ---------- */

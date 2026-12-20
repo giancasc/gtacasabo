@@ -463,11 +463,12 @@ function handleIncomingEvent(pkt) {
       if (!rp || rp.inside !== G.inside) break;
       const cur = pkt.cur || 'pist';
       if (rp.m) triggerWeaponRecoil(rp.m, cur, !!rp.aiming);
-      const len = cur === 'esc' ? 22 : cur === 'ak' ? 48 : 34;
-      const tx = pkt.ox + pkt.dx * len;
-      const ty = pkt.oy + pkt.dy * len;
-      const tz = pkt.oz + pkt.dz * len;
-      try { spawnTracer(pkt.ox, pkt.oy, pkt.oz, tx, ty, tz); } catch (_) {}
+      const len = cur === 'esc' ? 18 : cur === 'ak' ? 42 : 28;
+      const yaw = Number.isFinite(pkt.yaw) ? pkt.yaw : Math.atan2(pkt.dx || 0, pkt.dz || 1);
+      const mx = pkt.ox + (pkt.dx || Math.sin(yaw)) * (len * 0.5);
+      const my = pkt.oy + (pkt.dy || 0) * (len * 0.5);
+      const mz = pkt.oz + (pkt.dz || Math.cos(yaw)) * (len * 0.5);
+      try { spawnTracer(mx, my, mz, yaw, len, 0.08); } catch (_) {}
       spawnSparks(pkt.ox, pkt.oy, pkt.oz, cur === 'esc' ? 6 : 2, 0xffd166);
       const dist = Math.hypot(rp.x - P.x, rp.z - P.z);
       if (dist < 85) {

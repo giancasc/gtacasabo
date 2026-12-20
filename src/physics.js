@@ -34,9 +34,13 @@ let _skidVfxT = 0;
 let _skidWasOn = false;
 let _wheelieSparkT = 0;
 let _curFov = 62;
+let _vehZoomT = 0;
 let _camInited = false;
 let _camDist = null;
 let _camY = null;
+let _camAnchorValid = false;
+let _camAnchorX = 0;
+let _camAnchorZ = 0;
 let _aimT = 0;
 
 /* Parámetros físicos por tipo de vehículo */
@@ -388,7 +392,9 @@ export function initPhysics(deps = {}) {
     _camInited = false;
     _camDist = null;
     _camY = null;
+    _camAnchorValid = false;
     _curFov = 62;
+    _vehZoomT = 0;
     _aimT = 0;
     const P = GameState.P;
     P.vx = 0;
@@ -2732,6 +2738,16 @@ export function updatePhysics(dt) {
   SH.t = cl(SH.t + (SH.open ? dt : -dt) / 1.3, 0, 1);
   const e = SH.t * SH.t * (3 - 2 * SH.t);
   const camK = 1 - Math.exp(-10 * dt);
+  /* Zoom-out vehicular suave (smoothstep + amortiguación asimétrica) */
+  const vehSpd = v ? Math.hypot(v.vx || 0, v.vz || 0) : 0;
+  const spdT = v ? cl(vehSpd / 52, 0, 1) : 0;
+  const spdEase = spdT * spdT * (3 - 2 * spdT);
+  const vehZoomRate = v ? (spdEase > _vehZoomT ? 2.4 : 3.4) : 4.0;
+  _vehZoomT += (spdEase - _vehZoomT) * (1 - Math.exp(-vehZoomRate * dt));
+  if (_vehZoomT < 1e-4) _vehZoomT = 0;
+  if (!(v && !input.fp && G.inside < 0 && !SH.open && SH.t <= 0)) {
+    _camAnchorValid = false;
+  }
   runtime.fpCamReady = false;
 
   if (G.inside === 4 && SEAT.on) {
@@ -2822,7 +2838,9 @@ export function updatePhysics(dt) {
     }
     Cam.lookAt(SCRATCH.lk);
   } else {
-    const baseDist = v ? (v.type === 'bus' ? 10.5 : 4.9) : (2.5 - 0.65 * aimCamK);
+    const baseDist = v
+      ? (v.type === 'bus' ? 10.5 + 1.1 * _vehZoomT : 4.9 + 0.85 * _vehZoomT)
+      : (2.5 - 0.65 * aimCamK);
     const backX = -Math.sin(input.camYaw);
     const backZ = -Math.cos(input.camYaw);
     let safeDist = baseDist;
@@ -2837,13 +2855,16 @@ export function updatePhysics(dt) {
       safeDist = Math.max(1.25, Math.min(baseDist, minW - 0.65));
     }
     const pitch = input.camPitch || 0;
-    const yBase = v ? (v.type === 'bus' ? 4.4 : 2.45) : (1.85 - 0.25 * aimCamK);
+    const yBase = v
+      ? (v.type === 'bus' ? 3.9 : v.type === 'truck' ? 2.3 : v.type === 'yukon' ? 2.15 : 2.05)
+      : (1.85 - 0.25 * aimCamK);
     const shoulder = v ? 0 : (0.55 + 0.15 * aimCamK);
     const rightX = -Math.cos(input.camYaw) * shoulder;
     const rightZ = Math.sin(input.camYaw) * shoulder;
     const useSpringFollow = !!(v || SH.open || SH.t > 0 || P.exitingVeh);
 
     if (useSpringFollow) {
+      const isVehChase = !!(v && !SH.open && SH.t <= 0);
       const yOff = Math.max(0.55, yBase * (0.68 + 0.32 * (safeDist / baseDist)) - Math.sin(pitch) * safeDist * 0.75);
       const camX = P.x + backX * safeDist + rightX;
       const camZ = P.z + backZ * safeDist + rightZ;
@@ -2853,7 +2874,10 @@ export function updatePhysics(dt) {
         Math.max(P.y + yOff, minCamY),
         camZ
       );
-      SCRATCH.lk.set(P.x + rightX, P.y + (v ? (v.type === 'bus' ? 2.1 : 1.5) : 1.55 * PERSON_SCALE) + Math.sin(pitch) * 1.6, P.z + rightZ);
+      const vehLookY = v
+        ? (v.type === 'bus' ? 1.95 : v.type === 'truck' ? 1.48 : v.type === 'yukon' ? 1.42 : 1.38)
+        : (1.55 * PERSON_SCALE);
+      SCRATCH.lk.set(P.x + rightX, P.y + vehLookY + Math.sin(pitch) * 1.6, P.z + rightZ);
 
       if (SH.s && e > 0) {
         SCRATCH.v1.set(SH.s.cam[0], SH.s.cam[1], SH.s.cam[2]);
@@ -2865,7 +2889,23 @@ export function updatePhysics(dt) {
       if (!_camInited || Cam.position.distanceTo(SCRATCH.camTarget) > 35) {
         Cam.position.copy(SCRATCH.camTarget);
       } else {
+        /* Acompañar el desplazamiento del vehículo para evitar lag brusco por velocidad */
+        if (isVehChase && _camAnchorValid) {
+          const dxA = P.x - _camAnchorX;
+          const dzA = P.z - _camAnchorZ;
+          if (Math.hypot(dxA, dzA) < 10) {
+            Cam.position.x += dxA;
+            Cam.position.z += dzA;
+          }
+        }
         Cam.position.lerp(SCRATCH.camTarget, camK);
+      }
+      if (isVehChase) {
+        _camAnchorX = P.x;
+        _camAnchorZ = P.z;
+        _camAnchorValid = true;
+      } else {
+        _camAnchorValid = false;
       }
       _camDist = cl(Math.hypot(Cam.position.x - (P.x + rightX), Cam.position.z - (P.z + rightZ)), 1.25, 12);
       _camY = Cam.position.y;
@@ -2905,8 +2945,7 @@ export function updatePhysics(dt) {
   }
 
   /* FOV dinámico vehicular + zoom tienda + efecto relax */
-  const vehSpd = v ? Math.hypot(v.vx || 0, v.vz || 0) : 0;
-  const baseFov = v ? (62 + cl(vehSpd / 40, 0, 1) * 16) : (62 - (input.fp ? 16 : 15) * aimCamK);
+  const baseFov = v ? (62 + _vehZoomT * 11) : (62 - (input.fp ? 16 : 15) * aimCamK);
   const targetFov = baseFov - 24 * e + (P.fx > 0 ? Math.sin(time.last / 600) * 2.5 : 0);
   _curFov += (targetFov - _curFov) * (1 - Math.exp(-8 * dt));
   const targetNear = (input.fp && !v && !SH.open && SH.t <= 0 && P.cur === 'ak' && _aimT > 0.05) ? 0.045 : 0.1;

@@ -228,6 +228,12 @@ export const GameState = {
     firing: 0,
     handbrake: 0,
     wheelie: 0,
+    horn: 0,
+    vehLeft: 0,
+    vehRight: 0,
+    vehGas: 0,
+    vehRev: 0,
+    gear6: 0,
     dragCooldown: 0,
     fp: 0
   },

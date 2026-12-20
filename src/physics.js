@@ -1452,14 +1452,29 @@ export function updatePhysics(dt) {
   if (G.busy || SEAT.on) {
     input.jx = 0;
     input.jy = 0;
+    input.vehLeft = 0;
+    input.vehRight = 0;
+    input.vehGas = 0;
+    input.vehRev = 0;
+    input.gear6 = 0;
     for (const k in keys) keys[k] = 0;
   }
 
-  let ix = cl(input.jx + (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0), -1, 1);
-  let iy = cl(input.jy + (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0), -1, 1);
-  if (SH.open) ix = iy = 0;
-
   const v = P.veh;
+
+  let ix = cl(
+    input.jx
+      + ((keys.KeyD || keys.ArrowRight || (v && input.vehRight)) ? 1 : 0)
+      - ((keys.KeyA || keys.ArrowLeft || (v && input.vehLeft)) ? 1 : 0),
+    -1, 1
+  );
+  let iy = cl(
+    input.jy
+      + ((keys.KeyS || keys.ArrowDown || (v && input.vehRev)) ? 1 : 0)
+      - ((keys.KeyW || keys.ArrowUp || (v && input.vehGas)) ? 1 : 0),
+    -1, 1
+  );
+  if (SH.open) ix = iy = 0;
 
   /* Detectar entrada a vehículo */
   if (v !== _lastVeh) {
@@ -1543,8 +1558,8 @@ export function updatePhysics(dt) {
       const isFlipped = isCar4W && !v.airborne && (curAbsRoll > 1.22 || curAbsPitch > 1.22);
       v.flipped = isFlipped;
 
-      /* Desbloqueo de 6ª marcha (overdrive) al límite con Shift (Mayús) */
-      if (!v.overdrive && vLong >= st.mxs * 0.78 && (keys.ShiftLeft || keys.ShiftRight || input.run)) {
+      /* Desbloqueo de 6ª marcha (overdrive) al límite con Shift (Mayús) o botón 6ª */
+      if (!v.overdrive && vLong >= st.mxs * 0.78 && (keys.ShiftLeft || keys.ShiftRight || input.run || input.gear6)) {
         v.overdrive = true;
       } else if (v.overdrive && vLong < st.mxs * 0.60) {
         v.overdrive = false;

@@ -994,7 +994,7 @@ function testSegmentAllTargets(p0, p1, opts, outHit) {
     const vehs = world.vehs;
     for (let i = 0; i < vehs.length; i++) {
       const v = vehs[i];
-      if (!v || v === opts.ignoreVeh) continue;
+      if (!v || v === opts.ignoreVeh || v._mpHiddenBy) continue;
       if (testRayVsVehicle(p0.x, p0.y, p0.z, dx, dy, dz, bestT, v, _tmpVehHit) && _tmpVehHit.t < bestT) {
         bestT = _tmpVehHit.t;
         outHit.kind = 'vehicle';

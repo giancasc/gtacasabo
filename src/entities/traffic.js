@@ -639,7 +639,7 @@ export function stepNpcPeugeot(v, dt) {
   /* Separación física contra otros vehículos estacionados */
   for (let i = 0; i < world.vehs.length; i++) {
     const w = world.vehs[i];
-    if (w === v || w === P.veh) continue;
+    if (w === v || w === P.veh || w._mpHiddenBy) continue;
     const dx = w.x - v.x, dz = w.z - v.z;
     const d = Math.hypot(dx, dz), minR = v.r + (w.r || 1.7);
     if (d < minR && d > 0.01) {

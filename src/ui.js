@@ -21,7 +21,7 @@ import {
   exitLocalPassenger, findNearbyRemoteDriverVehicle, getRemotePlayersForMap,
   hostGameServer, isLocalRidingPassenger, isMultiplayerActive, joinGameServer,
   kickRemotePlayer, loadMPPrefs, notifyLocalHorn, onMPChange, sendChat,
-  setServerPvp, startPassengerBoarding
+  setServerPvp, startPassengerBoarding, getSyncedCopsForMap
 } from './multiplayer.js';
 
 /* Inicialización defensiva del contrato compartido */
@@ -1593,7 +1593,7 @@ function vehNear() {
   let b = null, bd = 4.5;
   for (let i = 0; i < world.vehs.length; i++) {
     const v = world.vehs[i];
-    if (v.npcDriven) continue;
+    if (v.npcDriven || v._mpHiddenBy) continue;
     let d;
     if (v.type === 'bus') {
       const sn = Math.sin(v.a), cs = Math.cos(v.a);
@@ -2789,7 +2789,7 @@ export function drawMM() {
   const wLim = w + 8, hLim = h + 8;
   for (let i = 0; i < world.vehs.length; i++) {
     const v = world.vehs[i];
-    if (!v.hid) {
+    if (!v.hid && !v._mpHiddenBy) {
       const bx_ = cx + (v.x - po.x) * k, by_ = cy + (v.z - po.z) * k;
       if (bx_ < -8 || bx_ > wLim || by_ < -8 || by_ > hLim) continue;
       c.fillStyle = v.npcDriven ? '#e040fb' : v.type === 'bus' ? '#4caf50' : v.type === 'lambo' ? '#ff6d00' : v.type === 'huracan' ? '#ffd54f' : v.type === 'pagani' ? '#9e9e9e' : v.type === 'corvette' ? '#d8dee9' : v.type === 'saveiro' ? '#ffffff' : v.type === 'rolls' ? '#e2e8f0' : v.type === 'cle53' ? '#cbd5e1' : v.type === 'electric' ? '#00e5ff' : v.type === 'patrol' ? '#2979ff' : '#fdd835';
@@ -2800,6 +2800,13 @@ export function drawMM() {
   c.fillStyle = '#2979ff';
   for (let i = 0; i < world.cops.length; i++) {
     const o = world.cops[i];
+    const bx_ = cx + (o.x - po.x) * k, by_ = cy + (o.z - po.z) * k;
+    if (bx_ < -8 || bx_ > wLim || by_ < -8 || by_ > hLim) continue;
+    c.fillRect(bx_ - 3, by_ - 3, 6, 6);
+  }
+  const syncCopsMm = getSyncedCopsForMap();
+  for (let i = 0; i < syncCopsMm.length; i++) {
+    const o = syncCopsMm[i];
     const bx_ = cx + (o.x - po.x) * k, by_ = cy + (o.z - po.z) * k;
     if (bx_ < -8 || bx_ > wLim || by_ < -8 || by_ > hLim) continue;
     c.fillRect(bx_ - 3, by_ - 3, 6, 6);
@@ -2815,26 +2822,26 @@ export function drawMM() {
   const uniqueNpcs = getUniqueNpcsForMap();
   if (uniqueNpcs.length) {
     c.save();
-    c.font = 'bold 10px "Segoe UI", sans-serif';
+    c.font = 'bold 5.5px "Segoe UI", sans-serif';
     c.textAlign = 'center';
     c.textBaseline = 'top';
-    c.lineWidth = 2.8;
+    c.lineWidth = 1.4;
     for (let i = 0; i < uniqueNpcs.length; i++) {
       const npc = uniqueNpcs[i];
       const bx_ = cx + (npc.x - po.x) * k, by_ = cy + (npc.z - po.z) * k;
       if (bx_ < -10 || bx_ > w + 10 || by_ < -10 || by_ > h + 10) continue;
       c.beginPath();
-      c.arc(bx_, by_, 4.5, 0, 7);
+      c.arc(bx_, by_, 2.25, 0, 7);
       c.fillStyle = npc.fill;
       c.fill();
       c.strokeStyle = npc.stroke;
-      c.lineWidth = 1.6;
+      c.lineWidth = 0.8;
       c.stroke();
-      c.lineWidth = 2.8;
+      c.lineWidth = 1.4;
       c.strokeStyle = '#000';
-      c.strokeText(npc.name, bx_, by_ + 6);
+      c.strokeText(npc.name, bx_, by_ + 3);
       c.fillStyle = npc.textColor;
-      c.fillText(npc.name, bx_, by_ + 6);
+      c.fillText(npc.name, bx_, by_ + 3);
     }
     c.restore();
   }
@@ -3036,7 +3043,7 @@ export function drawMap() {
   g.imageSmoothingQuality = 'high';
   g.drawImage(HM, 0, 0, mapW, mapH);
   for (const v of world.vehs) {
-    if (!v.hid) {
+    if (!v.hid && !v._mpHiddenBy) {
       g.fillStyle = v.npcDriven ? '#e040fb' : v.type === 'bus' ? '#4caf50' : v.type === 'lambo' ? '#ff6d00' : v.type === 'huracan' ? '#ffd54f' : v.type === 'pagani' ? '#9e9e9e' : v.type === 'corvette' ? '#d8dee9' : v.type === 'saveiro' ? '#ffffff' : v.type === 'rolls' ? '#e2e8f0' : v.type === 'cle53' ? '#cbd5e1' : v.type === 'electric' ? '#00e5ff' : v.type === 'patrol' ? '#2979ff' : '#fdd835';
       const sz = (v.type === 'bus' || v.npcDriven) ? 6 : 4;
       g.fillRect(X(v.x) - sz / 2, Z(v.z) - sz / 2, sz, sz);
@@ -3044,6 +3051,11 @@ export function drawMap() {
   }
   g.fillStyle = '#2979ff';
   for (const v of world.cops) g.fillRect(X(v.x) - 3, Z(v.z) - 3, 6, 6);
+  const syncCopsMap = getSyncedCopsForMap();
+  for (let i = 0; i < syncCopsMap.length; i++) {
+    const v = syncCopsMap[i];
+    g.fillRect(X(v.x) - 3, Z(v.z) - 3, 6, 6);
+  }
   if (runtime.fOn) {
     const fp = world.feriaPos || { x: 12, z: -70 };
     g.font = '22px sans-serif'; g.textAlign = 'center'; g.fillText('🛍', X(fp.x), Z(fp.z) + 8);
@@ -3107,25 +3119,25 @@ export function drawMap() {
   const uniqueMapNpcs = getUniqueNpcsForMap();
   if (uniqueMapNpcs.length) {
     g.save();
-    g.font = 'bold 12px "Segoe UI", sans-serif';
+    g.font = 'bold 6px "Segoe UI", sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'top';
     for (let i = 0; i < uniqueMapNpcs.length; i++) {
       const npc = uniqueMapNpcs[i];
       const nx = X(npc.x), nz = Z(npc.z);
-      const r = npc.isBoss || npc.isKey ? 8 : 6.5;
+      const r = npc.isBoss || npc.isKey ? 4 : 3.25;
       g.beginPath();
       g.arc(nx, nz, r, 0, 7);
       g.fillStyle = npc.fill;
       g.fill();
-      g.lineWidth = 2.4;
+      g.lineWidth = 1.2;
       g.strokeStyle = npc.stroke;
       g.stroke();
-      g.lineWidth = 3.5;
+      g.lineWidth = 1.8;
       g.strokeStyle = '#000';
-      g.strokeText(npc.name, nx, nz + r + 3);
+      g.strokeText(npc.name, nx, nz + r + 1.5);
       g.fillStyle = npc.textColor;
-      g.fillText(npc.name, nx, nz + r + 3);
+      g.fillText(npc.name, nx, nz + r + 1.5);
     }
     g.restore();
   }

@@ -195,11 +195,13 @@ export function updateEntities(dt) {
     if (TR[i].t < 0) { releaseTracer(TR[i].m); TR.splice(i, 1); }
   }
 
-  /* Peatones + ragdoll + emociones + atropellos con hitstop */
+  /* Peatones + ragdoll + emociones + atropellos con hitstop (solo en la autoridad de mundo en MP) */
+  const isAuth = GameState.hooks?.isWorldAuthority ? GameState.hooks.isWorldAuthority() : true;
   const npcs = world.npcs;
   const maxNpcD = perf ? 78 : 130;
   const maxNpcD2 = maxNpcD * maxNpcD;
   for (let i = 0; i < npcs.length; i++) {
+    if (!isAuth) break;
     const n = npcs[i];
     if (runtime.dap?.npc === n || runtime.companion === n) continue;
     if ((n._gianNpc || n._alexandroNpc || n._deiongressNpc) && (n._inInterior != null ? n._inInterior : -1) !== G.inside) {
@@ -666,28 +668,32 @@ export function updateEntities(dt) {
   }
 
   /* Peugeot deportivo de NPC recorriendo todo el mapa + BMX NPC en Explanada/Plaza */
-  if (runtime.npcPeugeot) stepNpcPeugeot(runtime.npcPeugeot, dt);
-  if (runtime.npcBmx) stepNpcBmx(runtime.npcBmx, dt);
+  if (isAuth) {
+    if (runtime.npcPeugeot) stepNpcPeugeot(runtime.npcPeugeot, dt);
+    if (runtime.npcBmx) stepNpcBmx(runtime.npcBmx, dt);
+  }
 
   /* Exterior: gatos, turros, humo */
   if (out2) {
-    catTick(dt);
-    for (let i = 0; i < world.TUR.length; i++) {
-      const tr_ = world.TUR[i];
-      const d = Math.hypot(tr_.x - P.x, tr_.z - P.z);
-      let anyDown = false;
-      for (let j = 0; j < tr_.ps.length; j++) {
-        if (tr_.ps[j].dn > 0) { anyDown = true; break; }
-      }
-      if (d < 80 || tr_.ang > 0 || anyDown) {
-        turTick(tr_, dt);
-      } else {
+    if (isAuth) {
+      catTick(dt);
+      for (let i = 0; i < world.TUR.length; i++) {
+        const tr_ = world.TUR[i];
+        const d = Math.hypot(tr_.x - P.x, tr_.z - P.z);
+        let anyDown = false;
         for (let j = 0; j < tr_.ps.length; j++) {
-          if (tr_.ps[j].visible) tr_.ps[j].visible = false;
+          if (tr_.ps[j].dn > 0) { anyDown = true; break; }
         }
+        if (d < 80 || tr_.ang > 0 || anyDown) {
+          turTick(tr_, dt);
+        } else {
+          for (let j = 0; j < tr_.ps.length; j++) {
+            if (tr_.ps[j].visible) tr_.ps[j].visible = false;
+          }
+        }
+        if (d < 5 && !tr_.said) { tr_.said = 1; entCtx._say('🛵 Turros: ¿Qué mirás, loco?'); }
+        if (d > 25) tr_.said = 0;
       }
-      if (d < 5 && !tr_.said) { tr_.said = 1; entCtx._say('🛵 Turros: ¿Qué mirás, loco?'); }
-      if (d > 25) tr_.said = 0;
     }
     if (entCtx.smokeHadActive) {
       let anySmoke = false;

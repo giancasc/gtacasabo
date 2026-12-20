@@ -1190,6 +1190,7 @@ export function exitVehicle() {
   P.vz = 0;
   P.veh = null;
   _lastVeh = null;
+  GameState.hooks?.notifyLocalVehPark?.(v);
   GameState.fx.speedKmh = 0;
   if (_skidWasOn) {
     _skidWasOn = false;
@@ -1198,6 +1199,7 @@ export function exitVehicle() {
   const exitLocalX = (endX - v.x) * cs - (endZ - v.z) * sn_;
   const exitDoorSide = v.type === 'bus' ? 'both' : (exitLocalX >= 0 ? 'fl' : 'fr');
   if (enclosed) setVehicleDoor(v, exitDoorSide, true, true);
+  GameState.hooks?.notifyLocalVehPark?.(v);
   if (ejectSpd > 13) {
     P.x = _probe.x;
     P.z = _probe.z;
@@ -1274,6 +1276,7 @@ function ejectFromMoto(v, impX, impY, impZ, dmgAmt, msg) {
   v.v = v.vx * sn_ + v.vz * cs;
   P.veh = null;
   _lastVeh = null;
+  GameState.hooks?.notifyLocalVehPark?.(v);
   fx.speedKmh = 0;
   input.wheelie = 0;
   if (_skidWasOn) {
@@ -2065,7 +2068,7 @@ export function updatePhysics(dt) {
           const m1 = st.mass;
           for (let i = 0; i < vehs.length; i++) {
             const w = vehs[i];
-            if (w === v || w._liftY > 0.5) continue;
+            if (w === v || w._liftY > 0.5 || w._mpHiddenBy) continue;
             const dx = w.x - v.x, dz = w.z - v.z;
             const d = Math.hypot(dx, dz), r = v.r + w.r;
             if (d < r && d > 0.01) {
@@ -2603,6 +2606,10 @@ export function updatePhysics(dt) {
     const tiltResetK = 1 - Math.exp(-8 * dt);
     for (let i = 0; i < vehs.length; i++) {
       const w = vehs[i];
+      if (w._mpHiddenBy && w !== v) {
+        if (w.m && w.m.visible) w.m.visible = false;
+        continue;
+      }
       if (w !== v && !w.npcDriven) {
         if (w.vx || w.vz) {
           w.x += (w.vx || 0) * dt;
@@ -2745,6 +2752,7 @@ export function updatePhysics(dt) {
     if (!v && !P.passenger && G.inside < 0 && !SH.open && !SEAT.on) {
       for (let i = 0; i < vehs.length; i++) {
         const w = vehs[i];
+        if (w._mpHiddenBy) continue;
         const wSpd = Math.hypot(w.vx || 0, w.vz || 0);
         if (wSpd > 4.2 && Math.hypot(P.x - w.x, P.z - w.z) < w.r + 0.55) {
           if (!(w._hitPlayerCd > 0)) {

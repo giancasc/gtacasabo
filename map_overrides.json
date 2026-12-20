@@ -1,0 +1,658 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-14T18:09:23.713Z",
+  "meta": {
+    "description": "Ediciones de mapa y bases de referencia creadas desde el Visor Aéreo de GTA Casabó. Leído en vivo por el Visor, el Juego y Antigravity."
+  },
+  "routes": {
+    "modified": {
+      "bulevar_norte": {
+        "name": "bulevar_norte",
+        "width": 11.8,
+        "closed": false,
+        "segs": 10,
+        "guardrails": false,
+        "hasSidewalk": true,
+        "curveMode": "spline",
+        "defaultCornerRadius": 0,
+        "cornerRadii": {},
+        "pts": [
+          [
+            -116,
+            -162
+          ],
+          [
+            -96,
+            -138
+          ],
+          [
+            -58,
+            -104
+          ],
+          [
+            -24,
+            -48
+          ],
+          [
+            -14,
+            -21.5
+          ]
+        ]
+      },
+      "camino_lomas": {
+        "name": "camino_lomas",
+        "width": 12,
+        "closed": false,
+        "segs": 10,
+        "guardrails": false,
+        "hasSidewalk": true,
+        "curveMode": "spline",
+        "defaultCornerRadius": 0,
+        "cornerRadii": {},
+        "pts": [
+          [
+            -174,
+            -142
+          ],
+          [
+            -172,
+            -152
+          ],
+          [
+            -163.51,
+            -160.49
+          ],
+          [
+            -150,
+            -164
+          ],
+          [
+            -116,
+            -162
+          ],
+          [
+            -44,
+            -148
+          ],
+          [
+            24,
+            -158
+          ],
+          [
+            96,
+            -144
+          ],
+          [
+            156,
+            -112
+          ],
+          [
+            174,
+            -58
+          ],
+          [
+            156,
+            -24
+          ]
+        ]
+      },
+      "circunvalacion_so": {
+        "name": "circunvalacion_so",
+        "width": 12,
+        "closed": false,
+        "segs": 12,
+        "guardrails": false,
+        "hasSidewalk": true,
+        "curveMode": "spline",
+        "defaultCornerRadius": 0,
+        "cornerRadii": {},
+        "pts": [
+          [
+            -174,
+            -142
+          ],
+          [
+            -178,
+            -62
+          ],
+          [
+            -168,
+            22
+          ],
+          [
+            -168,
+            108
+          ],
+          [
+            -118,
+            162
+          ],
+          [
+            -44,
+            174
+          ],
+          [
+            24,
+            156
+          ],
+          [
+            52,
+            108
+          ],
+          [
+            36,
+            48
+          ]
+        ]
+      },
+      "rambla_gurvich": {
+        "name": "rambla_gurvich",
+        "width": 12.4,
+        "closed": false,
+        "segs": 10,
+        "guardrails": false,
+        "hasSidewalk": true,
+        "curveMode": "spline",
+        "defaultCornerRadius": 0,
+        "cornerRadii": {},
+        "pts": [
+          [
+            -168,
+            108
+          ],
+          [
+            -166,
+            168
+          ],
+          [
+            -156,
+            236
+          ],
+          [
+            -126,
+            304
+          ],
+          [
+            -72,
+            368
+          ],
+          [
+            -4,
+            422
+          ],
+          [
+            74,
+            468
+          ],
+          [
+            148,
+            498
+          ],
+          [
+            216,
+            504
+          ]
+        ]
+      },
+      "avenida_estadio": {
+        "name": "avenida_estadio",
+        "width": 10.6,
+        "closed": false,
+        "segs": 10,
+        "guardrails": false,
+        "hasSidewalk": true,
+        "curveMode": "spline",
+        "defaultCornerRadius": 0,
+        "cornerRadii": {},
+        "pts": [
+          [
+            -168,
+            108
+          ],
+          [
+            -104,
+            102
+          ],
+          [
+            -78,
+            62
+          ],
+          [
+            -54,
+            26
+          ],
+          [
+            -14,
+            5.5
+          ]
+        ]
+      }
+    },
+    "added": [
+      {
+        "name": "calle_nueva",
+        "width": 12.8,
+        "closed": false,
+        "segs": 8,
+        "guardrails": false,
+        "hasSidewalk": true,
+        "curveMode": "fillet",
+        "defaultCornerRadius": 6,
+        "cornerRadii": {},
+        "pts": [
+          [
+            492,
+            -168
+          ],
+          [
+            492,
+            -182
+          ],
+          [
+            503.91,
+            -226.43
+          ],
+          [
+            502,
+            -236
+          ],
+          [
+            491.61,
+            -242
+          ],
+          [
+            415.61,
+            -242
+          ]
+        ]
+      },
+      {
+        "name": "calle_nueva_2",
+        "width": 12.8,
+        "closed": false,
+        "segs": 8,
+        "guardrails": false,
+        "hasSidewalk": true,
+        "curveMode": "fillet",
+        "defaultCornerRadius": 6,
+        "cornerRadii": {},
+        "pts": [
+          [
+            415.61,
+            -242
+          ],
+          [
+            405.61,
+            -242
+          ],
+          [
+            398,
+            -248
+          ],
+          [
+            390,
+            -258
+          ],
+          [
+            379.02,
+            -263.08
+          ],
+          [
+            366,
+            -264
+          ],
+          [
+            320,
+            -260
+          ]
+        ]
+      },
+      {
+        "name": "calle_nueva_3",
+        "width": 10.4,
+        "closed": false,
+        "segs": 8,
+        "guardrails": false,
+        "hasSidewalk": true,
+        "curveMode": "fillet",
+        "defaultCornerRadius": 6,
+        "cornerRadii": {},
+        "pts": [
+          [
+            312,
+            -168
+          ],
+          [
+            312,
+            -364
+          ]
+        ]
+      },
+      {
+        "name": "calle_nueva_4",
+        "width": 10.4,
+        "closed": false,
+        "segs": 8,
+        "guardrails": false,
+        "hasSidewalk": true,
+        "curveMode": "fillet",
+        "defaultCornerRadius": 6,
+        "cornerRadii": {},
+        "pts": [
+          [
+            294,
+            -168
+          ],
+          [
+            294,
+            -368
+          ]
+        ]
+      },
+      {
+        "name": "calle_nueva_5",
+        "width": 12.8,
+        "closed": false,
+        "segs": 8,
+        "guardrails": false,
+        "hasSidewalk": true,
+        "curveMode": "fillet",
+        "defaultCornerRadius": 6,
+        "cornerRadii": {},
+        "pts": [
+          [
+            390,
+            -258
+          ],
+          [
+            405.9,
+            -273.9
+          ],
+          [
+            415.56,
+            -276.49
+          ],
+          [
+            453.56,
+            -276.49
+          ],
+          [
+            493.56,
+            -276.49
+          ],
+          [
+            507.08,
+            -272.87
+          ],
+          [
+            513.08,
+            -262.48
+          ],
+          [
+            512,
+            -250
+          ],
+          [
+            502,
+            -236
+          ]
+        ]
+      },
+      {
+        "name": "calle_nueva_6",
+        "width": 10.4,
+        "closed": false,
+        "segs": 8,
+        "guardrails": false,
+        "hasSidewalk": true,
+        "curveMode": "fillet",
+        "defaultCornerRadius": 6,
+        "cornerRadii": {},
+        "pts": [
+          [
+            178,
+            502
+          ],
+          [
+            176,
+            474
+          ],
+          [
+            168,
+            460.14
+          ],
+          [
+            156.69,
+            448.83
+          ],
+          [
+            125.78,
+            440.55
+          ],
+          [
+            100.67,
+            433.82
+          ],
+          [
+            77.49,
+            427.61
+          ],
+          [
+            61.49,
+            427.61
+          ],
+          [
+            51.1,
+            433.61
+          ],
+          [
+            41.1,
+            450.93
+          ]
+        ]
+      },
+      {
+        "name": "calle_nueva_7",
+        "width": 10.4,
+        "closed": false,
+        "segs": 8,
+        "guardrails": false,
+        "hasSidewalk": true,
+        "curveMode": "fillet",
+        "defaultCornerRadius": 6,
+        "cornerRadii": {},
+        "pts": [
+          [
+            69.49,
+            427.61
+          ],
+          [
+            63.8,
+            406.36
+          ],
+          [
+            50,
+            396
+          ],
+          [
+            6.7,
+            371
+          ],
+          [
+            -18.41,
+            364.27
+          ],
+          [
+            -58.41,
+            364.27
+          ],
+          [
+            -72,
+            368
+          ]
+        ]
+      },
+      {
+        "name": "calle_nueva_8",
+        "width": 10.4,
+        "closed": false,
+        "segs": 8,
+        "guardrails": false,
+        "hasSidewalk": true,
+        "curveMode": "fillet",
+        "defaultCornerRadius": 6,
+        "cornerRadii": {},
+        "pts": [
+          [
+            164,
+            52
+          ],
+          [
+            114,
+            52
+          ]
+        ]
+      }
+    ],
+    "deleted": [
+      "vc_tc_tabarez",
+      "tc_acceso_castellino",
+      "tc_carril_bus",
+      "tc_lazo_norte",
+      "tc_carril_corto",
+      "vc_tc_turquia",
+      "vc_tc_castellino",
+      "vc_tc_este",
+      "acceso_terminal_playa"
+    ]
+  },
+  "objects": {
+    "modified": {
+      "landmark_term_playa": {
+        "x": 126,
+        "z": 418,
+        "dy": 5,
+        "rotY": -0.26,
+        "scale": 1
+      },
+      "house_390": {
+        "x": -174,
+        "z": -170,
+        "dy": 0,
+        "rotY": 0,
+        "scale": 1
+      }
+    },
+    "added": [
+      {
+        "id": "custom_house_1",
+        "kind": "house",
+        "modelId": "casa_01",
+        "label": "Casita de Barrio",
+        "x": 184,
+        "z": -10,
+        "dy": 0,
+        "rotY": 0,
+        "scale": 1
+      },
+      {
+        "id": "custom_house_2",
+        "kind": "house",
+        "modelId": "casa_01",
+        "label": "Casita de Barrio",
+        "x": 198,
+        "z": -10,
+        "dy": 0,
+        "rotY": 0,
+        "scale": 1
+      },
+      {
+        "id": "custom_house_3",
+        "kind": "house",
+        "modelId": "casa_01",
+        "label": "Casita de Barrio",
+        "x": 194,
+        "z": 8,
+        "dy": 0,
+        "rotY": 0,
+        "scale": 1
+      },
+      {
+        "id": "custom_house_4",
+        "kind": "house",
+        "modelId": "casa_01",
+        "label": "Casita de Barrio",
+        "x": 200,
+        "z": 52,
+        "dy": 0.5,
+        "rotY": 0,
+        "scale": 1
+      }
+    ],
+    "deleted": [
+      "landmark_term_cerro"
+    ]
+  },
+  "bases": [
+    {
+      "id": "base_1",
+      "label": "Peatonal terminal",
+      "category": "otro",
+      "status": "pendiente",
+      "shape": "rect",
+      "x": 400,
+      "z": -207,
+      "y": 1.31,
+      "autoY": true,
+      "yOffset": 0,
+      "width": 28,
+      "depth": 68,
+      "height": 0.38,
+      "rotY": 0,
+      "frontDir": 0,
+      "cornerRadius": 0,
+      "pts": [],
+      "cornerRadii": {},
+      "flattenTerrain": true,
+      "padBlend": 9,
+      "visibleInGame": true,
+      "color": "#a6abb3",
+      "accentColor": "#e0e6f0",
+      "notes": "",
+      "screenshot": "",
+      "areaM2": 1904,
+      "frontAngleDeg": 0,
+      "frontCardinal": "Norte (-Z)",
+      "frontVector": [
+        0,
+        -1
+      ],
+      "nearestRoad": {
+        "name": "calle_nueva_2",
+        "dist": 35.72,
+        "point": [
+          406.69,
+          -242.08
+        ]
+      },
+      "cornersWorld": [
+        [
+          386,
+          -241
+        ],
+        [
+          414,
+          -241
+        ],
+        [
+          414,
+          -173
+        ],
+        [
+          386,
+          -173
+        ]
+      ]
+    }
+  ]
+}

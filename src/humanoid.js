@@ -840,7 +840,7 @@ function mountAlexandroGlb(g) {
 }
 
 /* ---------- Modelo 3D NPC Deiongress desde Blender (assets/models/personaje_deiongress.glb, 17 huesos) ---------- */
-const DEIONGRESS_GLB_URL = 'assets/models/personaje_deiongress.glb';
+const DEIONGRESS_GLB_URL = 'assets/models/personaje_deiongress.glb?v=2';
 const _deiongressGlb = {
   loading: false,
   loaded: false,
@@ -860,12 +860,13 @@ const DEIONGRESS_MAT_TUNING = {
   Eyebrow_Mat:         { specular: 0x1a1412, shininess: 12 },
   Skin_Face_Mat:       { specular: 0x30241c, shininess: 16 },
   Skin_Mat:            { specular: 0x30241c, shininess: 16 },
-  Eye_Mat:             { specular: 0xffffff, shininess: 140 }
+  Eye_Mat:             { specular: 0xffffff, shininess: 140 },
+  Eyelash_Mat:         { specular: 0x181210, shininess: 12 }
 };
 
-function convertDeiongressGlbMaterial(sm, _hasMorphs, _hasMorphNormals, cache, hasVertexColors = false) {
+function convertDeiongressGlbMaterial(sm, _hasMorphs, _hasMorphNormals, cache) {
   const nm = (sm && sm.name) ? sm.name : '';
-  const key = (sm ? (sm.uuid + '|' + nm) : 'null') + (hasVertexColors ? '|vc' : '');
+  const key = sm ? (sm.uuid + '|' + nm) : 'null';
   if (cache.has(key)) return cache.get(key);
 
   const map = sm && sm.map ? sm.map : null;
@@ -876,8 +877,7 @@ function convertDeiongressGlbMaterial(sm, _hasMorphs, _hasMorphNormals, cache, h
   const tune = DEIONGRESS_MAT_TUNING[nm] || { specular: 0x22262e, shininess: 16 };
   const opts = {
     map,
-    color: (map || hasVertexColors) ? 0xffffff : (sm && sm.color ? sm.color.clone() : 0xcccccc),
-    vertexColors: !!hasVertexColors,
+    color: map ? 0xffffff : (sm && sm.color ? sm.color.clone() : 0xcccccc),
     specular: tune.specular,
     shininess: tune.shininess,
     skinning: true,
@@ -908,10 +908,9 @@ function loadDeiongressGlb(retryCount = 0) {
       gl.scene.traverse(o => {
         if (!o.isSkinnedMesh) return;
         const geo = remapSkinnedGeometryToGameRig(o);
-        const hasVC = !!(geo.attributes && geo.attributes.color);
         const mat = Array.isArray(o.material)
-          ? o.material.map(m => convertDeiongressGlbMaterial(m, false, false, matCache, hasVC))
-          : convertDeiongressGlbMaterial(o.material, false, false, matCache, hasVC);
+          ? o.material.map(m => convertDeiongressGlbMaterial(m, false, false, matCache))
+          : convertDeiongressGlbMaterial(o.material, false, false, matCache);
         parts.push({ name: o.name || '', geometry: geo, material: mat });
       });
       _deiongressGlb.parts = parts;

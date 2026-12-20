@@ -5414,7 +5414,8 @@ export function initWorld(deps) {
   world.dealershipPos = {
     x: DEAL_X, z: DEAL_Z,
     lamboX: DEAL_X - 3.2, lamboZ: DEAL_Z - 7.8, lamboA: -Math.PI / 2 - 0.25,
-    ykX: DEAL_X - 3.2, ykZ: DEAL_Z + 7.8, ykA: -Math.PI / 2 + 0.25
+    ykX: DEAL_X - 3.2, ykZ: DEAL_Z + 7.8, ykA: -Math.PI / 2 + 0.25,
+    huracanX: DEAL_X + 6.2, huracanZ: DEAL_Z + 8.2, huracanA: -Math.PI / 2 - 0.25
   };
 
   /* Complejos emblemáticos de Casabó */
@@ -6941,7 +6942,7 @@ export function initWorld(deps) {
       { px: cx - 7.8, pz: cz + 3.2, carKey: 'yk' },
       { px: cx + 7.8, pz: cz + 3.2, carKey: 'lambo' },
       { px: cx - 8.2, pz: cz - 6.2, carKey: null },
-      { px: cx + 8.2, pz: cz - 6.2, carKey: null }
+      { px: cx + 8.2, pz: cz - 6.2, carKey: 'huracan' }
     ];
     for (let pi = 0; pi < padSpecs.length; pi++) {
       const sp_ = padSpecs[pi];
@@ -7004,12 +7005,12 @@ export function initWorld(deps) {
     const shopZ = dzR(cx, bz0 + 5.0);
     shops.push({
       x: shopX, z: shopZ, t: 'dealership', r: 3.4, npc: recNpc, always: 1,
-      items: ['buy_yk', 'buy_lambo'],
+      items: ['buy_yk', 'buy_lambo', 'buy_huracan'],
       cam: [dxR(cx + 2.5, bz0 + 7.2), by + 1.9, dzR(cx + 2.5, bz0 + 7.2)],
       look: [recX, recBaseY + 1.48 * PERSON_SCALE, recZ],
       hi: [
         '¡Bienvenido a Mercedes-Benz Casabó! Elegí tu próximo vehículo.',
-        'Buenas, tenemos la Black SUV y el Lamborghini en exhibición. ¿Cuál te llevás?'
+        'Buenas, tenemos la Black SUV, el Mercedes-AMG CLE 53 y el Lamborghini Huracán en exhibición. ¿Cuál te llevás?'
       ]
     });
 
@@ -7111,7 +7112,7 @@ export function initWorld(deps) {
     for (const lx of [-8.0, 0, 8.0]) {
       Bm(0.32, 0.12, 18.0, ledMat, cx + lx, by + 9.75, bcz + 0.5, false, false);
     }
-    for (const [lx, lz] of [[cx - 7.8, cz + 2.8], [cx + 7.8, cz + 2.8]]) {
+    for (const [lx, lz] of [[cx - 7.8, cz + 2.8], [cx + 7.8, cz + 2.8], [cx + 8.2, cz - 6.2]]) {
       addLandmarkPointSource(dxR(lx, lz), by + 5.6, dzR(lx, lz), 0xf2f7ff, 1.25 * Math.PI, 34, 0, 68);
     }
 
@@ -7559,7 +7560,8 @@ export function initWorld(deps) {
       const dp = xfPt(DEAL_X, DEAL_Z);
       const lp_ = xfPt(DEAL_X - 3.2, DEAL_Z - 7.8);
       const yp = xfPt(DEAL_X - 3.2, DEAL_Z + 7.8);
-      world.dealershipPos = { x: dp[0], z: dp[1], lamboX: lp_[0], lamboZ: lp_[1], lamboA: -Math.PI / 2 - 0.25 + rotY, ykX: yp[0], ykZ: yp[1], ykA: -Math.PI / 2 + 0.25 + rotY };
+      const hp_ = xfPt(DEAL_X + 6.2, DEAL_Z + 8.2);
+      world.dealershipPos = { x: dp[0], z: dp[1], lamboX: lp_[0], lamboZ: lp_[1], lamboA: -Math.PI / 2 - 0.25 + rotY, ykX: yp[0], ykZ: yp[1], ykA: -Math.PI / 2 + 0.25 + rotY, huracanX: hp_[0], huracanZ: hp_[1], huracanA: -Math.PI / 2 - 0.25 + rotY };
     }
   });
   buildMovableLandmark('landmark_plaza_feria', 'Plaza de la Feria', FERIA_X, FERIA_Z, FERIA_Y, 19, () => plaza(FERIA_X, FERIA_Z, 'PLAZA', FERIA_Y), {

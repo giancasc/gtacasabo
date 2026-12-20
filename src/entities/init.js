@@ -1,6 +1,6 @@
 /* ===== src/entities/init.js — initEntities: creación del jugador, NPCs, vehículos y registro de hooks ===== */
 import {
-  DEALERSHIP_BI, DEALERSHIP_BJ, EVX, EVZ, GameState, LAMBO_ANG, LAMBO_X, LAMBO_Z, MANSION_BI,
+  DEALERSHIP_BI, DEALERSHIP_BJ, EVX, EVZ, GameState, HURACAN_ANG, HURACAN_X, HURACAN_Z, LAMBO_ANG, LAMBO_X, LAMBO_Z, MANSION_BI,
   MANSION_BJ, O, PERSON_SCALE, P_, SAVEIRO_ANG, SAVEIRO_X, SAVEIRO_Z, CLE53_ANG, CLE53_X, CLE53_Z, PAGANI_ANG, PAGANI_X, PAGANI_Z, CORVETTE_ANG, CORVETTE_X, CORVETTE_Z, KAMIKAZE_ANG, KAMIKAZE_X, KAMIKAZE_Z, DRAGON_ANG, DRAGON_X, DRAGON_Z, SX0, SZ0, YKX, YKZ, YK_ANG,
   cl, pick, registerResetHandler, rnd
 } from '../state.js';
@@ -235,6 +235,8 @@ export function initEntities(deps) {
   const mp = world.mansionPos;
   const lambo = spawnVeh('lambo', dp ? dp.lamboX : LAMBO_X, dp ? dp.lamboZ : LAMBO_Z, dp ? dp.lamboA : LAMBO_ANG);
   runtime.lambo = lambo;
+  const huracan = spawnVeh('huracan', dp ? dp.huracanX : HURACAN_X, dp ? dp.huracanZ : HURACAN_Z, dp ? dp.huracanA : HURACAN_ANG);
+  runtime.huracan = huracan;
   const peuPose = pickRandomNpcPeugeotSpawn();
   const npcPeu = spawnVeh('car', peuPose.x, peuPose.z, peuPose.a, { sport: true });
   npcPeu.npcDriven = true;
@@ -382,6 +384,7 @@ export function initEntities(deps) {
     const objDel = new Set((ov && ov.objects && ov.objects.deleted) || []);
     const namedVehs = [
       ['veh_lambo', runtime.lambo],
+      ['veh_huracan', runtime.huracan],
       ['veh_bentley', runtime.bentley],
       ['veh_rolls', runtime.rolls],
       ['veh_saveiro', runtime.saveiro],
@@ -808,6 +811,14 @@ export function initEntities(deps) {
       runtime.lambo.v = 0;
       runtime.lambo.vx = 0;
       runtime.lambo.vz = 0;
+    }
+    if (runtime.huracan) {
+      runtime.huracan.x = dpR ? dpR.huracanX : HURACAN_X;
+      runtime.huracan.z = dpR ? dpR.huracanZ : HURACAN_Z;
+      runtime.huracan.a = dpR ? dpR.huracanA : HURACAN_ANG;
+      runtime.huracan.v = 0;
+      runtime.huracan.vx = 0;
+      runtime.huracan.vz = 0;
     }
     if (runtime.bentley) {
       runtime.bentley.x = O + 4 * P_ + 3.4;

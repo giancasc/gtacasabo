@@ -4,7 +4,7 @@ export { bx, wheel, person, mkHead, shirt, setVehicleDetail } from './entities/b
 export {
   car, electricCar, applyElectricCarModel, lamboCar, applyLamboModel, bentleyCar, applyBentleyModel,
   rollsCar, applyRollsModel, saveiroCar, applySaveiroModel, cle53Car, applyCle53Model, paganiCar, applyPaganiModel,
-  corvetteCar, applyCorvetteModel, kamikazeMoto, applyKamikazeModel, dragonMoto, applyDragonModel, moto, truck, bus, bike, patrol, spawnVeh
+  corvetteCar, applyCorvetteModel, huracanCar, applyHuracanModel, kamikazeMoto, applyKamikazeModel, dragonMoto, applyDragonModel, moto, truck, bus, bike, patrol, spawnVeh
 } from './entities/vehicleModels.js';
 export { loadVehicleModels } from './entities/vehicleLoader.js';
 export { cash, spawnTracer, puff, spawnSparks } from './entities/fx.js';

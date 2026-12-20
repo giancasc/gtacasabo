@@ -14,6 +14,9 @@ export const YK_ANG = 0.35;
 export const LAMBO_X = DX + 7.8;
 export const LAMBO_Z = DZ + 3.2;
 export const LAMBO_ANG = -0.35;
+export const HURACAN_X = DX + 6.2;
+export const HURACAN_Z = DZ + 8.2;
+export const HURACAN_ANG = -Math.PI / 2 - 0.25;
 export const MANSION_BI = 5;
 export const MANSION_BJ = 2;
 export const MX = O + MANSION_BI * P_ + 24;
@@ -98,8 +101,9 @@ export const ITEMS = {
   jugo:    { e: '🧃', n: 'Jugo', d: '+8 vida', p: 20, hp: 8 },
   botF:    { e: '🩹', n: 'Botiquín', d: '+60 vida · feria', p: 65, hp: 60 },
   mateF:   { e: '🧉', n: 'Mate', d: '+8 vida · feria', p: 12, hp: 8 },
-  buy_yk:    { e: '🚙', n: 'Black SUV Mercedes', d: 'Concesionaria · baja el cilindro y es tuya', p: 6000, dealershipCar: 'yk', eq: 1 },
-  buy_lambo: { e: '🏎️', n: 'Lamborghini Huracán', d: 'Concesionaria · baja el cilindro y es tuyo', p: 12000, dealershipCar: 'lambo', eq: 1 },
+  buy_yk:      { e: '🚙', n: 'Black SUV Mercedes', d: 'Concesionaria · baja el cilindro y es tuya', p: 6000, dealershipCar: 'yk', eq: 1 },
+  buy_lambo:   { e: '🏎️', n: 'Mercedes-AMG CLE 53', d: 'Concesionaria · baja el cilindro y es tuyo', p: 12000, dealershipCar: 'lambo', eq: 1 },
+  buy_huracan: { e: '🏎️', n: 'Lamborghini Huracán', d: 'Concesionaria · widebody blanco y oro', p: 30000, dealershipCar: 'huracan', eq: 1 },
   cuotaPaper: { e: '📄', n: 'Boleta iPhone 19', d: 'Plan 12 cuotas de $7.000 · tocá para ver', p: 0, hp: 0, keep: 1, noSlot: 1, special: 'cuotaPaper' }
 };
 
@@ -197,7 +201,7 @@ export const GameState = {
   W: { ty: 'sol', cl: 0, rn: 0, w: 0.15, fg: 0, tt: 70, fl: 0, lt: 8 },
   MV: { g: [], nn: 0, np: 0, ann: 0, done: 0, lg: 0 },
   mansion: { hasDoorKey: 0, hasKey: 0 },
-  dealership: { owned: { yk: 0, lambo: 0 }, robbed: 0, alarmT: 0 },
+  dealership: { owned: { yk: 0, lambo: 0, huracan: 0 }, robbed: 0, alarmT: 0 },
   home: { assigned: 0, x: 0, z: 0, houseX: 0, houseZ: 0, outA: 0, modelId: 'casa_08', label: 'Mi Casa' },
   debt: { active: 0, item: 'iPhone 19', totalCuotas: 12, cuotaAmount: 7000, paidCuotas: 0, paperGiven: 0 },
   intro: { active: 0, phase: 'idle', t: 0, skipReq: 0 },
@@ -291,6 +295,7 @@ export const GameState = {
     cle53: null,
     pagani: null,
     corvette: null,
+    huracan: null,
     mansionBoss: null,
     mansionKeyDrop: null,
     BALL: null,
@@ -443,6 +448,7 @@ export function resetWorldState() {
   }
   GameState.dealership.owned.yk = 0;
   GameState.dealership.owned.lambo = 0;
+  GameState.dealership.owned.huracan = 0;
   GameState.dealership.robbed = 0;
   GameState.dealership.alarmT = 0;
   time.dayN = 0;
@@ -521,7 +527,8 @@ export function saveSlot(i, sayFn) {
       mansion: { hasDoorKey: mansion.hasDoorKey ? 1 : 0, hasKey: mansion.hasKey ? 1 : 0 },
       dealership: {
         yk: GameState.dealership.owned.yk ? 1 : 0,
-        lambo: GameState.dealership.owned.lambo ? 1 : 0
+        lambo: GameState.dealership.owned.lambo ? 1 : 0,
+        huracan: GameState.dealership.owned.huracan ? 1 : 0
       },
       home: GameState.home.assigned ? {
         assigned: 1,
@@ -558,6 +565,7 @@ export function newGame() {
   time.T = 9;
   GameState.dealership.owned.yk = 0;
   GameState.dealership.owned.lambo = 0;
+  GameState.dealership.owned.huracan = 0;
   GameState.dealership.robbed = 0;
   GameState.dealership.alarmT = 0;
   GameState.home.assigned = 0;
@@ -620,6 +628,7 @@ export function applySave(s, onSlabFn, validWeatherMap) {
   if (s.dealership && typeof s.dealership === 'object') {
     GameState.dealership.owned.yk = s.dealership.yk ? 1 : 0;
     GameState.dealership.owned.lambo = s.dealership.lambo ? 1 : 0;
+    GameState.dealership.owned.huracan = s.dealership.huracan ? 1 : 0;
   }
   if (s.home && typeof s.home === 'object' && s.home.assigned) {
     Object.assign(GameState.home, {

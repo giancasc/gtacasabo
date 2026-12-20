@@ -389,7 +389,7 @@ export class MultiplayerServerCore {
       this.broadcast(entry);
       return;
     }
-    if (msg.t === 'shoot' || msg.t === 'melee' || msg.t === 'horn') {
+    if (msg.t === 'shoot' || msg.t === 'melee' || msg.t === 'horn' || msg.t === 'door') {
       this.broadcast({ ...msg, id: 'host' }, 'host');
       return;
     }
@@ -582,6 +582,19 @@ export class MultiplayerServerCore {
       }
       case 'horn': {
         const pkt = { t: 'horn', id: player.id, x: +data.x || 0, z: +data.z || 0 };
+        this.broadcast(pkt, player.id);
+        this._onEvent(pkt);
+        break;
+      }
+      case 'door': {
+        const side = (data.side === 'fr' || data.side === 'fl' || data.side === 'both') ? data.side : 'fr';
+        const pkt = {
+          t: 'door',
+          id: player.id,
+          targetId: sanitizeDisplayText(data.targetId || '', 24),
+          side,
+          open: !!data.open
+        };
         this.broadcast(pkt, player.id);
         this._onEvent(pkt);
         break;

@@ -191,6 +191,7 @@ export const GameState = {
     hold: 'fist',
     want: 0,
     enteringVeh: null,
+    passenger: null,
     ragdollT: 0,
     ragdollImmunity: 0
   },
@@ -437,6 +438,7 @@ export function resetWorldState() {
   P.fx = 0;
   P.veh = null;
   P.enteringVeh = null;
+  P.passenger = null;
   P.want = 0;
   P.ragdollT = 0;
   P.ragdollImmunity = 0;

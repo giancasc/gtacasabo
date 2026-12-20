@@ -769,14 +769,14 @@ export function buildCustomMontevideoPoleGroup(editableId, tone = 'led') {
   return grp;
 }
 
-/* ===== CÁLCULO DE ENCENDIDO INTELIGENTE (NOCHE + ATARDECER + TORMENTA / NIEBLA) ===== */
+/* ===== CÁLCULO DE ENCENDIDO INTELIGENTE (NOCHE + ATARDECER) ===== */
 function smoothstep01(e0, e1, x) {
   const t = cl((x - e0) / (e1 - e0), 0, 1);
   return t * t * (3 - 2 * t);
 }
 
 export function getStreetlightActivation() {
-  const { time, W } = GameState;
+  const { time } = GameState;
   const T = time && Number.isFinite(time.T) ? ((time.T % 24) + 24) % 24 : 12;
 
   /* Encendido automático al atardecer (~17:25..18:15) y apagado al amanecer (~06:15..06:55) */

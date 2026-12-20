@@ -2,7 +2,7 @@
 import './three-globals.js';
 import {
   GameState,
-  DEALERSHIP_BI, DEALERSHIP_BJ, LAMBO_X, LAMBO_Z, LAMBO_ANG,
+  DEALERSHIP_BI, DEALERSHIP_BJ, HURACAN_X, HURACAN_Z, HURACAN_ANG, LAMBO_X, LAMBO_Z, LAMBO_ANG,
   YKX, YKZ, YK_ANG, EVX, EVZ, SAVEIRO_X, SAVEIRO_Z, SAVEIRO_ANG, CLE53_X, CLE53_Z, CLE53_ANG, PAGANI_X, PAGANI_Z, PAGANI_ANG, CORVETTE_X, CORVETTE_Z, CORVETTE_ANG, DRAGON_X, DRAGON_Z, DRAGON_ANG,
   O, P_, cl
 } from './state.js';
@@ -134,7 +134,8 @@ function dataUrlToUint8Array(dataUrl) {
 
 /* ---------- Vehículos Editables ---------- */
 const VEH_LABELS = {
-  lambo: 'Lamborghini Huracán',
+  lambo: 'Mercedes-AMG CLE 53',
+  huracan: 'Lamborghini Huracán',
   bentley: 'Bentley Continental GT',
   rolls: 'Rolls-Royce',
   saveiro: 'VW Saveiro G5',
@@ -284,6 +285,10 @@ function spawnStaticVehicles() {
   const lambo = spawnVeh('lambo', dp ? dp.lamboX : LAMBO_X, dp ? dp.lamboZ : LAMBO_Z, dp ? dp.lamboA : LAMBO_ANG);
   runtime.lambo = lambo;
   registerEditableVehicle(lambo, 'veh_lambo');
+
+  const huracan = spawnVeh('huracan', dp ? dp.huracanX : HURACAN_X, dp ? dp.huracanZ : HURACAN_Z, dp ? dp.huracanA : HURACAN_ANG);
+  runtime.huracan = huracan;
+  registerEditableVehicle(huracan, 'veh_huracan');
 
   const moto0 = spawnVeh('moto', O + 4 * P_ - 3, O + 3 * P_ + 20, 0);
   registerEditableVehicle(moto0, 'veh_moto_0');
@@ -473,8 +478,8 @@ function updateVehiclesVisuals(dt) {
       setVehicleShadowFlag(w, nearSh);
     }
     if (dist < 85) {
-      const sx = w.type === 'bus' ? 3.0 : w.type === 'truck' ? 2.6 : w.type === 'yukon' ? 2.8 : (w.type === 'electric' || w.type === 'lambo' || w.type === 'rolls' || w.type === 'cle53' || w.type === 'pagani' || w.type === 'corvette') ? 2.6 : w.type === 'saveiro' ? 2.2 : w.type === 'moto' ? 1.0 : 2.4;
-      const sz = w.type === 'bus' ? 10.8 : w.type === 'truck' ? 5.6 : w.type === 'yukon' ? 5.6 : w.type === 'rolls' ? 5.4 : (w.type === 'electric' || w.type === 'lambo' || w.type === 'saveiro' || w.type === 'cle53') ? 4.8 : (w.type === 'pagani' || w.type === 'corvette') ? 4.6 : w.type === 'moto' ? 2.1 : 4.6;
+      const sx = w.type === 'bus' ? 3.0 : w.type === 'truck' ? 2.6 : w.type === 'yukon' ? 2.8 : (w.type === 'electric' || w.type === 'lambo' || w.type === 'huracan' || w.type === 'rolls' || w.type === 'cle53' || w.type === 'pagani' || w.type === 'corvette') ? 2.6 : w.type === 'saveiro' ? 2.2 : w.type === 'moto' ? 1.0 : 2.4;
+      const sz = w.type === 'bus' ? 10.8 : w.type === 'truck' ? 5.6 : w.type === 'yukon' ? 5.6 : w.type === 'rolls' ? 5.4 : (w.type === 'electric' || w.type === 'lambo' || w.type === 'saveiro' || w.type === 'cle53') ? 4.8 : (w.type === 'pagani' || w.type === 'corvette' || w.type === 'huracan') ? 4.6 : w.type === 'moto' ? 2.1 : 4.6;
       BlobShadows.add(w.x, (w._vy != null ? w._vy : onSlab(w.x, w.z)) + (w._liftY || 0) + (w._dy || 0), w.z, sx, sz, w.a);
     }
   }

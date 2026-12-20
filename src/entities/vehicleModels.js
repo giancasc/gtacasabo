@@ -1395,7 +1395,7 @@ export function applyCorvetteModel(url, targetLength = 4.635) {
   }, undefined, e => console.warn('Corvette C5 GLB load error:', e));
 }
 
-export const KAMIKAZE_MODEL_URL = 'assets/models/kamikaze.glb';
+export const KAMIKAZE_MODEL_URL = 'assets/models/kamikaze.glb?v=2';
 export const kamikazeStore = { tpl: null, list: [] };
 
 export function useKamikaze(g) {
@@ -1421,7 +1421,7 @@ export function kamikazeMoto() {
   return g;
 }
 
-export function applyKamikazeModel(url, targetLen = 2.05) {
+export function applyKamikazeModel(url, targetLen = 2.15) {
   if (!url || !THREE.GLTFLoader || kamikazeStore.tpl) return;
   const loader = new THREE.GLTFLoader();
   loader.load(url, gl => {

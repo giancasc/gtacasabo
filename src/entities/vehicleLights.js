@@ -62,6 +62,9 @@ function getVehicleHeadlightSpec(w) {
   if (t === 'corvette') {
     return { single: false, frontZ: 2.04, headX: 0.60, headY: 0.63, xenon: true };
   }
+  if (t === 'huracan') {
+    return { single: false, frontZ: 2.15, headX: 0.64, headY: 0.54, xenon: true };
+  }
   return { single: false, frontZ: 2.12, headX: 0.65, headY: 0.74, xenon: false };
 }
 

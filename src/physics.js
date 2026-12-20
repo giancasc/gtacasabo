@@ -1199,7 +1199,6 @@ export function exitVehicle() {
   const exitLocalX = (endX - v.x) * cs - (endZ - v.z) * sn_;
   const exitDoorSide = v.type === 'bus' ? 'both' : (exitLocalX >= 0 ? 'fl' : 'fr');
   if (enclosed) setVehicleDoor(v, exitDoorSide, true, true);
-  GameState.hooks?.notifyLocalVehPark?.(v);
   if (ejectSpd > 13) {
     P.x = _probe.x;
     P.z = _probe.z;

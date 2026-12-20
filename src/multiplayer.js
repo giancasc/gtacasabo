@@ -1283,7 +1283,8 @@ function captureWorldSync() {
     const n = world.npcs[i];
     if (!n || !n._netId) continue;
     const st = npcAnimCode(n);
-    const flags = (n.th ? 1 : 0) | (n.arr > 0 ? 2 : 0) | (n.dead ? 4 : 0) | ((n.m && n.m.visible) ? 8 : 0);
+    const logicalVis = !(n.arr > 0) && !(n._mansionBoss && n.dead) && !((n._gianNpc || n._alexandroNpc || n._deiongressNpc) && (n._inInterior != null ? n._inInterior : -1) >= 0);
+    const flags = (n.th ? 1 : 0) | (n.arr > 0 ? 2 : 0) | (n.dead ? 4 : 0) | (logicalVis ? 8 : 0);
     const y = n.m ? r2(n.m.position.y) : r2(onSlab(n.x, n.z));
     const yaw = n.m ? r3(n.m.rotation.y) : 0;
     npcs.push([n._netId, r2(n.x), r2(n.z), yaw, st, y, r2(n.ph || 0), flags]);
@@ -1765,7 +1766,7 @@ function stepSyncedWorld(dt, snap = false) {
       if (!c) continue;
       const cs = _netCats.get('cat' + i);
       if (!cs) continue;
-      const dSq = (cs.x - c.x) ** 2 + (cs.z - c.z) * 2;
+      const dSq = (cs.x - c.x) ** 2 + (cs.z - c.z) ** 2;
       if (snap || dSq > 400) {
         c.x = cs.x; c.z = cs.z; c.a = cs.a;
       } else {

@@ -1054,6 +1054,168 @@ export function applyPaganiModel(url, targetLength = 4.54) {
   }, undefined, e => console.warn('Pagani Zonda GLB load error:', e));
 }
 
+/* Chevrolet Corvette C5 (tipo 'corvette', estacionado en Villa del Cerro) */
+export const CORVETTE_MODEL_URL = 'assets/models/corvette_c5.glb';
+
+export function corvetteCar() {
+  const g = new THREE.Group();
+  g.userData.vehicleType = 'corvette';
+  bx(g, 1.96, 0.50, 4.60, 0x9aa0a8, 0, 0.48, 0, null, true);
+  bx(g, 1.98, 0.10, 4.62, 0x16181c, 0, 0.20, 0, null, false);
+  bx(g, 1.50, 0.40, 1.85, 0x141820, 0, 0.92, -0.18, evCabinGlass, false);
+  for (const s of [-1, 1]) {
+    bx(g, 0.30, 0.10, 0.08, 0, s * 0.60, 0.63, 2.04, hl, false);
+    bx(g, 0.20, 0.12, 0.08, 0, s * 0.54, 0.73, -2.26, tailMat, false);
+    wheel(g, s * 0.80, 1.32, 0.324);
+    wheel(g, s * 0.80, -1.33, 0.335);
+  }
+  return wrapLowPoly(g);
+}
+
+export function applyCorvetteModel(url, targetLength = 4.635) {
+  const carObj = GameState.runtime.corvette;
+  if (!carObj || !url || !THREE.GLTFLoader) return;
+  const loader = new THREE.GLTFLoader();
+  loader.load(url, gl => {
+    const root = gl.scene;
+    const matMap = new Map();
+    const convertMat = sm => {
+      if (!sm) return M(0x9aa0a8);
+      if (matMap.has(sm)) return matMap.get(sm);
+      const nm = sm.name || '';
+      const baseHex = sm.color ? sm.color.getHex() : 0x9aa0a8;
+      if (sm.map) { sm.map.colorSpace = THREE.SRGBColorSpace; markShared(sm.map); }
+      if (sm.emissiveMap) { sm.emissiveMap.colorSpace = THREE.SRGBColorSpace; markShared(sm.emissiveMap); }
+
+      let m;
+      if (nm === 'C5_Headlight_Glow') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xf4f8ff, emissive: 0xe6f2ff, emissiveIntensity: 0.95,
+          specular: 0xffffff, shininess: 130, side: THREE.FrontSide
+        });
+        m.name = nm;
+        markShared(m); _nightFrontMats.push(m); matMap.set(sm, m); return m;
+      }
+      if (nm === 'C5_Taillight_Red') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xb80c10, emissive: 0xd90810, emissiveIntensity: 0.85,
+          specular: 0xff6666, shininess: 110, side: THREE.FrontSide
+        });
+        m.name = nm;
+        markShared(m); _nightBackMats.push(m); matMap.set(sm, m); return m;
+      }
+      if (nm === 'C5_Amber_Lens') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xf07008, emissive: 0xb04800, emissiveIntensity: 0.45,
+          specular: 0xffbb66, shininess: 95, side: THREE.DoubleSide
+        });
+      } else if (nm === 'C5_Reverse_White') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xe8ecf2, emissive: 0x9aa4b4, emissiveIntensity: 0.35,
+          specular: 0xffffff, shininess: 105, side: THREE.FrontSide
+        });
+      } else if (nm === 'C5_Tinted_Glass') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x0b121a, specular: 0x8ea8c2, shininess: 125,
+          transparent: true, opacity: 0.68, depthWrite: false, side: THREE.DoubleSide
+        });
+        m.userData = { nc: true };
+      } else if (nm === 'C5_Clear_Lens') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xdce8f6, specular: 0xffffff, shininess: 140,
+          transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide
+        });
+        m.userData = { nc: true };
+      } else if (nm === 'C5_Silver_Paint') {
+        m = new THREE.MeshPhongMaterial({
+          color: sm.color ? sm.color.clone().lerp(new THREE.Color(0xc8cfd8), 0.35).getHex() : 0xbfc6cf,
+          specular: 0xf0f4f8, shininess: 112, side: THREE.DoubleSide
+        });
+      } else if (nm === 'C5_Chrome') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xe8edf4, specular: 0xffffff, shininess: 145, side: THREE.DoubleSide
+        });
+      } else if (nm === 'C5_Wheel_Alloy') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xb0b6be, specular: 0xf0f4f8, shininess: 96, side: THREE.FrontSide
+        });
+      } else if (nm === 'C5_Brake_Rotor') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x8e949e, specular: 0xeaf0f6, shininess: 95, side: THREE.FrontSide
+        });
+      } else if (nm === 'C5_Caliper_Red' || nm === 'C5_Emblem_Red') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xc21414, emissive: 0x1e0202, specular: 0xff8080, shininess: 96, side: THREE.DoubleSide
+        });
+      } else if (nm === 'C5_Gloss_Black') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x111216, specular: 0x7a8494, shininess: 110, side: THREE.DoubleSide
+        });
+      } else if (nm === 'C5_Black_Aero' || nm === 'C5_Grille_Mesh') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x181a1f, specular: 0x454c58, shininess: 38, side: THREE.DoubleSide
+        });
+      } else if (nm === 'C5_Tire_Rubber' || nm === 'C5_Interior_Dark') {
+        m = new THREE.MeshPhongMaterial({
+          color: baseHex < 0x1a1a1a ? 0x18191d : baseHex, specular: 0x262a32, shininess: 18, side: THREE.DoubleSide
+        });
+      } else {
+        m = new THREE.MeshPhongMaterial({
+          map: sm.map || null, color: sm.map ? 0xffffff : baseHex,
+          specular: 0x555c68, shininess: 60, side: THREE.DoubleSide
+        });
+      }
+      m.name = nm;
+      m.userData = m.userData || {};
+      if (nm === 'C5_Tinted_Glass' || nm === 'C5_Clear_Lens') m.userData.nc = true;
+      markShared(m);
+      matMap.set(sm, m);
+      return m;
+    };
+    root.traverse(o => {
+      if (!o.isMesh) return;
+      markShared(o.geometry);
+      o.material = Array.isArray(o.material) ? o.material.map(convertMat) : convertMat(o.material);
+      const isGlass = !Array.isArray(o.material) && o.material.userData && o.material.userData.nc;
+      o.castShadow = !isGlass;
+      o.receiveShadow = true;
+    });
+    root.updateMatrixWorld(true);
+    let bb = new THREE.Box3().setFromObject(root);
+    let sz = bb.getSize(new THREE.Vector3());
+    if (sz.x > sz.z * 1.15) {
+      root.rotation.y = Math.PI / 2;
+      root.updateMatrixWorld(true);
+      bb = new THREE.Box3().setFromObject(root);
+      sz = bb.getSize(new THREE.Vector3());
+    }
+    const refLen = sz.z > 0.01 ? sz.z : Math.max(sz.x, 0.01);
+    root.scale.multiplyScalar(targetLength / refLen);
+    root.updateMatrixWorld(true);
+    bb = new THREE.Box3().setFromObject(root);
+    root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+    const w = new THREE.Group();
+    w.add(root);
+    const c5Wheels = [];
+    for (const key of ['FL', 'FR', 'RL', 'RR']) {
+      const obj = root.getObjectByName('Wheel_' + key);
+      const cal = root.getObjectByName('Caliper_' + key);
+      const isFront = key[0] === 'F';
+      if (obj) {
+        c5Wheels.push({
+          spin: [obj],
+          steer: isFront && cal ? [cal] : [],
+          isFront,
+          radius: isFront ? 0.324 : 0.335
+        });
+      }
+    }
+    if (c5Wheels.length >= 4) rigWheelObjects(w, c5Wheels);
+    optimizeGlbMeshes(w);
+    attachGlbDetail(carObj.m, w);
+  }, undefined, e => console.warn('Corvette C5 GLB load error:', e));
+}
+
 export const KAMIKAZE_MODEL_URL = 'assets/models/kamikaze.glb';
 export const kamikazeStore = { tpl: null, list: [] };
 
@@ -1347,12 +1509,12 @@ export function patrol() {
 export function spawnVeh(t, x, z, a, opts = null) {
   const isKamikaze = t === 'kamikaze';
   const effType = isKamikaze ? 'moto' : t;
-  const g = isKamikaze ? kamikazeMoto() : t === 'moto' ? moto() : t === 'truck' ? truck() : t === 'bus' ? bus() : t === 'electric' ? electricCar() : t === 'lambo' ? lamboCar() : t === 'bentley' ? bentleyCar() : t === 'rolls' ? rollsCar() : t === 'saveiro' ? saveiroCar() : t === 'cle53' ? cle53Car() : t === 'pagani' ? paganiCar() : car(opts);
+  const g = isKamikaze ? kamikazeMoto() : t === 'moto' ? moto() : t === 'truck' ? truck() : t === 'bus' ? bus() : t === 'electric' ? electricCar() : t === 'lambo' ? lamboCar() : t === 'bentley' ? bentleyCar() : t === 'rolls' ? rollsCar() : t === 'saveiro' ? saveiroCar() : t === 'cle53' ? cle53Car() : t === 'pagani' ? paganiCar() : t === 'corvette' ? corvetteCar() : car(opts);
   g.rotation.order = 'YXZ';
   WORLD_ROOT.add(g);
   const v = {
     m: g, x, z, a, v: 0, vx: 0, vz: 0, roll: 0, pitch: 0,
-    type: effType, r: isKamikaze ? 1.05 : ({ car: 1.7, moto: 1, truck: 2.1, bus: 2.2, electric: 1.85, lambo: 1.85, bentley: 1.9, rolls: 2.0, saveiro: 1.8, cle53: 1.9, pagani: 1.85 }[effType] || 1.7)
+    type: effType, r: isKamikaze ? 1.05 : ({ car: 1.7, moto: 1, truck: 2.1, bus: 2.2, electric: 1.85, lambo: 1.85, bentley: 1.9, rolls: 2.0, saveiro: 1.8, cle53: 1.9, pagani: 1.85, corvette: 1.88 }[effType] || 1.7)
   };
   if (isKamikaze) {
     v.isKamikaze = true;

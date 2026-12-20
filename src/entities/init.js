@@ -1,7 +1,7 @@
 /* ===== src/entities/init.js — initEntities: creación del jugador, NPCs, vehículos y registro de hooks ===== */
 import {
   DEALERSHIP_BI, DEALERSHIP_BJ, EVX, EVZ, GameState, LAMBO_ANG, LAMBO_X, LAMBO_Z, MANSION_BI,
-  MANSION_BJ, O, PERSON_SCALE, P_, SAVEIRO_ANG, SAVEIRO_X, SAVEIRO_Z, CLE53_ANG, CLE53_X, CLE53_Z, PAGANI_ANG, PAGANI_X, PAGANI_Z, KAMIKAZE_ANG, KAMIKAZE_X, KAMIKAZE_Z, SX0, SZ0, YKX, YKZ, YK_ANG,
+  MANSION_BJ, O, PERSON_SCALE, P_, SAVEIRO_ANG, SAVEIRO_X, SAVEIRO_Z, CLE53_ANG, CLE53_X, CLE53_Z, PAGANI_ANG, PAGANI_X, PAGANI_Z, CORVETTE_ANG, CORVETTE_X, CORVETTE_Z, KAMIKAZE_ANG, KAMIKAZE_X, KAMIKAZE_Z, SX0, SZ0, YKX, YKZ, YK_ANG,
   cl, pick, registerResetHandler, rnd
 } from '../state.js';
 import {
@@ -280,6 +280,9 @@ export function initEntities(deps) {
   /* Pagani Zonda Negro Opaco estacionado en el patio de la Fortaleza del Cerro */
   const pagani = spawnVeh('pagani', PAGANI_X, PAGANI_Z, PAGANI_ANG);
   runtime.pagani = pagani;
+  /* Chevrolet Corvette C5 estacionado en Villa del Cerro (av. principal vc_ns_1) */
+  const corvette = spawnVeh('corvette', CORVETTE_X, CORVETTE_Z, CORVETTE_ANG);
+  runtime.corvette = corvette;
   for (let n = 0; n < 14; n++) {
     const t = pick(['car', 'car', 'car', 'moto', 'truck', 'car']);
     const k = 1 + ((Math.random() * 6) | 0), h = Math.random() < 0.5;
@@ -381,6 +384,7 @@ export function initEntities(deps) {
       ['veh_saveiro', runtime.saveiro],
       ['veh_cle53', runtime.cle53],
       ['veh_pagani', runtime.pagani],
+      ['veh_corvette', runtime.corvette],
       ['veh_kamikaze', runtime.kamikaze],
       ['veh_yk', runtime.yk],
       ['veh_ev', runtime.ev]
@@ -818,6 +822,14 @@ export function initEntities(deps) {
       runtime.pagani.v = 0;
       runtime.pagani.vx = 0;
       runtime.pagani.vz = 0;
+    }
+    if (runtime.corvette) {
+      runtime.corvette.x = CORVETTE_X;
+      runtime.corvette.z = CORVETTE_Z;
+      runtime.corvette.a = CORVETTE_ANG;
+      runtime.corvette.v = 0;
+      runtime.corvette.vx = 0;
+      runtime.corvette.vz = 0;
     }
     if (runtime.kamikaze) {
       runtime.kamikaze.x = KAMIKAZE_X;

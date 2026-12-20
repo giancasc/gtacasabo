@@ -47,6 +47,7 @@ export function releaseOfficer(g) {
 
 /* Oficiales a pie que quedaron sin patrulla (p. ej. al robarles el móvil) */
 export const looseOfficers = [];
+let _copNetSeq = 0;
 
 export function spawnCop(px, pz) {
   const ax = Math.random() < 0.5;
@@ -61,7 +62,7 @@ export function spawnCop(px, pz) {
   m.position.set(x, onSlab(x, z), z);
   m.rotation.set(0, initA, 0);
   const c = {
-    m, x, z, a: initA,
+    m, x, z, a: initA, _netId: 'c' + (++_copNetSeq),
     v: 6, vx: Math.sin(initA) * 6, vz: Math.cos(initA) * 6,
     steerAngle: 0, yawVel: 0, roll: 0, rollVel: 0, pitch: 0, pitchVel: 0,
     r: 1.9, mode: 0, life: rnd(70, 100), tgt: null, of: null, fl: 0, cd: 0,
@@ -740,6 +741,7 @@ export function stealPoliceCar(target) {
     type: 'patrol',
     r: 1.9,
     stolenPatrol: true,
+    _netId: 'sp' + (++_copNetSeq),
     sirenOn: true,
     fl: c.fl || 0
   };
@@ -758,6 +760,14 @@ export function stealPoliceCar(target) {
 export function crime(dt) {
   const { G, P, SH, input, runtime, world } = GameState;
   P.fx = Math.max(0, P.fx - dt);
+  const isAuth = GameState.hooks?.isWorldAuthority ? GameState.hooks.isWorldAuthority() : true;
+  if (!isAuth) {
+    if (entCtx._sirenWasActive) {
+      entCtx._sirenWasActive = false;
+      GameState.hooks?.onSiren?.(999, 0, false);
+    }
+    return;
+  }
   if (G.inside >= 0) { runtime.cT = 99; runtime.tT = 99; }
   runtime.tT -= dt;
   runtime.cT -= dt;

@@ -4,7 +4,7 @@ import { M, S, UNIT_BOX, WORLD_ROOT } from './graphics.js';
 import { onSlab } from './world.js';
 import {
   animateHumanoid, applyWeaponAim, attachToBone, disposeHumanoid,
-  setHumanoidSkin, triggerWeaponRecoil
+  resetShirtColor, setHumanoidSkin, setShirtColor, triggerWeaponRecoil
 } from './humanoid.js';
 import {
   ensureVehicleDoors, getVehicleSeatSpec, getVehicleSeatWorldPose, hit,
@@ -15,8 +15,9 @@ import { person } from './entities/builders.js';
 import {
   bentleyCar, bike, bus, car, cle53Car, corvetteCar, dragonMoto, electricCar,
   huracanCar, kamikazeMoto, lamboCar, moto, paganiCar, patrol, rollsCar,
-  saveiroCar, truck
+  saveiroCar, spawnVeh, truck
 } from './entities/vehicleModels.js';
+import { looseOfficers } from './entities/police.js';
 import { spawnDirectionalBlood, spawnSparks, spawnTracer } from './entities/fx.js';
 import { dmg as damageLocalPlayer } from './entities/damage.js';
 import {
@@ -38,6 +39,7 @@ export const MP = {
   pvp: true,
   maxPlayers: 16,
   ping: 0,
+  simOwnerId: null,
   players: [],          // summaries [{ id, nick, skin, color, isHost, ping }]
   chatLog: [],          // [{ id, nick, color, text, ts, sys }]
   lastError: '',
@@ -52,8 +54,20 @@ let _clientConn = null;
 let _bgTimer = null;
 let _pingTimer = null;
 let _sendAcc = 0;
+let _worldSyncAcc = 0;
 let _lastHitNoticeT = 0;
 let _mpStepFrame = 1;
+const WORLD_SYNC_MS = 100; // 10 Hz
+const _netNpcs = new Map();     // netId -> { x, y, z, a, st, ph, flags }
+const _netVehs = new Map();     // netId -> { type, x, y, z, a, v, sa, p, r, fl }
+const _netTurros = new Map();   // netId -> { x, z, a, st, ph }
+const _netCats = new Map();     // netId -> { x, z, a }
+const _syncedCops = new Map();  // copId -> { m, ofM, x, z, a, v, sa, sr, tx, tz, ta, tv, tsa, tsr, hOf, ox, oz, oa, ost, oph, tox, toz, toa }
+const _syncedLooseOff = [];     // pooled visual officers
+const _wsAnimWalk = { ph: 0, speed: 1.8, lockArmR: false };
+const _wsAnimRun = { ph: 0, speed: 5.4, lockArmR: false };
+const _wsAnimIdle = { noArm: false, lockArmR: false };
+const _wsAnimPunch = { u: 0, side: 0, isMoving: false, pitch: 0 };
 const _passProbe = { x: 0, z: 0 };
 const _passSeatTmp = { spec: null, x: 0, y: 0, z: 0, pitch: 0, yaw: 0, roll: 0 };
 const _passRunParams = { ph: 0, speed: 4.8, lockArmR: false };
@@ -250,6 +264,8 @@ export function initMultiplayer(deps = {}) {
   GameState.hooks.stepLocalPassenger = stepLocalPassenger;
   GameState.hooks.exitLocalPassenger = exitLocalPassenger;
   GameState.hooks.cancelPassengerImmediate = cancelLocalPassengerImmediate;
+  GameState.hooks.isWorldAuthority = isWorldAuthority;
+  GameState.hooks.notifyLocalVehPark = notifyLocalVehPark;
   window.addEventListener('beforeunload', () => {
     if (MP.mode !== 'off') {
       try { disconnectMultiplayer(true); } catch (_) {}
@@ -287,6 +303,12 @@ export function saveMPPrefs(patch) {
 
 export function isMultiplayerActive() {
   return MP.mode !== 'off' && MP.status === 'connected';
+}
+
+export function isWorldAuthority() {
+  if (!isMultiplayerActive()) return true;
+  if (MP.mode === 'host') return true;
+  return !!MP.myId && MP.simOwnerId === MP.myId;
 }
 
 /* ---------- Sprite flotante de nombre + vida sobre cada jugador remoto ---------- */
@@ -537,6 +559,7 @@ function buildLocalSnapshot() {
     const vehKey = v.isDragon ? 'dragon' : v.isKamikaze ? 'kamikaze' : (v.bike ? 'bike' : (v.type || 'car'));
     veh = {
       t: vehKey,
+      wid: v._netId || '',
       x: Math.round(v.x * 100) / 100,
       z: Math.round(v.z * 100) / 100,
       y: Math.round(((v.y != null ? v.y : onSlab(v.x, v.z))) * 100) / 100,
@@ -739,6 +762,26 @@ function handleIncomingEvent(pkt) {
       }
       break;
     }
+    case 'sim_owner': {
+      MP.simOwnerId = pkt.id || null;
+      if (isWorldAuthority()) {
+        clearSyncedCops();
+        restoreAllOmittedEntities();
+      }
+      break;
+    }
+    case 'world_sync': {
+      if (!isWorldAuthority() && pkt.ws) {
+        applyWorldSync(pkt.ws, false);
+      }
+      break;
+    }
+    case 'veh_park': {
+      if (pkt.wid) {
+        applyVehiclePark(pkt.wid, pkt.x, pkt.z, pkt.y, pkt.a);
+      }
+      break;
+    }
     case 'config': {
       if (typeof pkt.pvp === 'boolean') {
         MP.pvp = pkt.pvp;
@@ -830,6 +873,7 @@ export async function hostGameServer({ serverName, password = '', nick, maxPlaye
   });
   MP.myId = hostPlayer.id;
   MP.myColor = hostPlayer.color;
+  MP.simOwnerId = 'host';
   MP.status = 'connected';
   MP.players = core.getPlayerSummaries();
 
@@ -929,6 +973,7 @@ export function joinGameServer({ serverName, password = '', nick }) {
             MP.serverName = data.serverName || cleanServer;
             MP.maxPlayers = data.maxPlayers || 16;
             MP.pvp = data.pvp !== false;
+            MP.simOwnerId = data.simOwnerId || null;
             MP.players = Array.isArray(data.players) ? data.players : [];
             const me = MP.players.find(p => p.id === MP.myId);
             if (me) {
@@ -948,6 +993,9 @@ export function joinGameServer({ serverName, password = '', nick }) {
             }
             for (const p of MP.players) {
               if (p.id !== MP.myId) ensureRemoteVisual(p);
+            }
+            if (data.worldSync && !isWorldAuthority()) {
+              applyWorldSync(data.worldSync, true);
             }
             startClientTimers();
             emitChange('connected');
@@ -1037,6 +1085,7 @@ export function disconnectMultiplayer(silent = false) {
   }
 
   cancelLocalPassengerImmediate(true);
+  clearSyncedWorldState();
   clearAllRemotes();
   const wasActive = MP.mode !== 'off';
   MP.mode = 'off';
@@ -1044,6 +1093,7 @@ export function disconnectMultiplayer(silent = false) {
   MP.serverName = '';
   MP.password = '';
   MP.myId = null;
+  MP.simOwnerId = null;
   MP.players = [];
   MP.ping = 0;
   MP.lastAttacker = null;
@@ -1107,6 +1157,692 @@ export function notifyVehicleDoor(targetId, side, open) {
   const pkt = { t: 'door', targetId, side, open: !!open };
   if (MP.mode === 'host' && _serverCore) _serverCore.emitLocalHostEvent(pkt);
   else if (_clientConn && _clientConn.open) { try { _clientConn.send(pkt); } catch (_) {} }
+}
+
+export function notifyLocalVehPark(v) {
+  if (!isMultiplayerActive() || !v || !v._netId) return;
+  const pkt = {
+    t: 'veh_park',
+    wid: v._netId,
+    x: Math.round((v.x || 0) * 100) / 100,
+    z: Math.round((v.z || 0) * 100) / 100,
+    y: Math.round(((v.y != null ? v.y : onSlab(v.x || 0, v.z || 0))) * 100) / 100,
+    a: Math.round((v.a || 0) * 1000) / 1000
+  };
+  if (MP.mode === 'host' && _serverCore) _serverCore.emitLocalHostEvent(pkt);
+  else if (_clientConn && _clientConn.open) { try { _clientConn.send(pkt); } catch (_) {} }
+}
+
+/* ---------- Sincronización Autoritativa de NPCs, Turros, Gatos, Policía y Vehículos ---------- */
+function clearSyncedCops() {
+  for (const sc of _syncedCops.values()) {
+    if (sc.m && sc.m.parent) sc.m.parent.remove(sc.m);
+    if (sc.ofM) {
+      if (sc.ofM.parent) sc.ofM.parent.remove(sc.ofM);
+      try { disposeHumanoid(sc.ofM); } catch (_) {}
+    }
+  }
+  _syncedCops.clear();
+  for (let i = 0; i < _syncedLooseOff.length; i++) {
+    const o = _syncedLooseOff[i];
+    if (o && o.m) {
+      if (o.m.parent) o.m.parent.remove(o.m);
+      try { disposeHumanoid(o.m); } catch (_) {}
+    }
+  }
+  _syncedLooseOff.length = 0;
+}
+
+function restoreAllOmittedEntities() {
+  const { world } = GameState;
+  for (let i = 0; i < world.npcs.length; i++) {
+    const n = world.npcs[i];
+    if (n && n._mpOmitted) {
+      n._mpOmitted = false;
+      if (n.m) n.m.visible = true;
+    }
+  }
+  for (let i = 0; i < world.vehs.length; i++) {
+    const w = world.vehs[i];
+    if (w && w._mpHiddenBy) {
+      w._mpHiddenBy = null;
+      if (w.m) w.m.visible = true;
+    }
+  }
+}
+
+function clearSyncedWorldState() {
+  _netNpcs.clear();
+  _netVehs.clear();
+  _netTurros.clear();
+  _netCats.clear();
+  clearSyncedCops();
+  restoreAllOmittedEntities();
+}
+
+export function getSyncedCopsForMap() {
+  if (!isMultiplayerActive() || isWorldAuthority()) return [];
+  const out = [];
+  for (const sc of _syncedCops.values()) {
+    out.push({ x: sc.x, z: sc.z });
+  }
+  return out;
+}
+
+function findWorldVehByNetId(wid) {
+  if (!wid) return null;
+  const vehs = GameState.world.vehs;
+  for (let i = 0; i < vehs.length; i++) {
+    if (vehs[i] && vehs[i]._netId === wid) return vehs[i];
+  }
+  return null;
+}
+
+function applyVehiclePark(wid, x, z, y, a) {
+  const w = findWorldVehByNetId(wid);
+  if (!w || GameState.P.veh === w) return;
+  w.x = Number(x) || w.x;
+  w.z = Number(z) || w.z;
+  w.y = Number.isFinite(Number(y)) ? Number(y) : onSlab(w.x, w.z);
+  w.a = Number(a) || 0;
+  w.v = 0; w.vx = 0; w.vz = 0;
+  w.wp = 0; w.wpVel = 0; w.wl = 0;
+  w._placed = false;
+  w._mpHiddenBy = null;
+  if (w.m) {
+    w.m.visible = true;
+    w.m.position.set(w.x, w.y, w.z);
+    w.m.rotation.set(0, w.a, 0);
+  }
+  const nv = _netVehs.get(wid);
+  if (nv) {
+    nv.x = w.x; nv.z = w.z; nv.y = w.y; nv.a = w.a; nv.v = 0;
+  }
+}
+
+function npcAnimCode(n) {
+  if (!n || !n.m || !n.m.visible) return 5;
+  if (n.arr > 0 || (n._mansionBoss && n.dead)) return 5;
+  if (n.dn > 0 || RagdollSystem.isActive(n.m)) return 3;
+  if (n._comp && (n._comp.state === 'seated' || n._comp.state === 'exitOpenDoor')) return 6;
+  if (n.punchT > 0) return 4;
+  if (n.th || (n._mansionBoss && n.aggro) || (n._comp && (n._comp.state === 'walkDoor' || n._comp.state === 'fight'))) return 2;
+  if ((n._gianNpc || n._alexandroNpc || n._deiongressNpc || n._terminalWaiter) && (n.pauseT > 0 || (n.pace || 0) <= 0.2)) return 0;
+  if (n._mansionBoss && !n.aggro) return 1;
+  return 1;
+}
+
+function captureWorldSync() {
+  const { world } = GameState;
+  const r2 = v => Math.round((Number(v) || 0) * 100) / 100;
+  const r3 = v => Math.round((Number(v) || 0) * 1000) / 1000;
+
+  /* 1. NPCs (peatones, únicos, terminal, boss) */
+  const npcs = [];
+  for (let i = 0; i < world.npcs.length; i++) {
+    const n = world.npcs[i];
+    if (!n || !n._netId) continue;
+    const st = npcAnimCode(n);
+    const flags = (n.th ? 1 : 0) | (n.arr > 0 ? 2 : 0) | (n.dead ? 4 : 0) | ((n.m && n.m.visible) ? 8 : 0);
+    const y = n.m ? r2(n.m.position.y) : r2(onSlab(n.x, n.z));
+    const yaw = n.m ? r3(n.m.rotation.y) : 0;
+    npcs.push([n._netId, r2(n.x), r2(n.z), yaw, st, y, r2(n.ph || 0), flags]);
+  }
+
+  /* 2. Vehículos (npcPeugeot, npcBmx, spawn_moto, nombrados, buses, aleatorios, motos turros) */
+  const vehs = [];
+  for (let i = 0; i < world.vehs.length; i++) {
+    const w = world.vehs[i];
+    if (!w || !w._netId) continue;
+    if (w._mpHiddenBy) continue;
+    const vType = w.isDragon ? 'dragon' : w.isKamikaze ? 'kamikaze' : (w.bike ? 'bike' : (w.type || 'car'));
+    const y = w.y != null ? w.y : onSlab(w.x, w.z);
+    const flame = (w._exFlame && w._exFlame.grp && w._exFlame.grp.visible) ? 1 : 0;
+    vehs.push([
+      w._netId, vType,
+      r2(w.x), r2(w.z), r2(y), r3(w.a),
+      r2(w.v || 0), r2(w.steerAngle || 0), r2(w.roll || 0), flame
+    ]);
+  }
+
+  /* 3. Turros */
+  const turros = [];
+  for (let i = 0; i < world.TUR.length; i++) {
+    const tr = world.TUR[i];
+    for (let j = 0; j < tr.ps.length; j++) {
+      const g = tr.ps[j];
+      if (!g || !g._netId) continue;
+      const st = g.dn > 0 ? 3 : g.punchT > 0 ? 4 : tr.ang > 0 ? 2 : 0;
+      turros.push([g._netId, r2(g.position.x), r2(g.position.z), r3(g.rotation.y), st, r2(g.wp || 0)]);
+    }
+  }
+
+  /* 4. Gatos */
+  const cats = [];
+  for (let i = 0; i < world.CATS.length; i++) {
+    const c = world.CATS[i];
+    if (!c) continue;
+    cats.push([r2(c.x), r2(c.z), r3(c.a || 0)]);
+  }
+
+  /* 5. Patrullas policiales + oficiales */
+  const cops = [];
+  for (let i = 0; i < world.cops.length; i++) {
+    const c = world.cops[i];
+    if (!c) continue;
+    const cid = c._netId || ('c' + i);
+    const o = c.of;
+    if (o) {
+      const ost = o.dn > 0 ? 3 : o.punchT > 0 ? 4 : 2;
+      cops.push([cid, r2(c.x), r2(c.z), r3(c.a), r2(c.v || 0), r2(c.steerAngle || 0), c.mode > 0 ? 1 : 0, 1, r2(o.x), r2(o.z), r3(o.m ? o.m.rotation.y : 0), ost, r2(o.ph || 0)]);
+    } else {
+      cops.push([cid, r2(c.x), r2(c.z), r3(c.a), r2(c.v || 0), r2(c.steerAngle || 0), c.mode > 0 ? 1 : 0, 0]);
+    }
+  }
+
+  /* 6. Oficiales sueltos */
+  const loose = [];
+  for (let i = 0; i < looseOfficers.length; i++) {
+    const o = looseOfficers[i];
+    if (!o) continue;
+    const ost = o.dn > 0 ? 3 : o.punchT > 0 ? 4 : 2;
+    loose.push([r2(o.x), r2(o.z), r3(o.m ? o.m.rotation.y : 0), ost, r2(o.ph || 0)]);
+  }
+
+  return { n: npcs, v: vehs, t: turros, ct: cats, cp: cops, lo: loose };
+}
+
+function sendWorldSync() {
+  if (!isMultiplayerActive() || !isWorldAuthority()) return;
+  const ws = captureWorldSync();
+  if (MP.mode === 'host' && _serverCore) {
+    _serverCore.emitLocalHostEvent({ t: 'world_sync', ws });
+  } else if (_clientConn && _clientConn.open) {
+    try { _clientConn.send({ t: 'world_sync', ws }); } catch (_) {}
+  }
+}
+
+function applyWorldSync(ws, snap = false) {
+  if (!ws || typeof ws !== 'object') return;
+
+  if (Array.isArray(ws.n)) {
+    const seen = new Set();
+    for (let i = 0; i < ws.n.length; i++) {
+      const row = ws.n[i];
+      if (!row || !row[0]) continue;
+      const id = row[0];
+      seen.add(id);
+      _netNpcs.set(id, {
+        x: +row[1] || 0,
+        z: +row[2] || 0,
+        a: +row[3] || 0,
+        st: row[4] | 0,
+        y: +row[5] || 0,
+        ph: +row[6] || 0,
+        flags: row[7] | 0
+      });
+    }
+    for (const k of Array.from(_netNpcs.keys())) {
+      if (!seen.has(k)) _netNpcs.delete(k);
+    }
+  }
+
+  if (Array.isArray(ws.v)) {
+    const seenV = new Set();
+    for (let i = 0; i < ws.v.length; i++) {
+      const row = ws.v[i];
+      if (!row || !row[0]) continue;
+      const wid = row[0];
+      seenV.add(wid);
+      _netVehs.set(wid, {
+        type: row[1] || 'car',
+        x: +row[2] || 0,
+        z: +row[3] || 0,
+        y: +row[4] || 0,
+        a: +row[5] || 0,
+        v: +row[6] || 0,
+        sa: +row[7] || 0,
+        r: +row[8] || 0,
+        fl: row[9] | 0
+      });
+    }
+    for (const k of Array.from(_netVehs.keys())) {
+      if (!seenV.has(k)) _netVehs.delete(k);
+    }
+  }
+
+  if (Array.isArray(ws.t)) {
+    for (let i = 0; i < ws.t.length; i++) {
+      const row = ws.t[i];
+      if (!row || !row[0]) continue;
+      _netTurros.set(row[0], {
+        x: +row[1] || 0,
+        z: +row[2] || 0,
+        a: +row[3] || 0,
+        st: row[4] | 0,
+        ph: +row[5] || 0
+      });
+    }
+  }
+
+  if (Array.isArray(ws.ct)) {
+    for (let i = 0; i < ws.ct.length; i++) {
+      const row = ws.ct[i];
+      if (!row) continue;
+      _netCats.set('cat' + i, { x: +row[0] || 0, z: +row[1] || 0, a: +row[2] || 0 });
+    }
+  }
+
+  if (Array.isArray(ws.cp)) {
+    const alive = new Set();
+    for (let i = 0; i < ws.cp.length; i++) {
+      const row = ws.cp[i];
+      if (!row || !row[0]) continue;
+      const cid = row[0];
+      alive.add(cid);
+      let sc = _syncedCops.get(cid);
+      if (!sc) {
+        const pm = patrol();
+        pm.rotation.order = 'YXZ';
+        sc = {
+          id: cid, m: pm, ofM: null,
+          x: +row[1] || 0, z: +row[2] || 0, a: +row[3] || 0, v: +row[4] || 0, sa: +row[5] || 0, sr: row[6] | 0,
+          tx: +row[1] || 0, tz: +row[2] || 0, ta: +row[3] || 0, tv: +row[4] || 0, tsa: +row[5] || 0,
+          hOf: row[7] | 0,
+          ox: +row[8] || 0, oz: +row[9] || 0, oa: +row[10] || 0, ost: row[11] | 0, oph: +row[12] || 0,
+          tox: +row[8] || 0, toz: +row[9] || 0, toa: +row[10] || 0,
+          fl: 0
+        };
+        _syncedCops.set(cid, sc);
+      } else {
+        sc.tx = +row[1] || 0;
+        sc.tz = +row[2] || 0;
+        sc.ta = +row[3] || 0;
+        sc.tv = +row[4] || 0;
+        sc.tsa = +row[5] || 0;
+        sc.sr = row[6] | 0;
+        sc.hOf = row[7] | 0;
+        if (sc.hOf) {
+          sc.tox = +row[8] || 0;
+          sc.toz = +row[9] || 0;
+          sc.toa = +row[10] || 0;
+          sc.ost = row[11] | 0;
+          sc.oph = +row[12] || 0;
+        }
+        if (snap) {
+          sc.x = sc.tx; sc.z = sc.tz; sc.a = sc.ta;
+          if (sc.hOf) { sc.ox = sc.tox; sc.oz = sc.toz; sc.oa = sc.toa; }
+        }
+      }
+    }
+    for (const [cid, sc] of Array.from(_syncedCops.entries())) {
+      if (!alive.has(cid)) {
+        if (sc.m && sc.m.parent) sc.m.parent.remove(sc.m);
+        if (sc.ofM) {
+          if (sc.ofM.parent) sc.ofM.parent.remove(sc.ofM);
+          try { disposeHumanoid(sc.ofM); } catch (_) {}
+        }
+        _syncedCops.delete(cid);
+      }
+    }
+  }
+
+  if (Array.isArray(ws.lo)) {
+    while (_syncedLooseOff.length < ws.lo.length) {
+      const gm = person(0x1a237e, 0x111111, 0xe0ac69, WORLD_ROOT, { style: 'jacket', hat: 'cop', hair: 3 });
+      _syncedLooseOff.push({ m: gm, x: 0, z: 0, a: 0, tx: 0, tz: 0, ta: 0, st: 2, ph: 0, init: false });
+    }
+    for (let i = 0; i < _syncedLooseOff.length; i++) {
+      const o = _syncedLooseOff[i];
+      if (i < ws.lo.length) {
+        const row = ws.lo[i];
+        o.tx = +row[0] || 0;
+        o.tz = +row[1] || 0;
+        o.ta = +row[2] || 0;
+        o.st = row[3] | 0;
+        o.ph = +row[4] || 0;
+        o.active = true;
+        if (!o.init || snap) { o.x = o.tx; o.z = o.tz; o.a = o.ta; o.init = true; }
+      } else {
+        o.active = false;
+      }
+    }
+  }
+
+  if (snap) stepSyncedWorld(0.016, true);
+}
+
+function syncHiddenLocalVehiclesFromRemotes() {
+  const { world, P } = GameState;
+  const taken = new Map(); // wid -> { id, vt }
+  for (const rp of _remotes.values()) {
+    if (!rp.hasState || !rp.vehTarget || !rp.vehTarget.wid) continue;
+    taken.set(rp.vehTarget.wid, { id: rp.id, vt: rp.vehTarget });
+  }
+  for (let i = 0; i < world.vehs.length; i++) {
+    const w = world.vehs[i];
+    if (!w || !w._netId || w === P.veh) continue;
+    const holder = taken.get(w._netId);
+    if (holder) {
+      w._mpHiddenBy = holder.id;
+      w.x = +holder.vt.x || w.x;
+      w.z = +holder.vt.z || w.z;
+      w.y = +holder.vt.y || onSlab(w.x, w.z);
+      w.a = +holder.vt.a || w.a;
+      w.v = 0; w.vx = 0; w.vz = 0;
+      if (w.m && w.m.visible) w.m.visible = false;
+    } else if (w._mpHiddenBy && w._mpHiddenBy !== '__srv_omit') {
+      w._mpHiddenBy = null;
+      w._placed = false;
+      if (w.m) {
+        w.m.position.set(w.x, w.y != null ? w.y : onSlab(w.x, w.z), w.z);
+        w.m.rotation.set(0, w.a || 0, 0);
+        w.m.visible = true;
+      }
+    }
+  }
+}
+
+function stepSyncedWorld(dt, snap = false) {
+  if (isWorldAuthority()) return;
+  const { G, P, world, runtime } = GameState;
+  const out2 = G.inside < 0;
+  const k = snap ? 1 : (1 - Math.exp(-10 * Math.min(dt, 0.05)));
+  const kA = snap ? 1 : (1 - Math.exp(-12 * Math.min(dt, 0.05)));
+
+  /* 1. NPCs */
+  if (_netNpcs.size > 0) {
+    const byId = new Map();
+    for (let i = 0; i < world.npcs.length; i++) {
+      const n = world.npcs[i];
+      if (n && n._netId) byId.set(n._netId, n);
+    }
+
+    /* Crear peatones faltantes que existen en el servidor */
+    for (const [id, ns] of _netNpcs.entries()) {
+      if (byId.has(id) || !id.startsWith('ped')) continue;
+      const nm = person(0x1e88e5, 0x263238, 0xd9a066, WORLD_ROOT, { style: 'casual' });
+      const nn = {
+        m: nm, x: ns.x, z: ns.z, ax: 0, dir: 1, ph: ns.ph || 0,
+        dn: 0, vx: 0, vz: 0, _netId: id, _netPed: true
+      };
+      world.npcs.push(nn);
+      byId.set(id, nn);
+    }
+
+    for (const [id, n] of byId.entries()) {
+      if (runtime.companion === n || (runtime.dap && runtime.dap.npc === n)) continue;
+      const ns = _netNpcs.get(id);
+      if (!ns) {
+        if (n._netPed) {
+          n._mpOmitted = true;
+          if (n.m) n.m.visible = false;
+        }
+        continue;
+      }
+      n._mpOmitted = false;
+      const wasTh = !!n.th;
+      n.th = (ns.flags & 1) ? 1 : 0;
+      n.arr = (ns.flags & 2) ? 1 : 0;
+      n.dead = (ns.flags & 4) ? 1 : 0;
+      const isVisSrv = !!(ns.flags & 8);
+      if (n._netPed && wasTh !== !!n.th) {
+        if (n.th) setShirtColor(n.m, 0x111111);
+        else resetShirtColor(n.m);
+      }
+
+      const dSq = (ns.x - n.x) ** 2 + (ns.z - n.z) ** 2;
+      if (snap || dSq > 400) {
+        n.x = ns.x; n.z = ns.z;
+        if (n.m) n.m.rotation.y = ns.a;
+      } else {
+        n.x += (ns.x - n.x) * k;
+        n.z += (ns.z - n.z) * k;
+        if (n.m) n.m.rotation.y = lerpAngle(n.m.rotation.y, ns.a, kA);
+      }
+      const gy = ns.st === 6 ? ns.y : onSlab(n.x, n.z);
+      const distP = Math.hypot(n.x - P.x, n.z - P.z);
+      const show = out2 && isVisSrv && !(n.arr > 0) && !(n._mansionBoss && n.dead && GameState.mansion.hasDoorKey) && distP < 130;
+      if (n.m) {
+        n.m.visible = show;
+        n.m.position.set(n.x, gy, n.z);
+        n.m.rotation.x = 0;
+        if (show) {
+          if (ns.st === 6) {
+            animateHumanoid(n.m, 'sit_car', { steer: 0 }, dt);
+          } else if (ns.st === 3) {
+            n.dn = 0.5;
+            n.m.rotation.x = -Math.PI * 0.48;
+          } else if (ns.st === 2) {
+            n.dn = 0;
+            n.ph = (n.ph || 0) + dt * 9.5;
+            _wsAnimRun.ph = n.ph;
+            animateHumanoid(n.m, 'run', _wsAnimRun, dt);
+          } else if (ns.st === 1) {
+            n.dn = 0;
+            n.ph = (n.ph || 0) + dt * 5.6;
+            _wsAnimWalk.ph = n.ph;
+            animateHumanoid(n.m, 'walk', _wsAnimWalk, dt);
+          } else if (ns.st === 4) {
+            n.dn = 0;
+            _wsAnimPunch.u = 0.4;
+            animateHumanoid(n.m, 'punch', _wsAnimPunch, dt);
+          } else {
+            n.dn = 0;
+            animateHumanoid(n.m, 'idle', _wsAnimIdle, dt);
+          }
+        }
+      }
+      if (n.lb) {
+        n.lb.position.set(n.x, gy + (n._mansionBoss ? 3.0 : 2.4) * PERSON_SCALE, n.z);
+        n.lb.visible = show && distP < 55;
+      }
+    }
+  }
+
+  /* 2. Vehículos (parked + npcPeugeot + npcBmx + motos turros + aleatorios) */
+  if (_netVehs.size > 0) {
+    const vehById = new Map();
+    for (let i = 0; i < world.vehs.length; i++) {
+      const w = world.vehs[i];
+      if (w && w._netId) vehById.set(w._netId, w);
+    }
+
+    /* Sincronizar vehículos existentes y reemplazar/crear aleatorios si difieren del servidor */
+    for (const [wid, nv] of _netVehs.entries()) {
+      let w = vehById.get(wid);
+      if (w && w._netRandom && w._netType && w._netType !== nv.type) {
+        if (w !== P.veh) {
+          if (w.m && w.m.parent) w.m.parent.remove(w.m);
+          const idx = world.vehs.indexOf(w);
+          if (idx >= 0) world.vehs.splice(idx, 1);
+          w = null;
+        }
+      }
+      if (!w && (wid.startsWith('rv') || wid.startsWith('tm'))) {
+        const created = spawnVeh(nv.type || 'car', nv.x, nv.z, nv.a);
+        if (created) {
+          created._netId = wid;
+          created._netRandom = true;
+          created._netType = nv.type || 'car';
+          w = created;
+          vehById.set(wid, w);
+        }
+      }
+      if (!w || w === P.veh) continue;
+      if (w._mpHiddenBy === '__srv_omit') {
+        w._mpHiddenBy = null;
+        if (w.m) w.m.visible = true;
+      }
+      if (w._mpHiddenBy) continue;
+
+      const dSq = (nv.x - w.x) ** 2 + (nv.z - w.z) ** 2;
+      if (snap || dSq > 900) {
+        w.x = nv.x; w.z = nv.z; w.y = nv.y; w.a = nv.a;
+      } else {
+        w.x += (nv.x - w.x) * k;
+        w.z += (nv.z - w.z) * k;
+        w.y = (w.y != null ? w.y : onSlab(w.x, w.z)) + (nv.y - (w.y != null ? w.y : onSlab(w.x, w.z))) * k;
+        w.a = lerpAngle(w.a, nv.a, kA);
+      }
+      w.v = nv.v || 0;
+      w.vx = Math.sin(w.a) * w.v;
+      w.vz = Math.cos(w.a) * w.v;
+      w.steerAngle = nv.sa || 0;
+      w.roll = nv.r || 0;
+      w._placed = false;
+
+      if (w._exFlame && w._exFlame.grp) {
+        w._exFlame.grp.visible = !!(nv.fl);
+      }
+      if (wid === 'npc_bmx' && w.driverMesh && w.m && w.m.visible) {
+        animateHumanoid(w.driverMesh, 'sit_moto', { steer: w.steerAngle || 0 }, dt);
+      }
+    }
+
+    /* Ocultar vehículos aleatorios locales que no existen en el servidor */
+    for (let i = 0; i < world.vehs.length; i++) {
+      const w = world.vehs[i];
+      if (!w || !w._netRandom || w === P.veh) continue;
+      if (!_netVehs.has(w._netId) && !w._mpHiddenBy) {
+        w._mpHiddenBy = '__srv_omit';
+        if (w.m) w.m.visible = false;
+      }
+    }
+  }
+
+  /* 3. Turros */
+  if (_netTurros.size > 0) {
+    for (let i = 0; i < world.TUR.length; i++) {
+      const tr = world.TUR[i];
+      let sumX = 0, sumZ = 0, cnt = 0;
+      for (let j = 0; j < tr.ps.length; j++) {
+        const g = tr.ps[j];
+        if (!g || !g._netId) continue;
+        const ts = _netTurros.get(g._netId);
+        if (!ts) continue;
+        const dSq = (ts.x - g.position.x) ** 2 + (ts.z - g.position.z) ** 2;
+        if (snap || dSq > 400) {
+          g.position.x = ts.x; g.position.z = ts.z; g.rotation.y = ts.a;
+        } else {
+          g.position.x += (ts.x - g.position.x) * k;
+          g.position.z += (ts.z - g.position.z) * k;
+          g.rotation.y = lerpAngle(g.rotation.y, ts.a, kA);
+        }
+        const gy = onSlab(g.position.x, g.position.z);
+        g.position.y = gy;
+        const distP = Math.hypot(g.position.x - P.x, g.position.z - P.z);
+        g.visible = out2 && distP < 105;
+        if (g.visible) {
+          if (ts.st === 3) {
+            g.dn = 0.5;
+            g.rotation.x = -Math.PI * 0.48;
+          } else {
+            g.dn = 0;
+            g.rotation.x = 0;
+            if (ts.st === 2) {
+              g.wp = (g.wp || 0) + dt * 10.2;
+              _wsAnimRun.ph = g.wp;
+              animateHumanoid(g, 'run', _wsAnimRun, dt);
+            } else if (ts.st === 4) {
+              _wsAnimPunch.u = 0.4;
+              animateHumanoid(g, 'punch', _wsAnimPunch, dt);
+            } else {
+              animateHumanoid(g, 'idle', _wsAnimIdle, dt);
+            }
+          }
+        }
+        sumX += g.position.x; sumZ += g.position.z; cnt++;
+      }
+      if (cnt > 0) { tr.x = sumX / cnt; tr.z = sumZ / cnt; }
+    }
+  }
+
+  /* 4. Gatos */
+  if (_netCats.size > 0) {
+    for (let i = 0; i < world.CATS.length; i++) {
+      const c = world.CATS[i];
+      if (!c) continue;
+      const cs = _netCats.get('cat' + i);
+      if (!cs) continue;
+      const dSq = (cs.x - c.x) ** 2 + (cs.z - c.z) * 2;
+      if (snap || dSq > 400) {
+        c.x = cs.x; c.z = cs.z; c.a = cs.a;
+      } else {
+        c.x += (cs.x - c.x) * k;
+        c.z += (cs.z - c.z) * k;
+        c.a = lerpAngle(c.a, cs.a, kA);
+      }
+      const distP = Math.hypot(c.x - P.x, c.z - P.z);
+      const vis = out2 && distP < 85;
+      if (c.g) {
+        c.g.visible = vis;
+        if (vis) {
+          c.g.position.set(c.x, onSlab(c.x, c.z), c.z);
+          c.g.rotation.y = c.a;
+        }
+      }
+    }
+  }
+
+  /* 5. Patrullas policiales sincronizadas + oficiales */
+  for (const sc of _syncedCops.values()) {
+    const dSq = (sc.tx - sc.x) ** 2 + (sc.tz - sc.z) ** 2;
+    if (snap || dSq > 900) {
+      sc.x = sc.tx; sc.z = sc.tz; sc.a = sc.ta;
+    } else {
+      sc.x += (sc.tx - sc.x) * k;
+      sc.z += (sc.tz - sc.z) * k;
+      sc.a = lerpAngle(sc.a, sc.ta, kA);
+    }
+    sc.v = sc.tv;
+    sc.sa = sc.tsa;
+    const cy = onSlab(sc.x, sc.z);
+    if (sc.m) {
+      const distP = Math.hypot(sc.x - P.x, sc.z - P.z);
+      sc.m.visible = out2 && distP < 165;
+      sc.m.position.set(sc.x, cy, sc.z);
+      sc.m.rotation.set(0, sc.a, 0);
+      if (sc.sr) {
+        sc.fl = (sc.fl || 0) + dt * 10;
+        const red = ((sc.fl | 0) & 1) === 0;
+        if (sc.m.l1) sc.m.l1.color.setHex(red ? 0xff1744 : 0x330000);
+        if (sc.m.l2) sc.m.l2.color.setHex(red ? 0x000033 : 0x2979ff);
+      } else {
+        if (sc.m.l1) sc.m.l1.color.setHex(0x330000);
+        if (sc.m.l2) sc.m.l2.color.setHex(0x000033);
+      }
+      try { updateVehicleWheels({ m: sc.m, x: sc.x, z: sc.z, a: sc.a, v: sc.v, steerAngle: sc.sa, type: 'patrol' }, dt, distP < 42, false); } catch (_) {}
+    }
+    if (sc.hOf) {
+      if (!sc.ofM) sc.ofM = person(0x1a237e, 0x111111, 0xe0ac69, WORLD_ROOT, { style: 'jacket', hat: 'cop', hair: 3 });
+      sc.ox += (sc.tox - sc.ox) * k;
+      sc.oz += (sc.toz - sc.oz) * k;
+      sc.oa = lerpAngle(sc.oa, sc.toa, kA);
+      sc.ofM.visible = out2;
+      sc.ofM.position.set(sc.ox, onSlab(sc.ox, sc.oz), sc.oz);
+      sc.ofM.rotation.set(sc.ost === 3 ? -Math.PI * 0.48 : 0, sc.oa, 0);
+      if (sc.ost === 2) { _wsAnimRun.ph = sc.oph; animateHumanoid(sc.ofM, 'run', _wsAnimRun, dt); }
+      else if (sc.ost === 4) { _wsAnimPunch.u = 0.4; animateHumanoid(sc.ofM, 'punch', _wsAnimPunch, dt); }
+    } else if (sc.ofM) {
+      sc.ofM.visible = false;
+    }
+  }
+
+  /* 6. Oficiales sueltos sincronizados */
+  for (let i = 0; i < _syncedLooseOff.length; i++) {
+    const o = _syncedLooseOff[i];
+    if (!o.m) continue;
+    if (!o.active || !out2) { o.m.visible = false; continue; }
+    o.x += (o.tx - o.x) * k;
+    o.z += (o.tz - o.z) * k;
+    o.a = lerpAngle(o.a, o.ta, kA);
+    o.m.visible = true;
+    o.m.position.set(o.x, onSlab(o.x, o.z), o.z);
+    o.m.rotation.set(o.st === 3 ? -Math.PI * 0.48 : 0, o.a, 0);
+    if (o.st === 2) { _wsAnimRun.ph = o.ph; animateHumanoid(o.m, 'run', _wsAnimRun, dt); }
+    else if (o.st === 4) { _wsAnimPunch.u = 0.4; animateHumanoid(o.m, 'punch', _wsAnimPunch, dt); }
+  }
 }
 
 /* ---------- Pasajero Local (subir/bajar como NPC único en el vehículo de otro jugador) ---------- */
@@ -1839,11 +2575,22 @@ function stepRemoteVehicleMesh(rp, dt) {
 export function updateMultiplayer(dt) {
   if (!isMultiplayerActive()) return;
 
-  /* 1. Enviar estado local a ~20Hz */
+  /* 1. Enviar estado local a ~20Hz y mundo autoritativo a ~10Hz */
   _sendAcc += dt * 1000;
   if (_sendAcc >= SEND_INTERVAL_MS) {
     _sendAcc = 0;
     sendLocalSnapshot();
+  }
+  if (isWorldAuthority()) {
+    _worldSyncAcc += dt * 1000;
+    if (_worldSyncAcc >= WORLD_SYNC_MS) {
+      _worldSyncAcc = 0;
+      sendWorldSync();
+    }
+  }
+  syncHiddenLocalVehiclesFromRemotes();
+  if (!isWorldAuthority()) {
+    stepSyncedWorld(dt, false);
   }
 
   /* 2. Paso 1: actualizar vehículos de conductores remotos (si no fueron actualizados ya en physics) */

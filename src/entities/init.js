@@ -256,8 +256,10 @@ export function initEntities(deps) {
   npcPeu.driverMesh = peuDriver;
   attachExhaustFlame(npcPeu);
   initNpcPeugeotAI(npcPeu);
+  npcPeu._netId = 'npc_peugeot';
   runtime.npcPeugeot = npcPeu;
-  spawnVeh('moto', O + 4 * P_ - 3, O + 3 * P_ + 20, 0);
+  const spMoto = spawnVeh('moto', O + 4 * P_ - 3, O + 3 * P_ + 20, 0);
+  spMoto._netId = 'spawn_moto';
   /* Superbike Kamikaze 1000 estacionada en el lado izquierdo (oeste) de Casabó, sobre Av. del Estadio */
   const kamikaze = spawnVeh('kamikaze', KAMIKAZE_X, KAMIKAZE_Z, KAMIKAZE_ANG);
   runtime.kamikaze = kamikaze;
@@ -294,7 +296,10 @@ export function initEntities(deps) {
     const u = rnd(-170, 170), w = O + k * P_ + pick([-3, 3]);
     const x = h ? u : w, z = h ? w : u;
     if (x > 90 && z > 90) continue;
-    spawnVeh(t, x, z, h ? pick([1, -1]) * Math.PI / 2 : pick([0, Math.PI]));
+    const rv = spawnVeh(t, x, z, h ? pick([1, -1]) * Math.PI / 2 : pick([0, Math.PI]));
+    rv._netId = 'rv' + n;
+    rv._netRandom = true;
+    rv._netType = t;
   }
 
   /* Black SUV (Mercedes-Benz G-Class) exhibida en la Concesionaria Mercedes */
@@ -405,6 +410,7 @@ export function initEntities(deps) {
       const [vid, w] = namedVehs[ni];
       if (!w) continue;
       w._editorId = vid;
+      w._netId = vid;
       if (objDel.has(vid)) {
         if (w.m && w.m.parent) w.m.parent.remove(w.m);
         const idx = world.vehs.indexOf(w);
@@ -428,7 +434,7 @@ export function initEntities(deps) {
       const spObj = addedObjs[ai];
       if (!spObj || spObj.kind !== 'vehicle') continue;
       const v = spawnVeh(spObj.vehType || 'car', +spObj.x || 0, +spObj.z || 0, +spObj.rotY || 0);
-      if (v) v._editorId = spObj.id;
+      if (v) { v._editorId = spObj.id; v._netId = spObj.id; }
     }
   }
 
@@ -452,7 +458,7 @@ export function initEntities(deps) {
     bm.position.set(bx0, onSlab(bx0, bz0), bz0);
     const boss = {
       m: bm, lb: null, x: bx0, z: bz0, hx: bx0, hz: bz0, ax: 0, dir: 1, ph: 0,
-      dn: 0, dead: 0, hp: 100, aggro: 0, atkCd: 0, ang: 0, vx: 0, vz: 0, _mansionBoss: 1
+      dn: 0, dead: 0, hp: 100, aggro: 0, atkCd: 0, ang: 0, vx: 0, vz: 0, _mansionBoss: 1, _netId: 'boss'
     };
     world.npcs.push(boss);
     runtime.mansionBoss = boss;
@@ -518,6 +524,7 @@ export function initEntities(deps) {
     animateHumanoid(bmxRider, 'sit_moto', { steer: 0 }, 0.016);
     npcBmx.driverMesh = bmxRider;
     initNpcBmxAI(npcBmx);
+    npcBmx._netId = 'npc_bmx';
     world.vehs.push(npcBmx);
     runtime.npcBmx = npcBmx;
   }
@@ -536,7 +543,8 @@ export function initEntities(deps) {
         WORLD_ROOT,
         { style: Math.random() < 0.35 ? 'jacket' : 'casual', varyBuild: true }
       ),
-      x, z, ax, dir: pick([-1, 1]), ph: rnd(0, 6), dn: 0, vx: 0, vz: 0
+      x, z, ax, dir: pick([-1, 1]), ph: rnd(0, 6), dn: 0, vx: 0, vz: 0,
+      _netId: 'ped' + n, _netPed: true
     });
   }
 
@@ -557,7 +565,7 @@ export function initEntities(deps) {
       m: gm, lb: null, x: gx, z: gz, hx: gx, hz: gz,
       _origHx: gx, _origHz: gz, _origFace: gFace, _inInterior: -1,
       face: gFace, pace: 2.2, ax: 0, dir: 1, ph: 0, pauseT: 0,
-      dn: 0, vx: 0, vz: 0, _gianNpc: 1
+      dn: 0, vx: 0, vz: 0, _gianNpc: 1, _netId: 'gian'
     };
     world.npcs.push(gianNpc);
     runtime.gianNpc = gianNpc;
@@ -580,7 +588,7 @@ export function initEntities(deps) {
       m: am, lb: null, x: ax, z: az, hx: ax, hz: az,
       _origHx: ax, _origHz: az, _origFace: aFace, _inInterior: -1,
       face: aFace, pace: 2.8, ax: 0, dir: 1, ph: 0, pauseT: 0,
-      dn: 0, vx: 0, vz: 0, _alexandroNpc: 1
+      dn: 0, vx: 0, vz: 0, _alexandroNpc: 1, _netId: 'alexandro'
     };
     world.npcs.push(alexandroNpc);
     runtime.alexandroNpc = alexandroNpc;
@@ -603,7 +611,7 @@ export function initEntities(deps) {
       m: dm, lb: null, x: dx, z: dz, hx: dx, hz: dz,
       _origHx: dx, _origHz: dz, _origFace: dFace, _inInterior: -1,
       face: dFace, pace: 1.6, ax: 0, dir: 1, ph: 0, pauseT: 0,
-      dn: 0, vx: 0, vz: 0, _deiongressNpc: 1
+      dn: 0, vx: 0, vz: 0, _deiongressNpc: 1, _netId: 'deiongress'
     };
     world.npcs.push(deiongressNpc);
     runtime.deiongressNpc = deiongressNpc;
@@ -635,7 +643,7 @@ export function initEntities(deps) {
       wm.rotation.y = ws.face;
       world.npcs.push({
         m: wm, x: wx, z: wz, hx: wx, hz: wz, face: ws.face, pace: ws.pace,
-        ax: 0, dir: 1, ph: rnd(0, 6), dn: 0, vx: 0, vz: 0, _terminalWaiter: 1
+        ax: 0, dir: 1, ph: rnd(0, 6), dn: 0, vx: 0, vz: 0, _terminalWaiter: 1, _netId: 'tw' + wi
       });
     }
   }
@@ -669,13 +677,14 @@ export function initEntities(deps) {
       const x = sp_.x + Math.cos(a) * 2.2, z = sp_.z + Math.sin(a) * 2.2;
       g.position.set(x, onSlab(x, z), z);
       g.rotation.y = a + Math.PI;
+      g._netId = 'tur' + n + '_' + i;
       ps.push(g);
     }
     for (let i = 0; i < 2; i++) {
       const m = moto(), a = rnd(0, 6.28), x = sp_.x + Math.cos(a) * 4, z = sp_.z + Math.sin(a) * 4;
       WORLD_ROOT.add(m);
       m.rotation.order = 'YXZ';
-      world.vehs.push({ m, x, z, a: rnd(0, 6.28), v: 0, vx: 0, vz: 0, roll: 0, pitch: 0, type: 'moto', r: 1 });
+      world.vehs.push({ m, x, z, a: rnd(0, 6.28), v: 0, vx: 0, vz: 0, roll: 0, pitch: 0, type: 'moto', r: 1, _netId: 'tm' + n + '_' + i, _netRandom: true, _netType: 'moto' });
     }
     world.TUR.push({ ps, x: sp_.x, z: sp_.z, said: 0, ang: 0 });
   }
@@ -691,7 +700,7 @@ export function initEntities(deps) {
     for (const x of [-0.07, 0.07]) for (const z of [-0.15, 0.15]) bx(g, 0.05, 0.15, 0.05, c, x, 0.08, z);
     W2.add(g);
     const sp_ = spot();
-    world.CATS.push({ g, x: sp_.x, z: sp_.z, a: rnd(0, 6), md: 0, tm: 0, mw: 0 });
+    world.CATS.push({ g, x: sp_.x, z: sp_.z, a: rnd(0, 6), md: 0, tm: 0, mw: 0, _netId: 'cat' + n });
   }
 
   /* Jugadores y pelota del Estadio (en INTERIORS_ROOT) */

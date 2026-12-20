@@ -219,6 +219,7 @@ function resetVehState(v) {
   v.v = 0;
   v.yawVel = 0;
   v.steerAngle = 0;
+  v._steerInput = 0;
   v.roll = 0;
   v.rollVel = 0;
   v.pitch = 0;
@@ -1134,6 +1135,7 @@ export function exitVehicle() {
   const ejectSpd = Math.hypot(ejectVx, ejectVz);
   v.yawVel = 0;
   v.steerAngle = 0;
+  v._steerInput = 0;
   v.wl = 0;
   v.wp = 0;
   v.wpVel = 0;
@@ -1231,6 +1233,7 @@ function ejectFromMoto(v, impX, impY, impZ, dmgAmt, msg) {
   v.wpVel = 0;
   v.wl = 0;
   v.steerAngle = 0;
+  v._steerInput = 0;
   v.yawVel = (v.yawVel || 0) + (Math.random() < 0.5 ? 1 : -1) * rnd(3.5, 6.5);
   v.roll = (Math.random() < 0.5 ? 1 : -1) * 0.85;
   v.vx *= 0.68;
@@ -1432,6 +1435,7 @@ export function updatePhysics(dt) {
       if (v.vz == null) v.vz = Math.cos(v.a) * (v.v || 0);
       if (v.yawVel == null) v.yawVel = 0;
       if (v.steerAngle == null) v.steerAngle = 0;
+      if (v._steerInput == null) v._steerInput = 0;
     } else if (!v && _lastVeh) {
       fx.speedKmh = 0;
       if (_skidWasOn) {
@@ -1479,6 +1483,7 @@ export function updatePhysics(dt) {
       if (v.airborne == null) v.airborne = false;
       if (v.yawVel == null) v.yawVel = 0;
       if (v.steerAngle == null) v.steerAngle = 0;
+      if (v._steerInput == null) v._steerInput = 0;
       if (v.roll == null) v.roll = 0;
       if (v.rollVel == null) v.rollVel = 0;
       if (v.pitch == null) v.pitch = 0;
@@ -1515,12 +1520,43 @@ export function updatePhysics(dt) {
       const flatSpdMul = v.destroyed ? 0.05 : Math.max(0.45, 1 - flatCnt * 0.16);
       const effectiveMxs = (v.overdrive && flatCnt === 0 ? st.mxs * 1.32 : st.mxs) * flatSpdMul;
 
-      /* 1. Dirección progresiva sensible a la velocidad (tira hacia el lado de la goma pinchada) */
+      /* 1. Dirección progresiva (ease-in al inicio, retorno rápido al soltar o contravolantear) sensible a la velocidad */
       const speedSteerScale = 1 / (1 + spd * 0.029);
       const wheelieSteerScale = st.motoLean && (v.wp || 0) > 0.12 ? cl(1 - (v.wp / 0.85) * 0.82, 0.14, 1.0) : 1.0;
+      const maxSteer = st.steerMax * speedSteerScale * wheelieSteerScale;
       const flatBias = flatCnt > 0 ? (v._flatPull || 0) * 0.11 * cl(spd / 8, 0, 1) : 0;
-      const targetSteer = (-ix * st.steerMax * speedSteerScale * wheelieSteerScale) + flatBias;
-      const steerK = 1 - Math.exp(-(Math.abs(ix) > 0.05 ? st.steerRate : st.steerReturn) * simDt);
+
+      const desiredSteerInput = Math.abs(ix) > 0.05 ? -ix : 0;
+      const speedRampMul = 1.18 / (1 + spd * 0.014);
+      const steerRampRate = (st.steerRate / 5.0) * 2.0 * speedRampMul;
+      const steerReturnRate = st.steerReturn * 0.70;
+      let sIn = v._steerInput || 0;
+      let remDt = simDt;
+
+      /* Al soltar o contravolantear (cruzando hacia 0), vuelve ágil hasta el centro */
+      if (sIn !== 0 && (desiredSteerInput === 0 || sIn * desiredSteerInput < 0)) {
+        const retStep = steerReturnRate * remDt;
+        if (Math.abs(sIn) <= retStep) {
+          remDt = Math.max(0, remDt - Math.abs(sIn) / Math.max(steerReturnRate, 1e-4));
+          sIn = 0;
+        } else {
+          sIn -= Math.sign(sIn) * retStep;
+          remDt = 0;
+        }
+      }
+      if (remDt > 0 && sIn !== desiredSteerInput) {
+        const diff = desiredSteerInput - sIn;
+        const movingAway = Math.abs(desiredSteerInput) > Math.abs(sIn);
+        const rate = movingAway ? steerRampRate : steerReturnRate;
+        const step = rate * remDt;
+        sIn = Math.abs(diff) <= step ? desiredSteerInput : sIn + Math.sign(diff) * step;
+      }
+      v._steerInput = cl(sIn, -1, 1);
+
+      const absS = Math.abs(v._steerInput);
+      const steerCurve = Math.sign(v._steerInput) * (0.22 * absS + 0.78 * absS * absS);
+      const targetSteer = (steerCurve * maxSteer) + flatBias;
+      const steerK = 1 - Math.exp(-22 * simDt);
       v.steerAngle += (targetSteer - v.steerAngle) * steerK;
 
       /* 2. Fuerzas longitudinales (solo si hay contacto con el piso y no está volcado ni destruido) */

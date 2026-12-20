@@ -309,6 +309,16 @@ export function startDap(n) {
   return true;
 }
 
+function tickNpcBubble(n, dt) {
+  const g = n && n.m;
+  if (!g || !g.bb || !g.bb.visible) return;
+  g.bt = (g.bt || 0) - dt;
+  if (g.bt <= 0) {
+    g.bt = 0;
+    g.bb.visible = false;
+  }
+}
+
 export function stepDap(dt) {
   const { G, P, SH, runtime } = GameState;
   const d = runtime.dap;
@@ -321,6 +331,7 @@ export function stepDap(dt) {
   }
 
   d.t += dt;
+  tickNpcBubble(n, dt);
   const u = cl(d.t / d.dur, 0, 1);
   const alignK = es_(cl(u / 0.22, 0, 1));
 
@@ -368,6 +379,7 @@ export function stepDap(dt) {
 
     setF(n.m, 1);
     bubble(n.m, 1);
+    n.m.bt = 4.0;
     setF(pm, 1);
 
     const name = getNpcDisplayName(n);
@@ -549,6 +561,8 @@ export function stepCompanion(dt) {
   if (!n || !n.m) return;
   if (runtime.dap && runtime.dap.npc === n) return;
   if (G.paused || SH.open) return;
+
+  tickNpcBubble(n, dt);
 
   const c = ensureCompState(n);
 
@@ -969,6 +983,8 @@ export function resetCompanion() {
     if (n._origHz != null) n.hz = n._origHz;
     if (n._origFace != null) n.face = n._origFace;
     reparentNpc(n, WORLD_ROOT);
+    if (n.m.bb) n.m.bb.visible = false;
+    n.m.bt = 0;
     n.m.scale.setScalar(PERSON_SCALE);
     resetHumanoidPose(n.m);
   }

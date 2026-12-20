@@ -16,7 +16,7 @@ import { hurtZombie, summonPalancaDealer } from './zombies.js';
 export function shoot() {
   const { G, P, input, runtime } = GameState;
   const g = GUN[P.cur];
-  if (!g || runtime.gcd > 0 || P.ragdollT > 0 || RagdollSystem.isActive(runtime.pm)) return false;
+  if (!g || runtime.dap || runtime.gcd > 0 || P.ragdollT > 0 || RagdollSystem.isActive(runtime.pm)) return false;
 
   const infiniteAmmo = G.inside === 10;
   if (!infiniteAmmo && P.ammo < 1) {
@@ -410,7 +410,7 @@ export function stepEnemyFistHit(stateObj, mesh, u, side, force, vy, dur, dmgAmt
 
 export function punch() {
   const { G, P, SH, input, runtime } = GameState;
-  if (G.paused || G.busy || runtime.mOpen || P.veh || SH.open) return;
+  if (G.paused || G.busy || runtime.mOpen || runtime.dap || P.veh || SH.open) return;
   if (P.ragdollT > 0 || RagdollSystem.isActive(runtime.pm)) return;
   if (P.hold === 'palanca') {
     if (!(P.inv.palanca > 0)) { P.hold = 'fist'; return; }

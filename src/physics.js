@@ -981,8 +981,8 @@ export function updateVehicleDoors(v, dt) {
 }
 
 export function toggleNearbyCarDoor() {
-  const { G, P, SH, SEAT, world } = GameState;
-  if (G.paused || G.busy || SH.open || SEAT.on || G.inside >= 0) return null;
+  const { G, P, SH, SEAT, world, runtime } = GameState;
+  if (G.paused || G.busy || SH.open || SEAT.on || G.inside >= 0 || runtime.dap) return null;
   if (P.enteringVeh || P.exitingVeh || P.doorAction) return null;
 
   /* Desde adentro de un auto cerrado: abre/cierra la puerta del conductor (o frente del ómnibus) */
@@ -1034,7 +1034,7 @@ export function toggleNearbyCarDoor() {
 /* Entrada con caminata hacia la puerta del conductor */
 export function enterVehicle(v) {
   const { G, P, SH, SEAT, runtime } = GameState;
-  if (!v || v.npcDriven || P.veh || G.inside >= 0 || G.paused || G.busy || SH.open || SEAT.on) return;
+  if (!v || v.npcDriven || P.veh || G.inside >= 0 || G.paused || G.busy || SH.open || SEAT.on || runtime.dap) return;
   if (v.destroyed) {
     _sayFn('💥 Este vehículo está destruido');
     return;
@@ -1357,7 +1357,7 @@ function updateWheeliePhysics(v, st, throttle, hb, ix, wheelieInput, vLong, spd2
 /* Salto con coyote time ~100ms */
 export function jump() {
   const { G, P, SH, runtime } = GameState;
-  if (G.paused || G.busy || runtime.mOpen || P.veh || SH.open) return;
+  if (G.paused || G.busy || runtime.mOpen || runtime.dap || P.veh || SH.open) return;
   if (P.ragdollT > 0 || RagdollSystem.isActive(runtime.pm)) return;
   if (P.y <= onSlab(P.x, P.z) + 0.04 || _coyoteT > 0) {
     P.vy = 8.5;
@@ -2065,6 +2065,12 @@ export function updatePhysics(dt) {
         P.x = cl(pPos.x, -LIM, LIM);
         P.z = cl(pPos.z, -LIM, LIM);
         P.y = Math.max(onSlab(P.x, P.z), pPos.y - 0.6 * PERSON_SCALE);
+        P.vx = 0;
+        P.vz = 0;
+        P.vy = 0;
+        P.pc = 0;
+      } else if (runtime.dap) {
+        P.enteringVeh = null;
         P.vx = 0;
         P.vz = 0;
         P.vy = 0;

@@ -34,6 +34,7 @@ import {
 } from './damage.js';
 import { enterZombiePlane, exitZombiePlane, hidePalancaDealer, syncMansionBossState } from './zombies.js';
 import { armoryActionNear, handleBulletHitArmoryVendor } from './armory.js';
+import { dapActionNear, resetCompanion } from './companion.js';
 import {
   EXPLANADA_BMX_SPAWN, attachExhaustFlame, initNpcBmxAI, initNpcPeugeotAI, pickRandomNpcPeugeotSpawn,
   resetNpcBmx, resetNpcPeugeot
@@ -51,6 +52,7 @@ export function initEntities(deps) {
   GameState.hooks.syncMansionBoss = syncMansionBossState;
   GameState.hooks.hidePalancaDealer = hidePalancaDealer;
   GameState.hooks.armoryActionNear = armoryActionNear;
+  GameState.hooks.dapActionNear = dapActionNear;
   GameState.hooks.onEnterZombiePlane = enterZombiePlane;
   GameState.hooks.onExitZombiePlane = exitZombiePlane;
   GameState.hooks.ragdollPlayer = ragdollPlayer;
@@ -540,6 +542,7 @@ export function initEntities(deps) {
     const glb = label('🧑 GIAN', gx, gY + 2.4 * PERSON_SCALE, gz, 0.26, WORLD_ROOT, false);
     const gianNpc = {
       m: gm, lb: glb, x: gx, z: gz, hx: gx, hz: gz,
+      _origHx: gx, _origHz: gz, _origFace: gFace, _inInterior: -1,
       face: gFace, pace: 2.2, ax: 0, dir: 1, ph: 0, pauseT: 0,
       dn: 0, vx: 0, vz: 0, _gianNpc: 1
     };
@@ -563,6 +566,7 @@ export function initEntities(deps) {
     const alb = label('🧑 ALEXANDRO', ax, aY + 2.4 * PERSON_SCALE, az, 0.26, WORLD_ROOT, false);
     const alexandroNpc = {
       m: am, lb: alb, x: ax, z: az, hx: ax, hz: az,
+      _origHx: ax, _origHz: az, _origFace: aFace, _inInterior: -1,
       face: aFace, pace: 2.8, ax: 0, dir: 1, ph: 0, pauseT: 0,
       dn: 0, vx: 0, vz: 0, _alexandroNpc: 1
     };
@@ -675,6 +679,7 @@ export function initEntities(deps) {
   /* Reset handler de entidades */
   registerResetHandler(() => {
     RagdollSystem.stopAll();
+    resetCompanion();
     for (const t of world.TR) releaseTracer(t.m);
     world.TR.length = 0;
     for (const c of world.cops) {

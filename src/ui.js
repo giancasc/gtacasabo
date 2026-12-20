@@ -1477,6 +1477,8 @@ export function getContextAction() {
       }
     };
   }
+  const dapAct = GameState.hooks?.dapActionNear?.();
+  if (dapAct) return dapAct;
   const v = vehNear();
   const copTarget = patrolNear();
   const vDist = v ? Math.hypot(v.x - P.x, v.z - P.z) : 999;
@@ -3568,7 +3570,7 @@ export function updateUI(dt) {
     const showHint = playing && !runtime.phO && !isTouchUIActive() && (
       act.type === 'enterDoor' || act.type === 'exitInterior' ||
       act.type === 'mansionLocked' || act.type === 'mansionKey' ||
-      act.type === 'enterGate' || act.type === 'shop'
+      act.type === 'enterGate' || act.type === 'shop' || act.type === 'dap'
     );
     setDisplay(D.ctxHint, showHint ? 'block' : 'none');
     if (showHint) setText(D.ctxHint, '[E] ' + act.label);

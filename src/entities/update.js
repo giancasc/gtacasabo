@@ -20,6 +20,7 @@ import { clearWanted, crime, reportCrime } from './police.js';
 import { hurt, ragdollPlayer, stopPlayerRagdoll } from './damage.js';
 import { pickupMansionDoorKey, updatePalancaDealer, updateZombiePlane } from './zombies.js';
 import { updateArmory } from './armory.js';
+import { stepCompanion, stepDap } from './companion.js';
 import { idle, punchAnim, shoot, stepEnemyFistHit } from './weapons.js';
 import { catTick, fwTick, mood, stadTick, thief, turTick } from './npcs.js';
 import { stepNpcBmx, stepNpcPeugeot } from './traffic.js';
@@ -199,6 +200,12 @@ export function updateEntities(dt) {
   const maxNpcD2 = maxNpcD * maxNpcD;
   for (let i = 0; i < npcs.length; i++) {
     const n = npcs[i];
+    if (runtime.dap?.npc === n || runtime.companion === n) continue;
+    if ((n._gianNpc || n._alexandroNpc) && (n._inInterior != null ? n._inInterior : -1) !== G.inside) {
+      if (n.m.visible) n.m.visible = false;
+      if (n.lb && n.lb.visible) n.lb.visible = false;
+      continue;
+    }
     const g = onSlab(n.x, n.z);
     const dxN = n.x - P.x, dzN = n.z - P.z;
     const dSq = dxN * dxN + dzN * dzN;
@@ -392,9 +399,10 @@ export function updateEntities(dt) {
   }
 
   /* Brazos, idle y equipamiento del jugador (fricción normalizada por dt) */
+  const inDap = !!runtime.dap;
   if (pm) {
     const pRag = RagdollSystem.isActive(pm);
-    const showGun = !!P.cur && !sit && !pRag;
+    const showGun = !!P.cur && !sit && !pRag && !inDap;
     pm.gun.visible = showGun;
     if (pm.gunSlots) {
       let activeLoaded = false;
@@ -418,7 +426,7 @@ export function updateEntities(dt) {
     if (P.cur && P.hold !== P.cur) { P.hold = P.cur; runtime.eqT = 0.4; }
     if (!P.cur && GUN[P.hold]) P.hold = 'fist';
     if (P.hold === 'palanca' && !(P.inv.palanca > 0) && !(runtime.palancaSmokeT > 0)) P.hold = 'fist';
-    if (!sit && !SEAT.on && !pRag && !P.enteringVeh) {
+    if (!sit && !SEAT.on && !pRag && !P.enteringVeh && !inDap) {
       const wantAimPose = !!(P.cur && input.aiming && !SH.open && !G.busy && !runtime.mOpen && !runtime.phO);
       entCtx._aimPoseT += ((wantAimPose ? 1 : 0) - entCtx._aimPoseT) * (1 - Math.exp(-13 * dt));
       if (entCtx._aimPoseT < 1e-4) entCtx._aimPoseT = 0;
@@ -534,10 +542,10 @@ export function updateEntities(dt) {
       entCtx._aimPoseT = 0;
       entCtx._guardPoseT = 0;
     }
-    if (runtime.batM) runtime.batM.visible = P.hold === 'bate' && !sit && !pRag;
-    if (runtime.phM) runtime.phM.visible = (P.hold === 'cel' || runtime.phO) && !sit && !pRag;
-    if (runtime.palancaM) runtime.palancaM.visible = (P.hold === 'palanca' || runtime.palancaSmokeT > 0) && !sit && !pRag;
-    if (runtime.phO && !sit && !pRag && P.hold === 'fist' && P.pc <= 0) {
+    if (runtime.batM) runtime.batM.visible = P.hold === 'bate' && !sit && !pRag && !inDap;
+    if (runtime.phM) runtime.phM.visible = (P.hold === 'cel' || runtime.phO) && !sit && !pRag && !inDap;
+    if (runtime.palancaM) runtime.palancaM.visible = (P.hold === 'palanca' || runtime.palancaSmokeT > 0) && !sit && !pRag && !inDap;
+    if (runtime.phO && !sit && !pRag && !inDap && P.hold === 'fist' && P.pc <= 0) {
       pm.rig.bones.upperArmR.rotation.x = -1.15;
       pm.rig.bones.lowerArmR.rotation.x = -0.85;
     }
@@ -587,15 +595,17 @@ export function updateEntities(dt) {
     }
     if (runtime.eqT > 0) {
       runtime.eqT -= dt;
-      if (!sit && !pRag) {
+      if (!sit && !pRag && !inDap) {
         const eqArm = P.cur ? pm.rig.bones.upperArmL : pm.rig.bones.upperArmR;
         const eqFore = P.cur ? pm.rig.bones.lowerArmL : pm.rig.bones.lowerArmR;
         eqArm.rotation.x = -2.2 * Math.sin(Math.PI * (1 - runtime.eqT / 0.4));
         eqFore.rotation.x = -0.4;
       }
     }
-    punchAnim(dt);
+    if (!inDap) punchAnim(dt);
   }
+  stepDap(dt);
+  stepCompanion(dt);
   updatePalancaDealer(dt);
   updateArmory(dt);
   updateZombiePlane(dt);
@@ -766,6 +776,7 @@ export function updateEntities(dt) {
     for (let i = 0; i < npcs.length; i++) {
       const n = npcs[i];
       if (!n.m.visible) continue;
+      if (n._comp && (n._comp.state === 'seated' || n._comp.state === 'board' || n._comp.state === 'exit' || n._comp.state === 'exitOpenDoor')) continue;
       const dxB = n.x - P.x, dzB = n.z - P.z;
       if (dxB * dxB + dzB * dzB < maxBlobD2) {
         BlobShadows.add(n.x, n.m.position.y, n.z, nShadow, nShadow);

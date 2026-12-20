@@ -481,14 +481,26 @@ body #reticle{scale:.6!important;transform-origin:center center;filter:drop-shad
 body #reticle.lock{filter:drop-shadow(0 0 2px #000)}
 
 /* Botones táctiles y joystick: vidrio oscuro con aro blanco fino */
-body #bA, body #bB, body #bC, body #bD, body #bW, body #bP, body #bWl, body #bRd, body #bMap, body #pz, body #bMute{
+body #bA, body #bB, body #bC, body #bD, body #bW, body #bP, body #bWl, body #bRd, body #bFp, body #bChat, body #bMap, body #pz, body #bMute,
+body #bL, body #bR, body #bGas, body #bRev, body #bG6, body #bHb, body #bHn, body #bEx{
   font-family:var(--g5-ui)!important; font-weight:800!important; color:var(--g5-white)!important;
   background:rgba(0,0,0,.46)!important; border:2px solid rgba(255,255,255,.72)!important;
   box-shadow:0 3px 10px rgba(0,0,0,.55), inset 0 0 10px rgba(0,0,0,.35)!important; text-shadow:0 1px 2px #000!important;
 }
-body #bA:active, body #bB:active, body #bC:active, body #bD:active, body #bW:active, body #bP:active, body #bWl:active, body #bRd:active, body #bMap:active, body #pz:active{
+body #bA:active, body #bB:active, body #bC:active, body #bD:active, body #bW:active, body #bP:active, body #bWl:active, body #bRd:active, body #bFp:active, body #bChat:active, body #bMap:active, body #pz:active,
+body #bL:active, body #bL.pressed, body #bR:active, body #bR.pressed,
+body #bHb:active, body #bHb.pressed, body #bHn:active, body #bHn.pressed, body #bEx:active{
   background:rgba(242,242,242,.9)!important; color:#000!important; text-shadow:none!important;
 }
+body #bGas{border-color:rgba(103,179,87,.88)!important}
+body #bGas:active, body #bGas.pressed{background:rgba(103,179,87,.88)!important;border-color:#fff!important;color:#081206!important;text-shadow:none!important}
+body #bRev{border-color:rgba(224,72,72,.82)!important}
+body #bRev:active, body #bRev.pressed, body #bHb.pressed{background:rgba(224,72,72,.88)!important;border-color:#fff!important;color:#fff!important;text-shadow:none!important}
+body #bG6{opacity:.68}
+body #bG6.ready{opacity:1!important;border-color:#45e5ff!important;color:#45e5ff!important;box-shadow:0 0 12px rgba(69,229,255,.45),inset 0 0 10px rgba(69,229,255,.2)!important}
+body #bG6.od{opacity:1!important;background:rgba(69,229,255,.34)!important;border-color:#45e5ff!important;color:#e6fbff!important;box-shadow:0 0 14px rgba(69,229,255,.65),inset 0 0 10px rgba(69,229,255,.28)!important}
+body #bG6:active, body #bG6.pressed{background:rgba(69,229,255,.88)!important;color:#05151a!important;text-shadow:none!important}
+body #bHn.siren-on{border-color:#ff5252!important;background:rgba(224,72,72,.38)!important;box-shadow:0 0 12px rgba(255,82,82,.55)!important}
 body #bMute.muted{border-color:var(--g5-red)!important}
 body #bWl.wl-off{opacity:.45}
 body #js{background:rgba(0,0,0,.28)!important;border:2px solid rgba(255,255,255,.4)!important;box-shadow:inset 0 0 22px rgba(0,0,0,.4)!important}
@@ -748,6 +760,12 @@ export function clearInputs() {
   inp.handbrake = 0;
   inp.wheelie = 0;
   inp.horn = 0;
+  inp.vehLeft = 0;
+  inp.vehRight = 0;
+  inp.vehGas = 0;
+  inp.vehRev = 0;
+  inp.gear6 = 0;
+  resetDrvHoldBtns();
   if (D.kn) D.kn.style.transform = '';
 }
 
@@ -3096,6 +3114,7 @@ export function initUI() {
     shop: $('shop'), sb: $('sb'), sx: $('sx'), sg: $('sg'), sgPrev: $('sg-prev'), sgNext: $('sg-next'),
     js: $('js'), kn: $('kn'),
     bA: $('bA'), bB: $('bB'), bC: $('bC'), bD: $('bD'), bW: $('bW'), pz: $('pz'), bMute: $('bMute'),
+    bL: $('bL'), bR: $('bR'), bGas: $('bGas'), bRev: $('bRev'), bG6: $('bG6'), bHb: $('bHb'), bHn: $('bHn'), bEx: $('bEx'),
     fade: $('fade'), faintBanner: $('faint-banner'), dlg: $('dlg'),
     fm: $('fm'), menu: $('menu'), tt: $('tt'), mb: $('mb'),
     ph: $('ph'), nt: $('nt'), bP: $('bP'), bWl: $('bWl'), bRd: $('bRd'), bFp: $('bFp'), bMap: $('bMap'),
@@ -3512,6 +3531,68 @@ export function initUI() {
     try { D.bD.setPointerCapture(e.pointerId); } catch (_) {}
   };
   D.bD.onpointerup = D.bD.onpointercancel = D.bD.onpointerleave = () => { input.run = 0; };
+
+  /* Controles táctiles de conducción (multi-touch seguro con Set de pointerIds) */
+  _drvHoldResets.length = 0;
+  const bindHoldBtn = (el, onDown, onUp) => {
+    if (!el) return;
+    const activeIds = new Set();
+    _drvHoldResets.push(() => {
+      activeIds.clear();
+      el.classList.remove('pressed');
+    });
+    const release = e => {
+      if (e && e.pointerId != null) activeIds.delete(e.pointerId);
+      else activeIds.clear();
+      if (activeIds.size === 0) {
+        el.classList.remove('pressed');
+        onUp();
+      }
+    };
+    el.onpointerdown = e => {
+      e.preventDefault();
+      if (G.paused || G.busy || runtime.mOpen || SH.open) return;
+      activeIds.add(e.pointerId);
+      el.classList.add('pressed');
+      try { el.setPointerCapture(e.pointerId); } catch (_) {}
+      onDown();
+    };
+    el.onpointerup = release;
+    el.onpointercancel = release;
+    el.onlostpointercapture = release;
+  };
+
+  bindHoldBtn(D.bL, () => { input.vehLeft = 1; }, () => { input.vehLeft = 0; });
+  bindHoldBtn(D.bR, () => { input.vehRight = 1; }, () => { input.vehRight = 0; });
+  bindHoldBtn(D.bGas, () => { input.vehGas = 1; }, () => { input.vehGas = 0; });
+  bindHoldBtn(D.bRev, () => { input.vehRev = 1; }, () => { input.vehRev = 0; });
+  bindHoldBtn(D.bHb, () => { input.handbrake = 1; }, () => { input.handbrake = 0; });
+  bindHoldBtn(D.bHn, () => {
+    input.horn = 1;
+    if (P.veh && P.veh.type !== 'patrol') {
+      GameState.hooks?.onHorn?.();
+      notifyLocalHorn();
+    }
+  }, () => { input.horn = 0; });
+  bind(D.bEx, executeContextAction);
+  bindHoldBtn(D.bG6, () => {
+    const v = P.veh;
+    if (!v) return;
+    if (v.overdrive) {
+      v.overdrive = false;
+      input.gear6 = 0;
+      playClick();
+      say('5ª marcha');
+    } else if (GameState.fx?.gearReady) {
+      v.overdrive = true;
+      input.gear6 = 1;
+      playClick();
+      say('6ª marcha activa');
+    } else {
+      input.gear6 = 1;
+      say('Acelerá hasta 5ª para meter 6ª');
+    }
+  }, () => { input.gear6 = 0; });
 
   /* Botones HUD */
   bind(D.pz, () => { playClick(); pause(); });
@@ -3987,16 +4068,27 @@ export function updateUI(dt) {
   }
 
   const inVeh = !!P.veh;
+  setClass(document.body, 'in-veh', inVeh);
   if (lastVehMode !== inVeh) {
     lastVehMode = inVeh;
     if (inVeh) {
       GameState.input.aiming = 0;
       GameState.input.firing = 0;
       GameState.input.run = 0;
+      GameState.input.jid = null;
+      GameState.input.jx = 0;
+      GameState.input.jy = 0;
+      if (D.kn) D.kn.style.transform = '';
     } else {
       GameState.input.handbrake = 0;
       GameState.input.wheelie = 0;
       GameState.input.horn = 0;
+      GameState.input.vehLeft = 0;
+      GameState.input.vehRight = 0;
+      GameState.input.vehGas = 0;
+      GameState.input.vehRev = 0;
+      GameState.input.gear6 = 0;
+      resetDrvHoldBtns();
     }
   }
   setDisplay(D.bD, inVeh ? 'none' : '');
@@ -4004,6 +4096,19 @@ export function updateUI(dt) {
   setText(D.bA, inVeh
     ? (P.veh.type === 'patrol' ? (P.veh.sirenOn ? '🚨 SIRENA ON' : '🚨 SIRENA') : '📯 BOCINA')
     : P.cur ? '🔫 DISPARAR' : P.hold === 'bate' ? '🏏 BATEAR' : P.hold === 'palanca' ? '🚬 FUMAR' : '👊 PEGAR');
+
+  if (D.bHn) {
+    const isPatrol = inVeh && P.veh.type === 'patrol';
+    setText(D.bHn, isPatrol ? '🚨' : '📯');
+    setClass(D.bHn, 'siren-on', isPatrol && !!P.veh.sirenOn);
+  }
+  if (D.bG6) {
+    const inOd = inVeh && !!P.veh.overdrive;
+    const g6Ready = inVeh && !!fx.gearReady;
+    setText(D.bG6, inOd ? '6ª ON' : '6ª');
+    setClass(D.bG6, 'od', inOd);
+    setClass(D.bG6, 'ready', !inOd && g6Ready);
+  }
 
   const isTwoWheel = inVeh && (P.veh.type === 'moto' || !!P.veh.bike);
   const wpNow = isTwoWheel ? (P.veh.wp || 0) : 0;

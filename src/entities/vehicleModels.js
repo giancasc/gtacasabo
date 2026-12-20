@@ -1422,7 +1422,7 @@ export function applyDragonModel(url, targetLen = 2.08) {
           specular: 0xffb090, shininess: 145, side: THREE.FrontSide
         });
         m.name = nm;
-        markShared(m); _nightFrontMats.push(m); matMap.set(sm, m); return m;
+        markShared(m); matMap.set(sm, m); return m;
       }
       if (nm === 'Mat_Windscreen_Smoked') {
         const m = new THREE.MeshPhongMaterial({

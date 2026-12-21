@@ -1057,6 +1057,193 @@ export function applyPaganiModel(url, targetLength = 4.54) {
   }, undefined, e => console.warn('Pagani Zonda GLB load error:', e));
 }
 
+/* BMW M1 (E26) Baroque Damask (tipo 'bmw_m1', estacionado en la cancha azul de la Playa del Cerro) */
+export const BMW_M1_MODEL_URL = 'assets/models/bmw_m1.glb';
+
+export function bmwM1Car() {
+  const g = new THREE.Group();
+  g.userData.vehicleType = 'bmw_m1';
+  bx(g, 1.86, 0.44, 4.38, 0x1a0e14, 0, 0.48, 0, null, true);
+  bx(g, 1.88, 0.10, 4.40, 0x101114, 0, 0.22, 0, null, false);
+  bx(g, 1.44, 0.38, 1.66, 0x14181e, 0, 0.90, -0.06, evCabinGlass, false);
+  bx(g, 1.72, 0.06, 0.32, 0x2a1420, 0, 1.18, -2.06, null, true);
+  for (const s of [-1, 1]) {
+    bx(g, 0.22, 0.08, 0.08, 0, s * 0.56, 0.32, 2.12, hl, false);
+    bx(g, 0.46, 0.14, 0.08, 0, s * 0.58, 0.64, -2.14, tailMat, false);
+    wheel(g, s * 0.78, 1.25, 0.315);
+    wheel(g, s * 0.77, -1.31, 0.325);
+  }
+  return wrapLowPoly(g);
+}
+
+export function applyBmwM1Model(url, targetLength = 4.503) {
+  const carObj = GameState.runtime.bmw_m1;
+  if (!carObj || !url || !THREE.GLTFLoader) return;
+  const loader = new THREE.GLTFLoader();
+  loader.load(url, gl => {
+    const root = gl.scene;
+    const matByKey = new Map();
+    const convertMat = sm => {
+      if (!sm) return M(0x1a0e14);
+      const nm = sm.name || '';
+      const key = nm + (sm.map ? '_tex' : '');
+      if (matByKey.has(key)) return matByKey.get(key);
+      if (sm.map) {
+        sm.map.colorSpace = THREE.SRGBColorSpace;
+        sm.map.wrapS = sm.map.wrapT = THREE.RepeatWrapping;
+        markShared(sm.map);
+      }
+      if (sm.emissiveMap) {
+        sm.emissiveMap.colorSpace = THREE.SRGBColorSpace;
+        markShared(sm.emissiveMap);
+      }
+
+      let m;
+      if (nm === 'Mat_M1_FrontFogLight') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xffd280, emissive: 0xffbe55, emissiveIntensity: 0.75,
+          specular: 0xffffff, shininess: 120, side: THREE.DoubleSide
+        });
+        m.name = nm;
+        markShared(m); _nightFrontMats.push(m); matByKey.set(key, m); return m;
+      }
+      if (nm === 'Mat_M1_TailRed') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xaa0b0b, emissive: 0xd60808, emissiveIntensity: 0.65,
+          specular: 0xff6666, shininess: 105, side: THREE.DoubleSide
+        });
+        m.name = nm;
+        markShared(m); _nightBackMats.push(m); matByKey.set(key, m); return m;
+      }
+      if (nm === 'Mat_M1_DamaskPaint') {
+        m = new THREE.MeshPhongMaterial({
+          map: sm.map || null,
+          color: sm.map ? 0xffffff : 0x2b121e,
+          specular: 0xb08898,
+          shininess: 98,
+          side: THREE.DoubleSide
+        });
+      } else if (nm === 'Mat_M1_GlassTinted') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x0d1518, specular: 0x9ab8c4, shininess: 130,
+          transparent: true, opacity: 0.56, depthWrite: false, side: THREE.DoubleSide
+        });
+        m.userData = { nc: true };
+      } else if (nm === 'Mat_M1_ClearLens') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xe6eff6, specular: 0xffffff, shininess: 145,
+          transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide
+        });
+        m.userData = { nc: true };
+      } else if (nm === 'Mat_M1_AmberSignal') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xd85808, emissive: 0x9a3a02, emissiveIntensity: 0.45,
+          specular: 0xffc070, shininess: 98, side: THREE.DoubleSide
+        });
+      } else if (nm === 'Mat_M1_TailReverse') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xd6dce2, emissive: 0x808690, emissiveIntensity: 0.22,
+          specular: 0xffffff, shininess: 100, side: THREE.DoubleSide
+        });
+      } else if (nm === 'Mat_M1_Chrome' || nm === 'Mat_Chrome') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xe2e6ec, specular: 0xffffff, shininess: 145, side: THREE.DoubleSide
+        });
+      } else if (nm === 'Mat_M1_SilverAlloy') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xc2c7ce, specular: 0xf4f8fc, shininess: 112, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_BrakeDisc') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x8e949e, specular: 0xf0f4f8, shininess: 105, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_BrakeRed') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xc21414, emissive: 0x240303, specular: 0xff8888, shininess: 95, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_M1_GlossBlack') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x0f1014, specular: 0x8892a2, shininess: 115, side: THREE.DoubleSide
+        });
+      } else if (nm === 'Mat_M1_MatteBlack' || nm === 'Mat_M1_RubberTrim' || nm === 'Mat_M1_Grille') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x131519, specular: 0x2e333c, shininess: 28, side: THREE.DoubleSide
+        });
+      } else if (nm === 'Mat_TireRubber') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x16171a, specular: 0x22262e, shininess: 18, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_M1_BMWBlue') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x1565c0, specular: 0x88ccff, shininess: 110, side: THREE.DoubleSide
+        });
+      } else if (nm === 'Mat_M1_BMWWhite') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xf0f2f5, specular: 0xffffff, shininess: 110, side: THREE.DoubleSide
+        });
+      } else if (nm === 'Mat_M1_InteriorDark' || nm === 'Mat_M1_InteriorSeat') {
+        m = new THREE.MeshPhongMaterial({
+          color: nm === 'Mat_M1_InteriorSeat' ? 0x242024 : 0x141518,
+          specular: 0x2c3038, shininess: 20, side: THREE.DoubleSide
+        });
+      } else {
+        m = new THREE.MeshPhongMaterial({
+          map: sm.map || null,
+          color: sm.map ? 0xffffff : (sm.color ? sm.color.getHex() : 0x1a0e14),
+          specular: 0x454a54, shininess: 48, side: THREE.DoubleSide
+        });
+      }
+      m.name = nm;
+      m.userData = m.userData || {};
+      if (nm === 'Mat_M1_GlassTinted' || nm === 'Mat_M1_ClearLens') m.userData.nc = true;
+      markShared(m);
+      matByKey.set(key, m);
+      return m;
+    };
+    root.traverse(o => {
+      if (!o.isMesh) return;
+      markShared(o.geometry);
+      o.material = Array.isArray(o.material) ? o.material.map(convertMat) : convertMat(o.material);
+      const isGlass = !Array.isArray(o.material) && o.material.userData && o.material.userData.nc;
+      o.castShadow = !isGlass;
+      o.receiveShadow = true;
+    });
+    root.updateMatrixWorld(true);
+    let bb = new THREE.Box3().setFromObject(root);
+    let sz = bb.getSize(new THREE.Vector3());
+    if (sz.x > sz.z * 1.15) {
+      root.rotation.y = Math.PI / 2;
+      root.updateMatrixWorld(true);
+      bb = new THREE.Box3().setFromObject(root);
+      sz = bb.getSize(new THREE.Vector3());
+    }
+    const refLen = sz.z > 0.01 ? sz.z : Math.max(sz.x, 0.01);
+    root.scale.multiplyScalar(targetLength / refLen);
+    root.updateMatrixWorld(true);
+    bb = new THREE.Box3().setFromObject(root);
+    root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+    const w = new THREE.Group();
+    w.add(root);
+    const m1Wheels = [];
+    for (const key of ['FL', 'FR', 'RL', 'RR']) {
+      const obj = root.getObjectByName('Wheel_' + key);
+      const cal = root.getObjectByName('Wheel_Caliper_' + key);
+      const isFront = key[0] === 'F';
+      if (obj) {
+        m1Wheels.push({
+          spin: [obj],
+          steer: isFront && cal ? [cal] : [],
+          isFront,
+          radius: isFront ? 0.315 : 0.325
+        });
+      }
+    }
+    if (m1Wheels.length >= 4) rigWheelObjects(w, m1Wheels);
+    optimizeGlbMeshes(w);
+    attachGlbDetail(carObj.m, w);
+  }, undefined, e => console.warn('BMW M1 GLB load error:', e));
+}
+
 /* Lamborghini Huracán Widebody blanco con detalles dorados y llantas blancas (tipo 'huracan', Concesionaria) */
 export const HURACAN_MODEL_URL = 'assets/models/lamborghini_huracan.glb';
 
@@ -1848,12 +2035,12 @@ export function spawnVeh(t, x, z, a, opts = null) {
   const isKamikaze = t === 'kamikaze';
   const isDragon = t === 'dragon';
   const effType = (isKamikaze || isDragon) ? 'moto' : t;
-  const g = isDragon ? dragonMoto() : isKamikaze ? kamikazeMoto() : t === 'moto' ? moto() : t === 'truck' ? truck() : t === 'bus' ? bus() : t === 'electric' ? electricCar() : t === 'lambo' ? lamboCar() : t === 'bentley' ? bentleyCar() : t === 'rolls' ? rollsCar() : t === 'saveiro' ? saveiroCar() : t === 'cle53' ? cle53Car() : t === 'pagani' ? paganiCar() : t === 'corvette' ? corvetteCar() : t === 'huracan' ? huracanCar() : car(opts);
+  const g = isDragon ? dragonMoto() : isKamikaze ? kamikazeMoto() : t === 'moto' ? moto() : t === 'truck' ? truck() : t === 'bus' ? bus() : t === 'electric' ? electricCar() : t === 'lambo' ? lamboCar() : t === 'bentley' ? bentleyCar() : t === 'rolls' ? rollsCar() : t === 'saveiro' ? saveiroCar() : t === 'cle53' ? cle53Car() : t === 'pagani' ? paganiCar() : t === 'bmw_m1' ? bmwM1Car() : t === 'corvette' ? corvetteCar() : t === 'huracan' ? huracanCar() : car(opts);
   g.rotation.order = 'YXZ';
   WORLD_ROOT.add(g);
   const v = {
     m: g, x, z, a, v: 0, vx: 0, vz: 0, roll: 0, pitch: 0,
-    type: effType, r: (isKamikaze || isDragon) ? 1.05 : ({ car: 1.7, moto: 1, truck: 2.1, bus: 2.2, electric: 1.85, lambo: 1.85, bentley: 1.9, rolls: 2.0, saveiro: 1.8, cle53: 1.9, pagani: 1.85, corvette: 1.88, huracan: 1.92 }[effType] || 1.7)
+    type: effType, r: (isKamikaze || isDragon) ? 1.05 : ({ car: 1.7, moto: 1, truck: 2.1, bus: 2.2, electric: 1.85, lambo: 1.85, bentley: 1.9, rolls: 2.0, saveiro: 1.8, cle53: 1.9, pagani: 1.85, bmw_m1: 1.86, corvette: 1.88, huracan: 1.92 }[effType] || 1.7)
   };
   if (isKamikaze) {
     v.isKamikaze = true;

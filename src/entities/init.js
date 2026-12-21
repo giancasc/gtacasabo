@@ -1,7 +1,7 @@
 /* ===== src/entities/init.js — initEntities: creación del jugador, NPCs, vehículos y registro de hooks ===== */
 import {
   DEALERSHIP_BI, DEALERSHIP_BJ, EVX, EVZ, GameState, HURACAN_ANG, HURACAN_X, HURACAN_Z, LAMBO_ANG, LAMBO_X, LAMBO_Z, MANSION_BI,
-  MANSION_BJ, O, PERSON_SCALE, P_, SAVEIRO_ANG, SAVEIRO_X, SAVEIRO_Z, CLE53_ANG, CLE53_X, CLE53_Z, PAGANI_ANG, PAGANI_X, PAGANI_Z, CORVETTE_ANG, CORVETTE_X, CORVETTE_Z, KAMIKAZE_ANG, KAMIKAZE_X, KAMIKAZE_Z, DRAGON_ANG, DRAGON_X, DRAGON_Z, SX0, SZ0, YKX, YKZ, YK_ANG,
+  MANSION_BJ, O, PERSON_SCALE, P_, SAVEIRO_ANG, SAVEIRO_X, SAVEIRO_Z, CLE53_ANG, CLE53_X, CLE53_Z, PAGANI_ANG, PAGANI_X, PAGANI_Z, BMW_M1_ANG, BMW_M1_X, BMW_M1_Z, CORVETTE_ANG, CORVETTE_X, CORVETTE_Z, KAMIKAZE_ANG, KAMIKAZE_X, KAMIKAZE_Z, DRAGON_ANG, DRAGON_X, DRAGON_Z, SX0, SZ0, YKX, YKZ, YK_ANG,
   cl, pick, registerResetHandler, rnd
 } from '../state.js';
 import {
@@ -289,6 +289,9 @@ export function initEntities(deps) {
   /* Pagani Zonda Negro Opaco estacionado en el patio de la Fortaleza del Cerro */
   const pagani = spawnVeh('pagani', PAGANI_X, PAGANI_Z, PAGANI_ANG);
   runtime.pagani = pagani;
+  /* BMW M1 Baroque Damask estacionado en la cancha azul de la Playa del Cerro */
+  const bmw_m1 = spawnVeh('bmw_m1', BMW_M1_X, BMW_M1_Z, BMW_M1_ANG);
+  runtime.bmw_m1 = bmw_m1;
   /* Chevrolet Corvette C5 estacionado en Villa del Cerro (av. principal vc_ns_1) */
   const corvette = spawnVeh('corvette', CORVETTE_X, CORVETTE_Z, CORVETTE_ANG);
   runtime.corvette = corvette;
@@ -397,6 +400,7 @@ export function initEntities(deps) {
       ['veh_saveiro', runtime.saveiro],
       ['veh_cle53', runtime.cle53],
       ['veh_pagani', runtime.pagani],
+      ['veh_bmw_m1', runtime.bmw_m1],
       ['veh_corvette', runtime.corvette],
       ['veh_kamikaze', runtime.kamikaze],
       ['veh_dragon', runtime.dragon],
@@ -871,6 +875,14 @@ export function initEntities(deps) {
       runtime.pagani.v = 0;
       runtime.pagani.vx = 0;
       runtime.pagani.vz = 0;
+    }
+    if (runtime.bmw_m1) {
+      runtime.bmw_m1.x = BMW_M1_X;
+      runtime.bmw_m1.z = BMW_M1_Z;
+      runtime.bmw_m1.a = BMW_M1_ANG;
+      runtime.bmw_m1.v = 0;
+      runtime.bmw_m1.vx = 0;
+      runtime.bmw_m1.vz = 0;
     }
     if (runtime.corvette) {
       runtime.corvette.x = CORVETTE_X;

@@ -4,8 +4,8 @@ import { M, hl, markShared, peuGlow, tailMat } from '../graphics.js';
 import { _nightBackMats, _nightFrontMats, entCtx } from './shared.js';
 import { attachGlbDetail, optimizeGlbMeshes, rigWheelObjects, splitMeshByPredicate } from './builders.js';
 import {
-  BENTLEY_MODEL_URL, CLE53_MODEL_URL, CORVETTE_MODEL_URL, DRAGON_MODEL_URL, ELECTRIC_MODEL_URL, HURACAN_MODEL_URL, KAMIKAZE_MODEL_URL, LAMBO_MODEL_URL, PAGANI_MODEL_URL, ROLLS_MODEL_URL, SAVEIRO_MODEL_URL,
-  applyBentleyModel, applyCle53Model, applyCorvetteModel, applyDragonModel, applyElectricCarModel, applyHuracanModel, applyKamikazeModel, applyLamboModel, applyPaganiModel, applyRollsModel, applySaveiroModel, bmx,
+  BENTLEY_MODEL_URL, BMW_M1_MODEL_URL, CLE53_MODEL_URL, CORVETTE_MODEL_URL, DRAGON_MODEL_URL, ELECTRIC_MODEL_URL, HURACAN_MODEL_URL, KAMIKAZE_MODEL_URL, LAMBO_MODEL_URL, PAGANI_MODEL_URL, ROLLS_MODEL_URL, SAVEIRO_MODEL_URL,
+  applyBentleyModel, applyBmwM1Model, applyCle53Model, applyCorvetteModel, applyDragonModel, applyElectricCarModel, applyHuracanModel, applyKamikazeModel, applyLamboModel, applyPaganiModel, applyRollsModel, applySaveiroModel, bmx,
   cutcsa, mazda, peu, pickup, useBikeModel, useBus, useMazda, usePeu, usePickup, useVespa, vespa
 } from './vehicleModels.js';
 
@@ -462,6 +462,10 @@ export function loadVehicleModels() {
     /* Pagani Zonda Negro Opaco (Fortaleza del Cerro) */
     if (PAGANI_MODEL_URL) {
       applyPaganiModel(PAGANI_MODEL_URL);
+    }
+    /* BMW M1 Baroque Damask (Cancha azul de la Playa del Cerro) */
+    if (BMW_M1_MODEL_URL) {
+      applyBmwM1Model(BMW_M1_MODEL_URL);
     }
     /* Lamborghini Huracán Widebody (Concesionaria) */
     if (HURACAN_MODEL_URL) {

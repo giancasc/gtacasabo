@@ -234,13 +234,13 @@ def add_box(bm, center, size, rot_euler=(0, 0, 0), bevel=0.0, mat_idx=0):
     mat = Matrix.Translation(Vector(center)) @ Euler(rot_euler, 'XYZ').to_matrix().to_4x4() @ Matrix.Diagonal((size[0], size[1], size[2], 1.0))
     ret = bmesh.ops.create_cube(bm, size=1.0, matrix=mat)
     verts = ret['verts']
-    edges = list({e for v in verts for e in v.link_edges})
-    if bevel > 0.0:
-        res = bmesh.ops.bevel(bm, geom=edges, offset=bevel, segments=2, affect='EDGES', clamp_overlap=True)
-        for f in res.get('faces', []):
-            f.material_index = mat_idx
     for v in verts:
         for f in v.link_faces:
+            f.material_index = mat_idx
+    if bevel > 0.0:
+        edges = list({e for v in verts for e in v.link_edges})
+        res = bmesh.ops.bevel(bm, geom=edges, offset=bevel, segments=2, affect='EDGES', clamp_overlap=True)
+        for f in res.get('faces', []):
             f.material_index = mat_idx
     return verts
 

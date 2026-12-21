@@ -12070,7 +12070,7 @@ export function updateWorld(dt) {
       uh.patioLightSrc.intensity = nightK > 0.08 ? 3.2 * nightK : 0;
     }
     if (uh.poolWater && !perfOn) {
-      uh.poolWater.position.y = 0.232 + Math.sin(time.last * 0.0022) * 0.007;
+      uh.poolWater.position.y = Math.sin(time.last * 0.0022) * 0.006;
     }
   }
 

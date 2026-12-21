@@ -34,8 +34,8 @@ export function getNpcDisplayName(n) {
   if (!n) return 'Compa';
   if (n._gianNpc) return 'Gian';
   if (n._alexandroNpc) return 'Alexandro';
-  if (n._deiongressNpc) return 'Deiongress';
-  if (n._portugalNpc) return 'Portugal';
+  if (n._deiongressNpc) return 'Dylan';
+  if (n._portugalNpc) return 'Renziñho';
   return 'Compa';
 }
 

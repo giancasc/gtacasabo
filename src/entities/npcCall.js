@@ -1,4 +1,4 @@
-/* ===== src/entities/npcCall.js — Llamada a NPCs únicos (Gian, Alexandro, Deiongress): agarran el vehículo más cercano y manejan hasta el jugador ===== */
+/* ===== src/entities/npcCall.js — Llamada a NPCs únicos (Gian, Alexandro, Dylan, Renziñho): agarran el vehículo más cercano y manejan hasta el jugador ===== */
 import { GameState, PERSON_SCALE, cl } from '../state.js';
 import { WORLD_ROOT } from '../graphics.js';
 import { onSlab } from '../world.js';
@@ -18,8 +18,8 @@ const _ctrl = { steer: 0, throttle: 0, brake: 0 };
 const UNIQUE_DEFS = [
   { id: 'gian', name: 'Gian', getNpc: () => GameState.runtime.gianNpc },
   { id: 'alexandro', name: 'Alexandro', getNpc: () => GameState.runtime.alexandroNpc },
-  { id: 'deiongress', name: 'Deiongress', getNpc: () => GameState.runtime.deiongressNpc },
-  { id: 'portugal', name: 'Portugal', getNpc: () => GameState.runtime.portugalNpc }
+  { id: 'deiongress', name: 'Dylan', getNpc: () => GameState.runtime.deiongressNpc },
+  { id: 'portugal', name: 'Renziñho', getNpc: () => GameState.runtime.portugalNpc }
 ];
 
 const NEAR_SKIP_DIST = 12.0;
@@ -113,8 +113,8 @@ function getNpcName(n) {
   if (!n) return 'NPC';
   if (n._gianNpc) return 'Gian';
   if (n._alexandroNpc) return 'Alexandro';
-  if (n._deiongressNpc) return 'Deiongress';
-  if (n._portugalNpc) return 'Portugal';
+  if (n._deiongressNpc) return 'Dylan';
+  if (n._portugalNpc) return 'Renziñho';
   return 'NPC';
 }
 

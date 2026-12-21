@@ -1232,7 +1232,7 @@ function getQuickGpsPlaces() {
   if (home && home.assigned) prefix.push({ x: home.x, z: home.z, n: '🏠 Mi Casa' });
   if (gian) prefix.push({ x: gian.x, z: gian.z, n: '🧑 Gian' });
   if (alexandro) prefix.push({ x: alexandro.x, z: alexandro.z, n: '🧑 Alexandro' });
-  if (portugal) prefix.push({ x: portugal.x, z: portugal.z, n: '⚽ Portugal' });
+  if (portugal) prefix.push({ x: portugal.x, z: portugal.z, n: '⚽ Renziñho' });
   return prefix.length ? prefix.concat(base) : base;
 }
 
@@ -2235,8 +2235,8 @@ function getUniqueNpcsForMap() {
   const named = [
     { ref: runtime.gianNpc, name: 'Gian' },
     { ref: runtime.alexandroNpc, name: 'Alexandro' },
-    { ref: runtime.deiongressNpc, name: 'Deiongress' },
-    { ref: runtime.portugalNpc, name: 'Portugal' }
+    { ref: runtime.deiongressNpc, name: 'Dylan' },
+    { ref: runtime.portugalNpc, name: 'Renziñho' }
   ];
   for (let i = 0; i < named.length; i++) {
     const n = named[i].ref;
@@ -2826,7 +2826,7 @@ export function drawMM() {
     if (bx_ < -8 || bx_ > wLim || by_ < -8 || by_ > hLim) continue;
     c.fillRect(bx_ - 2, by_ - 2, 4, 4);
   }
-  /* NPCs únicos (Gian, Alexandro, Deiongress, El Reja / llave) con nombre en minimapa */
+  /* NPCs únicos (Gian, Alexandro, Dylan, El Reja / llave) con nombre en minimapa */
   const uniqueNpcs = getUniqueNpcsForMap();
   if (uniqueNpcs.length) {
     c.save();
@@ -3123,7 +3123,7 @@ export function drawMap() {
     g.strokeRect(-7, -7, 14, 14);
     g.restore();
   }
-  /* NPCs únicos (Gian, Alexandro, Deiongress, El Reja / llave) con nombre en mapa completo HD */
+  /* NPCs únicos (Gian, Alexandro, Dylan, El Reja / llave) con nombre en mapa completo HD */
   const uniqueMapNpcs = getUniqueNpcsForMap();
   if (uniqueMapNpcs.length) {
     g.save();

@@ -731,6 +731,10 @@ function handleIncomingEvent(pkt) {
       }
       break;
     }
+    case 'u_garage': {
+      GameState.hooks?.setUGarageOpen?.(!!pkt.open, true);
+      break;
+    }
     case 'hit': {
       if (!MP.pvp) break;
       if (pkt.targetId && pkt.targetId !== MP.myId) break;
@@ -990,6 +994,9 @@ export function joinGameServer({ serverName, password = '', nick }) {
               }
               if (Number.isFinite(data.world.dayN)) GameState.time.dayN = data.world.dayN | 0;
               if (data.world.wx && GameState.W) GameState.W.ty = data.world.wx;
+              if (typeof data.world.uGarageOpen === 'boolean') {
+                GameState.hooks?.setUGarageOpen?.(data.world.uGarageOpen, true, true);
+              }
             }
             for (const p of MP.players) {
               if (p.id !== MP.myId) ensureRemoteVisual(p);
@@ -1155,6 +1162,13 @@ export function notifyLocalHorn() {
 export function notifyVehicleDoor(targetId, side, open) {
   if (!isMultiplayerActive() || !targetId) return;
   const pkt = { t: 'door', targetId, side, open: !!open };
+  if (MP.mode === 'host' && _serverCore) _serverCore.emitLocalHostEvent(pkt);
+  else if (_clientConn && _clientConn.open) { try { _clientConn.send(pkt); } catch (_) {} }
+}
+
+export function notifyUGarage(open) {
+  if (!isMultiplayerActive()) return;
+  const pkt = { t: 'u_garage', open: !!open };
   if (MP.mode === 'host' && _serverCore) _serverCore.emitLocalHostEvent(pkt);
   else if (_clientConn && _clientConn.open) { try { _clientConn.send(pkt); } catch (_) {} }
 }

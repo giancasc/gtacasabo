@@ -493,6 +493,7 @@ export function hgBuild() {
 
 /* Colisión círculo-segmento para hojas sólidas de portón (ej. portón automático EV) */
 function hitSolidGate(o, r, g) {
+  if (g.kind === 'u_garage_sectional' && (g.prog || 0) >= 0.62) return false;
   const tx = g.dir * Math.cos(g.ang);
   const tz = -g.dir * Math.sin(g.ang);
   const rx = o.x - g.hx;
@@ -749,6 +750,20 @@ function updateGates(simDt, hooks) {
         g.ang = targetAng;
         g.omega = 0;
       }
+    } else if (g.kind === 'u_garage_sectional') {
+      const targetProg = g.wantOpen ? 1 : 0;
+      const diff = targetProg - (g.prog || 0);
+      if (Math.abs(diff) > 1e-4) {
+        const speed = 0.56; /* ~1.8s smooth opening/closing */
+        const step = Math.sign(diff) * Math.min(Math.abs(diff), speed * simDt);
+        g.prog = cl((g.prog || 0) + step, 0, 1);
+        g.moving = true;
+      } else {
+        g.prog = targetProg;
+        g.moving = false;
+      }
+      if (typeof g.applyPose === 'function') g.applyPose(g.prog, g.moving);
+      continue;
     }
 
     if (g.pivot) g.pivot.rotation.y = g.ang;
@@ -844,11 +859,16 @@ export function hit(o, r) {
     const mX = mp ? mp.x : MX;
     const mZ = mp ? mp.z : MZ;
     const mDir = mp ? mp.frontDir : 1;
-    if (Math.abs(o.x - mX) < 20 && Math.abs(o.z - (mZ + mDir * 17.4)) < 10) {
+    const nearMansionGate = Math.abs(o.x - mX) < 20 && Math.abs(o.z - (mZ + mDir * 17.4)) < 10;
+    const uhp = GameState.world.uHousePos;
+    const nearUGarage = uhp && Math.abs(o.x - uhp.x) < 28 && Math.abs(o.z - uhp.z) < 22;
+    if (nearMansionGate || nearUGarage) {
       const gates = GameState.world.gates;
       for (let i = 0; i < gates.length; i++) {
         const g = gates[i];
-        if (g.kind !== 'swing' && hitSolidGate(o, r, g)) {
+        if (g.kind === 'swing') continue;
+        if (g.kind === 'u_garage_sectional' ? !nearUGarage : !nearMansionGate) continue;
+        if (hitSolidGate(o, r, g)) {
           h = true;
         }
       }

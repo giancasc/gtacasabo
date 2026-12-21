@@ -164,7 +164,7 @@ export class MultiplayerServerCore {
     /* Map<DataConnection, { nonce, timer, authed, playerId }> */
     this.pending = new Map();
     this.chatHistory = [];
-    this.world = { T: 9, dayN: 0, wx: 'sol' };
+    this.world = { T: 9, dayN: 0, wx: 'sol', uGarageOpen: false };
     this.simOwnerId = this.isDedicated ? null : 'host';
     this.worldSnapshot = null;
 
@@ -395,6 +395,11 @@ export class MultiplayerServerCore {
       this.broadcast({ ...msg, id: 'host' }, 'host');
       return;
     }
+    if (msg.t === 'u_garage') {
+      this.world.uGarageOpen = !!msg.open;
+      this.broadcast({ t: 'u_garage', id: 'host', open: !!msg.open }, 'host');
+      return;
+    }
     if (msg.t === 'world_sync') {
       this.worldSnapshot = msg.ws || null;
       this.broadcast({ t: 'world_sync', ws: msg.ws }, 'host');
@@ -611,6 +616,14 @@ export class MultiplayerServerCore {
           side,
           open: !!data.open
         };
+        this.broadcast(pkt, player.id);
+        this._onEvent(pkt);
+        break;
+      }
+      case 'u_garage': {
+        const open = !!data.open;
+        this.world.uGarageOpen = open;
+        const pkt = { t: 'u_garage', id: player.id, open };
         this.broadcast(pkt, player.id);
         this._onEvent(pkt);
         break;

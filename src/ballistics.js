@@ -701,7 +701,8 @@ function raycastStaticWorld(ox, oy, oz, dx, dy, dz, maxD, isInterior, outHit) {
     for (let i = 0; i < gates.length; i++) {
       const g = gates[i];
       if (!g.m || !g.m.visible) continue;
-      const gx = g.m.position.x, gz = g.m.position.z;
+      const gx = Number.isFinite(g.gateCx) ? g.gateCx : g.m.position.x;
+      const gz = Number.isFinite(g.gateCz) ? g.gateCz : g.m.position.z;
       if (Math.abs(gx - ox) > bestT + 8 || Math.abs(gz - oz) > bestT + 8) continue;
       _raycaster.ray.origin.set(ox, oy, oz);
       _raycaster.ray.direction.set(dx, dy, dz);

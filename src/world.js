@@ -73,6 +73,7 @@ export const worldRefs = {
   stadiumLights: [],
   feriaRads: [],
   mansion: null,
+  uHouse: null,
   dealership: null,
   dealershipStar: null,
   dealershipLights: [],
@@ -532,6 +533,7 @@ const RAMBLA_SOUTH_Z = 173.4 + BEACH_DZ; /* Límite Norte de la vereda de piedri
 /* Cota base de la Mansión Privada (para escalinata en onSlab) */
 let _mansionBaseY = 0;
 let _uHouseDriveY = NaN;
+let _uHouseBaseY = NaN;
 /* Parámetros del Bowl de Skate (hueco + relieve/rampa curva elevada al Norte) */
 const BOWL_X = 475, BOWL_Z = 90.5, BOWL_RX = 6.8, BOWL_RZ = 4.4;
 let _bowlRimY = 4.8;
@@ -1184,6 +1186,54 @@ export function onSlab(x, z) {
     return TERM_Y + 0.14;
   }
 
+  /* Quinta Calle en U (entrada de cemento + rampa de cordón + piso garage + patio + pileta) */
+  if (!Number.isNaN(_uHouseBaseY)) {
+    const uhp = GameState.world.uHousePos;
+    const ux = uhp ? uhp.x : 508;
+    const uz = uhp ? uhp.z : 144;
+    if (Math.abs(x - ux) <= 30 && Math.abs(z - uz) <= 20) {
+      const rot = (uhp && uhp.rotY) || 0;
+      const dx = x - ux;
+      const dz = z - uz;
+      const cs = Math.cos(-rot), sn = Math.sin(-rot);
+      const lx = dx * cs - dz * sn;
+      const lz = dx * sn + dz * cs;
+      /* Rampa de cordón de entrada de cemento (asfalto z=-18.8 -> vereda/entrada z=-16.4) */
+      if (lx >= -13.9 && lx <= -6.5 && lz >= -18.8 && lz < -16.4) {
+        const t = (lz - (-18.8)) / 2.4;
+        return _uHouseBaseY + 0.14 + 0.20 * t;
+      }
+      /* Entrada de cemento plana */
+      if (lx >= -13.9 && lx <= -6.5 && lz >= -16.4 && lz <= -6.1) {
+        return _uHouseBaseY + 0.34;
+      }
+      /* Umbral suave al piso epóxico del garage */
+      if (lx >= -13.9 && lx <= -6.5 && lz > -6.1 && lz < -5.5) {
+        const t = (lz - (-6.1)) / 0.6;
+        return _uHouseBaseY + 0.34 + 0.035 * t;
+      }
+      /* Piso interior del garage doble */
+      if (lx >= -13.86 && lx <= -6.54 && lz >= -5.5 && lz <= 4.16) {
+        return _uHouseBaseY + 0.375;
+      }
+      /* Sendero peatonal de losas flotantes */
+      if (lx >= -4.85 && lx <= -2.15 && lz >= -16.25 && lz <= -6.1) {
+        return _uHouseBaseY + 0.34;
+      }
+      /* Pileta (piso de venecitas bajo nivel del agua) */
+      if (lx >= 14.4 && lx <= 24.4 && lz >= -6.2 && lz <= -1.2) {
+        return _uHouseBaseY + 0.23;
+      }
+      /* Galería trasera, deck de madera, solárium y quincho */
+      if ((lx >= -6.4 && lx <= 9.6 && lz >= 6.8 && lz <= 10.2) ||
+          (lx >= 8.8 && lx <= 13.2 && lz >= 1.4 && lz <= 10.2) ||
+          (lx >= 8.8 && lx <= 27.6 && lz >= -9.2 && lz <= 1.6) ||
+          (lx >= 13.2 && lx <= 26.4 && lz >= 2.2 && lz <= 10.2)) {
+        return _uHouseBaseY + 0.40;
+      }
+    }
+  }
+
   /* Escaleras suaves de bajada desde la Rambla de ladrillos al parque verde de la Playa del Cerro */
   if (z >= 181.0 + BEACH_DZ && z <= 192.8 + BEACH_DZ) {
     for (let si = 0; si < BEACH_STAIRS_X.length; si++) {
@@ -1342,9 +1392,6 @@ export function onSlab(x, z) {
   }
   if (!Number.isNaN(insidePadY)) {
     return insidePadY + 0.2;
-  }
-  if (!Number.isNaN(_uHouseDriveY) && x >= 505.7 && x <= 510.3 && z >= 125.55 && z <= 138.05) {
-    return Math.max(h, _uHouseDriveY);
   }
   return h;
 }
@@ -5431,13 +5478,14 @@ export function initWorld(deps) {
   const VC_CANCHA_Y = rawTerrainHeight(VC_CANCHA_X, VC_CANCHA_Z);
   addLmPad('landmark_cancha_vc', VC_CANCHA_X, VC_CANCHA_Z, 18, 18, (x, z) => rawTerrainHeight(x, z), 12, false);
 
-  /* Terraza nivelada para la casa grande dentro de la nueva calle en U (Este) */
+  /* Terraza nivelada para la nueva Quinta Calle en U (casa + garage doble + entrada + patio/pileta/quincho) */
   const U_HOUSE_X = 508, U_HOUSE_Z = 144;
   const U_HOUSE_Y = rawTerrainHeight(U_HOUSE_X, U_HOUSE_Z);
-  addLmPad('landmark_u_house', U_HOUSE_X, U_HOUSE_Z, 14, 10.5, (x, z) => rawTerrainHeight(x, z), 9, false);
+  addLmPad('landmark_u_house', U_HOUSE_X, U_HOUSE_Z, 29, 14.5, (x, z) => rawTerrainHeight(x, z), 7, false);
   world.uHousePos = {
-    x: U_HOUSE_X, z: U_HOUSE_Z,
-    saveiroX: U_HOUSE_X, saveiroZ: U_HOUSE_Z - 13.0, saveiroA: Math.PI
+    x: U_HOUSE_X, z: U_HOUSE_Z, rotY: 0,
+    doorX: U_HOUSE_X - 10.2, doorZ: U_HOUSE_Z - 5.42,
+    saveiroX: U_HOUSE_X - 8.5, saveiroZ: U_HOUSE_Z - 10.8, saveiroA: 0
   };
 
   /* Terraza compacta de Terminal Playa del Cerro (asentada en ladera media-baja a 11.2m sin cortar el Cerro) */
@@ -8738,70 +8786,361 @@ export function initWorld(deps) {
       LM.push({ n: 'Parque Débora Céspedes', x: 488, z: 46 });
     }
 
-    /* Casa grande (Quinta de dos plantas) centrada dentro de la calle en U (x = 456..552, z = 120..168) */
+    /* Nueva Quinta Moderna Calle en U (Blender 3.6 GLB + Garage doble funcional + Portón seccional animado + Patio completo) */
     const hx = U_HOUSE_X, hz = U_HOUSE_Z;
     const hy = getTerrainHeight(hx, hz);
-    _uHouseDriveY = hy + 0.19;
-    buildMovableLandmark('landmark_u_house', 'Quinta Calle en U', hx, hz, hy, 14, () => {
-    foundation(hx, hz, 22.5, 16.5, hy, 5.0, 0x7b776e);
+    const uModelYOff = 0.18; /* eleva el piso local 0.16 a +0.34 (sobre la vereda +0.30) y rampa -0.04 a +0.14 (asfalto) */
+    _uHouseBaseY = hy;
+    _uHouseDriveY = hy + 0.34;
 
-    /* Sendero / entrada pavimentada desde la calle norte de la U (z = 120) hasta el pórtico */
-    B(4.6, 0.14, 12.5, 0xc7c1b4, hx, hy + 0.05, hz - 12.2, false, false);
-    /* Plataforma / galería exterior */
-    B(21.4, 0.36, 15.2, 0xb8b1a4, hx, hy, hz, false, false);
+    const uState = {
+      gate: null,
+      panels: [],
+      doorGroup: null,
+      ledMat: null,
+      interiorLightSrc: null,
+      patioLightSrc: null,
+      poolWater: null,
+      baseY: hy,
+      modelYOff: uModelYOff
+    };
+    worldRefs.uHouse = uState;
 
-    /* Cuerpo principal planta baja */
-    B(18.6, 4.4, 11.4, 0xefe3ce, hx, hy + 0.36, hz + 0.4, true);
-    /* Ala lateral izquierda y derecha (volumen arquitectónico amplio) */
-    B(5.2, 3.8, 7.6, 0xe5d6bc, hx - 9.2, hy + 0.36, hz + 1.2, true);
-    B(5.0, 3.8, 7.2, 0xe5d6bc, hx + 9.1, hy + 0.36, hz + 1.0, true);
-    /* Segunda planta con terraza frontal */
-    B(13.8, 3.7, 9.2, 0xf4ead8, hx, hy + 4.76, hz + 0.9, true);
+    /* Parámetros exactos de la guía seccional (coinciden con Blender build_quinta_u.py) */
+    const GAR_PH = 0.484;
+    const GAR_Y_BASE = 0.18;
+    const GAR_Y_CURVE = 2.68;
+    const GAR_R = 0.44;
+    const GAR_ARC = 0.5 * Math.PI * GAR_R;
+    const GAR_S1 = GAR_Y_CURVE - GAR_Y_BASE;
+    const GAR_S2 = GAR_S1 + GAR_ARC;
+    const GAR_Z_FRONT = -5.42;
+    const GAR_TRAVEL = 3.05;
 
-    /* Techo a cuatro aguas / tejas terracota (cuerpo principal + alas laterales) */
-    hr.push({ x: hx, y: hy + 8.46, z: hz + 0.9, sx: 15.4, sy: 2.8, sz: 10.8, c: 0x9b3e28 });
-    hr.push({ x: hx - 9.2, y: hy + 4.16, z: hz + 1.2, sx: 6.2, sy: 1.7, sz: 8.6, c: 0x8f3824 });
-    hr.push({ x: hx + 9.1, y: hy + 4.16, z: hz + 1.0, sx: 6.0, sy: 1.7, sz: 8.2, c: 0x8f3824 });
-    /* Chimenea de ladrillo */
-    B(1.1, 3.2, 1.1, 0x7a3a29, hx + 5.2, hy + 8.2, hz + 2.8, false);
-    B(1.35, 0.25, 1.35, 0x4e342e, hx + 5.2, hy + 11.4, hz + 2.8, false);
+    const poseUGaragePanels = (prog, isMoving = false) => {
+      const panels = uState.panels;
+      for (let i = 0; i < panels.length; i++) {
+        const p = panels[i];
+        if (!p) continue;
+        const s = (i + 0.5) * GAR_PH + prog * GAR_TRAVEL;
+        let ty, tz, rx;
+        if (s <= GAR_S1) {
+          ty = GAR_Y_BASE + s;
+          tz = GAR_Z_FRONT;
+          rx = 0;
+        } else if (s <= GAR_S2) {
+          const u = (s - GAR_S1) / GAR_ARC;
+          const ang = u * 0.5 * Math.PI;
+          ty = GAR_Y_CURVE + GAR_R * Math.sin(ang);
+          tz = (GAR_Z_FRONT + GAR_R) - GAR_R * Math.cos(ang);
+          rx = -ang;
+        } else {
+          const d = s - GAR_S2;
+          ty = GAR_Y_CURVE + GAR_R;
+          tz = (GAR_Z_FRONT + GAR_R) + d;
+          rx = -0.5 * Math.PI;
+        }
+        p.position.set(-10.20, ty, tz);
+        p.rotation.set(rx, 0, 0);
+      }
+      if (uState.ledMat) {
+        if (isMoving) uState.ledMat.color.setHex(0xffab00);
+        else if (prog > 0.5) uState.ledMat.color.setHex(0x00e676);
+        else uState.ledMat.color.setHex(0xff3d00);
+      }
+      if (uState.interiorLightSrc) {
+        uState.interiorLightSrc.intensity = prog > 0.03 ? (1.2 + 3.4 * Math.min(1, prog * 1.6)) : 0;
+      }
+    };
 
-    /* Pórtico frontal con columnas y balcón en planta alta */
-    B(8.4, 0.28, 3.4, 0xd8cfc0, hx, hy + 4.48, hz - 5.4, false);
-    for (const cx_ of [-3.6, -1.2, 1.2, 3.6]) {
-      cyl(0.22, 4.15, 0xf3eee4, hx + cx_, hy + 0.36, hz - 6.6, true, 10);
-    }
-    /* Baranda del balcón superior */
-    B(8.4, 0.14, 0.14, 0x4e342e, hx, hy + 5.65, hz - 6.95, false);
-    B(0.14, 0.14, 3.2, 0x4e342e, hx - 4.15, hy + 5.65, hz - 5.4, false);
-    B(0.14, 0.14, 3.2, 0x4e342e, hx + 4.15, hy + 5.65, hz - 5.4, false);
-    for (let bx_ = -3.8; bx_ <= 3.85; bx_ += 0.95) {
-      B(0.08, 0.95, 0.08, 0x5d4037, hx + bx_, hy + 4.75, hz - 6.95, false, false);
-    }
+    const setUGarageOpen = (open, fromNet = false, instant = false) => {
+      const g = uState.gate;
+      if (!g) return;
+      const want = !!open;
+      const changed = (!!g.wantOpen !== want);
+      g.wantOpen = want;
+      if (instant) {
+        g.prog = want ? 1 : 0;
+        g.moving = false;
+        poseUGaragePanels(g.prog, false);
+        return;
+      }
+      if (changed) {
+        GameState.hooks?.onGarageMotor?.(want);
+        if (!fromNet) GameState.hooks?.onUGarageToggle?.(want);
+      }
+    };
 
-    /* Puerta principal de madera y ventanales en ambas fachadas */
-    B(2.2, 3.0, 0.22, 0x5d3a24, hx, hy + 0.38, hz - 5.32, false);
-    for (const wx_ of [-6.4, -3.6, 3.6, 6.4]) {
-      win(hx + wx_, hy + 2.3, hz - 5.35, 0);
-      win(hx + wx_, hy + 2.3, hz + 6.15, 0);
-    }
-    for (const wx_ of [-4.4, 0, 4.4]) {
-      win(hx + wx_, hy + 6.5, hz - 3.75, 0);
-      win(hx + wx_, hy + 6.5, hz + 5.55, 0);
-    }
-    /* Faroles cálidos en la entrada */
-    for (const fx_ of [-2.4, 2.4]) {
-      pl.push({ x: hx + fx_, y: hy + 0.36, z: hz - 7.8, sx: 0.18, sy: 2.8, sz: 0.18, c: 0x37474f });
-      lp.push({ x: hx + fx_, y: hy + 3.3, z: hz - 7.8, sx: 0.38, sy: 0.38, sz: 0.38, c: 0xffe9a8 });
-    }
-    /* Registro en mapa HD/minimapa (huella de la casa grande) */
-    hb.push({ x: hx, y: hy + 0.36, z: hz + 0.4, sx: 18.6, sy: 0.2, sz: 11.4, c: 0xefe3ce });
+    const toggleUGarage = () => {
+      if (!uState.gate) return;
+      setUGarageOpen(!uState.gate.wantOpen, false, false);
+    };
+
+    const uGarageActionNear = () => {
+      const g = uState.gate;
+      if (!g || GameState.G.inside >= 0) return null;
+      const uhp = world.uHousePos;
+      if (!uhp) return null;
+      const P_ = GameState.P;
+      const dist = Math.hypot(P_.x - uhp.doorX, P_.z - uhp.doorZ);
+      const maxD = P_.veh ? 14.5 : 7.0;
+      if (dist > maxD) return null;
+      const isOpen = !!g.wantOpen;
+      return {
+        type: 'uGarage',
+        dist,
+        label: isOpen ? '🚪 CERRAR GARAGE' : '🚪 ABRIR GARAGE',
+        run: () => {
+          toggleUGarage();
+          _say(isOpen ? '🔽 Cerrando portón del garage...' : '🔼 Abriendo portón del garage...');
+        }
+      };
+    };
+
+    GameState.hooks = GameState.hooks || {};
+    GameState.hooks.uGarageActionNear = uGarageActionNear;
+    GameState.hooks.setUGarageOpen = setUGarageOpen;
+    GameState.hooks.toggleUGarage = toggleUGarage;
+
+    buildMovableLandmark('landmark_u_house', 'Quinta Calle en U', hx, hz, hy, 28, () => {
+      /* Helper local-box collider (x0..x1, z0..z1 relative to hx,hz) */
+      const colL = (x0, z0, x1, z1) => {
+        colliders.push([hx + Math.min(x0, x1), hz + Math.min(z0, z1), hx + Math.max(x0, x1), hz + Math.max(z0, z1)]);
+      };
+      /* Garage doble paredes huecas + mobiliario interior */
+      colL(-14.20, -5.50, -13.85, 4.50); /* Pared Oeste garage */
+      colL(-6.55, -5.50, -6.15, 4.50);   /* Pared Este garage (compartida con casa) */
+      colL(-14.20, 4.15, -6.15, 4.50);   /* Pared Sur fondo garage */
+      colL(-14.20, -5.50, -13.00, -5.15);/* Pilar frontal Oeste */
+      colL(-7.40, -5.50, -6.15, -5.15);  /* Pilar frontal Este */
+      colL(-12.60, 3.38, -7.05, 4.15);   /* Banco de trabajo + caja roja */
+      colL(-13.85, 0.62, -13.38, 3.30);  /* Estantería interior Oeste */
+      colL(-13.70, 3.34, -12.98, 4.06);  /* Neumáticos de repuesto */
+      /* Casa principal + chimenea + columnas */
+      colL(-6.20, -4.80, 8.80, 6.80);
+      colL(8.55, 2.60, 9.45, 4.20);
+      colL(-5.95, -6.00, -5.68, -5.72);
+      colL(-5.96, 8.85, -5.74, 9.07);
+      colL(-1.11, 8.85, -0.89, 9.07);
+      colL(3.74, 8.85, 3.96, 9.07);
+      colL(8.74, 8.85, 8.96, 9.07);
+      /* Muro bajo frontal + pilares (sin portón en la entrada de cemento!) */
+      colL(-22.00, -15.65, -14.08, -15.10);
+      colL(-6.32, -15.68, -4.82, -15.12);
+      colL(-2.22, -15.68, 28.45, -15.10);
+      colL(27.90, -15.25, 28.40, -9.95);
+      /* Quincho / pérgola / parrillero / mesa / sofá galería */
+      colL(13.43, 2.43, 13.67, 2.67);
+      colL(25.93, 2.43, 26.17, 2.67);
+      colL(13.43, 9.73, 13.67, 9.97);
+      colL(25.93, 9.73, 26.17, 9.97);
+      colL(14.00, 8.35, 24.40, 10.12);
+      colL(16.70, 4.60, 20.50, 5.80);
+      colL(2.00, 7.60, 5.80, 8.60);
+      /* Registro en mapa HD / minimapa */
+      hb.push({ x: hx + 1.3, y: hy + 0.4, z: hz + 1.0, sx: 15.0, sy: 0.2, sz: 11.6, c: 0xeee9df });
+      hb.push({ x: hx - 10.2, y: hy + 0.4, z: hz - 0.5, sx: 8.0, sy: 0.2, sz: 10.0, c: 0xd8d5ce });
+      hb.push({ x: hx + 19.4, y: hy + 0.4, z: hz - 3.6, sx: 10.0, sy: 0.2, sz: 5.0, c: 0x26a6c7 });
+      hb.push({ x: hx + 19.8, y: hy + 0.4, z: hz + 6.2, sx: 12.8, sy: 0.2, sz: 7.6, c: 0x7a6a58 });
+
+      /* Contenedor raíz del modelo Blender (preserva texturas, vidrio y LEDs) */
+      const uHolder = new THREE.Group();
+      uHolder.position.set(hx, hy + uModelYOff, hz);
+      WORLD_ROOT.add(uHolder);
+
+      /* LED indicador dinámico en el teclado del garage */
+      const ledMat = markShared(new THREE.MeshBasicMaterial({ color: 0xff3d00 }));
+      uState.ledMat = ledMat;
+      const ledMesh = new THREE.Mesh(UNIT_BOX, ledMat);
+      ledMesh.scale.set(0.11, 0.05, 0.03);
+      ledMesh.position.set(-6.83, 1.50, -5.635);
+      ledMesh.userData.noBatch = true;
+      uHolder.add(ledMesh);
+
+      /* Contenedor del portón seccional animado (6 paneles) */
+      const doorGroup = new THREE.Group();
+      doorGroup.userData.noBatch = true;
+      uHolder.add(doorGroup);
+      uState.doorGroup = doorGroup;
+
+      /* Registro en GameState.world.gates (colisión + animación + raycast de balas) */
+      const garGate = {
+        id: 'u_garage_sectional',
+        kind: 'u_garage_sectional',
+        hx: hx - 13.02,
+        hz: hz + GAR_Z_FRONT,
+        dir: 1,
+        len: 5.64,
+        halfT: 0.14,
+        ang: 0,
+        omega: 0,
+        prog: 0,
+        wantOpen: false,
+        moving: false,
+        gateCx: hx - 10.20,
+        gateCz: hz + GAR_Z_FRONT,
+        m: doorGroup,
+        applyPose: poseUGaragePanels
+      };
+      GameState.world.gates.push(garGate);
+      uState.gate = garGate;
+
+      /* Fuentes de luz en pool compartido (cero recompilación de shaders!) */
+      uState.interiorLightSrc = addLandmarkPointSource(
+        hx - 10.2, hy + uModelYOff + 3.05, hz - 0.6,
+        0xeaf4ff, 0, 18, 1.4, 34
+      );
+      uState.patioLightSrc = addLandmarkPointSource(
+        hx + 18.8, hy + uModelYOff + 2.55, hz + 5.2,
+        0xffd79e, 0, 22, 1.5, 42
+      );
+
+      const convertGlbMaterial = (origMat) => {
+        if (!origMat) return markShared(new THREE.MeshLambertMaterial({ color: 0xdddddd }));
+        const nm = origMat.name || '';
+        const isLed = /Mat_LED_/i.test(nm);
+        const isWinGlow = /Mat_Win_WarmCurtain/i.test(nm);
+        const isGlass = /Mat_Glass_/i.test(nm);
+        const isWater = /Mat_Pool_Water/i.test(nm);
+        if (origMat.map) {
+          origMat.map.colorSpace = THREE.SRGBColorSpace;
+          origMat.map.anisotropy = 4;
+          origMat.map.wrapS = THREE.RepeatWrapping;
+          origMat.map.wrapT = THREE.RepeatWrapping;
+          origMat.map.needsUpdate = true;
+        }
+        if (isLed) {
+          const em = origMat.emissive && (origMat.emissive.r + origMat.emissive.g + origMat.emissive.b > 0.05)
+            ? origMat.emissive.clone() : new THREE.Color(0xffe0a0);
+          return markShared(new THREE.MeshBasicMaterial({ color: em }));
+        }
+        if (isWater) {
+          return markShared(new THREE.MeshLambertMaterial({
+            color: origMat.color ? origMat.color.clone() : new THREE.Color(0x1699bd),
+            transparent: true, opacity: 0.62, depthWrite: false, side: THREE.DoubleSide
+          }));
+        }
+        if (isGlass) {
+          const frost = /Frost/i.test(nm);
+          return markShared(new THREE.MeshLambertMaterial({
+            color: origMat.color ? origMat.color.clone() : new THREE.Color(frost ? 0xb8d6e6 : 0x162938),
+            transparent: true, opacity: frost ? 0.72 : 0.44, depthWrite: false, side: THREE.DoubleSide
+          }));
+        }
+        const lm = markShared(new THREE.MeshLambertMaterial({
+          color: origMat.map ? new THREE.Color(0xffffff) : (origMat.color ? origMat.color.clone() : new THREE.Color(0xffffff)),
+          map: origMat.map || null,
+          emissive: isWinGlow ? new THREE.Color(0x7a572c) : new THREE.Color(0x000000),
+          emissiveIntensity: isWinGlow ? 0.85 : 0
+        }));
+        return lm;
+      };
+
+      const loadQuintaU = (tries = 0) => {
+        if (typeof THREE.GLTFLoader === 'undefined') {
+          if (tries < 60) setTimeout(() => loadQuintaU(tries + 1), 150);
+          else console.warn('GLTFLoader no disponible para assets/models/casas/quinta_u.glb');
+          return;
+        }
+        const loader = new THREE.GLTFLoader();
+        const matCache = new Map();
+        const getCachedMat = (orig) => {
+          if (!orig) return convertGlbMaterial(null);
+          if (matCache.has(orig.uuid)) return matCache.get(orig.uuid);
+          const nm = convertGlbMaterial(orig);
+          matCache.set(orig.uuid, nm);
+          return nm;
+        };
+
+        loader.load(
+          'assets/models/casas/quinta_u.glb',
+          gl => {
+            const root = gl.scene;
+            const toAdd = [];
+            root.traverse(o => {
+              if (!o.isMesh || !o.geometry) return;
+              const nm = o.name || '';
+              const origMat = Array.isArray(o.material) ? o.material[0] : o.material;
+              const matNm = (origMat && origMat.name) || '';
+              const isTransp = /Glass|Water/i.test(matNm);
+              const isLed = /Mat_LED_/i.test(matNm);
+              const isFloor = /concrete|travertine|garage_floor|paint_white|gravel|pool_tile/i.test(nm);
+              o.material = getCachedMat(origMat);
+              o.castShadow = !isTransp && !isLed && !isFloor;
+              o.receiveShadow = !isLed;
+              o.userData.noBatch = true;
+              if (/pool_water/i.test(nm)) uState.poolWater = o;
+              toAdd.push(o);
+            });
+            uHolder.add(root);
+            for (let i = 0; i < toAdd.length; i++) {
+              attachAsyncLandmarkMesh('landmark_u_house', toAdd[i], toAdd[i].castShadow);
+            }
+            updateWorldChunks(GameState.P.x, GameState.P.z, !!GameState.O.perf, true);
+            GraphicsController.markDirty();
+          },
+          undefined,
+          err => console.warn('Error cargando assets/models/casas/quinta_u.glb:', err)
+        );
+
+        loader.load(
+          'assets/models/casas/quinta_u_porton.glb',
+          gl => {
+            const root = gl.scene;
+            const panels = new Array(6).fill(null);
+            root.traverse(o => {
+              if (!o.isObject3D) return;
+              const m = /^GaragePanel_(\d)$/.exec(o.name || '');
+              if (m) {
+                const idx = parseInt(m[1], 10);
+                panels[idx] = o;
+              }
+              if (o.isMesh) {
+                if (Array.isArray(o.material)) {
+                  o.material = o.material.map(getCachedMat);
+                } else {
+                  o.material = getCachedMat(o.material);
+                }
+                o.castShadow = true;
+                o.receiveShadow = true;
+                o.userData.noBatch = true;
+              }
+            });
+            /* Reparentar paneles (o sus grupos padre multi-material) a doorGroup */
+            for (let i = 0; i < panels.length; i++) {
+              if (!panels[i]) continue;
+              doorGroup.add(panels[i]);
+            }
+            uState.panels = panels;
+            poseUGaragePanels(garGate.prog || 0, !!garGate.moving);
+            attachAsyncLandmarkMesh('landmark_u_house', doorGroup, true);
+            updateWorldChunks(GameState.P.x, GameState.P.z, !!GameState.O.perf, true);
+            GraphicsController.markDirty();
+          },
+          undefined,
+          err => console.warn('Error cargando assets/models/casas/quinta_u_porton.glb:', err)
+        );
+      };
+      loadQuintaU();
     }, {
-      height: 11,
+      height: 9,
       onTransformPos(xfPt, rotY) {
         const up = xfPt(hx, hz);
-        const sp_ = xfPt(hx, hz - 13.0);
-        world.uHousePos = { x: up[0], z: up[1], saveiroX: sp_[0], saveiroZ: sp_[1], saveiroA: Math.PI + rotY };
+        const sp_ = xfPt(hx - 8.5, hz - 10.8);
+        const dpL = xfPt(hx - 13.02, hz + GAR_Z_FRONT);
+        const dpC = xfPt(hx - 10.20, hz + GAR_Z_FRONT);
+        world.uHousePos = {
+          x: up[0], z: up[1], rotY,
+          doorX: dpC[0], doorZ: dpC[1],
+          saveiroX: sp_[0], saveiroZ: sp_[1], saveiroA: rotY
+        };
+        if (uState.gate) {
+          uState.gate.hx = dpL[0];
+          uState.gate.hz = dpL[1];
+          uState.gate.ang = rotY;
+          uState.gate.gateCx = dpC[0];
+          uState.gate.gateCz = dpC[1];
+        }
       }
     });
 
@@ -8815,21 +9154,17 @@ export function initWorld(deps) {
     const uOmbu = (tx, tz, sc = 1.0) => placeTree('ombu_centenario', tx, tz, { scale: sc * 0.92 });
     const uPalm = (tx, tz, sc = 1.0) => placeTree('palmera_costera', tx, tz, { scale: sc });
 
-    /* Bosque variado dentro de la U (x = 464..544, z = 128..160) rodeando la casa grande */
+    /* Bosque variado dentro de la U (x = 464..544, z = 128..160) dejando despejada la nueva Quinta, driveway y patio/pileta/quincho (x=485..538, z=127..156) */
     const uTreePlan = [
-      /* Sector Oeste del parque dentro de la U (x = 466..494) */
-      [468, 131, 'pine', 1.05], [476, 130, 'jacaranda', 1.0], [486, 131, 'eucalyptus', 1.05],
-      [469, 141, 'ombu', 1.05], [479, 139, 'autumn', 0.95], [488, 142, 'palm', 1.0],
-      [468, 151, 'eucalyptus', 1.0], [477, 150, 'pink', 1.0], [486, 152, 'pine', 0.95],
-      [472, 159, 'autumn', 1.0], [483, 159, 'jacaranda', 0.95], [493, 158, 'palm', 1.05],
-      /* Jardín frontal y trasero cerca de la casa (dejando libre la entrada en x = 508, z = 128..136) */
-      [496, 130, 'palm', 0.95], [520, 130, 'palm', 0.95],
-      [498, 158, 'jacaranda', 0.9], [509, 159, 'autumn', 0.9], [519, 158, 'pink', 0.95],
-      /* Sector Este del parque dentro de la U (x = 524..543) */
-      [527, 131, 'eucalyptus', 1.1], [536, 130, 'pine', 1.05], [543, 132, 'autumn', 0.95],
-      [526, 142, 'jacaranda', 1.05], [535, 141, 'ombu', 1.0], [543, 144, 'palm', 1.05],
-      [527, 152, 'pine', 1.0], [536, 153, 'pink', 1.05], [542, 158, 'eucalyptus', 1.0],
-      [530, 159, 'autumn', 0.95],
+      /* Sector Oeste del parque dentro de la U (x = 467..482) */
+      [468, 131, 'pine', 1.05], [476, 130, 'jacaranda', 1.0], [482, 132, 'palm', 0.96],
+      [469, 141, 'ombu', 1.05], [479, 140, 'autumn', 0.95],
+      [468, 151, 'eucalyptus', 1.0], [477, 150, 'pink', 1.0], [483, 152, 'pine', 0.95],
+      [472, 158.5, 'autumn', 1.0], [482, 158.5, 'jacaranda', 0.95],
+      /* Franja verde Sur detrás de la casa/quincho */
+      [496, 158.5, 'jacaranda', 0.88], [509, 158.5, 'autumn', 0.88], [522, 158.5, 'pink', 0.90], [534, 158.5, 'palm', 0.92],
+      /* Franja verde Este junto a la vereda */
+      [541, 132, 'palm', 1.0], [541.5, 143, 'jacaranda', 0.95], [541, 154, 'autumn', 0.95],
       /* Algunos árboles bordeando el lado exterior de la U (costa de la península) */
       [560, 126, 'palm', 1.05], [561, 144, 'eucalyptus', 1.0], [560, 162, 'pine', 1.0],
       [480, 176, 'jacaranda', 0.95], [508, 176, 'palm', 1.0], [536, 176, 'autumn', 0.95],
@@ -11433,7 +11768,14 @@ export function initWorld(deps) {
       g.omega = 0;
       g.wasOpen = false;
       g.sndCd = 0;
-      if (g.pivot) g.pivot.rotation.y = 0;
+      if (g.kind === 'u_garage_sectional') {
+        g.prog = 0;
+        g.wantOpen = false;
+        g.moving = false;
+        if (typeof g.applyPose === 'function') g.applyPose(0, false);
+      } else if (g.pivot) {
+        g.pivot.rotation.y = 0;
+      }
     }
     if (worldRefs.mansion && worldRefs.mansion.evGateLedMat) {
       worldRefs.mansion.evGateLedMat.color.setHex(0xff3d00);
@@ -11719,6 +12061,17 @@ export function updateWorld(dt) {
   if (isOut && worldRefs.lighthouseBeacon) {
     const pulse = 1.0 + 0.32 * Math.sin(time.last * 0.0045) * (1 - k * 0.6);
     worldRefs.lighthouseBeacon.scale.setScalar(1.35 * pulse);
+  }
+  if (isOut && worldRefs.uHouse) {
+    const uh = worldRefs.uHouse;
+    if (uh.patioLightSrc) {
+      /* Luz cálida del quincho/pérgola que enciende automáticamente al caer el sol */
+      const nightK = Math.max(0, Math.min(1, 1 - k * 1.15));
+      uh.patioLightSrc.intensity = nightK > 0.08 ? 3.2 * nightK : 0;
+    }
+    if (uh.poolWater && !perfOn) {
+      uh.poolWater.position.y = 0.232 + Math.sin(time.last * 0.0022) * 0.007;
+    }
   }
 
   if (G.inside === 6 && worldRefs.mansion && worldRefs.mansion.keyMesh && worldRefs.mansion.keyMesh.visible) {

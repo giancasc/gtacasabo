@@ -23,12 +23,13 @@ import {
   MP, buildInviteUrl, cancelLocalPassengerBoarding, disconnectMultiplayer,
   exitLocalPassenger, findNearbyRemoteDriverVehicle, getRemotePlayersForMap,
   hostGameServer, isLocalRidingPassenger, isMultiplayerActive, joinGameServer,
-  kickRemotePlayer, loadMPPrefs, notifyLocalHorn, onMPChange, sendChat,
+  kickRemotePlayer, loadMPPrefs, notifyLocalHorn, notifyUGarage, onMPChange, sendChat,
   setServerPvp, startPassengerBoarding, getSyncedCopsForMap
 } from './multiplayer.js';
 
 /* Inicialización defensiva del contrato compartido */
 GameState.hooks = GameState.hooks || {};
+GameState.hooks.onUGarageToggle = (open) => notifyUGarage(open);
 GameState.fx = GameState.fx || {};
 
 /* ---------- Cache DOM y dirty flags (cero innerHTML / writes redundantes por frame) ---------- */
@@ -1634,7 +1635,14 @@ export function getContextAction() {
   if (P.enteringVeh) {
     return { type: 'cancelEnter', label: 'CANCELAR', run: () => { P.enteringVeh = null; } };
   }
-  if (P.veh) return { type: 'exitVehicle', label: 'SALIR', run: exitVehicle };
+  const ugAct = GameState.hooks?.uGarageActionNear?.();
+  if (P.veh) {
+    if (ugAct) {
+      return { type: 'uGarage', label: ugAct.label + ' · [F] SALIR', run: ugAct.run };
+    }
+    return { type: 'exitVehicle', label: 'SALIR', run: exitVehicle };
+  }
+  if (ugAct && ugAct.dist < 5.6) return ugAct;
   if (xNear()) return { type: 'exitInterior', label: 'SALIR', run: out };
   const doorKey = mansionDoorKeyNear();
   if (doorKey) {
@@ -3462,6 +3470,8 @@ export function initUI() {
 
     if (e.code === 'KeyE') {
       if (!e.repeat) executeContextAction();
+    } else if (e.code === 'KeyF') {
+      if (!e.repeat && P.veh) exitVehicle();
     } else if (e.code === 'KeyG') {
       if (!e.repeat) {
         const res = toggleNearbyCarDoor();
@@ -4189,7 +4199,7 @@ export function updateUI(dt) {
     const showHint = playing && !runtime.phO && !isTouchUIActive() && (
       act.type === 'enterDoor' || act.type === 'exitInterior' ||
       act.type === 'mansionLocked' || act.type === 'mansionKey' ||
-      act.type === 'enterGate' || act.type === 'shop' || act.type === 'dap' ||
+      act.type === 'enterGate' || act.type === 'shop' || act.type === 'dap' || act.type === 'uGarage' ||
       act.type === 'enterPassenger' || act.type === 'exitPassenger' || act.type === 'vehFull'
     );
     setDisplay(D.ctxHint, showHint ? 'block' : 'none');

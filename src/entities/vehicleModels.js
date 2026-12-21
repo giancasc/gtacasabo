@@ -55,19 +55,6 @@ function peuAdd(g, variant = 'sport', sportColor = null) {
   return g;
 }
 
-export const mazda = { tpl: null, list: [], clips: null, pending: null };
-
-export function useMazda(g) {
-  if (!mazda.tpl || g.userData.mazda) return;
-  g.userData.mazda = 1;
-  attachGlbDetail(g, mazda.tpl.clone(), 1.52, 1.8, mazda.clips);
-}
-
-function mazdaAdd(g) {
-  mazda.tpl ? useMazda(g) : mazda.list.push(g);
-  return g;
-}
-
 export function car(opts = null) {
   const isSport = !!(opts && opts.sport);
   const bodyCol = isSport ? pick(SPORT_COLORS) : pick(CIVIL_COLORS);
@@ -85,7 +72,7 @@ export function car(opts = null) {
     wheel(g, s * 0.98, -1.32, 0.38);
   }
   wrapLowPoly(g);
-  return isSport ? peuAdd(g, 'sport', bodyCol) : mazdaAdd(g);
+  return isSport ? peuAdd(g, 'sport', bodyCol) : g;
 }
 
 /* Superauto eléctrico (nuevo tipo 'electric' con soporte para modelo 3D GLB) */

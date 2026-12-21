@@ -179,24 +179,22 @@ def save_and_export():
 def render_verification_views(out_dir):
     """Render clean 4-view studio verification images (Front, Right Side, Rear, 3/4 Hero)."""
     scene = bpy.context.scene
-    # Use CYCLES CPU with fast denoised samples when running headless without OpenGL context!
     scene.render.engine = 'CYCLES'
     scene.cycles.device = 'CPU'
-    scene.cycles.samples = 32
+    scene.cycles.samples = 18
     scene.cycles.use_denoising = True
     scene.render.resolution_x = 960
     scene.render.resolution_y = 640
     scene.render.image_settings.file_format = 'PNG'
 
     cam = scene.camera
-    cam.data.lens = 72.0
-    target = Vector((0.0, 0.02, 0.56))
+    cam.data.lens = 68.0
 
     views = [
-        ("view_front.png",  Vector((0.00, -3.15, 0.62)), Vector((0.0, -0.2, 0.56))),
-        ("view_side.png",   Vector((-3.45, 0.02, 0.58)), Vector((0.0,  0.02, 0.56))),
-        ("view_rear.png",   Vector((0.00,  3.15, 0.62)), Vector((0.0,  0.2, 0.56))),
-        ("view_hero34.png", Vector((-2.60, -2.05, 1.02)), Vector((0.0,  0.02, 0.54))),
+        ("view_front.png",  Vector((0.00, -3.95, 0.64)), Vector((0.0,  0.00, 0.58))),
+        ("view_side.png",   Vector((-4.30, 0.02, 0.60)), Vector((0.0,  0.02, 0.58))),
+        ("view_rear.png",   Vector((0.00,  3.95, 0.64)), Vector((0.0,  0.00, 0.58))),
+        ("view_hero34.png", Vector((-3.25, -2.55, 1.15)), Vector((0.0,  0.02, 0.56))),
     ]
     os.makedirs(out_dir, exist_ok=True)
     for fname, loc, tgt in views:

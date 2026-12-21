@@ -298,8 +298,8 @@ def build_materials():
     tex_rgh.extension = 'EXTEND'
     nt.links.new(tex_rgh.outputs['Color'], bsdf.inputs['Roughness'])
 
-    # 2. Solid Pearl Pink (front fender, nose edges, undersides without flames)
-    make_pbr('Mat_Pink_Solid', (0.72, 0.14, 0.36), metallic=0.34, roughness=0.12, clearcoat=1.0, cc_rough=0.04)
+    # 2. Solid Pearl Pink (front fender, tank top, tail hump top — exact match to livery base!)
+    make_pbr('Mat_Pink_Solid', (0.76, 0.17, 0.40), metallic=0.34, roughness=0.12, clearcoat=1.0, cc_rough=0.04)
 
     # 3. Chrome / Polished Aluminum (3-spoke wheels, fork stanchions, bar ends, headlight reflector)
     make_pbr('Mat_Chrome', (0.94, 0.95, 0.97), metallic=0.98, roughness=0.06)
@@ -363,8 +363,8 @@ def build_materials():
     # 10. Smoked Windscreen, Clear Lenses, Mirrors & Lights
     make_pbr('Mat_Windscreen_Smoked', (0.04, 0.04, 0.05), metallic=0.05, roughness=0.04,
              clearcoat=1.0, alpha=0.56, ior=1.52, blend='BLEND')
-    make_pbr('Mat_Glass_Clear', (0.94, 0.97, 1.0), metallic=0.0, roughness=0.03,
-             clearcoat=1.0, alpha=0.24, ior=1.50, blend='BLEND')
+    make_pbr('Mat_Glass_Clear', (0.96, 0.98, 1.0), metallic=0.0, roughness=0.02,
+             clearcoat=1.0, alpha=0.14, transmission=0.95, ior=1.48, blend='BLEND')
     make_pbr('Mat_Headlight_LED', (1.0, 0.99, 0.96), metallic=0.0, roughness=0.1,
              emission=(1.0, 0.98, 0.92), em_str=3.2)
     make_pbr('Mat_Taillight_Clear', (0.85, 0.87, 0.90), metallic=0.1, roughness=0.12,
@@ -725,36 +725,36 @@ def build_frame_and_swingarm(col, mats):
         add_cylinder(bm, (s * 0.115, 0.19, 0.375), (s * 0.168, 0.19, 0.375), 0.032, 0.030, segs=18, cap=True, mat_idx=0)
         add_cylinder(bm, (s * 0.160, 0.19, 0.375), (s * 0.175, 0.19, 0.375), 0.014, 0.014, segs=12, cap=True, mat_idx=1)
 
-        # REAR SUBFRAME TRELLIS (supports seat and upswept tail)
+        # REAR SUBFRAME TRELLIS (tucked cleanly inside undertray and seat!)
         sub_hi = [
-            (s * 0.138, 0.16, 0.635),
-            (s * 0.125, 0.38, 0.720),
-            (s * 0.105, 0.64, 0.835),
-            (s * 0.075, 0.88, 0.945),
+            (s * 0.125, 0.16, 0.650),
+            (s * 0.112, 0.38, 0.725),
+            (s * 0.092, 0.64, 0.835),
+            (s * 0.068, 0.86, 0.945),
         ]
-        create_tube_along_points(bm, sub_hi, 0.014, segs=10, cap_start=True, cap_end=True, mat_idx=0)
+        create_tube_along_points(bm, sub_hi, 0.013, segs=10, cap_start=True, cap_end=True, mat_idx=0)
 
         sub_lo = [
-            (s * 0.135, 0.21, 0.490),
-            (s * 0.118, 0.42, 0.635),
-            (s * 0.095, 0.66, 0.785),
-            (s * 0.075, 0.88, 0.940),
+            (s * 0.122, 0.21, 0.515),
+            (s * 0.104, 0.42, 0.675),
+            (s * 0.084, 0.66, 0.810),
+            (s * 0.066, 0.86, 0.940),
         ]
-        create_tube_along_points(bm, sub_lo, 0.011, segs=8, cap_start=True, cap_end=True, mat_idx=0)
+        create_tube_along_points(bm, sub_lo, 0.010, segs=8, cap_start=True, cap_end=True, mat_idx=0)
 
         # Diagonal subframe struts
-        add_cylinder(bm, (s * 0.125, 0.38, 0.715), (s * 0.118, 0.42, 0.635), 0.009, 0.009, segs=8, mat_idx=0)
-        add_cylinder(bm, (s * 0.108, 0.56, 0.795), (s * 0.100, 0.62, 0.765), 0.009, 0.009, segs=8, mat_idx=0)
+        add_cylinder(bm, (s * 0.112, 0.38, 0.720), (s * 0.104, 0.42, 0.675), 0.008, 0.008, segs=8, mat_idx=0)
+        add_cylinder(bm, (s * 0.096, 0.56, 0.800), (s * 0.088, 0.62, 0.795), 0.008, 0.008, segs=8, mat_idx=0)
 
     # Frame cross-member at pivot & upper shock mount
     add_cylinder(bm, (-0.14, 0.19, 0.375), (0.14, 0.19, 0.375), 0.026, 0.026, segs=16, mat_idx=0)
     add_cylinder(bm, (-0.13, 0.22, 0.610), (0.13, 0.22, 0.610), 0.020, 0.020, segs=14, mat_idx=0)
 
-    # Sculpted Satin-Black Under-Seat Side Infill Panels & Battery Box (closes mid-frame gap cleanly!)
-    add_box(bm, (0.0, 0.26, 0.645), (0.225, 0.24, 0.165), rot_euler=(0.18, 0, 0), bevel=0.014, mat_idx=3)
+    # Sculpted Satin-Black Under-Seat Side Infill Panels & Battery Box (sleekly tapered under seat!)
+    add_box(bm, (0.0, 0.27, 0.675), (0.215, 0.23, 0.115), rot_euler=(0.24, 0, 0), bevel=0.020, mat_idx=3)
     for s in (-1, 1):
         # Swept triangular side cover between tank rear, seat, and frame spar
-        add_box(bm, (s * 0.128, 0.27, 0.685), (0.032, 0.28, 0.095), rot_euler=(0.24, s * 0.12, -s * 0.08), bevel=0.008, mat_idx=3)
+        add_box(bm, (s * 0.118, 0.28, 0.700), (0.028, 0.26, 0.072), rot_euler=(0.28, s * 0.14, -s * 0.08), bevel=0.012, mat_idx=3)
         # Solid web gusset inside swingarm truss triangle
         add_box(bm, (s * 0.136, 0.44, 0.382), (0.022, 0.24, 0.068), rot_euler=(-0.18, 0, 0), bevel=0.006, mat_idx=0)
 

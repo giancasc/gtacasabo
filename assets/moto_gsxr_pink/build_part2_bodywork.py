@@ -14,6 +14,26 @@ from build_part1_chassis import (
 )
 
 
+def smooth_open_boundaries(bm, iters=3, factor=0.45):
+    """Laplacian-smooth open cutout boundary loops so vents and light openings are organic & stair-free."""
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0015)
+    for _ in range(iters):
+        moves = {}
+        for v in bm.verts:
+            if not v.is_boundary:
+                continue
+            nbrs = [e.other_vert(v) for e in v.link_edges if e.is_boundary]
+            if len(nbrs) == 2:
+                # Preserve global symmetry plane X=0 and extreme outer edges
+                avg = (nbrs[0].co + nbrs[1].co) * 0.5
+                new_co = v.co.lerp(avg, factor)
+                if abs(v.co.x) < 0.003:
+                    new_co.x = 0.0
+                moves[v] = new_co
+        for v, co in moves.items():
+            v.co = co
+
+
 def add_solidify_and_subsurf(ob, thick=0.006, sub_levels=1, apply_uv_after=False):
     if sub_levels > 0:
         sub = ob.modifiers.new("Subsurf", 'SUBSURF')
@@ -191,24 +211,25 @@ def build_nose_fairing(col, mats):
             ws_half = pchip([(0.32, 0.0), (0.45, 0.38), (0.70, 0.46), (1.00, 0.52)], tu_mid)
             if tu_mid > 0.34 and av_mid < ws_half:
                 continue
-            # 2) Stacked Diamond Headlight cutout at front center (tu in 0.02..0.32)
+            # 2) Stacked Diamond Headlight cutout at front center (tighter clean shield!)
             hl_half = pchip([
                 (0.00, 0.00),
-                (0.05, 0.14),
-                (0.15, 0.29),
-                (0.25, 0.32),
-                (0.32, 0.18),
-                (0.35, 0.00),
+                (0.05, 0.12),
+                (0.14, 0.26),
+                (0.23, 0.28),
+                (0.29, 0.14),
+                (0.32, 0.00),
             ], tu_mid)
-            if 0.01 < tu_mid < 0.34 and av_mid < hl_half:
+            if 0.02 < tu_mid < 0.30 and av_mid < hl_half:
                 continue
             # 3) Twin Ram-Air Intake Nostrils flanking headlight (left & right!)
-            ram_u = (tu_mid - 0.19) / 0.10
-            ram_v = (av_mid - 0.62) / 0.17
+            ram_u = (tu_mid - 0.18) / 0.085
+            ram_v = (av_mid - 0.60) / 0.145
             if (ram_u * ram_u + ram_v * ram_v) < 0.85:
                 continue
             bm.faces.new((grid[i][j], grid[i + 1][j], grid[i + 1][j + 1], grid[i][j + 1]))
 
+    smooth_open_boundaries(bm, iters=4, factor=0.48)
     ob = finish_mesh(bm, "Nose_Fairing", col, mat=mats['Mat_Pink_Flame_Livery'], smooth=True, auto_smooth_deg=45.0)
     add_solidify_and_subsurf(ob, thick=0.007, sub_levels=1, apply_uv_after=True)
 
@@ -349,19 +370,11 @@ def build_side_fairings_and_belly(col, mats):
                 zm = 0.25 * (v00.co.z + v01.co.z + v11.co.z + v10.co.z)
 
                 # Signature teardrop engine cutout vent (matches dark cutout in mid-fairing!)
-                dy1 = (ym - (-0.25)) / 0.084
-                dz1 = (zm - 0.560) / 0.068
+                dy1 = (ym - (-0.25)) / 0.080
+                dz1 = (zm - 0.562) / 0.064
                 rot_y1 = dy1 * 0.85 + dz1 * 0.45
                 rot_z1 = -dy1 * 0.45 + dz1 * 0.85
                 if (rot_y1 * rot_y1 + rot_z1 * rot_z1) < 0.78 and tv_m > 0.48:
-                    continue
-
-                # Sleek swept lower gill vent slot (aerodynamic oval)
-                dy2 = (ym - (-0.06)) / 0.045
-                dz2 = (zm - 0.265) / 0.020
-                rot_y2 = dy2 * 0.88 - dz2 * 0.42
-                rot_z2 = dy2 * 0.42 + dz2 * 0.88
-                if (rot_y2 * rot_y2 + rot_z2 * rot_z2) < 0.72 and 0.20 < tv_m < 0.40:
                     continue
 
                 if side > 0:
@@ -370,6 +383,19 @@ def build_side_fairings_and_belly(col, mats):
                     bm.faces.new((v00, v10, v11, v01))
 
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.002)
+    # Smooth internal vent cutout boundaries so the teardrop vent is 100% stair-free!
+    for _ in range(5):
+        moves = {}
+        for v in bm.verts:
+            if not v.is_boundary:
+                continue
+            # Only relax boundary verts near the mid-fairing cutout region (preserve outer silhouette!)
+            if -0.38 < v.co.y < -0.12 and 0.44 < v.co.z < 0.66:
+                nbrs = [e.other_vert(v) for e in v.link_edges if e.is_boundary]
+                if len(nbrs) == 2:
+                    moves[v] = v.co.lerp((nbrs[0].co + nbrs[1].co) * 0.5, 0.50)
+        for v, co in moves.items():
+            v.co = co
     ob = finish_mesh(bm, "Side_Fairings_BellyPan", col, mat=mats['Mat_Pink_Flame_Livery'], smooth=True, auto_smooth_deg=48.0)
     add_solidify_and_subsurf(ob, thick=0.007, sub_levels=1, apply_uv_after=True)
     return ob
@@ -561,8 +587,8 @@ def build_rider_seat(col, mats):
 # ==============================================================================
 def build_tail_fairing(col, mats):
     bm = bmesh.new()
-    # 0: Pink Flame Livery, 1: Black Undertray
-    mat_list = [mats['Mat_Pink_Flame_Livery'], mats['Mat_Plastic_Black']]
+    # 0: Pink Flame Livery (sides), 1: Black Undertray, 2: Solid Pearl Pink (top of solo hump!)
+    mat_list = [mats['Mat_Pink_Flame_Livery'], mats['Mat_Plastic_Black'], mats['Mat_Pink_Solid']]
 
     n_u = 28
     n_v = 26  # around closed cross-section of tail cowl
@@ -650,8 +676,14 @@ def build_tail_fairing(col, mats):
             j1 = (j + 1) % n_v
             ang_m = 2.0 * math.pi * (j + 0.5) / n_v
             f = bm.faces.new((rings[i][j], rings[i + 1][j], rings[i + 1][j1], rings[i][j1]))
-            # Only the true bottom undertray is black; sides, top, and rear cowl lip stay pink!
-            f.material_index = 1 if (math.cos(ang_m) < -0.62 and tu_m < 0.93) else 0
+            c_ang = math.cos(ang_m)
+            # Bottom undertray = black (1), Top of solo hump = pure pearl pink (2), Sides = pink+silver flames (0)!
+            if c_ang < -0.62 and tu_m < 0.93:
+                f.material_index = 1
+            elif c_ang > 0.58:
+                f.material_index = 2
+            else:
+                f.material_index = 0
 
     # Front cap (under seat) & Pink rear cowl lip closing smoothly around recessed taillight
     f_front = bm.faces.new(list(reversed(rings[0])))

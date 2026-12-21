@@ -1,7 +1,7 @@
 /* ===== src/entities/init.js — initEntities: creación del jugador, NPCs, vehículos y registro de hooks ===== */
 import {
   DEALERSHIP_BI, DEALERSHIP_BJ, EVX, EVZ, GameState, HURACAN_ANG, HURACAN_X, HURACAN_Z, LAMBO_ANG, LAMBO_X, LAMBO_Z, MANSION_BI,
-  MANSION_BJ, O, PERSON_SCALE, P_, SAVEIRO_ANG, SAVEIRO_X, SAVEIRO_Z, CLE53_ANG, CLE53_X, CLE53_Z, PAGANI_ANG, PAGANI_X, PAGANI_Z, BMW_M1_ANG, BMW_M1_X, BMW_M1_Z, CORVETTE_ANG, CORVETTE_X, CORVETTE_Z, KAMIKAZE_ANG, KAMIKAZE_X, KAMIKAZE_Z, DRAGON_ANG, DRAGON_X, DRAGON_Z, SX0, SZ0, YKX, YKZ, YK_ANG,
+  MANSION_BJ, O, PERSON_SCALE, P_, SAVEIRO_ANG, SAVEIRO_X, SAVEIRO_Z, CLE53_ANG, CLE53_X, CLE53_Z, PAGANI_ANG, PAGANI_X, PAGANI_Z, BMW_M1_ANG, BMW_M1_X, BMW_M1_Z, CORVETTE_ANG, CORVETTE_X, CORVETTE_Z, KAMIKAZE_ANG, KAMIKAZE_X, KAMIKAZE_Z, DRAGON_ANG, DRAGON_X, DRAGON_Z, GSXR_ANG, GSXR_X, GSXR_Z, SX0, SZ0, YKX, YKZ, YK_ANG,
   cl, pick, registerResetHandler, rnd
 } from '../state.js';
 import {
@@ -292,6 +292,9 @@ export function initEntities(deps) {
   /* BMW M1 Baroque Damask estacionado en la cancha azul de la Playa del Cerro */
   const bmw_m1 = spawnVeh('bmw_m1', BMW_M1_X, BMW_M1_Z, BMW_M1_ANG);
   runtime.bmw_m1 = bmw_m1;
+  /* Suzuki GSX-R Rosa con llamas plateadas estacionada en la cancha azul de la Playa del Cerro */
+  const gsxr = spawnVeh('gsxr', GSXR_X, GSXR_Z, GSXR_ANG);
+  runtime.gsxr = gsxr;
   /* Chevrolet Corvette C5 estacionado en Villa del Cerro (av. principal vc_ns_1) */
   const corvette = spawnVeh('corvette', CORVETTE_X, CORVETTE_Z, CORVETTE_ANG);
   runtime.corvette = corvette;
@@ -401,6 +404,7 @@ export function initEntities(deps) {
       ['veh_cle53', runtime.cle53],
       ['veh_pagani', runtime.pagani],
       ['veh_bmw_m1', runtime.bmw_m1],
+      ['veh_gsxr', runtime.gsxr],
       ['veh_corvette', runtime.corvette],
       ['veh_kamikaze', runtime.kamikaze],
       ['veh_dragon', runtime.dragon],
@@ -907,6 +911,14 @@ export function initEntities(deps) {
       runtime.dragon.v = 0;
       runtime.dragon.vx = 0;
       runtime.dragon.vz = 0;
+    }
+    if (runtime.gsxr) {
+      runtime.gsxr.x = GSXR_X;
+      runtime.gsxr.z = GSXR_Z;
+      runtime.gsxr.a = GSXR_ANG;
+      runtime.gsxr.v = 0;
+      runtime.gsxr.vx = 0;
+      runtime.gsxr.vz = 0;
     }
     if (runtime.yk) {
       runtime.yk.x = dpR ? dpR.ykX : YKX;

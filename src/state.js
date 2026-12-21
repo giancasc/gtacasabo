@@ -44,6 +44,9 @@ export const KAMIKAZE_ANG = 1.66;
 export const DRAGON_X = 508.5;
 export const DRAGON_Z = 110.6;
 export const DRAGON_ANG = -Math.PI / 2;
+export const GSXR_X = 276.0;
+export const GSXR_Z = 542.6;
+export const GSXR_ANG = Math.PI / 2;
 export const SX0 = 2320;
 export const SZ0 = 2000;
 export const MAXS = 5;
@@ -305,6 +308,7 @@ export const GameState = {
     cle53: null,
     pagani: null,
     bmw_m1: null,
+    gsxr: null,
     corvette: null,
     huracan: null,
     mansionBoss: null,

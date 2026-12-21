@@ -142,7 +142,84 @@ def build_all():
     print(f"=== MOTO BUILT: {len(all_moto)} objects, {total_faces} polygons ===")
     print(f"BBox Min: ({min_v.x:.3f}, {min_v.y:.3f}, {min_v.z:.3f}) | Max: ({max_v.x:.3f}, {max_v.y:.3f}, {max_v.z:.3f})")
     print(f"Size (WxLxH): {sz.x:.3f}m x {sz.y:.3f}m x {sz.z:.3f}m")
+    return all_moto
+
+
+def save_and_export():
+    out_models = r"c:\Users\GABI\Documents\Gta casabo\assets\models"
+    os.makedirs(out_models, exist_ok=True)
+    blend_path = os.path.join(out_models, "moto_gsxr_pink.blend")
+    glb_path = os.path.join(out_models, "moto_gsxr_pink.glb")
+
+    # Pack all generated textures into the .blend file so it is 100% self-contained
+    bpy.ops.file.pack_all()
+    bpy.ops.wm.save_as_mainfile(filepath=blend_path)
+    print(f"Saved packed blend: {blend_path}")
+
+    # Export GLB with ONLY the Moto_GSXR_Pink meshes (excluding Studio lights/camera)
+    bpy.ops.object.select_all(action='DESELECT')
+    col_moto = bpy.data.collections.get("Moto_GSXR_Pink")
+    if col_moto:
+        for ob in col_moto.all_objects:
+            if ob.type == 'MESH':
+                ob.select_set(True)
+    bpy.ops.export_scene.gltf(
+        filepath=glb_path,
+        export_format='GLB',
+        use_selection=True,
+        export_apply=True,
+        export_yup=True,
+        export_materials='EXPORT',
+        export_texcoords=True,
+        export_normals=True,
+    )
+    print(f"Exported GLB: {glb_path}")
+
+
+def render_verification_views(out_dir):
+    """Render clean 4-view studio verification images (Front, Right Side, Rear, 3/4 Hero)."""
+    scene = bpy.context.scene
+    # Use CYCLES CPU with fast denoised samples when running headless without OpenGL context!
+    scene.render.engine = 'CYCLES'
+    scene.cycles.device = 'CPU'
+    scene.cycles.samples = 32
+    scene.cycles.use_denoising = True
+    scene.render.resolution_x = 960
+    scene.render.resolution_y = 640
+    scene.render.image_settings.file_format = 'PNG'
+
+    cam = scene.camera
+    cam.data.lens = 72.0
+    target = Vector((0.0, 0.02, 0.56))
+
+    views = [
+        ("view_front.png",  Vector((0.00, -3.15, 0.62)), Vector((0.0, -0.2, 0.56))),
+        ("view_side.png",   Vector((-3.45, 0.02, 0.58)), Vector((0.0,  0.02, 0.56))),
+        ("view_rear.png",   Vector((0.00,  3.15, 0.62)), Vector((0.0,  0.2, 0.56))),
+        ("view_hero34.png", Vector((-2.60, -2.05, 1.02)), Vector((0.0,  0.02, 0.54))),
+    ]
+    os.makedirs(out_dir, exist_ok=True)
+    for fname, loc, tgt in views:
+        cam.location = loc
+        cam.rotation_euler = (tgt - loc).to_track_quat('-Z', 'Y').to_euler()
+        scene.render.filepath = os.path.join(out_dir, fname)
+        bpy.ops.render.render(write_still=True)
+        print(f"Rendered {fname}")
+
+    # Restore hero camera & Eevee for interactive Blender viewport
+    cam.location = Vector((-2.65, -2.05, 1.12))
+    cam.rotation_euler = (Vector((0.0, 0.0, 0.56)) - cam.location).to_track_quat('-Z', 'Y').to_euler()
+    try:
+        scene.render.engine = 'BLENDER_EEVEE'
+    except TypeError:
+        pass
 
 
 if __name__ == "__main__":
+    import generate_textures
+    generate_textures.generate_all_livery_only(os.path.join(SCRIPT_DIR, "textures"))
     build_all()
+    save_and_export()
+    if "--render" in sys.argv:
+        render_verification_views(os.path.join(SCRIPT_DIR, "renders"))
+

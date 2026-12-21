@@ -428,6 +428,16 @@ export const SFX = {
     tn(opening ? 150 : 210, 0.32, 'sine', 0.09, 0, opening ? 235 : 135);
     nz(0.28, 0.06, 620, 0, 'bandpass', 1.6);
   },
+  garageMotor: (opening = true) => {
+    /* Motor + cadena de portón seccional eléctrico (suave ~1.8s) */
+    if (!AC || !unl) return;
+    tn(opening ? 82 : 96, 1.75, 'sawtooth', 0.032, 0, opening ? 104 : 74);
+    tn(opening ? 164 : 148, 1.65, 'triangle', 0.028, 0.05, opening ? 196 : 132);
+    nz(1.55, 0.036, 480, 0.08, 'bandpass', 2.4);
+    /* Clic metálico inicial y final */
+    tn(opening ? 520 : 420, 0.07, 'square', 0.04, 0, 260);
+    tn(opening ? 320 : 180, 0.14, 'triangle', 0.05, 1.68, 110);
+  },
   horn: () => {
     if (!AC || !unl) return;
     const t = AC.currentTime;
@@ -1259,6 +1269,7 @@ export function initAudio(deps = {}) {
     onDoorClose: (vehType) => { if (unl) SFX.doorClose(vehType); },
     onGatePush: (k) => { if (unl) SFX.gatePush(k); },
     onElectricGate: (opening) => { if (unl) SFX.electricGate(opening); },
+    onGarageMotor: (opening) => { if (unl) SFX.garageMotor(opening); },
     onHorn: () => { if (unl) SFX.horn(); },
     onShoot: (weaponId) => {
       if (!unl) return;

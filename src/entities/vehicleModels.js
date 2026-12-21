@@ -1889,6 +1889,212 @@ export function applyDragonModel(url, targetLen = 2.08) {
   }, undefined, e => console.warn('Dragon Moto GLB load error:', e));
 }
 
+/* Suzuki GSX-R Rosa con llamas tribales plateadas (tipo 'gsxr', estacionada en la cancha azul de la Playa del Cerro) */
+export const GSXR_MODEL_URL = 'assets/models/moto_gsxr_pink.glb';
+export const gsxrStore = { tpl: null, list: [] };
+
+export function useGsxr(g) {
+  if (!gsxrStore.tpl || g.userData.gsxr) return;
+  g.userData.gsxr = 1;
+  attachGlbDetail(g, gsxrStore.tpl.clone());
+}
+
+export function gsxrMoto() {
+  const g = new THREE.Group();
+  g.userData.vehicleType = 'moto';
+  g.userData.isGsxr = true;
+  /* Fallback low-poly mientras carga assets/models/moto_gsxr_pink.glb */
+  bx(g, 0.46, 0.56, 1.92, 0xe87ab0, 0, 0.70, 0.02, null, true);
+  bx(g, 0.34, 0.22, 0.68, 0x1a1c20, 0, 0.90, 0.14, null, false);
+  bx(g, 0.34, 0.18, 0.66, 0xe87ab0, 0, 0.94, -0.60, null, false);
+  bx(g, 0.66, 0.06, 0.08, 0x181a1e, 0, 0.96, 0.52, null, false);
+  bx(g, 0.20, 0.16, 0.08, 0xffffff, 0, 0.80, 0.86, hl, false);
+  wheel(g, 0, 0.70, 0.300);
+  wheel(g, 0, -0.70, 0.315);
+  wrapLowPoly(g);
+  gsxrStore.tpl ? useGsxr(g) : gsxrStore.list.push(g);
+  return g;
+}
+
+export function applyGsxrModel(url, targetLen = 2.05) {
+  if (!url || !THREE.GLTFLoader || gsxrStore.tpl) return;
+  const loader = new THREE.GLTFLoader();
+  loader.load(url, gl => {
+    const root = gl.scene;
+    const matMap = new Map();
+    const convertMat = sm => {
+      if (!sm) return M(0xe87ab0);
+      if (matMap.has(sm)) return matMap.get(sm);
+      const nm = sm.name || '';
+      if (sm.map) { sm.map.colorSpace = THREE.SRGBColorSpace; markShared(sm.map); }
+      if (sm.emissiveMap) { sm.emissiveMap.colorSpace = THREE.SRGBColorSpace; markShared(sm.emissiveMap); }
+
+      if (nm === 'Mat_Headlight_LED') {
+        const m = new THREE.MeshPhongMaterial({
+          color: 0xffffff, emissive: 0xfff8e6, emissiveIntensity: 1.45,
+          specular: 0xffffff, shininess: 145, side: THREE.FrontSide
+        });
+        m.name = nm;
+        markShared(m); matMap.set(sm, m); return m;
+      }
+      if (nm === 'Mat_Taillight_Clear') {
+        const m = new THREE.MeshPhongMaterial({
+          color: 0xe6eaef, emissive: 0xd82228, emissiveIntensity: 0.65,
+          specular: 0xffffff, shininess: 135, side: THREE.FrontSide
+        });
+        m.name = nm;
+        markShared(m); matMap.set(sm, m); return m;
+      }
+      if (nm === 'Mat_Windscreen_Smoked') {
+        const m = new THREE.MeshPhongMaterial({
+          color: 0x14161c, specular: 0xffffff, shininess: 145,
+          transparent: true, opacity: 0.54, depthWrite: false, side: THREE.DoubleSide
+        });
+        m.name = nm;
+        m.userData = { nc: true };
+        markShared(m); matMap.set(sm, m); return m;
+      }
+      if (nm === 'Mat_Glass_Clear') {
+        const m = new THREE.MeshPhongMaterial({
+          color: 0xe4f0fc, specular: 0xffffff, shininess: 155,
+          transparent: true, opacity: 0.24, depthWrite: false, side: THREE.DoubleSide
+        });
+        m.name = nm;
+        m.userData = { nc: true };
+        markShared(m); matMap.set(sm, m); return m;
+      }
+      if (nm === 'Mat_LCD_Dash') {
+        const m = new THREE.MeshPhongMaterial({
+          color: 0x5880a0, emissive: 0x3c94d8, emissiveIntensity: 0.85,
+          specular: 0xaad8ff, shininess: 100, side: THREE.FrontSide
+        });
+        m.name = nm;
+        markShared(m); matMap.set(sm, m); return m;
+      }
+
+      let m;
+      if (nm === 'Mat_Pink_Flame_Livery') {
+        m = new THREE.MeshPhongMaterial({
+          map: sm.map || null,
+          color: sm.map ? 0xffffff : 0xe87ab0,
+          specular: 0xffd4eb,
+          shininess: 128,
+          side: THREE.DoubleSide
+        });
+      } else if (nm === 'Mat_Pink_Solid') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xe874ab, specular: 0xffd4eb, shininess: 128, side: THREE.DoubleSide
+        });
+      } else if (nm === 'Mat_Chrome' || nm === 'Mat_Mirror_Glass') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xeaf0f6, specular: 0xffffff, shininess: 155, side: THREE.DoubleSide
+        });
+      } else if (nm === 'Mat_Alloy_Silver') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xc8ced6, specular: 0xffffff, shininess: 125, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_Brake_Rotor') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xaeb4bc, specular: 0xf4f8fc, shininess: 115, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_Fork_Gold') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xdfa224, specular: 0xfff0a0, shininess: 140, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_Caliper_Gold') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xc89222, specular: 0xffe896, shininess: 118, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_Exhaust_Steel') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xa69482, specular: 0xffe6cc, shininess: 120, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_Carbon_Fiber') {
+        if (sm.map) { sm.map.wrapS = sm.map.wrapT = THREE.RepeatWrapping; }
+        m = new THREE.MeshPhongMaterial({
+          map: sm.map || null,
+          color: sm.map ? 0xffffff : 0x22242a,
+          specular: 0x6a7280,
+          shininess: 85,
+          side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_Chain_Steel') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x3a3836, specular: 0x7c7a76, shininess: 68, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_Tire_Rubber' || nm === 'Mat_Rubber_Grip') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x131418, specular: 0x242830, shininess: 18, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_Seat_Quilted') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x18191f, specular: 0x3c404a, shininess: 32, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_Fluid_Cup') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xe2dcc0, specular: 0xffffff, shininess: 90, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_Dark_Cavity') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x09090c, specular: 0x1c1d22, shininess: 18, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_Frame_Black' || nm === 'Mat_Engine_Black' || nm === 'Mat_Plastic_Black') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x16181e, specular: 0x505664, shininess: 56, side: THREE.FrontSide
+        });
+      } else {
+        m = new THREE.MeshPhongMaterial({
+          map: sm.map || null,
+          color: sm.map ? 0xffffff : (sm.color ? sm.color.getHex() : 0xe87ab0),
+          specular: 0xffd4eb,
+          shininess: 80,
+          side: THREE.FrontSide
+        });
+      }
+      m.name = nm;
+      m.userData = m.userData || { nc: false };
+      markShared(m);
+      matMap.set(sm, m);
+      return m;
+    };
+    root.traverse(o => {
+      if (!o.isMesh) return;
+      markShared(o.geometry);
+      o.material = Array.isArray(o.material) ? o.material.map(convertMat) : convertMat(o.material);
+      const isGlass = !Array.isArray(o.material) && o.material.userData && o.material.userData.nc;
+      o.castShadow = !isGlass;
+      o.receiveShadow = true;
+    });
+    root.updateMatrixWorld(true);
+    let bb = new THREE.Box3().setFromObject(root);
+    let sz = bb.getSize(new THREE.Vector3());
+    if (sz.x > sz.z * 1.15) {
+      root.rotation.y = Math.PI / 2;
+      root.updateMatrixWorld(true);
+      bb = new THREE.Box3().setFromObject(root);
+      sz = bb.getSize(new THREE.Vector3());
+    }
+    const refLen = sz.z > 0.01 ? sz.z : Math.max(sz.x, 0.01);
+    const scaleFactor = targetLen / refLen;
+    root.scale.multiplyScalar(scaleFactor);
+    root.updateMatrixWorld(true);
+    bb = new THREE.Box3().setFromObject(root);
+    root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+    const w = new THREE.Group();
+    w.add(root);
+    const wf = root.getObjectByName('Wheel_Front');
+    const wr = root.getObjectByName('Wheel_Rear');
+    const gEntries = [];
+    if (wf) gEntries.push({ spin: [wf], isFront: true, radius: 0.300 * scaleFactor });
+    if (wr) gEntries.push({ spin: [wr], isFront: false, radius: 0.315 * scaleFactor });
+    if (gEntries.length) rigWheelObjects(w, gEntries);
+    optimizeGlbMeshes(w);
+    gsxrStore.tpl = w;
+    gsxrStore.list.forEach(useGsxr);
+    gsxrStore.list.length = 0;
+  }, undefined, e => console.warn('GSX-R Pink Moto GLB load error:', e));
+}
+
 export const vespa = { tpl: null, list: [] };
 
 export function useBikeModel(store, key, g) {
@@ -2021,13 +2227,14 @@ export function patrol() {
 export function spawnVeh(t, x, z, a, opts = null) {
   const isKamikaze = t === 'kamikaze';
   const isDragon = t === 'dragon';
-  const effType = (isKamikaze || isDragon) ? 'moto' : t;
-  const g = isDragon ? dragonMoto() : isKamikaze ? kamikazeMoto() : t === 'moto' ? moto() : t === 'truck' ? truck() : t === 'bus' ? bus() : t === 'electric' ? electricCar() : t === 'lambo' ? lamboCar() : t === 'bentley' ? bentleyCar() : t === 'rolls' ? rollsCar() : t === 'saveiro' ? saveiroCar() : t === 'cle53' ? cle53Car() : t === 'pagani' ? paganiCar() : t === 'bmw_m1' ? bmwM1Car() : t === 'corvette' ? corvetteCar() : t === 'huracan' ? huracanCar() : car(opts);
+  const isGsxr = t === 'gsxr';
+  const effType = (isKamikaze || isDragon || isGsxr) ? 'moto' : t;
+  const g = isGsxr ? gsxrMoto() : isDragon ? dragonMoto() : isKamikaze ? kamikazeMoto() : t === 'moto' ? moto() : t === 'truck' ? truck() : t === 'bus' ? bus() : t === 'electric' ? electricCar() : t === 'lambo' ? lamboCar() : t === 'bentley' ? bentleyCar() : t === 'rolls' ? rollsCar() : t === 'saveiro' ? saveiroCar() : t === 'cle53' ? cle53Car() : t === 'pagani' ? paganiCar() : t === 'bmw_m1' ? bmwM1Car() : t === 'corvette' ? corvetteCar() : t === 'huracan' ? huracanCar() : car(opts);
   g.rotation.order = 'YXZ';
   WORLD_ROOT.add(g);
   const v = {
     m: g, x, z, a, v: 0, vx: 0, vz: 0, roll: 0, pitch: 0,
-    type: effType, r: (isKamikaze || isDragon) ? 1.05 : ({ car: 1.7, moto: 1, truck: 2.1, bus: 2.2, electric: 1.85, lambo: 1.85, bentley: 1.9, rolls: 2.0, saveiro: 1.8, cle53: 1.9, pagani: 1.85, bmw_m1: 1.86, corvette: 1.88, huracan: 1.92 }[effType] || 1.7)
+    type: effType, r: (isKamikaze || isDragon || isGsxr) ? 1.05 : ({ car: 1.7, moto: 1, truck: 2.1, bus: 2.2, electric: 1.85, lambo: 1.85, bentley: 1.9, rolls: 2.0, saveiro: 1.8, cle53: 1.9, pagani: 1.85, bmw_m1: 1.86, corvette: 1.88, huracan: 1.92 }[effType] || 1.7)
   };
   if (isKamikaze) {
     v.isKamikaze = true;
@@ -2036,6 +2243,10 @@ export function spawnVeh(t, x, z, a, opts = null) {
   if (isDragon) {
     v.isDragon = true;
     v.model = 'dragon';
+  }
+  if (isGsxr) {
+    v.isGsxr = true;
+    v.model = 'gsxr';
   }
   if (opts && opts.locked) v.locked = 1;
   GameState.world.vehs.push(v);

@@ -182,13 +182,17 @@ function getVehStats(v) {
 
 export function getVehicleSeatSpec(v) {
   const isMoto = v.type === 'moto' || !!v.bike;
-  const isKam = !!v.isKamikaze || !!v.isDragon;
   const isBus = v.type === 'bus';
+  const isMazda = v.type === 'car' && !(v.m && v.m.userData && (v.m.userData.peu || v.m.userData.peuVariant));
   const isCarLike = v.type === 'car' || v.type === 'electric' || v.type === 'patrol' || v.type === 'lambo' || v.type === 'huracan' || v.type === 'bentley' || v.type === 'rolls' || v.type === 'saveiro' || v.type === 'cle53' || v.type === 'pagani' || v.type === 'corvette';
   const lx = isMoto ? 0 : isBus ? 0.58 : v.type === 'saveiro' ? 0.36 : v.type === 'pagani' ? 0.32 : (v.type === 'corvette' || v.type === 'huracan') ? 0.36 : isCarLike ? 0.38 : v.type === 'yukon' ? 0.42 : -0.45;
-  const lz = v.bike ? -0.12 : isKam ? -0.22 : isMoto ? -0.22 : isBus ? 3.45 : v.type === 'saveiro' ? 0.05 : v.type === 'rolls' ? -0.15 : v.type === 'pagani' ? 0.05 : v.type === 'huracan' ? -0.05 : (v.type === 'lambo' || v.type === 'bentley' || v.type === 'cle53' || v.type === 'corvette') ? -0.10 : v.type === 'electric' ? -0.1 : (v.type === 'car' || v.type === 'patrol') ? -0.05 : v.type === 'yukon' ? 0.3 : -0.1;
-  const baseScale = isKam ? 0.88 : isMoto ? 0.9 : isBus ? 0.76 : (v.type === 'pagani' || v.type === 'huracan') ? 0.58 : v.type === 'corvette' ? 0.60 : (v.type === 'lambo' || v.type === 'saveiro' || v.type === 'cle53') ? 0.62 : (v.type === 'electric' || v.type === 'bentley' || v.type === 'rolls') ? 0.65 : (v.type === 'car' || v.type === 'patrol') ? 0.68 : v.type === 'yukon' ? 0.76 : 0.8;
-  const baseYOff = v.bike ? -0.02 : isKam ? 0.23 : isMoto ? 0.24 : isBus ? 0.62 : (v.type === 'pagani' || v.type === 'huracan') ? -0.30 : v.type === 'corvette' ? -0.26 : (v.type === 'lambo' || v.type === 'saveiro' || v.type === 'cle53') ? -0.2 : v.type === 'rolls' ? -0.06 : (v.type === 'electric' || v.type === 'bentley') ? -0.14 : (v.type === 'car' || v.type === 'patrol') ? -0.1 : v.type === 'yukon' ? 0.02 : 0.2;
+  const lz = v.bike ? -0.12 : v.isKamikaze ? -0.22 : v.isDragon ? -0.22 : isMoto ? -0.22 : isBus ? 3.45 : v.type === 'saveiro' ? 0.05 : v.type === 'rolls' ? -0.15 : v.type === 'pagani' ? 0.05 : v.type === 'huracan' ? -0.05 : (v.type === 'lambo' || v.type === 'bentley' || v.type === 'cle53' || v.type === 'corvette') ? -0.10 : v.type === 'electric' ? -0.1 : (v.type === 'car' || v.type === 'patrol') ? -0.05 : v.type === 'yukon' ? 0.3 : -0.1;
+  /* Escala completa en los vehículos para no achicar personajes (corvette tiene techo de 0.88m) */
+  const baseScale = v.type === 'corvette' ? 0.82 : 1.0;
+  /* Altura local deseada de la base de la pelvis sobre el suelo del vehículo (calibrada contra los asientos/ventanillas de cada GLB) */
+  const seatY = v.bike ? 0.68 : v.isKamikaze ? 0.90 : v.isDragon ? 0.87 : isMoto ? 0.86 : isBus ? 0.92 : v.type === 'truck' ? 0.94 : v.type === 'yukon' ? 0.80 : v.type === 'rolls' ? 0.60 : v.type === 'cle53' ? 0.50 : v.type === 'saveiro' ? 0.47 : v.type === 'bentley' ? 0.46 : v.type === 'lambo' ? 0.43 : v.type === 'electric' ? 0.42 : (v.type === 'patrol' || (v.type === 'car' && !isMazda)) ? 0.49 : isMazda ? 0.34 : v.type === 'huracan' ? 0.27 : v.type === 'pagani' ? 0.25 : v.type === 'corvette' ? 0.14 : 0.48;
+  const buttLocalY = isMoto ? 0.62 : 0.58;
+  const baseYOff = seatY - buttLocalY * baseScale * PERSON_SCALE;
   const doorLx = isMoto ? 0.95 : isBus ? -1.85 : (lx < 0 ? -1.75 : v.type === 'yukon' ? 1.58 : v.type === 'rolls' ? 1.48 : v.type === 'saveiro' ? 1.38 : 1.44);
   const doorLz = isMoto ? -0.15 : isBus ? 3.85 : lz;
   return { isMoto, lx, lz, baseScale, baseYOff, doorLx, doorLz };
@@ -204,7 +208,7 @@ export function getVehicleSeatWorldPose(v, localX = null, localZ = null, out = n
   const spec = getVehicleSeatSpec(v);
   const lx = localX != null ? localX : spec.lx;
   const lz = localZ != null ? localZ : spec.lz;
-  const ly = spec.baseYOff + 0.78 * spec.baseScale * (1 - PERSON_SCALE) + localYOffset;
+  const ly = spec.baseYOff + localYOffset;
   const isTwoWheel = (v.type === 'moto' || !!v.bike);
   const inWheelie = isTwoWheel && (v.wp || 0) > 0.01;
   const slopeP = v._slopeP || 0;
@@ -2869,7 +2873,9 @@ export function updatePhysics(dt) {
     if (camVeh) {
       const fpY = camVeh.type === 'moto' ? 1.38 : camVeh.type === 'bus' ? 1.72 : camVeh.type === 'truck' ? 1.62 : camVeh.type === 'yukon' ? 1.65 : camVeh.type === 'huracan' ? 1.00 : (camVeh.type === 'lambo' || camVeh.type === 'electric') ? 1.08 : camVeh.type === 'saveiro' ? 1.18 : 1.28;
       if (isRidingPassCam) {
-        Cam.position.set(P.x, P.y + (camVeh.type === 'moto' || camVeh.bike ? 1.05 : 0.88), P.z);
+        const passSpec = getVehicleSeatSpec(camVeh);
+        const passEyeOff = passSpec.isMoto ? 1.14 : 1.51 * passSpec.baseScale * PERSON_SCALE;
+        Cam.position.set(P.x, P.y + passEyeOff, P.z);
       } else {
         const fpFwd = camVeh.type === 'moto' ? 0.16 : camVeh.type === 'bus' ? 3.55 : camVeh.type === 'truck' ? 0.35 : 0.32;
         Cam.position.set(

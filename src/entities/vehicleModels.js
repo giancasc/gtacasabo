@@ -240,7 +240,7 @@ export function applyLamboModel(url, targetLength = 4.80) {
       if (isWindow) {
         const m = new THREE.MeshPhongMaterial({
           color: 0x0a111a, specular: 0x7a9ec0, shininess: 105,
-          transparent: true, opacity: 0.68, depthWrite: false, side: THREE.DoubleSide
+          transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide
         });
         m.userData = { nc: true };
         markShared(m); matMap.set(sm, m); return m;
@@ -518,8 +518,10 @@ export function applyRollsModel(url, targetLength = 5.40) {
       }
       if (nm === 'glass') {
         m = new THREE.MeshPhongMaterial({
-          color: 0x0d1824, specular: 0x9ec8e6, shininess: 135, side: THREE.DoubleSide
+          color: 0x0d1824, specular: 0x9ec8e6, shininess: 135,
+          transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide
         });
+        m.userData = { nc: true };
       } else if (nm === 'car') {
         m = new THREE.MeshPhongMaterial({
           color: 0x8e95a0, specular: 0xf0f5ff, shininess: 125, side: THREE.FrontSide
@@ -555,7 +557,8 @@ export function applyRollsModel(url, targetLength = 5.40) {
       if (!o.isMesh) return;
       markShared(o.geometry);
       o.material = Array.isArray(o.material) ? o.material.map(convertMat) : convertMat(o.material);
-      o.castShadow = true;
+      const isGlass = !Array.isArray(o.material) && o.material.userData && o.material.userData.nc;
+      o.castShadow = !isGlass;
       o.receiveShadow = true;
     });
     root.updateMatrixWorld(true);
@@ -637,7 +640,7 @@ export function applySaveiroModel(url) {
       } else if (nm === 'Glass_Dark') {
         m = new THREE.MeshPhongMaterial({
           color: 0x0b151e, specular: 0xa8d0e8, shininess: 135,
-          transparent: true, opacity: 0.86, depthWrite: true, side: THREE.DoubleSide
+          transparent: true, opacity: 0.46, depthWrite: false, side: THREE.DoubleSide
         });
         m.userData = { nc: true };
       } else if (nm === 'Headlight_Glass') {
@@ -780,7 +783,7 @@ export function applyCle53Model(url, targetLength = 4.85) {
       } else if (nm === 'Mat_GlassTinted') {
         m = new THREE.MeshPhongMaterial({
           color: 0x0b1218, specular: 0x8ea8c2, shininess: 120,
-          transparent: true, opacity: 0.64, depthWrite: false, side: THREE.DoubleSide
+          transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide
         });
         m.userData = { nc: true };
       } else if (nm === 'Mat_HeadLens') {
@@ -953,7 +956,7 @@ export function applyPaganiModel(url, targetLength = 4.54) {
       } else if (nm === 'Mat_Pagani_GlassTinted') {
         m = new THREE.MeshPhongMaterial({
           color: 0x0a1118, specular: 0x8ea8c2, shininess: 125,
-          transparent: true, opacity: 0.62, depthWrite: false, side: THREE.DoubleSide
+          transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide
         });
         m.userData = { nc: true };
       } else if (nm === 'Mat_Pagani_HeadLens') {
@@ -1296,7 +1299,7 @@ export function applyCorvetteModel(url, targetLength = 4.635) {
       } else if (nm === 'C5_Tinted_Glass') {
         m = new THREE.MeshPhongMaterial({
           color: 0x0b121a, specular: 0x8ea8c2, shininess: 125,
-          transparent: true, opacity: 0.68, depthWrite: false, side: THREE.DoubleSide
+          transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide
         });
         m.userData = { nc: true };
       } else if (nm === 'C5_Clear_Lens') {

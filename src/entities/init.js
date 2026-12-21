@@ -39,6 +39,7 @@ import {
   EXPLANADA_BMX_SPAWN, attachExhaustFlame, initNpcBmxAI, initNpcPeugeotAI, pickRandomNpcPeugeotSpawn,
   resetNpcBmx, resetNpcPeugeot
 } from './traffic.js';
+import { getVehicleSeatSpec } from '../physics.js';
 
 /* ---------- Inicialización de entidades ---------- */
 export function initEntities(deps) {
@@ -248,9 +249,10 @@ export function initEntities(deps) {
     'assets/audio/peugeot_npc_5.mp3',
     'assets/audio/peugeot_npc_6.mp3'
   ];
+  const peuSpec = getVehicleSeatSpec(npcPeu);
   const peuDriver = person(0x1f2937, 0x1e3a5f, 0xd9a066, npcPeu.m, { style: 'jacket', hair: 1, hairCol: 0x1b1512 });
-  peuDriver.scale.setScalar(0.68);
-  peuDriver.position.set(0.38, -0.1, -0.05);
+  peuDriver.scale.setScalar(peuSpec.baseScale * PERSON_SCALE);
+  peuDriver.position.set(peuSpec.lx, peuSpec.baseYOff, peuSpec.lz);
   peuDriver.rotation.set(0, 0, 0);
   animateHumanoid(peuDriver, 'sit_car', { steer: 0 }, 0.016);
   npcPeu.driverMesh = peuDriver;
@@ -517,9 +519,9 @@ export function initEntities(deps) {
     const bmxCap = new THREE.Mesh(UNIT_BOX, M(0x1565c0));
     bmxCap.scale.set(0.42, 0.08, 0.52);
     attachAuto(bmxRider, bmxCap, 0, 1.88, 0.05);
-    const riderScale = 0.9 * PERSON_SCALE;
-    bmxRider.scale.setScalar(riderScale);
-    bmxRider.position.set(0, -0.02 + 0.78 * 0.9 * (1 - PERSON_SCALE), -0.12);
+    const bmxSpec = getVehicleSeatSpec(npcBmx);
+    bmxRider.scale.setScalar(bmxSpec.baseScale * PERSON_SCALE);
+    bmxRider.position.set(bmxSpec.lx, bmxSpec.baseYOff, bmxSpec.lz);
     bmxRider.rotation.set(0, 0, 0);
     animateHumanoid(bmxRider, 'sit_moto', { steer: 0 }, 0.016);
     npcBmx.driverMesh = bmxRider;

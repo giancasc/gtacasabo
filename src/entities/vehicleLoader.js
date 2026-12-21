@@ -154,11 +154,17 @@ export function loadVehicleModels() {
         if (!sm) return M(0x37474f);
         if (paint.has(sm)) return paint.get(sm);
         if (sm.map) { sm.map.colorSpace = THREE.SRGBColorSpace; markShared(sm.map); }
+        const nm = sm.name || '';
+        const isGlass = /^WINDSHIELD_(WINDOW|REAR)/i.test(nm);
         const m = new THREE.MeshLambertMaterial({
-          map: sm.map || null,
-          color: sm.color ? sm.color.clone() : new THREE.Color(0xffffff),
-          side: THREE.FrontSide
+          map: isGlass ? null : (sm.map || null),
+          color: isGlass ? 0x0b1620 : (sm.color ? sm.color.clone() : new THREE.Color(0xffffff)),
+          transparent: isGlass,
+          opacity: isGlass ? 0.42 : 1,
+          depthWrite: !isGlass,
+          side: isGlass ? THREE.DoubleSide : THREE.FrontSide
         });
+        m.userData = { nc: isGlass };
         markShared(m);
         paint.set(sm, m);
         return m;
@@ -167,7 +173,7 @@ export function loadVehicleModels() {
         if (o.isMesh) {
           markShared(o.geometry);
           o.material = cv(o.material);
-          o.castShadow = true;
+          o.castShadow = !(o.material.userData && o.material.userData.nc);
         }
       });
       root.updateMatrixWorld(true);
@@ -365,7 +371,7 @@ export function loadVehicleModels() {
         } else if (nm === 'Mat_Brabus_LimoGlass') {
           m = new THREE.MeshPhongMaterial({
             color: 0x020306, specular: 0x52647a, shininess: 120,
-            transparent: true, opacity: 0.92, depthWrite: true, side: DS
+            transparent: true, opacity: 0.46, depthWrite: false, side: DS
           });
         } else if (nm === 'Mat_Brabus_HeadlightGlass') {
           m = new THREE.MeshPhongMaterial({

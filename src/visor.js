@@ -3,7 +3,7 @@ import './three-globals.js';
 import {
   GameState,
   DEALERSHIP_BI, DEALERSHIP_BJ, HURACAN_X, HURACAN_Z, HURACAN_ANG, LAMBO_X, LAMBO_Z, LAMBO_ANG,
-  YKX, YKZ, YK_ANG, EVX, EVZ, SAVEIRO_X, SAVEIRO_Z, SAVEIRO_ANG, CLE53_X, CLE53_Z, CLE53_ANG, PAGANI_X, PAGANI_Z, PAGANI_ANG, BMW_M1_X, BMW_M1_Z, BMW_M1_ANG, CORVETTE_X, CORVETTE_Z, CORVETTE_ANG, DRAGON_X, DRAGON_Z, DRAGON_ANG,
+  YKX, YKZ, YK_ANG, EVX, EVZ, SAVEIRO_X, SAVEIRO_Z, SAVEIRO_ANG, CLE53_X, CLE53_Z, CLE53_ANG, PAGANI_X, PAGANI_Z, PAGANI_ANG, BMW_M1_X, BMW_M1_Z, BMW_M1_ANG, CORVETTE_X, CORVETTE_Z, CORVETTE_ANG, DRAGON_X, DRAGON_Z, DRAGON_ANG, GSXR_X, GSXR_Z, GSXR_ANG,
   O, P_, cl
 } from './state.js';
 import {
@@ -144,6 +144,7 @@ const VEH_LABELS = {
   bmw_m1: 'BMW M1 (Barroco Rosa/Negro)',
   corvette: 'Chevrolet Corvette C5',
   dragon: 'Moto Dragón',
+  gsxr: 'Suzuki GSX-R Rosa',
   yukon: 'Black SUV Mercedes',
   electric: 'Superauto Eléctrico',
   bus: 'Ómnibus Cutcsa 561',
@@ -316,6 +317,9 @@ function spawnStaticVehicles() {
 
   runtime.bmw_m1 = spawnVeh('bmw_m1', BMW_M1_X, BMW_M1_Z, BMW_M1_ANG);
   registerEditableVehicle(runtime.bmw_m1, 'veh_bmw_m1');
+
+  runtime.gsxr = spawnVeh('gsxr', GSXR_X, GSXR_Z, GSXR_ANG);
+  registerEditableVehicle(runtime.gsxr, 'veh_gsxr');
 
   runtime.corvette = spawnVeh('corvette', CORVETTE_X, CORVETTE_Z, CORVETTE_ANG);
   registerEditableVehicle(runtime.corvette, 'veh_corvette');

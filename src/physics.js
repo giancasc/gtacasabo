@@ -73,6 +73,13 @@ const VEH_STATS = {
     yawDamp: 7.2, hbYawBoost: 1.20, drag: 0.0060, rollRes: 0.42,
     rollScale: 0.54, pitchScale: 0.0035, motoLean: true
   },
+  gsxr: {
+    mass: 192, mxs: 65, ac: 38.5, brake: 47, rev: -6,
+    steerMax: 0.60, steerRate: 6.9, steerReturn: 8.6,
+    wheelbase: 1.40, latGrip: 21.0, driftGrip: 5.4, gripPeak: 12.2,
+    yawDamp: 7.2, hbYawBoost: 1.20, drag: 0.0060, rollRes: 0.41,
+    rollScale: 0.55, pitchScale: 0.0035, motoLean: true
+  },
   car: {
     mass: 1350, mxs: 34, ac: 16.5, brake: 29, rev: -11,
     steerMax: 0.56, steerRate: 5.0, steerReturn: 6.7,
@@ -182,6 +189,7 @@ const VEH_STATS = {
 
 function getVehStats(v) {
   if (v.bike) return VEH_STATS.bike;
+  if (v.isGsxr) return VEH_STATS.gsxr;
   if (v.isDragon) return VEH_STATS.dragon;
   if (v.isKamikaze) return VEH_STATS.kamikaze;
   return VEH_STATS[v.type] || VEH_STATS.car;
@@ -192,11 +200,11 @@ export function getVehicleSeatSpec(v) {
   const isBus = v.type === 'bus';
   const isCarLike = v.type === 'car' || v.type === 'electric' || v.type === 'patrol' || v.type === 'lambo' || v.type === 'huracan' || v.type === 'bentley' || v.type === 'rolls' || v.type === 'saveiro' || v.type === 'cle53' || v.type === 'pagani' || v.type === 'bmw_m1' || v.type === 'corvette';
   const lx = isMoto ? 0 : isBus ? 0.58 : v.type === 'saveiro' ? 0.36 : v.type === 'pagani' ? 0.32 : v.type === 'bmw_m1' ? 0.35 : (v.type === 'corvette' || v.type === 'huracan') ? 0.36 : isCarLike ? 0.38 : v.type === 'yukon' ? 0.42 : -0.45;
-  const lz = v.bike ? -0.12 : v.isKamikaze ? -0.22 : v.isDragon ? -0.22 : isMoto ? -0.22 : isBus ? 3.45 : v.type === 'saveiro' ? 0.05 : v.type === 'rolls' ? -0.15 : v.type === 'pagani' ? 0.05 : v.type === 'bmw_m1' ? -0.04 : v.type === 'huracan' ? -0.05 : (v.type === 'lambo' || v.type === 'bentley' || v.type === 'cle53' || v.type === 'corvette') ? -0.10 : v.type === 'electric' ? -0.1 : (v.type === 'car' || v.type === 'patrol') ? -0.05 : v.type === 'yukon' ? 0.3 : -0.1;
+  const lz = v.bike ? -0.12 : v.isKamikaze ? -0.22 : v.isDragon ? -0.22 : v.isGsxr ? -0.22 : isMoto ? -0.22 : isBus ? 3.45 : v.type === 'saveiro' ? 0.05 : v.type === 'rolls' ? -0.15 : v.type === 'pagani' ? 0.05 : v.type === 'bmw_m1' ? -0.04 : v.type === 'huracan' ? -0.05 : (v.type === 'lambo' || v.type === 'bentley' || v.type === 'cle53' || v.type === 'corvette') ? -0.10 : v.type === 'electric' ? -0.1 : (v.type === 'car' || v.type === 'patrol') ? -0.05 : v.type === 'yukon' ? 0.3 : -0.1;
   /* Escala completa en los vehículos para no achicar personajes (corvette tiene techo de 0.88m) */
   const baseScale = v.type === 'corvette' ? 0.82 : 1.0;
   /* Altura local deseada de la base de la pelvis sobre el suelo del vehículo (calibrada contra los asientos/ventanillas de cada GLB) */
-  const seatY = v.bike ? 0.68 : v.isKamikaze ? 0.90 : v.isDragon ? 0.87 : isMoto ? 0.86 : isBus ? 0.92 : v.type === 'truck' ? 0.94 : v.type === 'yukon' ? 0.80 : v.type === 'rolls' ? 0.60 : v.type === 'cle53' ? 0.50 : v.type === 'saveiro' ? 0.47 : v.type === 'bentley' ? 0.46 : v.type === 'lambo' ? 0.43 : v.type === 'electric' ? 0.42 : (v.type === 'patrol' || v.type === 'car') ? 0.49 : v.type === 'huracan' ? 0.27 : v.type === 'bmw_m1' ? 0.28 : v.type === 'pagani' ? 0.25 : v.type === 'corvette' ? 0.14 : 0.48;
+  const seatY = v.bike ? 0.68 : v.isKamikaze ? 0.90 : v.isDragon ? 0.87 : v.isGsxr ? 0.85 : isMoto ? 0.86 : isBus ? 0.92 : v.type === 'truck' ? 0.94 : v.type === 'yukon' ? 0.80 : v.type === 'rolls' ? 0.60 : v.type === 'cle53' ? 0.50 : v.type === 'saveiro' ? 0.47 : v.type === 'bentley' ? 0.46 : v.type === 'lambo' ? 0.43 : v.type === 'electric' ? 0.42 : (v.type === 'patrol' || v.type === 'car') ? 0.49 : v.type === 'huracan' ? 0.27 : v.type === 'bmw_m1' ? 0.28 : v.type === 'pagani' ? 0.25 : v.type === 'corvette' ? 0.14 : 0.48;
   const buttLocalY = isMoto ? 0.62 : 0.58;
   const baseYOff = seatY - buttLocalY * baseScale * PERSON_SCALE;
   const doorLx = isMoto ? 0.95 : isBus ? -1.85 : (lx < 0 ? -1.75 : v.type === 'yukon' ? 1.58 : v.type === 'rolls' ? 1.48 : v.type === 'saveiro' ? 1.38 : 1.44);

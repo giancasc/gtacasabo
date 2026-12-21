@@ -223,7 +223,7 @@ function findSafeSpotNearTarget(tx, tz, minR = 2.0, maxR = 4.2) {
 
 function getVehicleMaxSpeed(v) {
   if (!v) return 14;
-  if (v.isDragon || v.isKamikaze) return 26;
+  if (v.isDragon || v.isKamikaze || v.isGsxr) return 26;
   if (v.type === 'lambo' || v.type === 'huracan' || v.type === 'pagani' || v.type === 'bmw_m1' || v.type === 'corvette' || v.type === 'electric') return 24;
   if (v.type === 'cle53' || v.type === 'saveiro' || v.type === 'rolls' || v.type === 'bentley') return 20;
   if (v.type === 'bus' || v.type === 'truck') return 14;

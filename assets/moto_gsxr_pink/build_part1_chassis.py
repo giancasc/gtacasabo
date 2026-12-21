@@ -299,26 +299,26 @@ def build_materials():
     nt.links.new(tex_rgh.outputs['Color'], bsdf.inputs['Roughness'])
 
     # 2. Solid Pearl Pink (front fender, nose edges, undersides without flames)
-    make_pbr('Mat_Pink_Solid', (0.82, 0.25, 0.48), metallic=0.30, roughness=0.14, clearcoat=1.0, cc_rough=0.04)
+    make_pbr('Mat_Pink_Solid', (0.72, 0.14, 0.36), metallic=0.34, roughness=0.12, clearcoat=1.0, cc_rough=0.04)
 
     # 3. Chrome / Polished Aluminum (3-spoke wheels, fork stanchions, bar ends, headlight reflector)
-    make_pbr('Mat_Chrome', (0.92, 0.94, 0.96), metallic=0.98, roughness=0.07)
-    make_pbr('Mat_Alloy_Silver', (0.76, 0.78, 0.81), metallic=0.90, roughness=0.22)
-    make_pbr('Mat_Brake_Rotor', (0.64, 0.66, 0.69), metallic=0.92, roughness=0.24)
+    make_pbr('Mat_Chrome', (0.94, 0.95, 0.97), metallic=0.98, roughness=0.06)
+    make_pbr('Mat_Alloy_Silver', (0.78, 0.80, 0.83), metallic=0.92, roughness=0.20)
+    make_pbr('Mat_Brake_Rotor', (0.64, 0.66, 0.69), metallic=0.92, roughness=0.22)
 
     # 4. Anodized Gold (USD fork upper tubes, radial brake calipers, rotor buttons)
-    make_pbr('Mat_Fork_Gold', (0.76, 0.52, 0.14), metallic=0.92, roughness=0.18, clearcoat=0.3)
-    make_pbr('Mat_Caliper_Gold', (0.68, 0.48, 0.14), metallic=0.88, roughness=0.26)
+    make_pbr('Mat_Fork_Gold', (0.78, 0.50, 0.11), metallic=0.94, roughness=0.16, clearcoat=0.35)
+    make_pbr('Mat_Caliper_Gold', (0.66, 0.44, 0.11), metallic=0.88, roughness=0.24)
 
     # 5. Satin Black Frame, Swingarm, Engine, Plastics
-    make_pbr('Mat_Frame_Black', (0.045, 0.047, 0.052), metallic=0.55, roughness=0.32)
-    make_pbr('Mat_Engine_Black', (0.032, 0.034, 0.038), metallic=0.45, roughness=0.38)
-    make_pbr('Mat_Plastic_Black', (0.025, 0.026, 0.029), metallic=0.05, roughness=0.42)
-    make_pbr('Mat_Dark_Cavity', (0.008, 0.008, 0.010), metallic=0.0, roughness=0.85)
-    make_pbr('Mat_Rubber_Grip', (0.022, 0.022, 0.025), metallic=0.0, roughness=0.78)
+    make_pbr('Mat_Frame_Black', (0.022, 0.023, 0.026), metallic=0.55, roughness=0.30)
+    make_pbr('Mat_Engine_Black', (0.016, 0.017, 0.020), metallic=0.45, roughness=0.36)
+    make_pbr('Mat_Plastic_Black', (0.014, 0.015, 0.018), metallic=0.06, roughness=0.40)
+    make_pbr('Mat_Dark_Cavity', (0.004, 0.004, 0.005), metallic=0.0, roughness=0.85)
+    make_pbr('Mat_Rubber_Grip', (0.012, 0.012, 0.014), metallic=0.0, roughness=0.75)
 
     # 6. Tire Rubber with curved sport tread bump
-    m_tire = make_pbr('Mat_Tire_Rubber', (0.024, 0.025, 0.028), metallic=0.0, roughness=0.66)
+    m_tire = make_pbr('Mat_Tire_Rubber', (0.012, 0.013, 0.015), metallic=0.0, roughness=0.58)
     nt = m_tire.node_tree
     bsdf = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
     t_tread = nt.nodes.new('ShaderNodeTexImage')
@@ -749,6 +749,14 @@ def build_frame_and_swingarm(col, mats):
     # Frame cross-member at pivot & upper shock mount
     add_cylinder(bm, (-0.14, 0.19, 0.375), (0.14, 0.19, 0.375), 0.026, 0.026, segs=16, mat_idx=0)
     add_cylinder(bm, (-0.13, 0.22, 0.610), (0.13, 0.22, 0.610), 0.020, 0.020, segs=14, mat_idx=0)
+
+    # Sculpted Satin-Black Under-Seat Side Infill Panels & Battery Box (closes mid-frame gap cleanly!)
+    add_box(bm, (0.0, 0.26, 0.645), (0.225, 0.24, 0.165), rot_euler=(0.18, 0, 0), bevel=0.014, mat_idx=3)
+    for s in (-1, 1):
+        # Swept triangular side cover between tank rear, seat, and frame spar
+        add_box(bm, (s * 0.128, 0.27, 0.685), (0.032, 0.28, 0.095), rot_euler=(0.24, s * 0.12, -s * 0.08), bevel=0.008, mat_idx=3)
+        # Solid web gusset inside swingarm truss triangle
+        add_box(bm, (s * 0.136, 0.44, 0.382), (0.022, 0.24, 0.068), rot_euler=(-0.18, 0, 0), bevel=0.006, mat_idx=0)
 
     # 3. BRACED TWIN-BEAM SWINGARM (Satin Black with silver rear axle adjuster blocks!)
     # Front swingarm cross-yoke

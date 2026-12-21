@@ -57,12 +57,12 @@ def build_front_fender(col, mats):
         ang = ang_start + t * (ang_end - ang_start)
         # Tapered front nose & widened fork-guard mid section
         half_w = pchip([
-            (0.00, 0.048),
-            (0.15, 0.072),
-            (0.45, 0.082),
-            (0.70, 0.086),
-            (0.88, 0.076),
-            (1.00, 0.056),
+            (0.00, 0.064),
+            (0.15, 0.076),
+            (0.45, 0.084),
+            (0.70, 0.088),
+            (0.88, 0.078),
+            (1.00, 0.058),
         ], t)
         # Drop-down skirt depth (deepest near forks t=0.45..0.75)
         skirt_drop = pchip([
@@ -170,49 +170,62 @@ def build_nose_fairing(col, mats):
             # Sweep front nose corners smoothly back (aerodynamic V-nose planform!)
             y = y_base + (av ** 1.75) * (0.145 * (1.0 - 0.55 * tu))
 
-            # Indent for windscreen recess on upper-rear center (tu > 0.30, av < 0.45)
-            # And push outer cheeks slightly outward for aggressive GSX-R eyebrows
-            eyebrow = math.exp(-(((av - 0.55) / 0.20) ** 2)) * math.exp(-(((tu - 0.22) / 0.18) ** 2))
-            z += 0.014 * eyebrow
-            y -= 0.016 * eyebrow
-
-            # Subtle headlight center recess at front beak so headlight sits flush
-            hl_u = smoothstep(0.00, 0.06, tu) * (1.0 - smoothstep(0.24, 0.34, tu))
-            hl_v = 1.0 - smoothstep(0.20, 0.38, av)
-            y += 0.022 * hl_u * hl_v
+            # Push outer cheeks slightly outward for aggressive GSX-R eyebrows
+            eyebrow = math.exp(-(((av - 0.56) / 0.18) ** 2)) * math.exp(-(((tu - 0.20) / 0.16) ** 2))
+            z += 0.015 * eyebrow
+            y -= 0.018 * eyebrow
 
             row.append(bm.verts.new((x, y, z)))
         grid.append(row)
 
-    # Create faces, skipping the windscreen cutout opening in the upper-rear center!
+    # Create faces, cutting out:
+    #  1) The windscreen opening on upper-rear center
+    #  2) The iconic vertical GSX-R diamond/shield HEADLIGHT cutout in front center!
+    #  3) Twin aggressive RAM-AIR intake nostrils flanking the headlight!
     for i in range(n_u):
         tu_mid = (i + 0.5) / n_u
         for j in range(n_v):
             tv_mid = ((j + 0.5) / n_v) * 2.0 - 1.0
             av_mid = abs(tv_mid)
-            # Windscreen opening cutout in upper center behind nose brow
+            # 1) Windscreen opening cutout in upper center behind nose brow
             ws_half = pchip([(0.32, 0.0), (0.45, 0.38), (0.70, 0.46), (1.00, 0.52)], tu_mid)
             if tu_mid > 0.34 and av_mid < ws_half:
+                continue
+            # 2) Stacked Diamond Headlight cutout at front center (tu in 0.02..0.32)
+            hl_half = pchip([
+                (0.00, 0.00),
+                (0.05, 0.14),
+                (0.15, 0.29),
+                (0.25, 0.32),
+                (0.32, 0.18),
+                (0.35, 0.00),
+            ], tu_mid)
+            if 0.01 < tu_mid < 0.34 and av_mid < hl_half:
+                continue
+            # 3) Twin Ram-Air Intake Nostrils flanking headlight (left & right!)
+            ram_u = (tu_mid - 0.19) / 0.10
+            ram_v = (av_mid - 0.62) / 0.17
+            if (ram_u * ram_u + ram_v * ram_v) < 0.85:
                 continue
             bm.faces.new((grid[i][j], grid[i + 1][j], grid[i + 1][j + 1], grid[i][j + 1]))
 
     ob = finish_mesh(bm, "Nose_Fairing", col, mat=mats['Mat_Pink_Flame_Livery'], smooth=True, auto_smooth_deg=45.0)
-    add_solidify_and_subsurf(ob, thick=0.008, sub_levels=1, apply_uv_after=True)
+    add_solidify_and_subsurf(ob, thick=0.007, sub_levels=1, apply_uv_after=True)
 
-    # Add Dark Recessed Twin Ram-Air Intake Scoops & Inner Nose Under-Cowl
+    # Add Dark Recessed Twin Ram-Air Intake Backing & Inner Nose Under-Cowl
     bm_in = bmesh.new()
     for s in (-1, 1):
-        # Outer dark ram-air mouth tucked neatly beneath each nose eyebrow
+        # Dark recessed ram-air tunnel strictly behind the nostril openings
         pts = [
-            (s * 0.132, -0.782, 0.742),
-            (s * 0.145, -0.735, 0.748),
-            (s * 0.140, -0.620, 0.758),
-            (s * 0.115, -0.490, 0.775),
+            (s * 0.132, -0.768, 0.745),
+            (s * 0.142, -0.715, 0.752),
+            (s * 0.135, -0.600, 0.762),
+            (s * 0.112, -0.490, 0.778),
         ]
-        create_tube_along_points(bm_in, pts, [(0.036, 0.024), (0.038, 0.026), (0.030, 0.022), (0.024, 0.018)],
+        create_tube_along_points(bm_in, pts, [(0.042, 0.028), (0.044, 0.030), (0.032, 0.024), (0.024, 0.018)],
                                  segs=12, cap_start=True, cap_end=True, mat_idx=0)
     # Dark inner nose cavity plate behind headlight & above front wheel
-    add_box(bm_in, (0.0, -0.68, 0.71), (0.28, 0.20, 0.04), rot_euler=(-0.18, 0, 0), bevel=0.008, mat_idx=0)
+    add_box(bm_in, (0.0, -0.67, 0.72), (0.26, 0.18, 0.035), rot_euler=(-0.18, 0, 0), bevel=0.008, mat_idx=0)
     ob_in = finish_mesh(bm_in, "Nose_RamAir_Ducts", col, mat=mats['Mat_Dark_Cavity'], smooth=True, auto_smooth_deg=45.0)
 
     return ob, ob_in
@@ -336,18 +349,19 @@ def build_side_fairings_and_belly(col, mats):
                 zm = 0.25 * (v00.co.z + v01.co.z + v11.co.z + v10.co.z)
 
                 # Signature teardrop engine cutout vent (matches dark cutout in mid-fairing!)
-                dy1 = (ym - (-0.25)) / 0.088
-                dz1 = (zm - 0.565) / 0.072
-                # Slight tilt matching fairing flow
+                dy1 = (ym - (-0.25)) / 0.084
+                dz1 = (zm - 0.560) / 0.068
                 rot_y1 = dy1 * 0.85 + dz1 * 0.45
                 rot_z1 = -dy1 * 0.45 + dz1 * 0.85
-                if (rot_y1 * rot_y1 + rot_z1 * rot_z1) < 0.82 and tv_m > 0.45:
+                if (rot_y1 * rot_y1 + rot_z1 * rot_z1) < 0.78 and tv_m > 0.48:
                     continue
 
-                # Small lower hot-air vent slot near lower-rear side fairing
-                dy2 = (ym - (-0.08)) / 0.055
-                dz2 = (zm - 0.255) / 0.026
-                if (dy2 * dy2 + dz2 * dz2) < 0.85 and 0.18 < tv_m < 0.42:
+                # Sleek swept lower gill vent slot (aerodynamic oval)
+                dy2 = (ym - (-0.06)) / 0.045
+                dz2 = (zm - 0.265) / 0.020
+                rot_y2 = dy2 * 0.88 - dz2 * 0.42
+                rot_z2 = dy2 * 0.42 + dz2 * 0.88
+                if (rot_y2 * rot_y2 + rot_z2 * rot_z2) < 0.72 and 0.20 < tv_m < 0.40:
                     continue
 
                 if side > 0:
@@ -554,17 +568,16 @@ def build_tail_fairing(col, mats):
     n_v = 26  # around closed cross-section of tail cowl
     y_start, y_end = 0.29, 1.035
 
-    # Top centerline Z: stays below seat up to Y=0.47, then rises dramatically into the bulbous
-    # solo-seat cowl hump (Y=0.52..0.82) and sweeps out to the sharp upturned ducktail tip (Y=1.035, Z=1.035)!
+    # Top centerline Z: sleek bulbous solo-seat cowl hump flowing smoothly to rear ducktail tip!
     z_top_pts = [
         (0.00, 0.745),  # under front of seat
-        (0.20, 0.770),  # mid-seat side wing
-        (0.30, 0.875),  # steep rise into solo cowl front!
-        (0.45, 0.992),  # bulbous solo-seat hump crest
-        (0.60, 1.022),  # hump peak
-        (0.75, 1.010),  # sleek slight dip before upturned ducktail
-        (0.90, 1.024),
-        (1.00, 1.038),  # razor-sharp upswept rear tail tip!
+        (0.20, 0.772),  # mid-seat side wing
+        (0.30, 0.880),  # steep rise into solo cowl front!
+        (0.46, 0.996),  # bulbous solo-seat hump crest
+        (0.62, 1.022),  # hump peak
+        (0.78, 1.020),  # sleek continuous line to rear
+        (0.92, 1.024),
+        (1.00, 1.028),  # crisp upswept rear tail tip!
     ]
     # Bottom undertray Z: clean razor-straight 24-degree upsweep!
     z_bot_pts = [
@@ -572,18 +585,18 @@ def build_tail_fairing(col, mats):
         (0.25, 0.715),
         (0.50, 0.785),
         (0.75, 0.865),
-        (0.92, 0.928),
-        (1.00, 0.955),
+        (0.92, 0.922),
+        (1.00, 0.944),
     ]
-    # Lateral half-width: widens smoothly around solo hump, then tapers sharply to rear taillight tip!
+    # Lateral half-width: widens smoothly around solo hump, framing the rear taillight cleanly!
     hw_pts = [
         (0.00, 0.132),
-        (0.20, 0.146),
-        (0.40, 0.156),  # widest sculpted tail cheeks
-        (0.60, 0.144),
-        (0.78, 0.118),
-        (0.92, 0.088),
-        (1.00, 0.064),
+        (0.20, 0.148),
+        (0.40, 0.160),  # widest sculpted tail cheeks
+        (0.60, 0.150),
+        (0.78, 0.128),
+        (0.92, 0.102),
+        (1.00, 0.082),
     ]
 
     rings = []
@@ -622,28 +635,41 @@ def build_tail_fairing(col, mats):
             crease = math.exp(-(((abs(sx) - 0.94) / 0.15) ** 2)) * math.exp(-(((cz - 0.15) / 0.25) ** 2))
             x += math.copysign(0.008 * crease, sx)
 
-            # Rear ducktail upper overhang (top lip extends 3cm further back than lower taillight recess!)
+            # Rear ducktail upper overhang (gentle sleek overhang framing taillight cleanly)
             y_local = y
-            if tu > 0.85:
-                overhang = smoothstep(0.85, 1.00, tu)
-                y_local += 0.028 * overhang * max(0.0, cz) - 0.020 * overhang * max(0.0, -cz)
+            if tu > 0.88:
+                overhang = smoothstep(0.88, 1.00, tu)
+                y_local += 0.016 * overhang * max(0.0, cz) - 0.012 * overhang * max(0.0, -cz)
 
             ring.append(bm.verts.new((x, y_local, z)))
         rings.append(ring)
 
     for i in range(n_u):
+        tu_m = (i + 0.5) / n_u
         for j in range(n_v):
             j1 = (j + 1) % n_v
             ang_m = 2.0 * math.pi * (j + 0.5) / n_v
             f = bm.faces.new((rings[i][j], rings[i + 1][j], rings[i + 1][j1], rings[i][j1]))
-            # Bottom undertray faces get black plastic material; upper & sides get pink flame livery!
-            f.material_index = 1 if math.cos(ang_m) < -0.58 else 0
+            # Only the true bottom undertray is black; sides, top, and rear cowl lip stay pink!
+            f.material_index = 1 if (math.cos(ang_m) < -0.62 and tu_m < 0.93) else 0
 
-    # Front cap & recessed dark rear taillight housing pocket
+    # Front cap (under seat) & Pink rear cowl lip closing smoothly around recessed taillight
     f_front = bm.faces.new(list(reversed(rings[0])))
     f_front.material_index = 1
-    f_rear = bm.faces.new(rings[-1])
-    f_rear.material_index = 1
+    # Inset rear cap with pink outer frame ring and dark inner taillight socket!
+    rear_ring = rings[-1]
+    rc = sum((v.co for v in rear_ring), Vector((0, 0, 0))) / len(rear_ring)
+    inner_rear = []
+    for v in rear_ring:
+        # Pull inward 25% and slightly forward for recessed taillight socket
+        p_in = rc + (v.co - rc) * 0.76 + Vector((0, -0.014, 0))
+        inner_rear.append(bm.verts.new(p_in))
+    for j in range(n_v):
+        j1 = (j + 1) % n_v
+        fr = bm.faces.new((rear_ring[j], inner_rear[j], inner_rear[j1], rear_ring[j1]))
+        fr.material_index = 0
+    f_rear_in = bm.faces.new(inner_rear)
+    f_rear_in.material_index = 1
 
     ob = finish_mesh(bm, "Tail_Fairing_Cowl", col, mat=mat_list, smooth=True, auto_smooth_deg=42.0)
     add_solidify_and_subsurf(ob, thick=0.0, sub_levels=1, apply_uv_after=True)

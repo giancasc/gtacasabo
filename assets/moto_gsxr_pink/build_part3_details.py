@@ -285,21 +285,20 @@ def build_lights_and_bracket(col, mats):
     # 0: Chrome Reflector, 1: Headlight LED Glow, 2: Dark Bezel/Housing
     hl_mats = [mats['Mat_Chrome'], mats['Mat_Headlight_LED'], mats['Mat_Plastic_Black']]
 
-    # Diamond/Shield reflector backing tilted along nose slope (~34 deg back)
-    # Build sculpted diamond housing
+    # Diamond/Shield reflector sitting FLUSH inside the front nose cutout!
     hl_outline = [
-        ( 0.000, -0.822, 0.700),  # bottom point
-        ( 0.056, -0.800, 0.755),  # lower-left cheek
-        ( 0.072, -0.768, 0.838),  # upper-left wing
-        ( 0.036, -0.742, 0.878),  # top-left brow
-        ( 0.000, -0.745, 0.865),  # top center V-notch (iconic GSX-R shield!)
-        (-0.036, -0.742, 0.878),  # top-right brow
-        (-0.072, -0.768, 0.838),  # upper-right wing
-        (-0.056, -0.800, 0.755),  # lower-right cheek
+        ( 0.000, -0.842, 0.704),  # bottom point
+        ( 0.056, -0.822, 0.758),  # lower-left cheek
+        ( 0.074, -0.785, 0.842),  # upper-left wing
+        ( 0.042, -0.758, 0.882),  # top-left brow
+        ( 0.000, -0.764, 0.868),  # top center V-notch (iconic GSX-R shield!)
+        (-0.042, -0.758, 0.882),  # top-right brow
+        (-0.074, -0.785, 0.842),  # upper-right wing
+        (-0.056, -0.822, 0.758),  # lower-right cheek
     ]
-    center_back = Vector((0.0, -0.725, 0.790))
+    center_back = Vector((0.0, -0.742, 0.794))
     outer_verts = [bm_hl.verts.new(p) for p in hl_outline]
-    rim_verts = [bm_hl.verts.new(Vector(p) + Vector((0, 0.042, 0))) for p in hl_outline]
+    rim_verts = [bm_hl.verts.new(Vector(p) + Vector((0, 0.036, 0))) for p in hl_outline]
     c_vert = bm_hl.verts.new(center_back)
 
     n_hl = len(hl_outline)
@@ -310,23 +309,23 @@ def build_lights_and_bracket(col, mats):
         f_ref = bm_hl.faces.new((rim_verts[i], rim_verts[i1], c_vert))
         f_ref.material_index = 0
 
-    # Stacked Dual Reflector Cones & Bulbs (Upper Low-Beam + Lower High-Beam)
-    for z_b, y_b, r_cone, r_bulb in [(0.822, -0.745, 0.040, 0.018), (0.748, -0.772, 0.032, 0.015)]:
-        add_cylinder(bm_hl, (0.0, y_b + 0.025, z_b), (0.0, y_b - 0.015, z_b - 0.008),
-                     r_cone * 0.45, r_cone, segs=20, cap=True, mat_idx=0)
-        add_cylinder(bm_hl, (0.0, y_b + 0.012, z_b), (0.0, y_b - 0.012, z_b - 0.005),
+    # Stacked Dual Reflector Cones & Bulbs (Upper Low-Beam + Lower High-Beam — exact GSX-R face!)
+    for z_b, y_b, r_cone, r_bulb in [(0.828, -0.772, 0.042, 0.019), (0.752, -0.802, 0.034, 0.016)]:
+        add_cylinder(bm_hl, (0.0, y_b + 0.025, z_b), (0.0, y_b - 0.018, z_b - 0.008),
+                     r_cone * 0.45, r_cone, segs=22, cap=True, mat_idx=0)
+        add_cylinder(bm_hl, (0.0, y_b + 0.010, z_b), (0.0, y_b - 0.016, z_b - 0.005),
                      r_bulb, r_bulb * 0.85, segs=16, cap=True, mat_idx=1)
 
-    # Small side position-light LEDs in upper corners of shield
+    # Twin upper corner position-light bulbs
     for s in (-1, 1):
-        add_cylinder(bm_hl, (s * 0.048, -0.748, 0.848), (s * 0.048, -0.766, 0.848), 0.009, 0.007, segs=12, cap=True, mat_idx=1)
+        add_cylinder(bm_hl, (s * 0.046, -0.768, 0.854), (s * 0.046, -0.792, 0.854), 0.010, 0.008, segs=12, cap=True, mat_idx=1)
 
     ob_hl = finish_mesh(bm_hl, "Headlight_Reflector", col, mat=hl_mats, smooth=True, auto_smooth_deg=35.0)
 
-    # B. Clear Polycarbonate Headlight Outer Lens (curved smoothly over the diamond shield)
+    # B. Clear Polycarbonate Headlight Outer Lens (curved flush over the diamond nose opening)
     bm_lens = bmesh.new()
-    lens_verts = [bm_lens.verts.new(Vector(p) + Vector((0, -0.008, 0))) for p in hl_outline]
-    lens_center = bm_lens.verts.new(Vector((0.0, -0.808, 0.798)))
+    lens_verts = [bm_lens.verts.new(Vector(p) + Vector((0, -0.006, 0))) for p in hl_outline]
+    lens_center = bm_lens.verts.new(Vector((0.0, -0.826, 0.798)))
     for i in range(n_hl):
         i1 = (i + 1) % n_hl
         bm_lens.faces.new((lens_verts[i], lens_verts[i1], lens_center))
@@ -343,13 +342,13 @@ def build_lights_and_bracket(col, mats):
     # 0: Clear/Red LED Taillight, 1: Black Bracket/Housing, 2: Chrome Reflector Trim
     tl_mats = [mats['Mat_Taillight_Clear'], mats['Mat_Plastic_Black'], mats['Mat_Chrome']]
 
-    # Iconic GSX-R trapezoidal rear taillight tucked into tail end (clearly visible in rear view!)
-    tl_w_top, tl_w_bot = 0.052, 0.072
+    # Iconic GSX-R trapezoidal rear taillight tucked cleanly into the pink tail frame!
+    tl_w_top, tl_w_bot = 0.056, 0.070
     tl_pts = [
-        (-tl_w_bot, 0.992, 0.942),
-        ( tl_w_bot, 0.992, 0.942),
-        ( tl_w_top, 1.018, 0.996),
-        (-tl_w_top, 1.018, 0.996),
+        (-tl_w_bot, 1.022, 0.952),
+        ( tl_w_bot, 1.022, 0.952),
+        ( tl_w_top, 1.036, 1.008),
+        (-tl_w_top, 1.036, 1.008),
     ]
     tl_front = [Vector(p) + Vector((0, -0.032, 0)) for p in tl_pts]
     v_back = [bm_tl.verts.new(p) for p in tl_pts]
@@ -361,7 +360,7 @@ def build_lights_and_bracket(col, mats):
         f_s = bm_tl.faces.new((v_frnt[i], v_frnt[i1], v_back[i1], v_back[i]))
         f_s.material_index = 1
     # Center vertical divider rib inside clear LED lens (signature GSX-R look from rear view!)
-    add_box(bm_tl, (0.0, 1.005, 0.969), (0.008, 0.012, 0.056), rot_euler=(-0.44, 0, 0), mat_idx=1)
+    add_box(bm_tl, (0.0, 1.030, 0.980), (0.008, 0.012, 0.056), rot_euler=(-0.24, 0, 0), mat_idx=1)
 
     # Compact Black Fender Eliminator / License Plate Bracket under tail
     add_box(bm_tl, (0.0, 0.875, 0.855), (0.088, 0.012, 0.085), rot_euler=(0.72, 0, 0), bevel=0.002, mat_idx=1)
@@ -492,10 +491,11 @@ def build_cockpit_and_mirrors(col, mats):
         fg = bm.faces.new(list(reversed(glass_ring)) if s > 0 else list(reversed(glass_ring)))
         fg.material_index = 3
 
-    # 4. BLACK DELRIN FRAME SLIDERS (protruding neatly from mid-fairing sides, visible in front & rear views!)
+    # 4. BLACK DELRIN FRAME SLIDERS (protruding clearly from mid-fairing sides in front & rear views!)
     for s in (-1, 1):
-        add_cylinder(bm, (s * 0.165, -0.225, 0.575), (s * 0.278, -0.225, 0.575), 0.021, 0.019, segs=20, cap=True, mat_idx=0)
-        add_cylinder(bm, (s * 0.276, -0.225, 0.575), (s * 0.285, -0.225, 0.575), 0.018, 0.014, segs=20, cap=True, mat_idx=0)
+        add_cylinder(bm, (s * 0.165, -0.225, 0.568), (s * 0.245, -0.225, 0.568), 0.018, 0.018, segs=18, cap=True, mat_idx=6)
+        add_cylinder(bm, (s * 0.242, -0.225, 0.568), (s * 0.302, -0.225, 0.568), 0.022, 0.021, segs=20, cap=True, mat_idx=0)
+        add_cylinder(bm, (s * 0.300, -0.225, 0.568), (s * 0.310, -0.225, 0.568), 0.020, 0.015, segs=20, cap=True, mat_idx=0)
 
     return finish_mesh(bm, "Cockpit_And_Mirrors", col, mat=mat_list, smooth=True, auto_smooth_deg=42.0)
 

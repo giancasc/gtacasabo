@@ -56,17 +56,25 @@ def setup_studio(col_studio):
     scene.view_settings.look = 'Medium High Contrast'
     scene.view_settings.exposure = 0.0
 
-    # Clean bright studio world with subtle gradient for realistic metallic reflections
+    # Pure crisp white studio backdrop for camera, rich medium-contrast studio sky for glossy reflections!
     world = scene.world or bpy.data.worlds.new("StudioWorld")
     scene.world = world
     world.use_nodes = True
     nt = world.node_tree
     nt.nodes.clear()
     out = nt.nodes.new('ShaderNodeOutputWorld')
-    bg = nt.nodes.new('ShaderNodeBackground')
-    bg.inputs['Color'].default_value = (0.86, 0.88, 0.91, 1.0)
-    bg.inputs['Strength'].default_value = 0.95
-    nt.links.new(bg.outputs['Background'], out.inputs['Surface'])
+    mix = nt.nodes.new('ShaderNodeMixShader')
+    lp = nt.nodes.new('ShaderNodeLightPath')
+    bg_cam = nt.nodes.new('ShaderNodeBackground')
+    bg_cam.inputs['Color'].default_value = (1.0, 1.0, 1.0, 1.0)
+    bg_cam.inputs['Strength'].default_value = 1.0
+    bg_env = nt.nodes.new('ShaderNodeBackground')
+    bg_env.inputs['Color'].default_value = (0.58, 0.60, 0.64, 1.0)
+    bg_env.inputs['Strength'].default_value = 0.72
+    nt.links.new(lp.outputs['Is Camera Ray'], mix.inputs['Fac'])
+    nt.links.new(bg_env.outputs['Background'], mix.inputs[1])
+    nt.links.new(bg_cam.outputs['Background'], mix.inputs[2])
+    nt.links.new(mix.outputs['Shader'], out.inputs['Surface'])
 
     # Soft studio area lights (key, fill, overhead softbox, rim)
     def add_area(name, loc, target, energy, size_x, size_y, color=(1.0, 1.0, 1.0)):

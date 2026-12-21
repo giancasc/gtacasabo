@@ -90,7 +90,7 @@ function isVehicleLightsOn(w, pv, SH, isCop) {
   if (Math.abs(w.roll || 0) >= 1.25) return false;
   if (w === pv && !(SH && SH.open)) return true;
   if (isCop) return !w.of;
-  return !!w.npcDriven;
+  return !!(w.npcDriven || w._npcCallerActive);
 }
 
 function cloneVehicleLightMat(mat, cache, bucket) {

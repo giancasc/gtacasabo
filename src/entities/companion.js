@@ -11,6 +11,7 @@ import { _idleParams, _punchParams, _runParams, _walkParams, entCtx } from './sh
 import { spawnSparks } from './fx.js';
 import { hitOfficer, hurt, turHit } from './damage.js';
 import { looseOfficers } from './police.js';
+import { resetNpcCalls } from './npcCall.js';
 
 const _handA = new THREE.Vector3();
 const _handB = new THREE.Vector3();
@@ -218,6 +219,7 @@ export function dapActionNear() {
     if (n.dn > 0 || RagdollSystem.isActive(n.m)) continue;
     const isComp = runtime.companion === n;
     if (!isComp && getNpcInside(n) !== G.inside) continue;
+    if (n._call) continue;
     if (n._comp && (n._comp.state === 'seated' || n._comp.state === 'board' || n._comp.state === 'exit' || n._comp.state === 'exitOpenDoor')) continue;
     const d = Math.hypot(n.x - P.x, n.z - P.z);
     if (d < bestD) {
@@ -560,6 +562,7 @@ export function stepCompanion(dt) {
   const { G, P, SH, runtime } = GameState;
   const n = runtime.companion;
   if (!n || !n.m) return;
+  if (n._call) return;
   if (runtime.dap && runtime.dap.npc === n) return;
   if (G.paused || SH.open) return;
 
@@ -973,6 +976,7 @@ export function stepCompanion(dt) {
 
 export function resetCompanion() {
   const { runtime, world } = GameState;
+  resetNpcCalls();
   runtime.dap = null;
   runtime.companion = null;
   for (let i = 0; i < world.npcs.length; i++) {

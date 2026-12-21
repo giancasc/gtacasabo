@@ -146,25 +146,6 @@ body.is-desktop #inv .inv-key{display:inline-block}
 }
 @keyframes gtaNotifIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 
-/* Notificación SMS arriba del mapa */
-#nt{
-  display:none;
-  pointer-events:auto;
-  width:100%;
-  background:var(--gta-bg-solid);
-  color:#f2f4f8;
-  border:1px solid rgba(255,255,255,.18);
-  border-left:3px solid var(--gta-blue);
-  border-radius:3px;
-  padding:9px 11px;
-  box-shadow:0 4px 16px rgba(0,0,0,.72);
-  animation:gtaNotifIn .2s ease-out;
-}
-#nt b{display:block;font:700 13px var(--ui-font);color:var(--gta-blue);text-transform:uppercase;letter-spacing:.4px}
-#nt p{margin:4px 0 8px;font:500 13px/1.35 var(--ui-font);color:#e6eaf0}
-#nt button{margin:2px 4px 0 0;padding:5px 10px;font:700 12px var(--ui-font);border:1px solid rgba(255,255,255,.22);border-radius:2px;background:rgba(255,255,255,.12);color:#fff;cursor:pointer}
-#nt button:hover{background:var(--gta-blue);color:#000;border-color:var(--gta-blue)}
-
 /* Popups de eventos / misiones / propiedades (#dlg) arriba del mapa */
 #dlg{
   display:none;
@@ -359,7 +340,7 @@ body.is-touch:not(.touch-hide) #mm{width:160px;height:94px}
 #faint-banner small{margin-top:10px;font:600 15px var(--ui-font);color:#e6eaf0;background:var(--gta-bg-solid);border:1px solid var(--gta-border);padding:6px 16px;border-radius:3px}
 
 /* ===== Ocultar HUD en tienda ===== */
-body.shopping #bt,body.shopping #js,body.shopping #drv-left,body.shopping #drv-right,body.shopping #inv,body.shopping #mm,body.shopping #radar-wrap,body.shopping #hud-bottom-left,body.shopping #hud-top-right,body.shopping #pz,body.shopping #bMute,body.shopping #top-ctrl,body.shopping #bW,body.shopping #bP,body.shopping #job,body.shopping #ph,body.shopping #bWl,body.shopping #bRd,body.shopping #bFp,body.shopping #nt,body.shopping #msg,body.shopping #bMap,body.shopping #center-stack,body.shopping #spd,body.shopping #reticle{display:none !important}
+body.shopping #bt,body.shopping #js,body.shopping #drv-left,body.shopping #drv-right,body.shopping #inv,body.shopping #mm,body.shopping #radar-wrap,body.shopping #hud-bottom-left,body.shopping #hud-top-right,body.shopping #pz,body.shopping #bMute,body.shopping #top-ctrl,body.shopping #bW,body.shopping #bP,body.shopping #job,body.shopping #ph,body.shopping #bWl,body.shopping #bRd,body.shopping #bFp,body.shopping #msg,body.shopping #bMap,body.shopping #center-stack,body.shopping #spd,body.shopping #reticle{display:none !important}
 
 /* ===== Mapa HD + leyenda HTML ===== */
 #fm{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:60;display:none;border:2px solid rgba(255,255,255,.35);box-shadow:0 0 0 1px #000,0 16px 40px rgba(0,0,0,.88);background:#000;cursor:crosshair}
@@ -814,7 +795,6 @@ body.perf-mode *{box-shadow:none!important}
   body.is-touch:not(.touch-hide).has-notif-popup #msg{
     bottom:calc(env(safe-area-inset-bottom,0px) + 126px);
   }
-  body.is-touch:not(.touch-hide) #nt button,
   body.is-touch:not(.touch-hide) #dlg button{
     min-height:32px;padding:6px 11px;touch-action:manipulation;
   }
@@ -1141,7 +1121,6 @@ body.loading-active #mp-chat,body.loading-active #mp-pill,body.loading-active #b
 
 <div id="hud-bottom-left">
   <div id="notif-stack">
-    <div id="nt"></div>
     <div id="dlg"></div>
   </div>
   <div id="radar-wrap">

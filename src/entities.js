@@ -12,6 +12,7 @@ export { spawnCop, callCops, patrolNear, stealPoliceCar } from './entities/polic
 export { dmg, ragdollPlayer, stopPlayerRagdoll, hurt } from './entities/damage.js';
 export { mansionDoorKeyNear, pickupMansionDoorKey } from './entities/zombies.js';
 import './entities/armory.js';
+export { getUniqueNpcCallList, callUniqueNpc, cancelUniqueNpcCall, isNpcCallAllowed } from './entities/npcCall.js';
 export { shoot, punch, cycWeapon } from './entities/weapons.js';
 import './entities/npcs.js';
 import './entities/traffic.js';

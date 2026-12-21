@@ -21,6 +21,7 @@ import { hurt, ragdollPlayer, stopPlayerRagdoll } from './damage.js';
 import { pickupMansionDoorKey, updatePalancaDealer, updateZombiePlane } from './zombies.js';
 import { updateArmory } from './armory.js';
 import { stepCompanion, stepDap } from './companion.js';
+import { isNpcOnCall, stepNpcCalls } from './npcCall.js';
 import { idle, punchAnim, shoot, stepEnemyFistHit } from './weapons.js';
 import { catTick, fwTick, mood, stadTick, thief, turTick } from './npcs.js';
 import { stepNpcBmx, stepNpcPeugeot } from './traffic.js';
@@ -203,7 +204,7 @@ export function updateEntities(dt) {
   for (let i = 0; i < npcs.length; i++) {
     if (!isAuth) break;
     const n = npcs[i];
-    if (runtime.dap?.npc === n || runtime.companion === n) continue;
+    if (runtime.dap?.npc === n || runtime.companion === n || isNpcOnCall(n)) continue;
     if ((n._gianNpc || n._alexandroNpc || n._deiongressNpc) && (n._inInterior != null ? n._inInterior : -1) !== G.inside) {
       if (n.m.visible) n.m.visible = false;
       if (n.lb && n.lb.visible) n.lb.visible = false;
@@ -610,6 +611,7 @@ export function updateEntities(dt) {
   }
   stepDap(dt);
   stepCompanion(dt);
+  stepNpcCalls(dt);
   updatePalancaDealer(dt);
   updateArmory(dt);
   updateZombiePlane(dt);

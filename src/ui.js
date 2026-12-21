@@ -9,7 +9,10 @@ import {
 import { R, plight, GraphicsController, onResize, onGraphicsApply } from './graphics.js';
 import { onSlab, exitNow, inn, out, dNear, xNear, gateNear, mansionKeyNear, syncMansionVisuals, worldRefs } from './world.js';
 import { enterVehicle, exitVehicle, jump, toggleNearbyCarDoor } from './physics.js';
-import { punch, cycWeapon, spawnCop, shirt, patrolNear, stealPoliceCar, mansionDoorKeyNear, pickupMansionDoorKey } from './entities.js';
+import {
+  punch, cycWeapon, spawnCop, shirt, patrolNear, stealPoliceCar, mansionDoorKeyNear, pickupMansionDoorKey,
+  getUniqueNpcCallList, callUniqueNpc, cancelUniqueNpcCall, isNpcCallAllowed
+} from './entities.js';
 import {
   startJ, endJ, setWP, routeUpd, activityHudState,
   getBuberState, toggleBuberActive, acceptBuberOffer, rejectBuberOffer, cancelBuberRide,
@@ -365,10 +368,8 @@ const _msgQueue = [];
 let _curMsg = '';
 let dmgFlash = 0;
 
-const MS_ = [];
-let phv = 'home', mmTab = 'dep', phAnr = false, unr = 0, ntT = 0;
+let phv = 'home', mmTab = 'dep', phAnr = false, _phCallRefT = 0;
 const cdl = {};
-let sT = rnd(90, 150);
 let pM = 200, pH = 100;
 let fpsFrames = 0, fpsTimer = performance.now();
 
@@ -377,13 +378,6 @@ const visibleInvKeys = [];
 const shopCardRefs = [];
 let wantStars = [];
 let lastVehMode = null;
-
-const MSG_RANDOM = [
-  ['Mamá', '¿Comiste hoy, hijo? Vení a casa.'],
-  ['Vendedor', 'Llegó mercadería nueva: coca y heroína. Pasá por acá.'],
-  ['Central', 'Hay laburo: recolector, guardia o probá la app Buber en el celular.'],
-  ['Mamá', 'Cuidate, que hay mucha policía por el barrio.']
-];
 
 const TT = '<span class="gt1">Grand Theft Auto</span><span class="gt2">CERRO</span>';
 
@@ -617,7 +611,7 @@ function hideMenuEl() {
 function syncNotifPopupState() {
   if (typeof document === 'undefined' || !document.body) return;
   const isOpen = el => !!el && el.style.display !== '' && el.style.display !== 'none';
-  setClass(document.body, 'has-notif-popup', isOpen(D.nt) || isOpen(D.dlg));
+  setClass(document.body, 'has-notif-popup', isOpen(D.dlg));
 }
 
 function showToast(text, dur) {
@@ -1214,19 +1208,10 @@ function bankWithdraw(rawAmt) {
 }
 
 export function sms(f, t) {
-  MS_.push({ f, t, clk: formatGameClock() });
-  if (MS_.length > 12) MS_.shift();
-  snd('notif');
-  if (navigator.vibrate) navigator.vibrate(120);
-  if (GameState.runtime.phO) {
-    if (phv === 'm' || phv === 'home') phDraw();
-    return;
-  }
-  unr++;
-  D.nt.innerHTML = '<b>' + f + '</b><p>' + t + '</p><button data-a=g>Guardar</button><button data-a=s>📱 Sacar celular</button>';
-  D.nt.style.display = 'block';
-  syncNotifPopupState();
-  ntT = 9;
+  const txt = t != null ? String(t).trim() : '';
+  if (!txt) return;
+  const sender = f != null ? String(f).trim() : '';
+  say(sender ? (sender + ': ' + txt) : txt);
 }
 
 function nextMatchStr() {
@@ -1275,7 +1260,7 @@ function phDraw() {
       '</div>',
       '<div class="ph-grid">' +
         '<button type="button" class="ph-tile" data-a="buber"><span class="ph-ico c-buber">🚗' + (bb.active ? '<i class="ph-badge green">●</i>' : '') + '</span><span class="ph-tile-lbl">Buber</span></button>' +
-        '<button type="button" class="ph-tile" data-a="m"><span class="ph-ico c-msg">📨' + (unr ? '<i class="ph-badge">' + unr + '</i>' : '') + '</span><span class="ph-tile-lbl">Mensajes</span></button>' +
+        '<button type="button" class="ph-tile" data-a="m"><span class="ph-ico c-msg">📨</span><span class="ph-tile-lbl">Mensajes</span></button>' +
         '<button type="button" class="ph-tile" data-a="b"><span class="ph-ico c-bank">🏦</span><span class="ph-tile-lbl">MyMoney</span></button>' +
         '<button type="button" class="ph-tile" data-a="iphone"><span class="ph-ico c-iphone">📱' + (debtRem > 0 ? '<i class="ph-badge">' + debtRem + '</i>' : '') + '</span><span class="ph-tile-lbl">iPhone 19</span></button>' +
         '<button type="button" class="ph-tile" data-a="contacts"><span class="ph-ico c-call">📞</span><span class="ph-tile-lbl">Contactos</span></button>' +
@@ -1392,10 +1377,24 @@ function phDraw() {
     }
   } else if (phv === 'm') {
     body.push('<div class="ph-appbar"><b>📨 Mensajes</b><button type="button" class="ph-back" data-a="h">← Inicio</button></div>');
-    MS_.slice(-8).reverse().forEach(m => {
-      body.push('<div class="ph-card"><b>' + m.f + '</b> <small style="float:right;opacity:.65">' + (m.clk || '') + '</small><br>' + m.t + '</div>');
+    const allowed = isNpcCallAllowed();
+    if (!allowed) {
+      body.push('<div class="ph-card">⚠️ En multijugador, solo el <b>host</b> puede llamar a los NPCs únicos.</div>');
+    }
+    const list = getUniqueNpcCallList();
+    list.forEach(item => {
+      const cls = item.active ? 'ph-list-btn danger' : 'ph-list-btn';
+      const act = item.active ? ('callcancel:' + item.id) : ('call:' + item.id);
+      const disAttr = (!item.active && item.disabled) ? ' disabled style="opacity:.55;cursor:not-allowed"' : '';
+      const rightTxt = item.active ? 'Cancelar' : item.near ? 'Cerca' : allowed ? 'Llamar' : 'Host';
+      body.push(
+        '<button type="button" class="' + cls + '" data-a="' + act + '"' + disAttr + '>' +
+          '<span><b>' + item.name + '</b><br><small style="opacity:.85">' + item.statusText + '</small></span>' +
+          '<small>' + rightTxt + '</small>' +
+        '</button>'
+      );
     });
-    if (!MS_.length) body.push('<div class="ph-card">Sin mensajes nuevos.</div>');
+    if (!list.length) body.push('<div class="ph-card">No hay NPCs únicos disponibles.</div>');
   } else if (phv === 'contacts') {
     const cdTag = k => cdl[k] > 0 ? '<small>' + Math.ceil(cdl[k]) + 's</small>' : '<small>Llamar</small>';
     body.push(
@@ -1514,9 +1513,7 @@ export function phToggle(o) {
     GameState.input.aiming = 0;
     GameState.input.firing = 0;
     phv = 'home';
-    unr = 0;
-    D.nt.style.display = 'none';
-    syncNotifPopupState();
+    _phCallRefT = 0;
     if (!wasOpen) phAnr = Math.random() < 0.15;
     phDraw();
   } else {
@@ -3250,7 +3247,7 @@ export function initUI() {
     bL: $('bL'), bR: $('bR'), bGas: $('bGas'), bRev: $('bRev'), bG6: $('bG6'), bHb: $('bHb'), bHn: $('bHn'), bEx: $('bEx'),
     fade: $('fade'), faintBanner: $('faint-banner'), dlg: $('dlg'),
     fm: $('fm'), menu: $('menu'), tt: $('tt'), mb: $('mb'),
-    ph: $('ph'), nt: $('nt'), bP: $('bP'), bWl: $('bWl'), bRd: $('bRd'), bFp: $('bFp'), bMap: $('bMap'),
+    ph: $('ph'), bP: $('bP'), bWl: $('bWl'), bRd: $('bRd'), bFp: $('bFp'), bMap: $('bMap'),
     mapx: $('mapx'), mapLegend: $('map-legend'),
     job: $('job'), jobL1: $('job-l1'), jobL2: $('job-l2'), jobArw: $('job-arw'),
     sc: $('sc'), wpt: $('wpt'), fpsd: $('fpsd'),
@@ -3755,13 +3752,7 @@ export function initUI() {
   if (D.sgPrev) D.sgPrev.onclick = () => { playClick(); D.sg.scrollBy({ left: -260, behavior: 'smooth' }); };
   if (D.sgNext) D.sgNext.onclick = () => { playClick(); D.sg.scrollBy({ left: 260, behavior: 'smooth' }); };
 
-  /* Celular & Notificaciones */
-  D.nt.onpointerdown = e => {
-    if (G.paused || G.busy || runtime.mOpen) return;
-    const a = e.target.dataset.a;
-    if (a === 'g') { playClick(); D.nt.style.display = 'none'; syncNotifPopupState(); }
-    if (a === 's') { playClick(); D.nt.style.display = 'none'; syncNotifPopupState(); phToggle(1); phv = 'm'; unr = 0; phDraw(); }
-  };
+  /* Celular */
   D.ph.onpointerdown = e => {
     e.stopPropagation();
   };
@@ -3783,7 +3774,12 @@ export function initUI() {
     if (a === 'nav:back') {
       if (phv === 'home') { phToggle(0); return; }
       phv = 'home';
-    } else if (a === 'm') { phv = 'm'; unr = 0; }
+    } else if (a === 'm') { phv = 'm'; _phCallRefT = 0.45; }
+    else if (a.startsWith('call:')) {
+      callUniqueNpc(a.slice(5));
+    } else if (a.startsWith('callcancel:')) {
+      cancelUniqueNpcCall(a.slice(11));
+    }
     else if (a === 'h') phv = 'home';
     else if (a === 'b') { phv = 'b'; }
     else if (a === 'contacts') phv = 'contacts';
@@ -3932,12 +3928,8 @@ export function initUI() {
     phToggle(0);
     phAnr = false;
     mmTab = 'dep';
-    D.nt.style.display = 'none';
-    syncNotifPopupState();
-    ntT = 0;
+    _phCallRefT = 0;
     for (const k in cdl) delete cdl[k];
-    MS_.length = 0;
-    unr = 0;
     setDisplay(D.sc, 'none');
     setDisplay(D.spd, 'none');
     setDisplay(D.reticle, 'none');
@@ -4016,11 +4008,15 @@ export function updateUI(dt) {
     setOpacity(D.dmgFx, dmgFlash > 0.005 ? dmgFlash.toFixed(2) : '0');
   }
 
-  /* Cooldowns teléfono y mensajes aleatorios */
+  /* Cooldowns teléfono y actualización en vivo de app Mensajes (llamada a NPCs únicos) */
   for (const k in cdl) cdl[k] -= dt;
-  if (ntT > 0 && (ntT -= dt) <= 0) { D.nt.style.display = 'none'; syncNotifPopupState(); }
-  sT -= dt;
-  if (sT <= 0) { sT = rnd(120, 220); const m = pick(MSG_RANDOM); sms(m[0], m[1]); }
+  if (runtime.phO && phv === 'm') {
+    _phCallRefT -= dt;
+    if (_phCallRefT <= 0) {
+      _phCallRefT = 0.45;
+      phDraw();
+    }
+  }
 
   /* Cola FIFO de mensajes toast */
   if (runtime.mt > 0) {

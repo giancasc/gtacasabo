@@ -2613,7 +2613,7 @@ export function updatePhysics(dt) {
         if (w.m && w.m.visible) w.m.visible = false;
         continue;
       }
-      if (w !== v && !w.npcDriven) {
+      if (w !== v && !w.npcDriven && !w._npcCaller) {
         if (w.vx || w.vz) {
           w.x += (w.vx || 0) * dt;
           w.z += (w.vz || 0) * dt;
@@ -2670,7 +2670,7 @@ export function updatePhysics(dt) {
       const wAbsRoll2 = Math.abs(wrapAngle(w.roll || 0));
       const wIsFlipped = (w.type !== 'moto' && !w.bike) && wAbsRoll2 > 1.25;
       const liftY = w._liftY || 0;
-      const idleParked = w._placed && w._px === w.x && w._pz === w.z && w._pa === w.a && !liftY && w !== v && !w.npcDriven && !w.airborne && !w.vx && !w.vz && !wIsFlipped && Math.abs(w.roll || 0) < 1e-4 && Math.abs(w.pitch || 0) < 1e-4 && Math.abs(w.squat || 0) < 1e-4 && !(w.wp > 0.01) && !(w.wl > 0) && !(w._landSuspBump > 0);
+      const idleParked = w._placed && w._px === w.x && w._pz === w.z && w._pa === w.a && !liftY && w !== v && !w.npcDriven && !w._npcCaller && !w.airborne && !w.vx && !w.vz && !wIsFlipped && Math.abs(w.roll || 0) < 1e-4 && Math.abs(w.pitch || 0) < 1e-4 && Math.abs(w.squat || 0) < 1e-4 && !(w.wp > 0.01) && !(w.wl > 0) && !(w._landSuspBump > 0);
       let vy = w._vy || 0;
       if (!idleParked) {
         vy = onSlab(w.x, w.z);

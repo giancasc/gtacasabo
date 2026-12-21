@@ -135,20 +135,52 @@ def make_mat(name, color, metallic=0.0, roughness=0.4, clearcoat=0.0, cc_rough=0
     return mat
 
 
+def bake_contrasty_damask_png(src_path, dst_path):
+    """Bake deep jet-black ground + crisp dusty-rose damask into a glTF-ready PNG."""
+    import numpy as np
+    img = bpy.data.images.load(src_path, check_existing=False)
+    w, h = img.size
+    arr = np.empty(w * h * 4, dtype=np.float32)
+    img.pixels.foreach_get(arr)
+    bpy.data.images.remove(img)
+    px = arr.reshape((h, w, 4))
+    rgb = px[:, :, :3]
+    # sRGB contrast curve: deepen dark charcoal/black ground, keep rose-pink scrollwork crisp
+    lum = 0.299 * rgb[:, :, 0] + 0.587 * rgb[:, :, 1] + 0.114 * rgb[:, :, 2]
+    # Smooth mask: 0 on dark ground, 1 on pink filigree
+    pink_mask = np.clip((lum - 0.12) / 0.24, 0.0, 1.0)
+    pink_mask = pink_mask * pink_mask * (3.0 - 2.0 * pink_mask)
+    dark_rgb = np.power(np.clip(rgb, 0.0, 1.0), 1.85) * 0.55
+    rose_rgb = np.power(np.clip(rgb, 0.0, 1.0), 1.18) * 0.86
+    out_rgb = dark_rgb * (1.0 - pink_mask[:, :, None]) + rose_rgb * pink_mask[:, :, None]
+    out_px = np.ones((h, w, 4), dtype=np.float32)
+    out_px[:, :, :3] = np.clip(out_rgb, 0.0, 1.0)
+
+    out_img = bpy.data.images.new("DamaskBakedTmp", width=w, height=h, alpha=False)
+    out_img.pixels.foreach_set(out_px.ravel())
+    out_img.filepath_raw = dst_path
+    out_img.file_format = 'PNG'
+    out_img.save()
+    bpy.data.images.remove(out_img)
+    return dst_path
+
+
 def make_damask_mat(name, tex_path):
-    """Deep jet-black glossy metallic paint with rich dusty-rose baroque damask filigree."""
+    """Deep jet-black glossy metallic paint with rich dusty-rose baroque damask filigree (glTF-native)."""
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
     nt = mat.node_tree
     bsdf = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
-    set_in(bsdf, 'Metallic', 0.14)
-    set_in(bsdf, 'Roughness', 0.15)
-    set_in(bsdf, 'Specular', 0.62)
+    set_in(bsdf, 'Metallic', 0.12)
+    set_in(bsdf, 'Roughness', 0.14)
+    set_in(bsdf, 'Specular', 0.65)
     set_in(bsdf, 'Clearcoat', 1.0)
-    set_in(bsdf, 'Clearcoat Roughness', 0.035)
+    set_in(bsdf, 'Clearcoat Roughness', 0.032)
 
     if tex_path and os.path.exists(tex_path):
-        img = bpy.data.images.load(tex_path, check_existing=True)
+        baked_path = os.path.splitext(tex_path)[0] + "_baked.png"
+        bake_contrasty_damask_png(tex_path, baked_path)
+        img = bpy.data.images.load(baked_path, check_existing=False)
         try:
             img.colorspace_settings.name = 'sRGB'
         except Exception:
@@ -159,26 +191,14 @@ def make_damask_mat(name, tex_path):
             pass
 
         tc = nt.nodes.new('ShaderNodeTexCoord')
-        mp = nt.nodes.new('ShaderNodeMapping')
-        mp.inputs['Scale'].default_value = (1.0, 1.0, 1.0)
         tex = nt.nodes.new('ShaderNodeTexImage')
         tex.image = img
         tex.extension = 'REPEAT'
         tex.interpolation = 'Linear'
 
-        # Deepen blacks and preserve rich rose-pink scrollwork contrast under bright studio lighting
-        gam = nt.nodes.new('ShaderNodeGamma')
-        gam.inputs['Gamma'].default_value = 1.65
-        hsv = nt.nodes.new('ShaderNodeHueSaturation')
-        hsv.inputs['Hue'].default_value = 0.50
-        hsv.inputs['Saturation'].default_value = 1.05
-        hsv.inputs['Value'].default_value = 0.58
-
-        nt.links.new(tc.outputs['UV'], mp.inputs['Vector'])
-        nt.links.new(mp.outputs['Vector'], tex.inputs['Vector'])
-        nt.links.new(tex.outputs['Color'], gam.inputs['Color'])
-        nt.links.new(gam.outputs['Color'], hsv.inputs['Color'])
-        nt.links.new(hsv.outputs['Color'], bsdf.inputs['Base Color'])
+        # Direct TexImage -> Base Color for 100% faithful glTF/Three.js export!
+        nt.links.new(tc.outputs['UV'], tex.inputs['Vector'])
+        nt.links.new(tex.outputs['Color'], bsdf.inputs['Base Color'])
 
         # Subtle metallic micro-flake clearcoat sparkle
         ns = nt.nodes.new('ShaderNodeTexNoise')
@@ -990,10 +1010,10 @@ def build_bmw_m1(
     side_rub_pts = []
     for i in range(11):
         y = -0.87 + (i / 10.0) * (0.91 - (-0.87))
-        xw = pchip(PTS_HW_MAX, y) + 0.008
+        xw = pchip(PTS_HW_MAX, y) + 0.010
         z = 0.476 + 0.008 * ((y + 0.87) / 1.78)
         side_rub_pts.append((xw, y, z))
-    build_tube("M1_RubStrip_Side", side_rub_pts, 0.014, col_details, mat_rubber, mirror=True, bev_res=2)
+    build_tube("M1_RubStrip_Side", side_rub_pts, 0.017, col_details, mat_rubber, mirror=True, bev_res=2)
 
     rear_rub_pts = [(0.918, 1.69, 0.486), (0.904, 1.94, 0.488)]
     for i in range(9):
@@ -1001,29 +1021,29 @@ def build_bmw_m1(
         x = 0.865 * math.sin(t * math.pi * 0.5)
         y = 2.156 - 0.175 * (t ** 3.5)
         rear_rub_pts.append((x, y, 0.490))
-    build_tube("M1_RubStrip_Rear", rear_rub_pts, 0.015, col_details, mat_rubber, mirror=True, bev_res=2)
+    build_tube("M1_RubStrip_Rear", rear_rub_pts, 0.016, col_details, mat_rubber, mirror=True, bev_res=2)
 
-    # Iconic Mini BMW Twin Kidney Grilles (Refined sleek proportions flush on center nose!)
-    side_x = 0.064
+    # Iconic Mini BMW Twin Kidney Grilles (Crisp fully-closed twin kidney loops!)
+    side_x = 0.062
     kd_pts = [
-        (side_x - 0.044, -2.138, 0.256),
-        (side_x + 0.044, -2.136, 0.256),
-        (side_x + 0.050, -2.139, 0.278),
-        (side_x + 0.050, -2.148, 0.364),
-        (side_x + 0.040, -2.151, 0.382),
-        (side_x - 0.040, -2.153, 0.382),
-        (side_x - 0.048, -2.150, 0.364),
-        (side_x - 0.048, -2.141, 0.278),
+        (side_x - 0.042, -2.152, 0.258),
+        (side_x + 0.042, -2.150, 0.258),
+        (side_x + 0.048, -2.153, 0.276),
+        (side_x + 0.048, -2.162, 0.352),
+        (side_x + 0.038, -2.165, 0.368),
+        (side_x - 0.038, -2.167, 0.368),
+        (side_x - 0.046, -2.164, 0.352),
+        (side_x - 0.046, -2.155, 0.276),
     ]
-    build_tube("M1_KidneyFrame", kd_pts, 0.0068, col_front, mat_alloy, closed=True, mirror=True, bev_res=3)
+    build_tube("M1_KidneyFrame", kd_pts, 0.0065, col_front, mat_alloy, closed=True, mirror=True, bev_res=3)
 
     bm_ks = bmesh.new()
-    add_box_oriented(bm_ks, (side_x, -2.126, 0.319), (0.090, 0.025, 0.120))
+    add_box_oriented(bm_ks, (side_x, -2.138, 0.313), (0.088, 0.025, 0.110))
     make_obj_bm("M1_KidneyBack", bm_ks, col_front, mat_grille, mirror=True, smooth=False)
 
     bm_kv = bmesh.new()
-    for kx in (-0.028, -0.014, 0.0, 0.014, 0.028):
-        add_box_oriented(bm_kv, (side_x + kx, -2.138, 0.319), (0.0045, 0.018, 0.114))
+    for kx in (-0.027, -0.0135, 0.0, 0.0135, 0.027):
+        add_box_oriented(bm_kv, (side_x + kx, -2.150, 0.313), (0.0045, 0.018, 0.104))
     make_obj_bm("M1_KidneySlats", bm_kv, col_front, mat_matte_blk, mirror=True, smooth=False)
 
     # Bright Warm-Glowing Rectangular Front Fog / Driving Lights (clearly visible in front view!)

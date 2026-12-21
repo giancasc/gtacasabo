@@ -32,6 +32,9 @@ export const CLE53_ANG = -2.35;
 export const PAGANI_X = 124.0;
 export const PAGANI_Z = 197.0;
 export const PAGANI_ANG = Math.PI;
+export const BMW_M1_X = 276.0;
+export const BMW_M1_Z = 539.0;
+export const BMW_M1_ANG = Math.PI / 2;
 export const CORVETTE_X = 267.2;
 export const CORVETTE_Z = 48.0;
 export const CORVETTE_ANG = Math.PI;
@@ -301,6 +304,7 @@ export const GameState = {
     saveiro: null,
     cle53: null,
     pagani: null,
+    bmw_m1: null,
     corvette: null,
     huracan: null,
     mansionBoss: null,

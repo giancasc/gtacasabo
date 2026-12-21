@@ -1285,7 +1285,7 @@ function npcAnimCode(n) {
   if (n._comp && (n._comp.state === 'seated' || n._comp.state === 'exitOpenDoor')) return 6;
   if (n.punchT > 0) return 4;
   if (n.th || (n._mansionBoss && n.aggro) || (n._comp && (n._comp.state === 'walkDoor' || n._comp.state === 'fight'))) return 2;
-  if ((n._gianNpc || n._alexandroNpc || n._deiongressNpc || n._terminalWaiter) && (n.pauseT > 0 || (n.pace || 0) <= 0.2)) return 0;
+  if ((n._gianNpc || n._alexandroNpc || n._deiongressNpc || n._portugalNpc || n._terminalWaiter) && (n.pauseT > 0 || (n.pace || 0) <= 0.2)) return 0;
   if (n._mansionBoss && !n.aggro) return 1;
   return 1;
 }
@@ -1301,7 +1301,7 @@ function captureWorldSync() {
     const n = world.npcs[i];
     if (!n || !n._netId) continue;
     const st = npcAnimCode(n);
-    const logicalVis = !(n.arr > 0) && !(n._mansionBoss && n.dead) && !((n._gianNpc || n._alexandroNpc || n._deiongressNpc) && (n._inInterior != null ? n._inInterior : -1) >= 0);
+    const logicalVis = !(n.arr > 0) && !(n._mansionBoss && n.dead) && !((n._gianNpc || n._alexandroNpc || n._deiongressNpc || n._portugalNpc) && (n._inInterior != null ? n._inInterior : -1) >= 0);
     const flags = (n.th ? 1 : 0) | (n.arr > 0 ? 2 : 0) | (n.dead ? 4 : 0) | (logicalVis ? 8 : 0);
     const y = n.m ? r2(n.m.position.y) : r2(onSlab(n.x, n.z));
     const yaw = n.m ? r3(n.m.rotation.y) : 0;

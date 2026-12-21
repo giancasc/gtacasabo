@@ -98,7 +98,7 @@ export function setF(g, e) {
     }
     return;
   }
-  if (g.rig && (g.rig.skin === 'gian' || g.rig.skin === 'alexandro' || g.rig.skin === 'deiongress')) {
+  if (g.rig && (g.rig.skin === 'gian' || g.rig.skin === 'alexandro' || g.rig.skin === 'deiongress' || g.rig.skin === 'portugal')) {
     g.fe = e;
     return;
   }
@@ -958,6 +958,89 @@ function mountDeiongressGlb(g) {
   }
 }
 
+/* ---------- Modelo 3D NPC Portugal desde Blender (assets/models/personaje_portugal.glb, 17 huesos) ---------- */
+const PORTUGAL_GLB_URL = 'assets/models/personaje_portugal.glb?v=1';
+const _portugalGlb = {
+  loading: false,
+  loaded: false,
+  failed: false,
+  parts: null,
+  waiters: []
+};
+
+const PORTUGAL_MAT_TUNING = {
+  Mat_Eye:         { specular: 0xffffff, shininess: 145 },
+  Mat_FaceSkin:    { specular: 0x261c16, shininess: 16 },
+  Mat_BodySkin:    { specular: 0x261c16, shininess: 14 },
+  Mat_EarSkin:     { specular: 0x2a1c16, shininess: 14 },
+  Mat_EyelidSkin:  { specular: 0x241a15, shininess: 14 },
+  Mat_Hair:        { specular: 0x261e18, shininess: 18 },
+  Mat_BrowHair:    { specular: 0x1a1410, shininess: 12 },
+  Mat_Jersey:      { specular: 0x221616, shininess: 12 },
+  Mat_GreenCollar: { specular: 0x142218, shininess: 10 },
+  Mat_GoldPiping:  { specular: 0xd8bc5a, shininess: 64 },
+  Mat_Shorts:      { specular: 0x142218, shininess: 10 },
+  Mat_Socks:       { specular: 0x1a1212, shininess: 8 },
+  Mat_BootLeather: { specular: 0x423836, shininess: 36 },
+  Mat_BootLaces:   { specular: 0x241616, shininess: 10 },
+  Mat_BootSole:    { specular: 0x4a4e52, shininess: 32 },
+  Mat_BootStuds:   { specular: 0x38663a, shininess: 38 }
+};
+
+function convertPortugalGlbMaterial(sm, _hasMorphs, _hasMorphNormals, cache) {
+  const nm = (sm && sm.name) ? sm.name : '';
+  const key = sm ? (sm.uuid + '|' + nm) : 'null';
+  if (cache.has(key)) return cache.get(key);
+
+  const map = sm && sm.map ? sm.map : null;
+  if (map) {
+    map.colorSpace = THREE.SRGBColorSpace;
+    markShared(map);
+  }
+  const tune = PORTUGAL_MAT_TUNING[nm] || { specular: 0x22262e, shininess: 14 };
+  const mat = markShared(new THREE.MeshPhongMaterial({
+    map,
+    color: map ? 0xffffff : (sm && sm.color ? sm.color.clone() : 0xcccccc),
+    specular: tune.specular,
+    shininess: tune.shininess,
+    skinning: true,
+    side: sm && sm.side != null ? sm.side : THREE.FrontSide
+  }));
+  mat.name = nm;
+  cache.set(key, mat);
+  return mat;
+}
+
+function mountPortugalGlb(g) {
+  if (!g || !g.rig || !g.rig.portugalGroup) return;
+  const rig = g.rig;
+  if (!_portugalGlb.loaded) {
+    if (_portugalGlb.waiters.indexOf(g) < 0) _portugalGlb.waiters.push(g);
+    loadSkinnedCharacterGlb(_portugalGlb, PORTUGAL_GLB_URL, convertPortugalGlbMaterial, mountPortugalGlb);
+    return;
+  }
+  if (!rig.portugalMounted) {
+    rig.portugalMounted = true;
+    const parts = _portugalGlb.parts || [];
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      const sm = new THREE.SkinnedMesh(part.geometry, part.material);
+      sm.name = part.name;
+      sm.frustumCulled = false;
+      sm.castShadow = !!(rig.baseOpts && rig.baseOpts.castShadow);
+      sm.receiveShadow = true;
+      sm.bind(rig.skeleton, _IDENTITY_BIND);
+      rig.portugalGroup.add(sm);
+    }
+  }
+  const active = (rig.skin === 'portugal');
+  rig.portugalGroup.visible = active;
+  if (active) {
+    rig.mesh.visible = false;
+    rig.headVisuals.visible = false;
+  }
+}
+
 /* ---------- Clips de animación desde Blender (assets/models/humanoid_anims.glb, compartidos por todos los humanoides) ---------- */
 const HUMANOID_ANIMS_GLB_URL = 'assets/models/humanoid_anims.glb';
 const _animLib = {
@@ -1721,7 +1804,7 @@ function buildHeadVisuals(g, skinCol, o) {
 /* ---------- Creación del Humanoide Completo ---------- */
 export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts = null) {
   const o = opts || {};
-  const skinId = o.skin === 'gigachad' ? 'gigachad' : (o.skin === 'gian' ? 'gian' : (o.skin === 'alexandro' ? 'alexandro' : (o.skin === 'deiongress' ? 'deiongress' : 'classic')));
+  const skinId = o.skin === 'gigachad' ? 'gigachad' : (o.skin === 'gian' ? 'gian' : (o.skin === 'alexandro' ? 'alexandro' : (o.skin === 'deiongress' ? 'deiongress' : (o.skin === 'portugal' ? 'portugal' : 'classic'))));
   const classicStyle = o.style === 'jacket' ? 'jacket' : 'casual';
   const g = new THREE.Group();
   g.rotation.order = 'YXZ';
@@ -1790,6 +1873,11 @@ export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts 
   deiongressGroup.visible = false;
   g.add(deiongressGroup);
 
+  const portugalGroup = new THREE.Group();
+  portugalGroup.name = 'PortugalGlbGroup';
+  portugalGroup.visible = false;
+  g.add(portugalGroup);
+
   /* 3. Contenedor de visuales de cabeza clásica */
   const headVisuals = new THREE.Group();
   bones.head.add(headVisuals);
@@ -1815,6 +1903,8 @@ export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts 
     alexandroMounted: false,
     deiongressGroup,
     deiongressMounted: false,
+    portugalGroup,
+    portugalMounted: false,
     headVisuals,
     skin: skinId,
     style: classicStyle,
@@ -1837,6 +1927,8 @@ export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts 
     mountAlexandroGlb(g);
   } else if (skinId === 'deiongress') {
     mountDeiongressGlb(g);
+  } else if (skinId === 'portugal') {
+    mountPortugalGlb(g);
   } else if (useClassicGlb) {
     mountClassicPlayerGlb(g);
   }
@@ -1864,7 +1956,7 @@ export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts 
 
 export function setHumanoidSkin(g, skinId) {
   if (!g || !g.rig) return;
-  const nextSkin = skinId === 'gigachad' ? 'gigachad' : (skinId === 'gian' ? 'gian' : (skinId === 'alexandro' ? 'alexandro' : (skinId === 'deiongress' ? 'deiongress' : 'classic')));
+  const nextSkin = skinId === 'gigachad' ? 'gigachad' : (skinId === 'gian' ? 'gian' : (skinId === 'alexandro' ? 'alexandro' : (skinId === 'deiongress' ? 'deiongress' : (skinId === 'portugal' ? 'portugal' : 'classic'))));
   const rig = g.rig;
   rig.skin = nextSkin;
   if (nextSkin === 'gigachad') {
@@ -1874,6 +1966,7 @@ export function setHumanoidSkin(g, skinId) {
     if (rig.gianGroup) rig.gianGroup.visible = false;
     if (rig.alexandroGroup) rig.alexandroGroup.visible = false;
     if (rig.deiongressGroup) rig.deiongressGroup.visible = false;
+    if (rig.portugalGroup) rig.portugalGroup.visible = false;
     rig.gigaGroup.visible = true;
     rig.baseScale = PERSON_SCALE * GIGACHAD_SCALE_MULT;
     mountGigaChadGlb(g);
@@ -1882,6 +1975,7 @@ export function setHumanoidSkin(g, skinId) {
     if (rig.classicGroup) rig.classicGroup.visible = false;
     if (rig.alexandroGroup) rig.alexandroGroup.visible = false;
     if (rig.deiongressGroup) rig.deiongressGroup.visible = false;
+    if (rig.portugalGroup) rig.portugalGroup.visible = false;
     rig.baseScale = PERSON_SCALE;
     if (rig.gianMounted) {
       rig.mesh.visible = false;
@@ -1901,6 +1995,7 @@ export function setHumanoidSkin(g, skinId) {
     if (rig.classicGroup) rig.classicGroup.visible = false;
     if (rig.gianGroup) rig.gianGroup.visible = false;
     if (rig.deiongressGroup) rig.deiongressGroup.visible = false;
+    if (rig.portugalGroup) rig.portugalGroup.visible = false;
     rig.baseScale = PERSON_SCALE;
     if (rig.alexandroMounted) {
       rig.mesh.visible = false;
@@ -1920,6 +2015,7 @@ export function setHumanoidSkin(g, skinId) {
     if (rig.classicGroup) rig.classicGroup.visible = false;
     if (rig.gianGroup) rig.gianGroup.visible = false;
     if (rig.alexandroGroup) rig.alexandroGroup.visible = false;
+    if (rig.portugalGroup) rig.portugalGroup.visible = false;
     rig.baseScale = PERSON_SCALE;
     if (rig.deiongressMounted) {
       rig.mesh.visible = false;
@@ -1934,11 +2030,32 @@ export function setHumanoidSkin(g, skinId) {
     }
     g.scale.setScalar(rig.baseScale);
     return;
+  } else if (nextSkin === 'portugal') {
+    rig.gigaGroup.visible = false;
+    if (rig.classicGroup) rig.classicGroup.visible = false;
+    if (rig.gianGroup) rig.gianGroup.visible = false;
+    if (rig.alexandroGroup) rig.alexandroGroup.visible = false;
+    if (rig.deiongressGroup) rig.deiongressGroup.visible = false;
+    rig.baseScale = PERSON_SCALE;
+    if (rig.portugalMounted) {
+      rig.mesh.visible = false;
+      rig.headVisuals.visible = false;
+      rig.portugalGroup.visible = true;
+    } else {
+      rig.mesh.geometry = BODY_GEOS[rig.style || 'casual'];
+      rig.mesh.material = rig.classicMats;
+      rig.mesh.visible = true;
+      buildHeadVisuals(g, rig.baseSkinCol, Object.assign({}, rig.baseOpts || {}, { skin: nextSkin }));
+      mountPortugalGlb(g);
+    }
+    g.scale.setScalar(rig.baseScale);
+    return;
   } else {
     rig.gigaGroup.visible = false;
     if (rig.gianGroup) rig.gianGroup.visible = false;
     if (rig.alexandroGroup) rig.alexandroGroup.visible = false;
     if (rig.deiongressGroup) rig.deiongressGroup.visible = false;
+    if (rig.portugalGroup) rig.portugalGroup.visible = false;
     rig.baseScale = PERSON_SCALE;
     if (rig.useClassicGlb) {
       if (rig.classicGlbMounted) {
@@ -1973,7 +2090,7 @@ export function setShirtColor(g, hex) {
   if (g.rig.classicShirtMat) {
     g.rig.classicShirtMat.color.setHex(hex);
   }
-  if (g.rig.skin === 'gigachad' || g.rig.skin === 'gian' || g.rig.skin === 'alexandro' || g.rig.skin === 'deiongress') return;
+  if (g.rig.skin === 'gigachad' || g.rig.skin === 'gian' || g.rig.skin === 'alexandro' || g.rig.skin === 'deiongress' || g.rig.skin === 'portugal') return;
   const mats = g.rig.mesh.material;
   if (Array.isArray(mats) && mats.length > 1) {
     mats[1] = getSkinnedMat(hex);

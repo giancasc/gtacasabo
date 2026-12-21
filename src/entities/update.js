@@ -205,7 +205,7 @@ export function updateEntities(dt) {
     if (!isAuth) break;
     const n = npcs[i];
     if (runtime.dap?.npc === n || runtime.companion === n || isNpcOnCall(n)) continue;
-    if ((n._gianNpc || n._alexandroNpc || n._deiongressNpc) && (n._inInterior != null ? n._inInterior : -1) !== G.inside) {
+    if ((n._gianNpc || n._alexandroNpc || n._deiongressNpc || n._portugalNpc) && (n._inInterior != null ? n._inInterior : -1) !== G.inside) {
       if (n.m.visible) n.m.visible = false;
       if (n.lb && n.lb.visible) n.lb.visible = false;
       continue;
@@ -223,7 +223,7 @@ export function updateEntities(dt) {
       if (!n.dead) n.dn = Math.max(0, n.dn - dt);
       if (RagdollSystem.isActive(n.m)) {
         const pPos = RagdollSystem.getPelvisPos(n.m);
-        if (n._terminalWaiter || n._gianNpc || n._alexandroNpc || n._deiongressNpc) {
+        if (n._terminalWaiter || n._gianNpc || n._alexandroNpc || n._deiongressNpc || n._portugalNpc) {
           n.x = pPos.x;
           n.z = pPos.z;
         } else {
@@ -231,7 +231,7 @@ export function updateEntities(dt) {
           n.z = cl(pPos.z, -188, 188);
         }
       }
-      if ((n._mansionBoss && n.dead && n.lb) || ((n._gianNpc || n._alexandroNpc || n._deiongressNpc) && n.lb)) n.lb.visible = false;
+      if ((n._mansionBoss && n.dead && n.lb) || ((n._gianNpc || n._alexandroNpc || n._deiongressNpc || n._portugalNpc) && n.lb)) n.lb.visible = false;
     } else if (n._mansionBoss) {
       if (n.dead) {
         n.m.visible = false;
@@ -295,10 +295,10 @@ export function updateEntities(dt) {
         n.lb.position.set(n.x, bg + 3.0 * PERSON_SCALE, n.z);
         n.lb.visible = dSq < 4225;
       }
-    } else if (n._terminalWaiter || n._gianNpc || n._alexandroNpc || n._deiongressNpc) {
+    } else if (n._terminalWaiter || n._gianNpc || n._alexandroNpc || n._deiongressNpc || n._portugalNpc) {
       n.m.rotation.x = 0;
       let moving = false;
-      if (n._gianNpc || n._alexandroNpc || n._deiongressNpc) {
+      if (n._gianNpc || n._alexandroNpc || n._deiongressNpc || n._portugalNpc) {
         if ((n.pauseT || 0) > 0) {
           n.pauseT = Math.max(0, n.pauseT - dt);
           n.m.rotation.y = n.face || 0;
@@ -343,7 +343,7 @@ export function updateEntities(dt) {
       }
       if (step) {
         if (moving) {
-          _walkParams.ph = n.ph; _walkParams.speed = (n._gianNpc || n._alexandroNpc) ? 1.35 : 1.2; _walkParams.lockArmR = false;
+          _walkParams.ph = n.ph; _walkParams.speed = (n._gianNpc || n._alexandroNpc || n._portugalNpc) ? 1.35 : 1.2; _walkParams.lockArmR = false;
           animateHumanoid(n.m, 'walk', _walkParams, dt * step);
         } else {
           _idleParams.noArm = false; _idleParams.lockArmR = false; _idleParams.onPuff = null;

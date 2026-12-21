@@ -777,7 +777,7 @@ export function crime(dt) {
     if (!P.veh && !SH.open && !G.busy && G.inside < 0) {
       const cands = [];
       for (const n of world.npcs) {
-        if (!n.th && !n.dn && !(n.arr > 0) && !n._mansionBoss && !n._gianNpc && !n._alexandroNpc && !n._deiongressNpc) {
+        if (!n.th && !n.dn && !(n.arr > 0) && !n._mansionBoss && !n._gianNpc && !n._alexandroNpc && !n._deiongressNpc && !n._portugalNpc) {
           const d = Math.hypot(n.x - P.x, n.z - P.z);
           if (d > 14 && d < 50) cands.push(n);
         }

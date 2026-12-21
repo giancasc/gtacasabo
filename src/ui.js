@@ -1227,10 +1227,12 @@ function getQuickGpsPlaces() {
   const home = GameState.home;
   const gian = GameState.runtime.gianNpc;
   const alexandro = GameState.runtime.alexandroNpc;
+  const portugal = GameState.runtime.portugalNpc;
   const prefix = [];
   if (home && home.assigned) prefix.push({ x: home.x, z: home.z, n: '🏠 Mi Casa' });
   if (gian) prefix.push({ x: gian.x, z: gian.z, n: '🧑 Gian' });
   if (alexandro) prefix.push({ x: alexandro.x, z: alexandro.z, n: '🧑 Alexandro' });
+  if (portugal) prefix.push({ x: portugal.x, z: portugal.z, n: '⚽ Portugal' });
   return prefix.length ? prefix.concat(base) : base;
 }
 
@@ -2233,7 +2235,8 @@ function getUniqueNpcsForMap() {
   const named = [
     { ref: runtime.gianNpc, name: 'Gian' },
     { ref: runtime.alexandroNpc, name: 'Alexandro' },
-    { ref: runtime.deiongressNpc, name: 'Deiongress' }
+    { ref: runtime.deiongressNpc, name: 'Deiongress' },
+    { ref: runtime.portugalNpc, name: 'Portugal' }
   ];
   for (let i = 0; i < named.length; i++) {
     const n = named[i].ref;

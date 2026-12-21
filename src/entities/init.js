@@ -627,6 +627,29 @@ export function initEntities(deps) {
     runtime.deiongressNpc = deiongressNpc;
   }
 
+  /* NPC único "Portugal" (assets/models/personaje_portugal.glb) en la Cancha de Fútbol 5 de Parque Débora Céspedes */
+  {
+    const px = 472.5;
+    const pz = 14.0;
+    const pm = person(0xb81d24, 0x16783e, 0xd8a282, WORLD_ROOT, {
+      skin: 'portugal',
+      hair: 1,
+      hairCol: 0x3b261a
+    });
+    const pY = onSlab(px, pz);
+    const pFace = 0;
+    pm.position.set(px, pY, pz);
+    pm.rotation.y = pFace;
+    const portugalNpc = {
+      m: pm, lb: null, x: px, z: pz, hx: px, hz: pz,
+      _origHx: px, _origHz: pz, _origFace: pFace, _inInterior: -1,
+      face: pFace, pace: 2.4, ax: 0, dir: 1, ph: 0, pauseT: 0,
+      dn: 0, vx: 0, vz: 0, _portugalNpc: 1, _netId: 'portugal'
+    };
+    world.npcs.push(portugalNpc);
+    runtime.portugalNpc = portugalNpc;
+  }
+
   /* Pasajeros esperando en el andén de Terminal Playa del Cerro */
   if (world.mapTerminalPlaya) {
     const tp = world.mapTerminalPlaya;
@@ -756,7 +779,7 @@ export function initEntities(deps) {
       RagdollSystem.stop(n.m);
       resetHumanoidPose(n.m);
       n.dn = 0; n.vx = n.vz = 0; n.m.visible = true; n.m.rotation.x = 0;
-      if (n._gianNpc || n._alexandroNpc || n._deiongressNpc) {
+      if (n._gianNpc || n._alexandroNpc || n._deiongressNpc || n._portugalNpc) {
         n.x = n.hx; n.z = n.hz; n.ph = 0; n.pauseT = 0; n.dir = 1;
         const gyR = onSlab(n.x, n.z);
         n.m.position.set(n.x, gyR, n.z);

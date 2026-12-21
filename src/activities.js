@@ -560,16 +560,20 @@ function routeCalcGraph(graph, sx, sz, tx, tz) {
   return compactRoutePoints(pts);
 }
 
+export function calcRoadRoute(sx, sz, tx, tz) {
+  const graph = getRoadGraph();
+  if (graph && graph.edges.length) {
+    return routeCalcGraph(graph, sx, sz, tx, tz);
+  }
+  return routeCalcLegacyGrid(sx, sz, tx, tz);
+}
+
 export function routeCalc() {
   const { G, P, runtime } = GameState;
   const WP = runtime.WP;
   if (!WP) return [];
   const orig = G.inside >= 0 && G.out ? G.out : P;
-  const graph = getRoadGraph();
-  if (graph && graph.edges.length) {
-    return routeCalcGraph(graph, orig.x, orig.z, WP.x, WP.z);
-  }
-  return routeCalcLegacyGrid(orig.x, orig.z, WP.x, WP.z);
+  return calcRoadRoute(orig.x, orig.z, WP.x, WP.z);
 }
 
 export function setWP(w) {

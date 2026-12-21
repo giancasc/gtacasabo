@@ -363,7 +363,7 @@ def build_bmw_roundel(name, center, normal_dir, radius, col, mat_chrome, mat_bla
 #  Main BMW M1 (E26) Baroque Damask Builder
 # ==============================================================================
 def build_bmw_m1(
-    damask_tex_path=r"c:\Users\GABI\Documents\Gta casabo\assets\bmw_m1\bmw_m1_damask_albedo.png",
+    damask_tex_path=r"c:\Users\GABI\Documents\Gta casabo\assets\bmw_m1\bmw_m1_damask_albedo.jpg",
     donor_wheel_blend=r"c:\Users\GABI\Documents\Gta casabo\assets\models\pagani_zonda.blend",
     save_blend_path=None,
     export_glb_path=None,

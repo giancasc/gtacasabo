@@ -5417,7 +5417,7 @@ export function initWorld(deps) {
   const BALCON_Y = Math.max(16.5, rawTerrainHeight(BALCON_X, BALCON_Z) + 1.5);
   addLmPad('landmark_balcon', BALCON_X, BALCON_Z, 18, 18, (x, z) => Math.max(16.5, rawTerrainHeight(x, z) + 1.5), 16, true);
 
-  /* Mansión Privada (Villa del Cerro, frente al Norte -Z) y Concesionaria Mercedes (NO, frente al Oeste -X) */
+  /* Mansión Privada (Villa del Cerro, frente al Norte -Z) y Garage Los Diablos Custom (NO, frente al Oeste -X) */
   _mansionBaseY = rawTerrainHeight(MANSION_X, MANSION_Z);
   const DEALERSHIP_Y = Math.min(11.0, rawTerrainHeight(DEAL_X, DEAL_Z));
   addLmPad('landmark_mansion', MANSION_X, MANSION_Z, 18.5, 18.5, (x, z) => rawTerrainHeight(x, z), 12, false);
@@ -5430,9 +5430,9 @@ export function initWorld(deps) {
   };
   world.dealershipPos = {
     x: DEAL_X, z: DEAL_Z,
-    lamboX: DEAL_X - 3.2, lamboZ: DEAL_Z - 7.8, lamboA: -Math.PI / 2 - 0.25,
-    ykX: DEAL_X - 3.2, ykZ: DEAL_Z + 7.8, ykA: -Math.PI / 2 + 0.25,
-    huracanX: DEAL_X + 6.2, huracanZ: DEAL_Z + 8.2, huracanA: -Math.PI / 2 - 0.25
+    ykX: DEAL_X - 0.5, ykZ: DEAL_Z + 5.6, ykA: -Math.PI / 2,
+    lamboX: DEAL_X - 0.5, lamboZ: DEAL_Z + 10.2, lamboA: -Math.PI / 2,
+    huracanX: DEAL_X - 0.5, huracanZ: DEAL_Z + 14.8, huracanA: -Math.PI / 2
   };
 
   /* Complejos emblemáticos de Casabó */
@@ -6817,326 +6817,161 @@ export function initWorld(deps) {
     sp.push([cx, cz, 0x3b7a38]);
   };
 
-  /* Concesionaria Mercedes-Benz sobre su terraza */
-  const mercedesDealership = (cx, cz, by) => {
-    /* Orientada hacia -X (Oeste): rotY = -PI/2 => (cx + lx, cz + lz) -> (cx - lz, cz + lx), swap (w, d) */
-    const dxR = (x, z) => cx - (z - cz);
-    const dzR = (x, z) => cz + (x - cx);
-    const BD = (w, h, d, col, x, y, z, colF, cast = true) => B(d, h, w, col, dxR(x, z), y, dzR(x, z), colF, cast);
+  /* Garage "Los Diablos Custom" (modelado en Blender: assets/models/los_diablos_custom.glb) */
+  /* Reemplaza la antigua Concesionaria Mercedes y deja sus 3 autos estacionados al lado (lado Sur) */
+  const losDiablosGarage = (cx, cz, by) => {
+    worldRefs.dealership = null;
+    worldRefs.dealershipStar = null;
 
+    /* Terraza nivelada de asfalto oscuro (37x37m, superficie superior en by + 0.20) */
     foundation(cx, cz, 37, 37, by, 4.8, 0x262b34);
-    const blackMat = markShared(new THREE.MeshPhongMaterial({ color: 0x0d0f14, specular: 0x2a303c, shininess: 48 }));
-    const darkTrimMat = markShared(new THREE.MeshPhongMaterial({ color: 0x161a22, specular: 0x3a4252, shininess: 65 }));
-    const chromeMat = markShared(new THREE.MeshPhongMaterial({ color: 0xd8e0e8, emissive: 0x26303c, specular: 0xffffff, shininess: 120 }));
-    const ledMat = markShared(new THREE.MeshBasicMaterial({ color: 0xe8f4ff }));
-    const glassMat = markShared(new THREE.MeshPhongMaterial({
-      color: 0x9ec8eb, specular: 0xffffff, shininess: 120,
-      transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide
-    }));
-    const upperGlassMat = markShared(new THREE.MeshPhongMaterial({
-      color: 0x162230, specular: 0x8bb6db, shininess: 105,
-      transparent: true, opacity: 0.68, depthWrite: false, side: THREE.DoubleSide
-    }));
+    B(36.2, 0.02, 36.2, 0x1b1e24, cx, by + 0.202, cz, false, false);
 
-    const bmBatches = new Map();
-    const Bm = (w, h, d, mat, x, y, z, col = false, cast = false) => {
-      const wx = dxR(x, z), wz = dzR(x, z);
-      const rw = d, rd = w;
-      if (col) colliders.push([wx - rw / 2, wz - rd / 2, wx + rw / 2, wz + rd / 2]);
-      let arr = bmBatches.get(mat);
-      if (!arr) { arr = []; bmBatches.set(mat, arr); }
-      arr.push({ w: rw, h, d: rd, x: wx, y: y + h / 2, z: wz, cast });
-      return null;
-    };
-    const flushBm = () => {
-      const dd = SCRATCH.dummy;
-      dd.rotation.set(0, 0, 0);
-      const dGx = Math.floor(cx * WORLD_CHUNK_INV);
-      const dGz = Math.floor(cz * WORLD_CHUNK_INV);
-      for (const [mat, list] of bmBatches) {
-        if (!list.length) continue;
-        const m = new THREE.InstancedMesh(UNIT_BOX, mat, list.length);
-        let minX = Infinity, minY = Infinity, minZ = Infinity;
-        let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
-        for (let i = 0; i < list.length; i++) {
-          const o = list[i];
-          dd.position.set(o.x, o.y, o.z);
-          dd.scale.set(o.w, o.h, o.d);
-          dd.updateMatrix();
-          m.setMatrixAt(i, dd.matrix);
-          const hw = o.w * 0.5, hh = o.h * 0.5, hd = o.d * 0.5;
-          if (o.x - hw < minX) minX = o.x - hw;
-          if (o.x + hw > maxX) maxX = o.x + hw;
-          if (o.y - hh < minY) minY = o.y - hh;
-          if (o.y + hh > maxY) maxY = o.y + hh;
-          if (o.z - hd < minZ) minZ = o.z - hd;
-          if (o.z + hd > maxZ) maxZ = o.z + hd;
-        }
-        m.instanceMatrix.needsUpdate = true;
-        m.castShadow = false;
-        m.receiveShadow = !mat.transparent;
-        m.frustumCulled = false;
-        WORLD_ROOT.add(m);
-        registerWorldChunkMesh(dGx, dGz, m, minX, minY, minZ, maxX, maxY, maxZ, false, false);
+    /* Posición del garage dentro de la terraza (frente hacia -X Oeste, entrada abierta y fondo hacia +X Este) */
+    const hx = cx - 4.5;
+    const hz = cz - 5.8;
+    const hy = by + 0.21;
+
+    /* Vereda frontal de concreto y líneas guía amarillas hacia la entrada del garage */
+    B(1.4, 0.024, 11.4, 0x56544e, hx - 0.9, by + 0.206, hz, false, false);
+    for (const sz of [-1.55, 1.55]) {
+      B(11.6, 0.026, 0.14, 0xd6960a, hx - 6.8, by + 0.208, hz + sz, false, false);
+    }
+
+    /* Estacionamiento exterior (lado Sur de la terraza) para los 3 autos de la ex concesionaria */
+    const parkX = cx - 0.5;
+    const stallZs = [cz + 5.6, cz + 10.2, cz + 14.8];
+    B(10.5, 0.024, 14.8, 0x1f232b, parkX, by + 0.204, cz + 10.2, false, false);
+    for (const lineZ of [cz + 3.3, cz + 7.9, cz + 12.5, cz + 17.1]) {
+      B(6.2, 0.028, 0.14, 0xd9dde2, parkX, by + 0.208, lineZ, false, false);
+    }
+    B(0.14, 0.028, 13.9, 0xd9dde2, parkX + 3.1, by + 0.208, cz + 10.2, false, false);
+    for (const stZ of stallZs) {
+      B(0.24, 0.10, 1.9, 0xd6960a, parkX + 2.65, by + 0.21, stZ, false, false);
+    }
+
+    /* Borde bajo de seguridad / cordón lateral en el borde Norte y Este de la terraza */
+    B(36.0, 0.18, 0.35, 0x4b4f58, cx, by + 0.20, cz - 18.2, true, false);
+    B(0.35, 0.18, 36.0, 0x4b4f58, cx + 18.2, by + 0.20, cz, true, false);
+
+    /* Colisiones caminables/vehiculares (Blender (x_bl, y_bl) -> mundo (hx + y_bl, hz + x_bl)) */
+    colliders.push(
+      [hx - 0.35, hz - 5.85, hx + 18.35, hz - 5.50], /* Pared Norte (izquierda interior) */
+      [hx - 0.35, hz + 5.50, hx + 18.35, hz + 5.85], /* Pared Sur (derecha interior) */
+      [hx + 18.00, hz - 5.85, hx + 18.35, hz + 5.85], /* Pared trasera Este */
+      [hx - 0.40, hz - 5.85, hx + 0.05, hz - 2.55],  /* Frente Norte del portón (5.1m libres) */
+      [hx - 0.40, hz + 2.55, hx + 0.05, hz + 5.85],  /* Frente Sur del portón */
+      [hx + 11.81, hz - 2.08, hx + 12.19, hz - 1.70], /* Columna elevador Norte */
+      [hx + 11.81, hz + 1.70, hx + 12.19, hz + 2.08], /* Columna elevador Sur */
+      [hx + 17.00, hz - 4.00, hx + 18.00, hz + 3.05], /* Banco de trabajo y cajas traseras */
+      [hx + 1.25, hz - 5.45, hx + 4.55, hz - 4.60],  /* Rack cubiertas pared Norte */
+      [hx + 5.90, hz - 5.45, hx + 10.10, hz - 4.35], /* Compresor y tambores pared Norte */
+      [hx + 11.55, hz - 5.45, hx + 14.05, hz - 4.70], /* Estantería pinturas pared Norte */
+      [hx + 2.70, hz + 4.60, hx + 5.50, hz + 5.45],  /* Estantería repuestos pared Sur */
+      [hx + 14.10, hz + 4.45, hx + 16.55, hz + 5.45] /* Mesa soldadura y tubo gas pared Sur */
+    );
+
+    /* Contenedor 3D del modelo Blender (.glb) */
+    const holder = new THREE.Group();
+    holder.position.set(hx, hy, hz);
+    holder.rotation.y = -Math.PI / 2;
+    WORLD_ROOT.add(holder);
+
+    const loadGarageGlb = (tries = 0) => {
+      if (typeof THREE.GLTFLoader === 'undefined') {
+        if (tries < 60) setTimeout(() => loadGarageGlb(tries + 1), 150);
+        else console.warn('GLTFLoader no disponible para assets/models/los_diablos_custom.glb');
+        return;
       }
-      bmBatches.clear();
+      const loader = new THREE.GLTFLoader();
+      loader.load(
+        'assets/models/los_diablos_custom.glb',
+        gl => {
+          const root = gl.scene;
+          root.updateMatrixWorld(true);
+          const identityMat = new THREE.Matrix4();
+          const opaqueItems = [];
+          const glassItems = [];
+          const emissiveItems = [];
+          const origMats = new Set();
+
+          root.traverse(o => {
+            if (!o.isMesh || !o.geometry) return;
+            const sm = Array.isArray(o.material) ? o.material[0] : o.material;
+            if (Array.isArray(o.material)) {
+              for (let k = 0; k < o.material.length; k++) if (o.material[k]) origMats.add(o.material[k]);
+            } else if (sm) {
+              origMats.add(sm);
+            }
+            const geom = o.geometry.clone();
+            if (!o.matrixWorld.equals(identityMat)) {
+              geom.applyMatrix4(o.matrixWorld);
+            }
+            o.geometry.dispose();
+
+            const isGlass = !!(sm && (sm.transparent || (sm.opacity != null && sm.opacity < 0.95) || /glass/i.test(sm.name || '')));
+            const hasEmissive = !!(sm && sm.emissive && (sm.emissive.r + sm.emissive.g + sm.emissive.b > 0.05));
+            if (hasEmissive) {
+              emissiveItems.push({ geom, color: sm.emissive.clone() });
+            } else if (isGlass) {
+              glassItems.push({ geom, color: sm && sm.color ? sm.color.clone() : new THREE.Color(0x9ec8eb) });
+            } else {
+              opaqueItems.push({ geom, color: sm && sm.color ? sm.color.clone() : new THREE.Color(0xffffff) });
+            }
+          });
+          for (const om of origMats) om.dispose();
+
+          if (opaqueItems.length) {
+            const g = markShared(mergeColoredGeometries(opaqueItems));
+            const mat = markShared(new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: THREE.FrontSide }));
+            const m = new THREE.Mesh(g, mat);
+            m.castShadow = true;
+            m.receiveShadow = true;
+            holder.add(m);
+            attachAsyncLandmarkMesh('landmark_dealership', m, true);
+          }
+          if (glassItems.length) {
+            const g = markShared(mergeColoredGeometries(glassItems));
+            const mat = markShared(new THREE.MeshLambertMaterial({
+              color: 0xffffff, vertexColors: true, transparent: true, opacity: 0.30, depthWrite: false, side: THREE.DoubleSide
+            }));
+            const m = new THREE.Mesh(g, mat);
+            m.castShadow = false;
+            m.receiveShadow = true;
+            holder.add(m);
+            attachAsyncLandmarkMesh('landmark_dealership', m, false);
+          }
+          if (emissiveItems.length) {
+            const g = markShared(mergeColoredGeometries(emissiveItems));
+            const mat = markShared(new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, side: THREE.DoubleSide }));
+            const m = new THREE.Mesh(g, mat);
+            m.castShadow = false;
+            m.receiveShadow = false;
+            holder.add(m);
+            attachAsyncLandmarkMesh('landmark_dealership', m, false);
+          }
+          updateWorldChunks(GameState.P.x, GameState.P.z, !!GameState.O.perf, true);
+          GraphicsController.markDirty();
+        },
+        undefined,
+        err => console.warn('Error cargando assets/models/los_diablos_custom.glb:', err)
+      );
     };
+    loadGarageGlb();
 
-    const makeStarEmblem = (radius, depth = 0.22) => {
-      const grp = new THREE.Group();
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, radius * 0.085, 10, 32), chromeMat);
-      grp.add(ring);
-      const hubMesh = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.14, radius * 0.14, depth * 1.1, 12), chromeMat);
-      hubMesh.rotation.x = Math.PI / 2;
-      grp.add(hubMesh);
-      const spokeLen = radius * 0.94;
-      for (let k = 0; k < 3; k++) {
-        const ang = (k * 2 * Math.PI) / 3;
-        const spoke = new THREE.Mesh(UNIT_BOX, chromeMat);
-        spoke.scale.set(radius * 0.11, spokeLen, depth);
-        spoke.position.set(-Math.sin(ang) * (spokeLen * 0.48), Math.cos(ang) * (spokeLen * 0.48), 0);
-        spoke.rotation.z = ang;
-        grp.add(spoke);
-      }
-      return grp;
-    };
-
-    const makeSignMesh = (w, h) => {
-      const cv = document.createElement('canvas');
-      cv.width = 1024;
-      cv.height = 192;
-      const g = cv.getContext('2d');
-      g.fillStyle = '#0c0e13';
-      g.fillRect(0, 0, cv.width, cv.height);
-      g.fillStyle = '#cfd8e3';
-      g.fillRect(28, 18, cv.width - 56, 4);
-      g.fillRect(28, cv.height - 22, cv.width - 56, 4);
-      g.fillStyle = '#f4f8ff';
-      g.font = '600 76px "Segoe UI", Arial, sans-serif';
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
-      g.fillText('MERCEDES-BENZ', cv.width / 2, 82);
-      g.fillStyle = '#9fb6cc';
-      g.font = '500 32px "Segoe UI", Arial, sans-serif';
-      g.fillText('CASABÓ  ·  SHOWROOM', cv.width / 2, 140);
-      const tex = markShared(new THREE.CanvasTexture(cv));
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = 4;
-      const mat = markShared(new THREE.MeshBasicMaterial({ map: tex }));
-      return new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
-    };
-
-    BD(35.8, 0.02, 35.8, 0x171a20, cx, by + 0.2, cz, false, false);
-    BD(10.8, 0.024, 5.4, 0x262b34, cx, by + 0.202, cz + 15.3, false, false);
-    for (const sx of [-5.5, 5.5]) {
-      BD(0.18, 0.028, 5.2, 0xb8c4d0, cx + sx, by + 0.202, cz + 15.3, false, false);
-      for (const bz of [14.4, 16.9]) {
-        Bm(0.28, 0.95, 0.28, darkTrimMat, cx + sx, by + 0.22, cz + bz, true, false);
-        Bm(0.22, 0.16, 0.22, ledMat, cx + sx, by + 1.15, cz + bz, false, false);
-      }
-    }
-    for (const [px, pz] of [[-15.8, 15.8], [15.8, 15.8], [-15.8, -16.4], [15.8, -16.4]]) {
-      Bm(2.6, 0.55, 1.8, darkTrimMat, cx + px, by + 0.22, cz + pz, true, false);
-      BD(2.1, 0.55, 1.3, 0x25592b, cx + px, by + 0.72, cz + pz, false, false);
+    /* Iluminación interior del taller y zona del elevador + brillo cálido exterior */
+    for (const [lx, ly, lz, col, inten, dist] of [
+      [hx + 4.8,  by + 4.3, hz,       0xf0f6ff, 1.15, 22],
+      [hx + 12.1, by + 4.2, hz,       0xf5f9ff, 1.65, 26],
+      [hx + 17.1, by + 3.4, hz,       0xff3b24, 0.95, 14],
+      [hx - 1.6,  by + 4.4, hz,       0xffb06b, 1.05, 18],
+      [parkX,     by + 5.2, cz + 10.2, 0xfff0d4, 0.85, 22]
+    ]) {
+      addLandmarkPointSource(lx, ly, lz, col, inten * Math.PI, dist, 0, 56);
     }
 
-    const bx0 = cx - 16.0, bx1 = cx + 16.0;
-    const bz0 = cz - 15.0, bz1 = cz + 13.0;
-    const bcz = (bz0 + bz1) / 2;
-    BD(31.6, 0.02, 27.6, 0x3c414b, cx, by + 0.205, bcz, false, false);
-
-    const MAX_LIFT = 2.6;
-    const padLedMat = markShared(new THREE.MeshBasicMaterial({ color: 0xe8f4ff }));
-    const padPitGeo = markShared(new THREE.CylinderGeometry(3.88, 3.88, 0.016, 28));
-    const padRingGeo = markShared(new THREE.CylinderGeometry(3.75, 3.75, 0.055, 28));
-    const padRimGeo = markShared(new THREE.CylinderGeometry(3.66, 3.58, 0.14, 28));
-    const padTopGeo = markShared(new THREE.CylinderGeometry(3.55, 3.55, 0.08, 28));
-    const colOuterGeo = markShared(new THREE.CylinderGeometry(0.95, 1.05, 1.0, 20));
-    const colInnerGeo = markShared(new THREE.CylinderGeometry(0.62, 0.62, 1.0, 18));
-    const padTopMat = M(0xdce2e8);
-    const padPitMat = M(0x161a22);
-    const dealershipPads = [];
-    const padSpecs = [
-      { px: cx - 7.8, pz: cz + 3.2, carKey: 'yk' },
-      { px: cx + 7.8, pz: cz + 3.2, carKey: 'lambo' },
-      { px: cx - 8.2, pz: cz - 6.2, carKey: null },
-      { px: cx + 8.2, pz: cz - 6.2, carKey: 'huracan' }
-    ];
-    for (let pi = 0; pi < padSpecs.length; pi++) {
-      const sp_ = padSpecs[pi];
-      const wx = dxR(sp_.px, sp_.pz), wz = dzR(sp_.px, sp_.pz);
-      const pit = new THREE.Mesh(padPitGeo, padPitMat);
-      pit.position.set(wx, by + 0.214, wz);
-      WORLD_ROOT.add(pit);
-
-      const platGroup = new THREE.Group();
-      platGroup.position.set(wx, by + 0.22 + MAX_LIFT, wz);
-      const rim = new THREE.Mesh(padRimGeo, darkTrimMat);
-      rim.position.y = -0.07;
-      platGroup.add(rim);
-      const ring = new THREE.Mesh(padRingGeo, padLedMat);
-      ring.position.y = -0.01;
-      platGroup.add(ring);
-      const top = new THREE.Mesh(padTopGeo, padTopMat);
-      top.position.y = 0.0;
-      top.receiveShadow = true;
-      platGroup.add(top);
-      WORLD_ROOT.add(platGroup);
-
-      const outerCyl = new THREE.Mesh(colOuterGeo, blackMat);
-      outerCyl.position.set(wx, by + 0.22 + MAX_LIFT * 0.29, wz);
-      outerCyl.scale.set(1, MAX_LIFT * 0.58, 1);
-      outerCyl.userData.noBatch = true;
-      WORLD_ROOT.add(outerCyl);
-
-      const innerCyl = new THREE.Mesh(colInnerGeo, chromeMat);
-      innerCyl.position.set(wx, by + 0.22 + MAX_LIFT * 0.5, wz);
-      innerCyl.scale.set(1, MAX_LIFT, 1);
-      innerCyl.userData.noBatch = true;
-      WORLD_ROOT.add(innerCyl);
-
-      const colOrig = [wx - 1.05, wz - 1.05, wx + 1.05, wz + 1.05];
-      const col = colOrig.slice();
-      colliders.push(col);
-
-      dealershipPads.push({
-        wx, wz, by, carKey: sp_.carKey,
-        lift: MAX_LIFT, targetLift: MAX_LIFT, maxLift: MAX_LIFT,
-        lowered: false, platGroup, outerCyl, innerCyl,
-        col, colOrig, colActive: true
-      });
-    }
-
-    /* Recepcionista vestida de negro detrás del mostrador del fondo */
-    const recX = dxR(cx, bz0 + 1.95);
-    const recZ = dzR(cx, bz0 + 1.95);
-    const recBaseY = by + 0.22;
-    const recNpc = _personFn(0x111318, 0x0c0e12, 0xf1c27d, WORLD_ROOT, { style: 'jacket', hair: 2, hairCol: 0x1a1410 });
-    recNpc.position.set(recX, recBaseY, recZ);
-    recNpc.rotation.y = -Math.PI / 2;
-    const recState = {
-      m: recNpc, lb: null, x: recX, z: recZ, baseY: recBaseY, baseRotY: -Math.PI / 2,
-      handsUp: false, aimT: 0, shot: false, scaredT: 0
-    };
-
-    const shopX = dxR(cx, bz0 + 5.0);
-    const shopZ = dzR(cx, bz0 + 5.0);
-    shops.push({
-      x: shopX, z: shopZ, t: 'dealership', r: 3.4, npc: recNpc, always: 1,
-      items: ['buy_yk', 'buy_lambo', 'buy_huracan'],
-      cam: [dxR(cx + 2.5, bz0 + 7.2), by + 1.9, dzR(cx + 2.5, bz0 + 7.2)],
-      look: [recX, recBaseY + 1.48 * PERSON_SCALE, recZ],
-      hi: [
-        '¡Bienvenido a Mercedes-Benz Casabó! Elegí tu próximo vehículo.',
-        'Buenas, tenemos la Black SUV, el Mercedes-AMG CLE 53 y el Lamborghini Huracán en exhibición. ¿Cuál te llevás?'
-      ]
-    });
-
-    worldRefs.dealership = {
-      cx, cz, by, maxLift: MAX_LIFT,
-      pads: dealershipPads,
-      padLedMat,
-      receptionist: recState
-    };
-
-    Bm(32.0, 10.2, 0.65, blackMat, cx, by + 0.2, bz0 + 0.32, true, false);
-    for (let rx_ = -13.5; rx_ <= 13.5; rx_ += 1.5) {
-      Bm(0.18, 5.8, 0.14, darkTrimMat, cx + rx_, by + 0.25, bz0 + 0.72, false, false);
-    }
-    const wallStar = makeStarEmblem(1.85, 0.18);
-    wallStar.position.set(dxR(cx, bz0 + 0.85), by + 4.3, dzR(cx, bz0 + 0.85));
-    wallStar.rotation.y = -Math.PI / 2;
-    WORLD_ROOT.add(wallStar);
-    Bm(6.8, 1.12, 1.1, blackMat, cx, by + 0.22, bz0 + 3.2, true, false);
-    Bm(6.9, 0.08, 1.2, chromeMat, cx, by + 1.34, bz0 + 3.2, false, false);
-    Bm(6.4, 0.08, 0.08, ledMat, cx, by + 0.28, bz0 + 3.76, false, false);
-
-    for (const sx of [-15.3, 15.3]) {
-      for (const sz of [bz0 + 0.8, bz1 - 0.8]) {
-        Bm(1.8, 10.4, 1.8, blackMat, cx + sx, by + 0.2, sz, true, false);
-      }
-    }
-
-    const openHalf = 4.5;
-    for (const side of [-1, 1]) {
-      const segW = 11.5;
-      const segCx = cx + side * (openHalf + segW / 2);
-      Bm(segW, 0.32, 0.36, darkTrimMat, segCx, by + 0.2, bz1, true, false);
-      Bm(segW, 5.65, 0.12, glassMat, segCx, by + 0.52, bz1, false, false);
-      for (const mx_ of [cx + side * 8.2, cx + side * 12.0]) {
-        Bm(0.2, 6.0, 0.26, blackMat, mx_, by + 0.2, bz1, false, false);
-      }
-      Bm(2.2, 4.8, 0.1, glassMat, cx + side * (openHalf + 1.15), by + 0.25, bz1 - 0.35, false, false);
-      Bm(0.14, 5.2, 0.22, chromeMat, cx + side * openHalf, by + 0.2, bz1, true, false);
-    }
-    Bm(9.2, 0.28, 0.42, chromeMat, cx, by + 5.35, bz1, false, false);
-    Bm(9.0, 0.1, 0.14, ledMat, cx, by + 5.24, bz1 + 0.12, false, false);
-
-    const sideLen = bz1 - bz0;
-    for (const side of [-1, 1]) {
-      const wx = cx + side * 16.0;
-      Bm(0.36, 0.32, sideLen, darkTrimMat, wx, by + 0.2, bcz, true, false);
-      Bm(0.12, 5.65, sideLen - 1.6, glassMat, wx, by + 0.52, bcz, false, false);
-      for (let zOff = -9.5; zOff <= 9.5; zOff += 4.75) {
-        Bm(0.28, 6.0, 0.24, blackMat, wx, by + 0.2, bcz + zOff, false, false);
-      }
-    }
-
-    Bm(32.8, 0.95, 0.65, blackMat, cx, by + 6.2, bz1 + 0.1, false, false);
-    Bm(32.8, 0.95, 0.65, blackMat, cx, by + 6.2, bz0 - 0.1, false, false);
-    Bm(0.65, 0.95, sideLen + 0.8, blackMat, bx0 - 0.1, by + 6.2, bcz, false, false);
-    Bm(0.65, 0.95, sideLen + 0.8, blackMat, bx1 + 0.1, by + 6.2, bcz, false, false);
-
-    Bm(31.2, 2.85, 0.14, upperGlassMat, cx, by + 7.15, bz1, false, false);
-    Bm(0.14, 2.85, sideLen - 1.6, upperGlassMat, bx0, by + 7.15, bcz, false, false);
-    Bm(0.14, 2.85, sideLen - 1.6, upperGlassMat, bx1, by + 7.15, bcz, false, false);
-    for (let xOff = -12; xOff <= 12; xOff += 4) {
-      Bm(0.18, 2.85, 0.26, blackMat, cx + xOff, by + 7.15, bz1 + 0.04, false, false);
-    }
-    for (let zOff = -10; zOff <= 10; zOff += 5) {
-      Bm(0.26, 2.85, 0.18, blackMat, bx0 - 0.04, by + 7.15, bcz + zOff, false, false);
-      Bm(0.26, 2.85, 0.18, blackMat, bx1 + 0.04, by + 7.15, bcz + zOff, false, false);
-    }
-
-    const roofW = 34.4, roofD = 31.0, roofZ = bcz + 0.8;
-    Bm(roofW, 1.3, 6.5, blackMat, cx, by + 10.0, roofZ + roofD / 2 - 3.25, false, false);
-    Bm(roofW, 1.3, 6.5, blackMat, cx, by + 10.0, roofZ - roofD / 2 + 3.25, false, false);
-    Bm(7.2, 1.3, roofD - 13.0, blackMat, cx - roofW / 2 + 3.6, by + 10.0, roofZ, false, false);
-    Bm(7.2, 1.3, roofD - 13.0, blackMat, cx + roofW / 2 - 3.6, by + 10.0, roofZ, false, false);
-    Bm(roofW - 14.4, 0.16, roofD - 13.0, glassMat, cx, by + 10.9, roofZ, false, false);
-
-    Bm(roofW + 0.12, 0.14, 0.12, ledMat, cx, by + 10.08, roofZ + roofD / 2 + 0.02, false, false);
-    Bm(roofW + 0.12, 0.14, 0.12, ledMat, cx, by + 10.08, roofZ - roofD / 2 - 0.02, false, false);
-    Bm(0.12, 0.14, roofD + 0.12, ledMat, cx - roofW / 2 - 0.02, by + 10.08, roofZ, false, false);
-    Bm(0.12, 0.14, roofD + 0.12, ledMat, cx + roofW / 2 + 0.02, by + 10.08, roofZ, false, false);
-
-    const frontSign = makeSignMesh(13.5, 2.2);
-    frontSign.rotation.y = -Math.PI / 2;
-    frontSign.position.set(dxR(cx, roofZ + roofD / 2 + 0.08), by + 10.68, dzR(cx, roofZ + roofD / 2 + 0.08));
-    WORLD_ROOT.add(frontSign);
-    const northSign = makeSignMesh(12.0, 2.0);
-    northSign.rotation.y = Math.PI;
-    northSign.position.set(dxR(cx - roofW / 2 - 0.08, bcz), by + 10.68, dzR(cx - roofW / 2 - 0.08, bcz));
-    WORLD_ROOT.add(northSign);
-
-    const pylonZ = bz1 - 1.2;
-    Bm(1.3, 4.4, 1.3, blackMat, cx, by + 11.3, pylonZ, false, false);
-    Bm(1.45, 0.16, 1.45, chromeMat, cx, by + 15.65, pylonZ, false, false);
-    const roofStar = makeStarEmblem(2.65, 0.3);
-    roofStar.position.set(dxR(cx, pylonZ), by + 18.4, dzR(cx, pylonZ));
-    WORLD_ROOT.add(roofStar);
-    worldRefs.dealershipStar = roofStar;
-
-    for (const lx of [-8.0, 0, 8.0]) {
-      Bm(0.32, 0.12, 18.0, ledMat, cx + lx, by + 9.75, bcz + 0.5, false, false);
-    }
-    for (const [lx, lz] of [[cx - 7.8, cz + 2.8], [cx + 7.8, cz + 2.8], [cx + 8.2, cz - 6.2]]) {
-      addLandmarkPointSource(dxR(lx, lz), by + 5.6, dzR(lx, lz), 0xf2f7ff, 1.25 * Math.PI, 34, 0, 68);
-    }
-
-    LM.push({ n: 'Concesionaria Mercedes', x: cx - 15, z: cz });
-    sp.push([cx, cz, 0x161a22]);
-    flushBm();
+    LM.push({ n: 'Los Diablos Custom', x: hx - 6.0, z: hz });
+    sp.push([cx, cz, 0x22262f]);
   };
 
   /* Nueva Armería (exterior + interior caminable modelada en Blender: assets/models/armeria.glb) */
@@ -7572,14 +7407,14 @@ export function initWorld(deps) {
       world.mansionPos = { x: mp[0], z: mp[1], frontDir: -1, evX: evp[0], evZ: evp[1], evA: Math.PI + rotY };
     }
   });
-  buildMovableLandmark('landmark_dealership', 'Concesionaria Mercedes', DEAL_X, DEAL_Z, DEALERSHIP_Y, 19, () => mercedesDealership(DEAL_X, DEAL_Z, DEALERSHIP_Y), {
-    height: 11,
+  buildMovableLandmark('landmark_dealership', 'Los Diablos Custom', DEAL_X, DEAL_Z, DEALERSHIP_Y, 19, () => losDiablosGarage(DEAL_X, DEAL_Z, DEALERSHIP_Y), {
+    height: 8,
     onTransformPos(xfPt, rotY) {
       const dp = xfPt(DEAL_X, DEAL_Z);
-      const lp_ = xfPt(DEAL_X - 3.2, DEAL_Z - 7.8);
-      const yp = xfPt(DEAL_X - 3.2, DEAL_Z + 7.8);
-      const hp_ = xfPt(DEAL_X + 6.2, DEAL_Z + 8.2);
-      world.dealershipPos = { x: dp[0], z: dp[1], lamboX: lp_[0], lamboZ: lp_[1], lamboA: -Math.PI / 2 - 0.25 + rotY, ykX: yp[0], ykZ: yp[1], ykA: -Math.PI / 2 + 0.25 + rotY, huracanX: hp_[0], huracanZ: hp_[1], huracanA: -Math.PI / 2 - 0.25 + rotY };
+      const yp = xfPt(DEAL_X - 0.5, DEAL_Z + 5.6);
+      const lp_ = xfPt(DEAL_X - 0.5, DEAL_Z + 10.2);
+      const hp_ = xfPt(DEAL_X - 0.5, DEAL_Z + 14.8);
+      world.dealershipPos = { x: dp[0], z: dp[1], ykX: yp[0], ykZ: yp[1], ykA: -Math.PI / 2 + rotY, lamboX: lp_[0], lamboZ: lp_[1], lamboA: -Math.PI / 2 + rotY, huracanX: hp_[0], huracanZ: hp_[1], huracanA: -Math.PI / 2 + rotY };
     }
   });
   buildMovableLandmark('landmark_plaza_feria', 'Plaza de la Feria', FERIA_X, FERIA_Z, FERIA_Y, 19, () => plaza(FERIA_X, FERIA_Z, 'PLAZA', FERIA_Y), {

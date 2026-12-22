@@ -183,7 +183,7 @@ export function updateEntities(dt) {
   if (runtime.yk && P.veh === runtime.yk && !runtime.yk.seen) {
     runtime.yk.seen = 1;
     runtime.yk.hid = 0;
-    entCtx._say('🖤 ¡Arrancaste la Black SUV en la Concesionaria Mercedes!');
+    entCtx._say('🖤 ¡Arrancaste la Black SUV en Los Diablos Custom!');
   }
   if (runtime.ev && P.veh === runtime.ev && !runtime.ev.seen) {
     runtime.ev.seen = 1;

@@ -624,8 +624,12 @@ export function updateEntities(dt) {
     const effR = (pv.roll || 0) + (pv._slopeR || 0);
     const effY = pv.a || 0;
     const baseY = pv.airborne ? (pv.y != null ? pv.y : onSlab(pv.x, pv.z)) : (onSlab(pv.x, pv.z) + (pv._liftY || 0) + (pv.squat || 0));
+    /* traffic.js expone driverScale como multiplicador sobre PERSON_SCALE y seatLocalY como el tope del asiento */
+    const drvScale = (pv.driverScale != null ? pv.driverScale : 1.0) * PERSON_SCALE;
     const lx = pv.seatLocalX || 0;
-    const ly = pv.seatLocalY || 0;
+    const ly = pv.seatBaseYOff != null
+      ? pv.seatBaseYOff
+      : (pv.seatLocalY != null ? pv.seatLocalY - 0.58 * drvScale : 0);
     const lz = pv.seatLocalZ || 0;
     const eul = SCRATCH._seatEul || (SCRATCH._seatEul = new THREE.Euler(0, 0, 0, 'YXZ'));
     const q = SCRATCH._seatQ || (SCRATCH._seatQ = new THREE.Quaternion());
@@ -634,7 +638,7 @@ export function updateEntities(dt) {
     SCRATCH.v1.set(lx, ly, lz).applyQuaternion(q);
     pm.position.set(pv.x + SCRATCH.v1.x, baseY + SCRATCH.v1.y, pv.z + SCRATCH.v1.z);
     pm.rotation.set(effP, effY, effR);
-    if (pv.driverScale != null) pm.scale.setScalar(pv.driverScale);
+    pm.scale.setScalar(drvScale);
   }
   stepDap(dt);
   stepCompanion(dt);

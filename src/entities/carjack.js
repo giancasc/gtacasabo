@@ -65,10 +65,14 @@ function getNpcDriverMesh(v) {
 function getDriverSideInfo(v) {
   const spec = getVehicleSeatSpec(v);
   let seatLx = v.seatLocalX != null ? v.seatLocalX : spec.lx;
-  let seatLy = v.seatLocalY != null ? v.seatLocalY : spec.baseYOff;
   let seatLz = v.seatLocalZ != null ? v.seatLocalZ : spec.lz;
   let doorLx = v.doorLocalX != null ? v.doorLocalX : spec.doorLx;
   let doorLz = v.doorLocalZ != null ? v.doorLocalZ : spec.doorLz;
+  /* traffic.js expone driverScale como multiplicador sobre PERSON_SCALE y seatLocalY como el tope del asiento */
+  const driverScale = (v.driverScale != null ? v.driverScale : spec.baseScale) * PERSON_SCALE;
+  const seatLy = v.seatBaseYOff != null
+    ? v.seatBaseYOff
+    : (v.seatLocalY != null ? v.seatLocalY - 0.58 * driverScale : spec.baseYOff);
 
   /* Respetar flag explícito v.driverSide ('right' / 'left') si lo provee traffic.js */
   if (v.driverSide === 'right' && v.doorLocalX == null && v.seatLocalX == null) {
@@ -84,7 +88,6 @@ function getDriverSideInfo(v) {
   /* En physics.js: doorSide 'fl' = +X (izquierda del vehículo), 'fr' = -X (derecha del vehículo) */
   const doorSide = v.type === 'bus' ? 'both' : (v.doorSideKey || (sideSign >= 0 ? 'fl' : 'fr'));
   const armSide = doorSide === 'fr' ? 'R' : 'L';
-  const driverScale = v.driverScale != null ? v.driverScale : (spec.baseScale * PERSON_SCALE);
   const standOutDist = Math.max(Math.abs(doorLx), 1.42);
   const isRhd = v.driverSide === 'right' || sideSign < 0;
 

@@ -5,6 +5,7 @@ import { onSlab } from './world.js';
 import { hitStreetlights, collideVehicleWithStreetlights } from './streetlights.js';
 import { animateHumanoid } from './humanoid.js';
 import { RagdollSystem } from './ragdoll.js';
+import { moveWithWalls, collidePair } from './vehicleDynamics.js';
 
 /* Inicialización defensiva del contrato compartido */
 GameState.hooks = GameState.hooks || {};
@@ -271,6 +272,8 @@ function resetVehState(v) {
   v._steerInput = 0;
   v.roll = 0;
   v.rollVel = 0;
+  v.tumbling = false;
+  v.spinT = 0;
   v.pitch = 0;
   v.pitchVel = 0;
   v.wl = 0;
@@ -297,6 +300,54 @@ function resetVehState(v) {
       }
     }
   }
+}
+
+/* Trompo tras un impacto: las gomas patinan y el auto gira libre un momento */
+function startSpin(v, speed) {
+  if (v.type === 'moto' || v.bike || speed < 6 || Math.abs(v.yawVel || 0) < 1.2) return;
+  v.spinT = Math.max(v.spinT || 0, Math.min(1.8, speed * 0.085));
+}
+
+/* Acción y reacción: el cambio lateral de velocidad que produjo el golpe, aplicado
+   por encima o debajo del centro de masa, genera el giro de balanceo. La gravedad decide si vuelca. */
+function hitRoll(v, dvx, dvz) {
+  if (v.type === 'moto' || v.bike) return;
+  const lat = dvx * Math.cos(v.a) - dvz * Math.sin(v.a);
+  const lever = v.type === 'bus' ? 0.2 : (v.type === 'truck' || v.type === 'yukon') ? 0.46 : 0.38;
+  const dw = -lat * lever / 1.73;
+  if (!v.tumbling) {
+    if (Math.abs(dw) < 1.2) { v.rollVel = (v.rollVel || 0) + dw; return; }
+    v.tumbling = true;
+    v._tumA = v.roll || 0;
+    v._tumT = 0;
+    v.rollVel = v.rollVel || 0;
+    v._placed = false;
+  }
+  v.rollVel = Math.max(-9, Math.min(9, v.rollVel + dw));
+}
+
+/* Caja rígida rodando: la gravedad frena al subir cada canto y cada caída pierde energía */
+function stepTumble(v, dt, onLand) {
+  const W = 0.9, H = 0.7, Q = Math.PI / 2;
+  const a = v._tumA;
+  const s = Math.sin(a), c = Math.cos(a);
+  const dh = W * Math.sign(s) * c - H * Math.sign(c) * s;
+  v.rollVel -= (22 * dh / ((W * W + H * H) * 4 / 3)) * dt;
+  v._tumA = a + v.rollVel * dt;
+  v._tumT += dt;
+  let rest = false;
+  if (Math.floor(a / Q) !== Math.floor(v._tumA / Q)) {
+    const hitSpd = Math.abs(v.rollVel);
+    v.rollVel *= 0.72;
+    if (hitSpd > 2) onLand(hitSpd);
+    rest = Math.abs(v.rollVel) < 1.2;
+  }
+  if (rest || v._tumT > 4) {
+    v._tumA = Math.round(v._tumA / Q) * Q;
+    v.rollVel = 0;
+    v.tumbling = false;
+  }
+  v.roll = wrapAngle(v._tumA);
 }
 
 function wrapAngle(a) {
@@ -1586,17 +1637,24 @@ export function updatePhysics(dt) {
       const prevLong = vLong;
       const prevLat = vLat;
 
-      const throttle = -iy; // +1 acelerar, -1 frenar/reversa
+      /* Pedales progresivos: el acelerador y el freno no pasan de 0 a 100 al instante */
+      const rawPedal = -iy;
+      const pedal0 = v._pedal || 0;
+      const pedalRate = Math.abs(rawPedal) > Math.abs(pedal0) && rawPedal * pedal0 >= 0 ? 7.0 : 14.0;
+      v._pedal = pedal0 + cl(rawPedal - pedal0, -pedalRate * simDt, pedalRate * simDt);
+      const throttle = v._pedal; // +1 acelerar, -1 frenar/reversa
       v._throttle = throttle;
       const hb = !!(input.handbrake || keys.Space);
       const shiftHeld = !!(keys.ShiftLeft || keys.ShiftRight || input.run);
-      const shiftDrift = shiftHeld && !st.motoLean;
+      /* Botón táctil de derrape (solo autos) */
+      const driftBtn = !!input.drift;
+      const shiftDrift = (shiftHeld || driftBtn) && !st.motoLean;
       const wheelieInput = !!(input.wheelie || shiftHeld);
       const spd = Math.hypot(vLong, vLat);
       const isCar4W = !st.motoLean;
       const curAbsRoll = Math.abs(wrapAngle(v.roll || 0));
       const curAbsPitch = Math.abs(wrapAngle(v.pitch || 0));
-      const isFlipped = isCar4W && !v.airborne && (curAbsRoll > 1.22 || curAbsPitch > 1.22);
+      const isFlipped = isCar4W && !v.airborne && (curAbsRoll > 1.22 || curAbsPitch > 1.22 || (!!v.tumbling && curAbsRoll > 0.5));
       v.flipped = isFlipped;
 
       /* Desbloqueo de 6ª marcha (overdrive) al límite con Shift (Mayús) o botón 6ª */
@@ -1659,17 +1717,17 @@ export function updatePhysics(dt) {
           if (Math.abs(vLong) > 0.1) longForce -= Math.sign(vLong) * hbBrake;
           else vLong = 0;
         } else if (isBraking) {
-          longForce += Math.sign(effThrottle) * st.brake;
+          longForce += effThrottle * Math.min(st.brake * 0.65, 19);
         } else if (Math.abs(effThrottle) > 0.08) {
           const maxRef = effThrottle > 0 ? effectiveMxs : Math.abs(st.rev);
-          const speedRatio = cl(Math.abs(vLong) / Math.max(maxRef, 1), 0, 1);
-          const torqueCurve = st.instantTorque
-            ? 1.0 - 0.38 * speedRatio * speedRatio
-            : 1.0 - 0.62 * speedRatio * speedRatio;
           const accelMul = ((v.overdrive && effThrottle > 0 && flatCnt === 0) ? 1.18 : 1.0) * Math.max(0.55, 1 - flatCnt * 0.14);
-          longForce += effThrottle * st.ac * accelMul * Math.max(st.instantTorque ? 0.32 : 0.18, torqueCurve);
+          /* Abajo manda la tracción; arriba, la potencia del motor (empuja menos cuanto más rápido) */
+          const traction = Math.min(st.ac * 0.68, 17) * accelMul;
+          const powerSpeed = Math.abs(maxRef) * 0.5;
+          longForce += effThrottle * traction * Math.min(1, powerSpeed / Math.max(Math.abs(vLong), 0.1));
         }
-        const aeroDrag = -st.drag * vLong * Math.abs(vLong);
+        const dragK = Math.max(0.0008, (Math.min(st.ac * 0.68, 17) * 0.5 - st.rollRes) / (st.mxs * st.mxs));
+        const aeroDrag = -dragK * vLong * Math.abs(vLong);
         const flatDrag = flatCnt > 0 && Math.abs(vLong) > 0.1 ? -Math.sign(vLong) * (flatCnt * 1.4) : 0;
         const rollingDrag = Math.abs(vLong) > 0.05 ? -Math.sign(vLong) * st.rollRes : 0;
         longForce += aeroDrag + rollingDrag + flatDrag;
@@ -1695,15 +1753,20 @@ export function updatePhysics(dt) {
       const dirSign = vLong >= -0.2 ? 1 : -1;
       const lowSpdBlend = cl(spd / 2.8, 0, 1);
       const slipAngle = spd > 1.2 ? Math.atan2(vLat, Math.abs(vLong) + 0.5) : 0;
-      if (!v.airborne && !isFlipped) {
+      if (v.spinT > 0) v.spinT -= simDt;
+      if (v.spinT > 0 && !v.airborne && !isFlipped) {
+        v.yawVel *= Math.exp(-1.3 * simDt);
+      } else if (!v.airborne && !isFlipped) {
         const ackermannYaw = (vLong / st.wheelbase) * Math.tan(v.steerAngle) * frontLoad;
         const powerOversteer = shiftDrift && Math.abs(ix) > 0.08 && spd > 5
           ? Math.sign(v.steerAngle || -slipAngle) * 0.42 * Math.max(0.45, Math.abs(throttle))
           : 0;
         const hbMultiplier = (shiftDrift && spd > 5) ? st.hbYawBoost * 1.06 : (hb && spd > 5 && !v.bike) ? st.hbYawBoost : 1.0;
-        const targetYaw = (ackermannYaw * hbMultiplier + powerOversteer) * lowSpdBlend;
+        /* El agarre limita cuánto se puede doblar: a más velocidad, curvas más abiertas */
+        const gripYaw = st.latGrip * 1.05 * (shiftDrift || hb ? 2.0 : 1.0) * (isBraking ? 0.8 : 1.0) / Math.max(Math.abs(vLong), 1);
+        const targetYaw = (cl(ackermannYaw * hbMultiplier, -gripYaw, gripYaw) + powerOversteer) * lowSpdBlend;
         const alignTorque = -slipAngle * (shiftDrift ? 1.35 : hb ? 1.25 : 2.85) * dirSign * lowSpdBlend;
-        const yawAccel = (targetYaw - v.yawVel) * st.yawDamp + alignTorque;
+        const yawAccel = (targetYaw - v.yawVel) * st.yawDamp * 1.5 + alignTorque;
         v.yawVel += yawAccel * simDt;
         v.yawVel = cl(v.yawVel, -2.9, 2.9);
         if (spd < 0.15) v.yawVel *= Math.exp(-12 * simDt);
@@ -1731,14 +1794,17 @@ export function updatePhysics(dt) {
       const absLat = Math.abs(newLat);
       if (!v.airborne && !isFlipped) {
         const isDrifting = shiftDrift || hb;
-        const flatGripMul = flatCnt > 0 ? Math.max(0.45, 1 - flatCnt * 0.22) : 1.0;
+        const flatGripMul = (flatCnt > 0 ? Math.max(0.45, 1 - flatCnt * 0.22) : 1.0) * (v.spinT > 0 ? 0.35 : 1.0);
         let baseGrip = (shiftDrift ? st.driftGrip * 0.92 : hb ? st.driftGrip : st.latGrip * cl(rearLoad, 0.80, 1.25)) * flatGripMul;
         const saturation = 1 / (1 + Math.pow(absLat / st.gripPeak, 1.55));
         const effectiveGrip = isDrifting
           ? baseGrip * (0.48 + 0.52 * saturation)
           : baseGrip * (0.55 + 0.45 * saturation);
         const latScale = isDrifting ? Math.max(1.05, absLat * 0.42) : Math.max(1.15, absLat * 0.50);
-        const latDecel = Math.min(absLat, effectiveGrip * latScale * simDt);
+        /* Círculo de fricción: el neumático que frena o acelera fuerte agarra menos de costado */
+        const used = cl(Math.abs(longAccel) / 18, 0, 1);
+        const tireMax = (isDrifting ? st.driftGrip * 1.3 : st.latGrip * 1.0) * flatGripMul * Math.sqrt(1 - 0.3 * used * used);
+        const latDecel = Math.min(absLat, Math.min(effectiveGrip * latScale, tireMax) * simDt);
         newLat -= Math.sign(newLat) * latDecel;
       } else if (isFlipped) {
         newLat *= Math.exp(-3.4 * simDt);
@@ -1801,14 +1867,26 @@ export function updatePhysics(dt) {
 
       /* 8. Suspensión realista, control aéreo 360° y física de vuelcos estilo GTA V */
       const latAccel = (newLat - prevLat) / Math.max(simDt, 1e-4) + v.yawVel * newLong;
-      if (v.airborne && isCar4W) {
+      if (v.tumbling) {
+        stepTumble(v, simDt, spdHit => {
+          hooks.onCrash?.(Math.min(16, spdHit * 2));
+          fx.shake = Math.min(1, (fx.shake || 0) + Math.min(0.55, spdHit * 0.08));
+          hooks.spawnSparks?.(v.x, onSlab(v.x, v.z) + 0.3, v.z, 10, 0xffcc44);
+          if (spdHit > 4) _dmgFn(spdHit * 0.6);
+        });
+        v.pitch *= Math.exp(-6 * simDt);
+        v.pitchVel = 0;
+        const slow = Math.exp(-1.1 * simDt);
+        if (Math.abs(v.roll) > 0.5) { v.vx *= slow; v.vz *= slow; }
+      } else if (v.airborne && isCar4W) {
         /* Control aéreo moderado (A/D = roll, W/S = pitch) */
         const hasRollIn = Math.abs(ix) > 0.06;
-        const hasPitchIn = Math.abs(iy) > 0.06;
-        const airRollTorque = hasRollIn ? ix * 3.1 : 0;
-        const airPitchTorque = hasPitchIn ? -iy * 2.6 : 0;
+        const airRollTorque = 0;
+        /* Acelerar o frenar ya no clava la trompa: el auto se nivela y sigue apenas la trayectoria */
+        const airPitchTarget = cl(-v.vy * 0.012, -0.10, 0.10);
+        const airPitchTorque = (airPitchTarget - v.pitch) * 9.0;
         const rollDamp = Math.exp(-(hasRollIn ? 1.5 : 2.8) * simDt);
-        const pitchDamp = Math.exp(-(hasPitchIn ? 1.5 : 2.8) * simDt);
+        const pitchDamp = Math.exp(-4.5 * simDt);
         v.rollVel = cl((v.rollVel + airRollTorque * simDt) * rollDamp, -3.4, 3.4);
         v.pitchVel = cl((v.pitchVel + airPitchTorque * simDt) * pitchDamp, -2.9, 2.9);
         v.roll = wrapAngle(v.roll + v.rollVel * simDt);
@@ -1821,8 +1899,7 @@ export function updatePhysics(dt) {
           const selfRightTorque = ix * 15.0 + Math.sin(rWrap) * 3.2;
           v.rollVel = cl(v.rollVel + (selfRightTorque - v.rollVel * 2.5) * simDt, -6.5, 6.5);
         } else {
-          const roofSign = rWrap >= 0 ? 1 : -1;
-          const diffRoof = wrapAngle(roofSign * Math.PI - rWrap);
+          const diffRoof = wrapAngle(Math.round(rWrap / (Math.PI / 2)) * (Math.PI / 2) - rWrap);
           v.rollVel = cl(v.rollVel + (diffRoof * 10.5 - v.rollVel * 4.2) * simDt, -6.0, 6.0);
         }
         v.roll = wrapAngle(rWrap + v.rollVel * simDt);
@@ -1923,62 +2000,18 @@ export function updatePhysics(dt) {
 
       if (!ejectedByWheelie) {
         /* 9. Integración de posición y colisión contra muros con respuesta realista */
-        const preX = v.x;
-        const preZ = v.z;
-        v.x += v.vx * simDt;
-        v.z += v.vz * simDt;
-        const postX = v.x;
-        const postZ = v.z;
-
         collideVehicleWithStreetlights(v, hooks);
-        if (hit(v, v.r)) {
-          const pushX = v.x - postX;
-          const pushZ = v.z - postZ;
-          const pushL = Math.hypot(pushX, pushZ);
-          let impactSpd = 0;
-          if (pushL > 1e-5) {
-            const nx = pushX / pushL;
-            const nz = pushZ / pushL;
-            const vn = v.vx * nx + v.vz * nz;
-            if (vn < 0) {
-              impactSpd = -vn;
-              /* Restitución baja + fricción tangencial al raspar pared */
-              const restitution = impactSpd > 8 ? 1.18 : 1.06;
-              v.vx -= vn * nx * restitution;
-              v.vz -= vn * nz * restitution;
-              v.vx *= 0.84;
-              v.vz *= 0.84;
-
-              /* El choque rasante induce giro, sacude la suspensión y puede volcar en impacto lateral fuerte */
-              const cross = nFwdX * nz - nFwdZ * nx;
-              v.yawVel += cross * cl(impactSpd * 0.14, -1.8, 1.8);
-              v.pitchVel += cl(impactSpd * 0.04, 0, 0.8);
-              if (isCar4W && impactSpd > 9.5) {
-                const sideDot = nRightX * nx + nRightZ * nz;
-                if (Math.abs(sideDot) > 0.42) {
-                  const cgMul = (v.type === 'truck' || v.type === 'yukon') ? 1.35 : v.type === 'bus' ? 1.45 : 1.0;
-                  v.rollVel += -Math.sign(sideDot) * cl((impactSpd - 8.5) * 0.34 * cgMul, 0, 5.2);
-                }
-              }
-            }
-            if (impactSpd > 3.5) {
-              hooks.onCrash?.(impactSpd);
-              fx.shake = Math.min(1, (fx.shake || 0) + cl(impactSpd / 24, 0.1, 0.78));
-              hooks.spawnSparks?.(
-                v.x - nx * v.r * 0.8,
-                onSlab(v.x, v.z) + 0.65,
-                v.z - nz * v.r * 0.8,
-                Math.min(18, 4 + (impactSpd | 0)),
-                0xffcc44
-              );
-            }
-          } else {
-            impactSpd = Math.hypot(v.vx, v.vz);
-            v.x = preX;
-            v.z = preZ;
-            v.vx *= 0.25;
-            v.vz *= 0.25;
-            v.yawVel *= 0.3;
+        const preVx = v.vx, preVz = v.vz;
+        const wall = moveWithWalls(v, simDt, hit);
+        if (wall) {
+          const { speed: impactSpd, nx, nz } = wall;
+          v.pitchVel += cl(impactSpd * 0.04, 0, 0.8);
+          startSpin(v, impactSpd);
+          if (impactSpd > 3) hitRoll(v, v.vx - preVx, v.vz - preVz);
+          if (impactSpd > 3.5) {
+            hooks.onCrash?.(impactSpd);
+            fx.shake = Math.min(1, (fx.shake || 0) + cl(impactSpd / 24, 0.1, 0.78));
+            hooks.spawnSparks?.(wall.x, onSlab(v.x, v.z) + 0.65, wall.z, Math.min(18, 4 + (impactSpd | 0)), 0xffcc44);
           }
           v.v = v.vx * nFwdX + v.vz * nFwdZ;
           if (impactSpd > 11) {
@@ -1997,7 +2030,6 @@ export function updatePhysics(dt) {
         }
 
         collideSwingGates(v, v.r, 12.0, hooks);
-        hit(v, v.r);
 
         const wb = world.worldBounds;
         const minVehX = wb ? wb.minX + 5 : -190;
@@ -2014,11 +2046,18 @@ export function updatePhysics(dt) {
             const prevY = v.y;
             const dGround = groundY - prevY;
             const impliedVy = cl(dGround / Math.max(simDt, 1e-4), -20, 26);
-            const gVy = v._groundVy || 0;
-            /* Derrape fuerte golpeando un cordón o desnivel brusco puede inclinar/volcar el auto */
-            if (isCar4W && !isFlipped && Math.abs(newLat) > 7.2 && Math.abs(dGround) > 0.13) {
-              const cgMul = (v.type === 'truck' || v.type === 'yukon') ? 1.4 : v.type === 'bus' ? 1.5 : 1.0;
-              v.rollVel += Math.sign(newLat) * cl((Math.abs(newLat) - 6.5) * 0.45 * cgMul, 0.8, 4.6);
+            let gVy = v._groundVy || 0;
+            /* Cordón o escalón: antes del salto el suelo venía plano. No es una rampa y no debe lanzar el auto */
+            let isStep = false;
+            if (Math.abs(dGround) > 0.05 && spd2d > 0.5) {
+              const ux = v.vx / spd2d, uz = v.vz / spd2d;
+              const h1 = onSlab(v.x - ux * 0.8, v.z - uz * 0.8), h2 = onSlab(v.x - ux * 1.6, v.z - uz * 1.6);
+              isStep = Math.abs(h1 - h2) < 0.025;
+              if (isStep) {
+                gVy = 0;
+                v.squatVel = cl((v.squatVel || 0) - 0.3, -2.4, 2.4);
+                v.pitchVel += cl(dGround * 0.8, -0.2, 0.2);
+              }
             }
             const crestLaunch = spd2d > 8.9 && gVy > 1.5 && groundY < prevY + gVy * simDt - 0.5 * 22.0 * simDt * simDt - 0.12;
             const ledgeDrop = spd2d > 5.1 && dGround < -0.30;
@@ -2029,10 +2068,7 @@ export function updatePhysics(dt) {
                 v.airborne = true;
                 if (isCar4W) {
                   /* Impulso angular natural suave al despegar de una rampa/borde */
-                  v.pitchVel += cl(-v.vy * 0.06, -1.0, 0.6);
-                  if (Math.abs(newLat) > 2.4) {
-                    v.rollVel += cl(newLat * 0.08, -1.2, 1.2);
-                  }
+                  v.pitchVel += cl(-v.vy * 0.03, -0.4, 0.25);
                 }
               } else {
                 v.y = groundY;
@@ -2041,7 +2077,7 @@ export function updatePhysics(dt) {
             } else {
               v.y = groundY;
               v.vy = 0;
-              v._groundVy = gVy * 0.45 + impliedVy * 0.55;
+              v._groundVy = isStep ? 0 : gVy * 0.45 + impliedVy * 0.55;
             }
           } else {
             v.vy -= 22.0 * simDt;
@@ -2107,35 +2143,21 @@ export function updatePhysics(dt) {
           for (let i = 0; i < vehs.length; i++) {
             const w = vehs[i];
             if (w === v || w._liftY > 0.5 || w._mpHiddenBy) continue;
-            const dx = w.x - v.x, dz = w.z - v.z;
-            const d = Math.hypot(dx, dz), r = v.r + w.r;
-            if (d < r && d > 0.01) {
-              const m2 = getVehStats(w).mass;
-              const totalM = m1 + m2;
-              const w1Ratio = m2 / totalM;
-              const w2Ratio = m1 / totalM;
-
-              const nx = dx / d, nz = dz / d;
-              const overlap = r - d;
-              w.x += nx * overlap * (0.25 + 0.75 * w2Ratio);
-              w.z += nz * overlap * (0.25 + 0.75 * w2Ratio);
-              v.x -= nx * overlap * (0.25 + 0.75 * w1Ratio);
-              v.z -= nz * overlap * (0.25 + 0.75 * w1Ratio);
+            if (v.airborne && v.y > onSlab(w.x, w.z) + 1.4) continue;
+            const ax0 = v.vx || 0, az0 = v.vz || 0, bx0 = w.vx || 0, bz0 = w.vz || 0;
+            const crash = collidePair(v, m1, w, getVehStats(w).mass);
+            if (crash) {
               hit(w, w.r);
               w.x = cl(w.x, -190, maxVehX);
               w.z = cl(w.z, minVehZ, maxVehZ);
-
-              const relVn = (v.vx - (w.vx || 0)) * nx + (v.vz - (w.vz || 0)) * nz;
-              if (relVn > 0) {
-                const restitution = 0.35;
-                const j = (1 + restitution) * relVn / (1 / m1 + 1 / m2);
-                w.vx = (w.vx || 0) + (j / m2) * nx;
-                w.vz = (w.vz || 0) + (j / m2) * nz;
-                v.vx -= (j / m1) * nx;
-                v.vz -= (j / m1) * nz;
-
-                const cross = nFwdX * nz - nFwdZ * nx;
-                v.yawVel += cross * cl(relVn * 0.08 * w1Ratio, -1.2, 1.2);
+              const relVn = crash.speed;
+              startSpin(v, relVn);
+              startSpin(w, relVn);
+              if (relVn > 3) {
+                hitRoll(v, v.vx - ax0, v.vz - az0);
+                hitRoll(w, w.vx - bx0, w.vz - bz0);
+              }
+              {
                 v.v = v.vx * nFwdX + v.vz * nFwdZ;
 
                 if (relVn > 4.2) {
@@ -2648,7 +2670,14 @@ export function updatePhysics(dt) {
         if (w.m && w.m.visible) w.m.visible = false;
         continue;
       }
-      if (w !== v && !w.npcDriven && !w._npcCaller) {
+      if (w !== v && !w.npcDriven && !w._npcCallerActive) {
+        w.spinT = 0;
+        if (w.yawVel) {
+          w.a += w.yawVel * dt;
+          w.yawVel *= parkedDamp;
+          if (Math.abs(w.yawVel) < 0.03) w.yawVel = 0;
+          if (w.m) w.m.rotation.y = w.a;
+        }
         if (w.vx || w.vz) {
           w.x += (w.vx || 0) * dt;
           w.z += (w.vz || 0) * dt;
@@ -2666,18 +2695,17 @@ export function updatePhysics(dt) {
         } else {
           w.v = 0;
         }
-        const wIsCar4W = (w.type !== 'moto' && !w.bike);
-        const wAbsRoll = Math.abs(wrapAngle(w.roll || 0));
-        if (wIsCar4W && wAbsRoll > 1.25) {
-          /* Si quedó volcado sin conductor, permanece asentado patas arriba */
-          const targetRoof = (wrapAngle(w.roll || 0) >= 0 ? 1 : -1) * Math.PI;
-          w.roll = wrapAngle(w.roll + wrapAngle(targetRoof - w.roll) * tiltResetK);
-          w.pitch = wrapAngle((w.pitch || 0) * (1 - tiltResetK));
+        if (w.tumbling) {
+          stepTumble(w, dt, spdHit => hooks.spawnSparks?.(w.x, onSlab(w.x, w.z) + 0.3, w.z, 8, 0xffcc44));
+          w._placed = false;
         } else {
-          w.roll = wrapAngle((w.roll || 0) * (1 - tiltResetK));
-          w.pitch = wrapAngle((w.pitch || 0) * (1 - tiltResetK));
+          /* Se asienta en la cara donde quedó apoyado: ruedas, costado o techo */
+          const r = wrapAngle(w.roll || 0);
+          const face = Math.abs(r) > 1.25 ? Math.round(r / (Math.PI / 2)) * (Math.PI / 2) : 0;
+          w.roll = wrapAngle(r + wrapAngle(face - r) * tiltResetK);
+          w.rollVel = 0;
         }
-        w.rollVel = 0;
+        w.pitch = wrapAngle((w.pitch || 0) * (1 - tiltResetK));
         w.pitchVel = 0;
         if (w.squat) {
           w.squat *= (1 - tiltResetK);
@@ -3105,4 +3133,50 @@ export function updatePhysics(dt) {
     Cam.near = targetNear;
     Cam.updateProjectionMatrix();
   }
+}
+/* ===== Física de choques compartida con los NPCs ===== */
+/* Mientras el auto trompea, vuelca o queda dado vuelta, el NPC no lo controla. Devuelve true en ese caso. */
+export function npcCrashStep(v, dt) {
+  const step = Math.min(dt, 0.05);
+  const down = !v.tumbling && Math.abs(wrapAngle(v.roll || 0)) > 1.22;
+  if (v.spinT > 0) v.spinT -= step;
+  if (!v.tumbling && !down && !(v.spinT > 0)) return false;
+  if (v.tumbling) stepTumble(v, step, spd => GameState.hooks?.spawnSparks?.(v.x, onSlab(v.x, v.z) + 0.3, v.z, 8, 0xffcc44));
+  if (down) {
+    /* Tras unos segundos se reincorpora para poder seguir su recorrido */
+    v._downT = (v._downT || 0) + step;
+    if (v._downT > 3) { v.roll = 0; v.rollVel = 0; v._downT = 0; }
+  }
+  const slow = Math.exp(-(v.spinT > 0 ? 1.0 : 2.5) * step);
+  v.vx = (v.vx || 0) * slow;
+  v.vz = (v.vz || 0) * slow;
+  v.yawVel = (v.yawVel || 0) * Math.exp(-1.3 * step);
+  v.a += v.yawVel * step;
+  npcMove(v, step);
+  return true;
+}
+
+/* Avance con choques contra paredes */
+export function npcMove(v, dt) {
+  const vx = v.vx || 0, vz = v.vz || 0;
+  v.vx = vx; v.vz = vz;
+  const wall = moveWithWalls(v, dt, hit);
+  if (wall && wall.speed > 3) {
+    startSpin(v, wall.speed);
+    hitRoll(v, v.vx - vx, v.vz - vz);
+  }
+  v.v = v.vx * Math.sin(v.a) + v.vz * Math.cos(v.a);
+}
+
+/* Choque entre un auto de NPC y cualquier otro vehículo: reaccionan los dos */
+export function npcCrashPair(a, b) {
+  const ax = a.vx || 0, az = a.vz || 0, bx = b.vx || 0, bz = b.vz || 0;
+  const crash = collidePair(a, getVehStats(a).mass, b, getVehStats(b).mass);
+  if (crash && crash.speed > 3) {
+    startSpin(a, crash.speed);
+    startSpin(b, crash.speed);
+    hitRoll(a, a.vx - ax, a.vz - az);
+    hitRoll(b, b.vx - bx, b.vz - bz);
+  }
+  return crash;
 }

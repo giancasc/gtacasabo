@@ -9,6 +9,7 @@ import {
 import { R, plight, GraphicsController, onResize, onGraphicsApply } from './graphics.js';
 import { onSlab, exitNow, inn, out, dNear, xNear, gateNear, mansionKeyNear, syncMansionVisuals, worldRefs } from './world.js';
 import { enterVehicle, exitVehicle, jump, toggleNearbyCarDoor } from './physics.js';
+import { getVehicleDisplayName, npcVehNear, tryStartCarjack } from './entities/carjack.js';
 import {
   punch, cycWeapon, spawnCop, shirt, patrolNear, stealPoliceCar, mansionDoorKeyNear, pickupMansionDoorKey,
   getUniqueNpcCallList, callUniqueNpc, cancelUniqueNpcCall, isNpcCallAllowed
@@ -1634,6 +1635,9 @@ export function getContextAction() {
     }
     return { type: 'busyPassenger', label: '...', run: null };
   }
+  if (P.carjack) {
+    return { type: 'carjackBusy', label: '...', run: null };
+  }
   if (P.enteringVeh) {
     return { type: 'cancelEnter', label: 'CANCELAR', run: () => { P.enteringVeh = null; } };
   }
@@ -1714,9 +1718,11 @@ export function getContextAction() {
   const dapAct = GameState.hooks?.dapActionNear?.();
   if (dapAct) return dapAct;
   const v = vehNear();
+  const npcV = npcVehNear();
   const remoteVeh = findNearbyRemoteDriverVehicle();
   const copTarget = patrolNear();
   const vDist = v ? Math.hypot(v.x - P.x, v.z - P.z) : 999;
+  const npcVDist = npcV ? Math.hypot(npcV.x - P.x, npcV.z - P.z) : 999;
   if (remoteVeh && (!v || remoteVeh.dist <= vDist + 2.0) && (!copTarget || remoteVeh.dist <= copTarget.dist + 1.5)) {
     const nickShort = String(remoteVeh.driverNick || 'Jugador').slice(0, 14);
     if (remoteVeh.full) {
@@ -1740,11 +1746,18 @@ export function getContextAction() {
       run: () => startPassengerBoarding(remoteVeh.driverId, remoteVeh.seatIdx)
     };
   }
-  if (copTarget && copTarget.dist < vDist) {
+  if (copTarget && copTarget.dist < vDist && copTarget.dist < npcVDist) {
     return {
       type: 'stealPatrol',
       label: '🚔 ROBAR PATRULLA',
       run: () => stealPoliceCar(copTarget)
+    };
+  }
+  if (npcV && npcVDist <= vDist + 0.6) {
+    return {
+      type: 'carjack',
+      label: '🚗 ROBAR ' + getVehicleDisplayName(npcV).toUpperCase(),
+      run: () => tryStartCarjack(npcV)
     };
   }
   if (v) {
@@ -4203,7 +4216,8 @@ export function updateUI(dt) {
       act.type === 'enterDoor' || act.type === 'exitInterior' ||
       act.type === 'mansionLocked' || act.type === 'mansionKey' ||
       act.type === 'enterGate' || act.type === 'shop' || act.type === 'dap' || act.type === 'uGarage' ||
-      act.type === 'enterPassenger' || act.type === 'exitPassenger' || act.type === 'vehFull'
+      act.type === 'enterPassenger' || act.type === 'exitPassenger' || act.type === 'vehFull' ||
+      act.type === 'carjack' || act.type === 'stealPatrol'
     );
     setDisplay(D.ctxHint, showHint ? 'block' : 'none');
     if (showHint) setText(D.ctxHint, '[E] ' + act.label);

@@ -27,6 +27,9 @@ export function ragdollPlayer(vx, vy, vz, hitZone = 'chest', duration = 1.4, sta
   const { G, P, SH, SEAT, runtime } = GameState;
   const pm = runtime.pm;
   if (!pm || P.veh || P.passenger || G.busy || SH.open || SEAT.on) return false;
+  if (P.carjack) {
+    GameState.hooks?.cancelCarjack?.(false);
+  }
   if (!stayDown && hitZone !== 'pelvis' && P.ragdollImmunity > 0 && !RagdollSystem.isActive(pm)) return false;
 
   const h = hitOpts || {};

@@ -4,9 +4,9 @@ import { M, hl, markShared, peuGlow, tailMat } from '../graphics.js';
 import { _nightBackMats, _nightFrontMats, entCtx } from './shared.js';
 import { attachGlbDetail, optimizeGlbMeshes, rigWheelObjects, splitMeshByPredicate } from './builders.js';
 import {
-  BENTLEY_MODEL_URL, BMW_M1_MODEL_URL, CLE53_MODEL_URL, CORVETTE_MODEL_URL, DRAGON_MODEL_URL, ELECTRIC_MODEL_URL, GSXR_MODEL_URL, HURACAN_MODEL_URL, KAMIKAZE_MODEL_URL, LAMBO_MODEL_URL, PAGANI_MODEL_URL, ROLLS_MODEL_URL, SAVEIRO_MODEL_URL,
+  BENTLEY_MODEL_URL, BMW_M1_MODEL_URL, CLE53_MODEL_URL, CORVETTE_MODEL_URL, DRAGON_MODEL_URL, ELECTRIC_MODEL_URL, GSXR_MODEL_URL, HONDA_ACTY_MODEL_URL, HONDA_ACTY_SPEC, HURACAN_MODEL_URL, KAMIKAZE_MODEL_URL, LAMBO_MODEL_URL, PAGANI_MODEL_URL, ROLLS_MODEL_URL, SAVEIRO_MODEL_URL,
   applyBentleyModel, applyBmwM1Model, applyCle53Model, applyCorvetteModel, applyDragonModel, applyElectricCarModel, applyGsxrModel, applyHuracanModel, applyKamikazeModel, applyLamboModel, applyPaganiModel, applyRollsModel, applySaveiroModel, bmx,
-  cutcsa, peu, pickup, useBikeModel, useBus, usePeu, usePickup, useVespa, vespa
+  cutcsa, hondaActy, peu, pickup, useBikeModel, useBus, useHondaActy, usePeu, usePickup, useVespa, vespa
 } from './vehicleModels.js';
 
 export function loadVehicleModels() {
@@ -536,6 +536,180 @@ export function loadVehicleModels() {
       cutcsa.list.forEach(useBus);
       cutcsa.list.length = 0;
     }, undefined, e => console.warn('Cutcsa 561 GLB load error:', e));
+
+    /* Honda Acty kei truck (negro brillante + llantas BBS doradas + ventanas semi-transparentes + puertas articuladas) */
+    if (HONDA_ACTY_MODEL_URL) {
+      loader.load(HONDA_ACTY_MODEL_URL, gl => {
+        const root = gl.scene;
+        const matMap = new Map();
+        const convertMat = sm => {
+          if (!sm) return new THREE.MeshPhongMaterial({ color: 0x0a0b0e, specular: 0x9aa6b8, shininess: 120, side: THREE.FrontSide });
+          if (matMap.has(sm)) return matMap.get(sm);
+          const nm = sm.name || '';
+          const nml = nm.toLowerCase();
+          if (sm.map) { sm.map.colorSpace = THREE.SRGBColorSpace; markShared(sm.map); }
+          if (sm.emissiveMap) { sm.emissiveMap.colorSpace = THREE.SRGBColorSpace; markShared(sm.emissiveMap); }
+
+          let m;
+          const isHeadlight = /headlight.*(led|glow|bulb|emit)|front.*light.*emit|drl/i.test(nm) && !/glass|lens/i.test(nm);
+          const isTaillight = /tail.*(led|glow|red|emit)|brake.*(led|emit)/i.test(nm) && !/glass|lens/i.test(nm);
+          const isClearLens = /(headlight|lens|lamp).*(glass|lens|clear)/i.test(nm);
+          const isWindow = /glass|window|windshield|windscreen/i.test(nm) || !!sm.transparent || (sm.opacity != null && sm.opacity < 0.96);
+          const isGold = /gold|bbs|bronze|brass/i.test(nm);
+          const isBlackPaint = /paint|body|gloss.*black|jet.*black|clearcoat|lacquer/i.test(nm) && !/matte|rubber|tire|trim|interior|seat|dash/i.test(nm);
+          const isChrome = /chrome|mirror|metal.*bright|silver|alloy|rotor|disc/i.test(nm);
+          const isTire = /tire|tyre|rubber/i.test(nm);
+          const isAmber = /amber|turn|signal|indicator/i.test(nm);
+          const isInterior = /interior|seat|dash|fabric|leather|carpet|steer/i.test(nm);
+
+          if (isHeadlight) {
+            m = new THREE.MeshPhongMaterial({
+              color: 0xf8fbff, emissive: 0xffecc8, emissiveIntensity: 0.0,
+              specular: 0xffffff, shininess: 130, side: THREE.FrontSide
+            });
+            m.name = nm;
+            markShared(m); _nightFrontMats.push(m); matMap.set(sm, m); return m;
+          }
+          if (isTaillight) {
+            m = new THREE.MeshPhongMaterial({
+              color: 0xc81014, emissive: 0xe60808, emissiveIntensity: 0.0,
+              specular: 0xff7070, shininess: 115, side: THREE.FrontSide
+            });
+            m.name = nm;
+            markShared(m); _nightBackMats.push(m); matMap.set(sm, m); return m;
+          }
+          if (isClearLens) {
+            m = new THREE.MeshPhongMaterial({
+              color: 0xdce8f6, specular: 0xffffff, shininess: 140,
+              transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide
+            });
+            m.userData = { nc: true };
+          } else if (isWindow) {
+            m = new THREE.MeshPhongMaterial({
+              color: 0x0d1b26, specular: 0x9ac4e0, shininess: 130,
+              transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide
+            });
+            m.userData = { nc: true };
+          } else if (isGold) {
+            m = new THREE.MeshPhongMaterial({
+              map: sm.map || null,
+              color: sm.map ? 0xffffff : 0xe0aa28,
+              emissive: 0x261702,
+              specular: 0xfff2b0,
+              shininess: 145,
+              side: THREE.FrontSide
+            });
+          } else if (isBlackPaint) {
+            m = new THREE.MeshPhongMaterial({
+              map: sm.map || null,
+              color: sm.map ? 0xffffff : 0x07080b,
+              emissive: 0x010102,
+              specular: 0x8a96aa,
+              shininess: 135,
+              side: THREE.FrontSide
+            });
+          } else if (isAmber) {
+            m = new THREE.MeshPhongMaterial({
+              color: 0xef7808, emissive: 0xb04800, emissiveIntensity: 0.35,
+              specular: 0xffcc77, shininess: 105, side: THREE.FrontSide
+            });
+          } else if (isChrome) {
+            m = new THREE.MeshPhongMaterial({
+              map: sm.map || null,
+              color: sm.map ? 0xffffff : (nml.includes('mirror') ? 0xdce6f0 : 0xd0d6de),
+              specular: 0xffffff,
+              shininess: 140,
+              side: THREE.DoubleSide
+            });
+          } else if (isTire) {
+            m = new THREE.MeshPhongMaterial({
+              map: sm.map || null,
+              color: sm.map ? 0xffffff : 0x15171b,
+              specular: 0x242830,
+              shininess: 18,
+              side: THREE.FrontSide
+            });
+          } else if (isInterior) {
+            const colHex = sm.map ? 0xffffff : (sm.color ? sm.color.getHex() : 0x22252b);
+            m = new THREE.MeshPhongMaterial({
+              map: sm.map || null,
+              color: colHex,
+              specular: 0x353942,
+              shininess: 26,
+              side: THREE.DoubleSide
+            });
+          } else {
+            const colHex = sm.map ? 0xffffff : (sm.color ? sm.color.getHex() : 0x16181c);
+            m = new THREE.MeshPhongMaterial({
+              map: sm.map || null,
+              emissiveMap: sm.emissiveMap || null,
+              emissive: sm.emissive ? sm.emissive.getHex() : 0x000000,
+              emissiveIntensity: sm.emissiveMap ? 0.9 : 0,
+              color: colHex,
+              specular: 0x555c68,
+              shininess: 72,
+              side: THREE.FrontSide
+            });
+          }
+          m.name = nm;
+          m.userData = m.userData || { nc: false };
+          markShared(m);
+          matMap.set(sm, m);
+          return m;
+        };
+        root.traverse(o => {
+          if (!o.isMesh) return;
+          markShared(o.geometry);
+          o.material = Array.isArray(o.material) ? o.material.map(convertMat) : convertMat(o.material);
+          const isGlass = !Array.isArray(o.material) && o.material.userData && o.material.userData.nc;
+          o.castShadow = !isGlass;
+          o.receiveShadow = true;
+        });
+        root.updateMatrixWorld(true);
+        let bb = new THREE.Box3().setFromObject(root);
+        let sz = bb.getSize(new THREE.Vector3());
+        if (sz.x > sz.z * 1.15) {
+          root.rotation.y = Math.PI / 2;
+          root.updateMatrixWorld(true);
+          bb = new THREE.Box3().setFromObject(root);
+          sz = bb.getSize(new THREE.Vector3());
+        }
+        const refLen = sz.z > 0.01 ? sz.z : Math.max(sz.x, 0.01);
+        const scaleFactor = HONDA_ACTY_SPEC.targetLength / refLen;
+        root.scale.multiplyScalar(scaleFactor);
+        root.updateMatrixWorld(true);
+        bb = new THREE.Box3().setFromObject(root);
+        root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+        const w = new THREE.Group();
+        w.add(root);
+        const actyWheels = [];
+        for (const nm of ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR']) {
+          const obj = root.getObjectByName(nm);
+          if (obj) {
+            actyWheels.push({
+              spin: [obj],
+              isFront: nm.endsWith('FL') || nm.endsWith('FR'),
+              radius: 0.28
+            });
+          }
+        }
+        if (actyWheels.length < 4) {
+          root.traverse(o => {
+            if (/^wheel/i.test(o.name || '') && !/^wheel/i.test((o.parent && o.parent.name) || '')) {
+              if (!actyWheels.some(e => e.spin[0] === o)) {
+                actyWheels.push({ spin: [o], isFront: /F[LR]/i.test(o.name || '') });
+              }
+            }
+          });
+        }
+        if (actyWheels.length) rigWheelObjects(w, actyWheels);
+        optimizeGlbMeshes(w);
+        hondaActy.clips = gl.animations || [];
+        hondaActy.tpl = w;
+        hondaActy.list.forEach(useHondaActy);
+        hondaActy.list.length = 0;
+      }, undefined, e => console.warn('Honda Acty GLB load error (usando fallback kei truck):', e));
+    }
   };
   startLoad();
 }

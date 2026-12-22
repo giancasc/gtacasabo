@@ -718,15 +718,28 @@ function applyLocalizedImpulse(rag, vx, vy, vz, hitZone, o, additive) {
   const prev = rag.prev;
   const dtRef = rag.lastDt || 0.016;
   const isUppercut = !!(o && o.isUppercut);
+  const isUniform = !!(o && o.uniform);
   const seg = resolveImpactSegment(hitZone, o);
   computeImpactWeights(seg.nodeA, seg.nodeB, seg.segT, hitZone, seg.broad, isUppercut);
 
   /* Al recibir un golpe localizado fuerte, activar substeps extra brevemente para máxima fidelidad */
-  rag.impactBoostT = Math.max(rag.impactBoostT || 0, 0.18);
+  rag.impactBoostT = Math.max(rag.impactBoostT || 0, isUniform ? 0.30 : 0.18);
 
   const baseVx = (!additive && o && o.baseVx) ? o.baseVx : 0;
   const baseVy = (!additive && o && o.baseVy) ? o.baseVy : 0;
   const baseVz = (!additive && o && o.baseVz) ? o.baseVz : 0;
+
+  const angVx = (o && o.angVx) || 0;
+  const angVy = (o && o.angVy) || 0;
+  const angVz = (o && o.angVz) || 0;
+  const hasAng = (angVx !== 0 || angVy !== 0 || angVz !== 0);
+  let comX = 0, comY = 0, comZ = 0;
+  if (hasAng) {
+    const iAb = N_ABDOMEN * 3, iCh = N_CHEST * 3;
+    comX = (pos[iAb] + pos[iCh]) * 0.5;
+    comY = (pos[iAb + 1] + pos[iCh + 1]) * 0.5;
+    comZ = (pos[iAb + 2] + pos[iCh + 2]) * 0.5;
+  }
 
   for (let i = 0; i < NODE_COUNT; i++) {
     const o3 = i * 3;
@@ -735,14 +748,34 @@ function applyLocalizedImpulse(rag, vx, vy, vz, hitZone, o, additive) {
     const curVy = additive ? (pos[o3 + 1] - prev[o3 + 1]) / dtRef : baseVy;
     const curVz = additive ? (pos[o3 + 2] - prev[o3 + 2]) / dtRef : baseVz;
 
-    /* En uppercuts, toda la masa despega del suelo (0.55 base) pero la zona golpeada recibe un empuje
-       vertical extra (+0.78*w) para liderar el vuelo; en golpes normales, wy sigue el peso localizado w */
-    const wy = isUppercut
-      ? (0.55 + w * 0.78)
-      : (seg.broad ? (i === N_HIP_L || i === N_HIP_R ? 1.08 : 0.92) : w);
-    const nvx = curVx + vx * w;
-    const nvy = (isUppercut && additive ? Math.max(curVy * 0.35, 0) : curVy) + vy * wy;
-    const nvz = curVz + vz * w;
+    let nvx, nvy, nvz;
+    if (isUniform) {
+      /* Lanzamiento de cuerpo completo (ej. arrojar conductor hacia atrás al robar un auto):
+         toda la masa recibe la velocidad de vuelo + leve latigazo localizado para evitar anclaje de pies */
+      const k = 1.0 + w * 0.14;
+      const yBias = (i === N_HEAD || i === N_CHEST) ? 1.08 : (i === N_FOOT_L || i === N_FOOT_R ? 0.88 : 1.0);
+      nvx = curVx + vx * k;
+      nvy = curVy + vy * yBias;
+      nvz = curVz + vz * k;
+    } else {
+      /* En uppercuts, toda la masa despega del suelo (0.55 base) pero la zona golpeada recibe un empuje
+         vertical extra (+0.78*w) para liderar el vuelo; en golpes normales, wy sigue el peso localizado w */
+      const wy = isUppercut
+        ? (0.55 + w * 0.78)
+        : (seg.broad ? (i === N_HIP_L || i === N_HIP_R ? 1.08 : 0.92) : w);
+      nvx = curVx + vx * w;
+      nvy = (isUppercut && additive ? Math.max(curVy * 0.35, 0) : curVy) + vy * wy;
+      nvz = curVz + vz * w;
+    }
+
+    if (hasAng) {
+      const rx = pos[o3] - comX;
+      const ry = pos[o3 + 1] - comY;
+      const rz = pos[o3 + 2] - comZ;
+      nvx += angVy * rz - angVz * ry;
+      nvy += angVz * rx - angVx * rz;
+      nvz += angVx * ry - angVy * rx;
+    }
 
     prev[o3]     = pos[o3]     - nvx * dtRef;
     prev[o3 + 1] = pos[o3 + 1] - nvy * dtRef;

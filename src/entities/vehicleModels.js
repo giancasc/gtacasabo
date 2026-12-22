@@ -2184,6 +2184,107 @@ export function bus() {
   return busAdd(g);
 }
 
+export const HONDA_ACTY_MODEL_URL = 'assets/models/honda_acty.glb';
+export const HONDA_ACTY_SPEC = {
+  targetLength: 3.395,
+  driverSide: 'right',
+  doorSideKey: 'fr',
+  /* Coordenadas locales en Three.js (+Z frente, +Y arriba, +X izquierda, -X derecha RHD) */
+  seatLocalX: -0.36,
+  seatLocalY: 0.30,
+  seatLocalZ: 0.72,
+  doorLocalX: -1.24,
+  doorLocalZ: 0.68,
+  driverScale: 0.88,
+  outwardAngle: 1.12,
+  headlight: { single: false, frontZ: 1.62, headX: 0.56, headY: 0.62, xenon: false }
+};
+export const hondaActy = { tpl: null, list: [], clips: null };
+
+export function useHondaActy(g) {
+  if (!hondaActy.tpl || g.userData.hondaActy) return;
+  g.userData.hondaActy = 1;
+  wrapLowPoly(g);
+  attachGlbDetail(g, hondaActy.tpl.clone(), 1.52, 1.8, hondaActy.clips);
+  if (typeof g._onDoorRigAttached === 'function') g._onDoorRigAttached();
+}
+
+export function hondaActyCar() {
+  const g = new THREE.Group();
+  g.userData.vehicleType = 'honda_acty';
+  /* Fallback low-poly: Honda Acty kei truck negro brillante con llantas BBS doradas, cabina vidriada y caja trasera */
+  const blackPaint = new THREE.MeshPhongMaterial({ color: 0x090a0d, specular: 0x8e98aa, shininess: 120 });
+  const goldRim = new THREE.MeshPhongMaterial({ color: 0xd8a82e, specular: 0xfff0a8, shininess: 135 });
+  const glassMat = new THREE.MeshPhongMaterial({
+    color: 0x0d1a26, specular: 0x8fb8d8, shininess: 125,
+    transparent: true, opacity: 0.44, depthWrite: false, side: THREE.DoubleSide
+  });
+  glassMat.userData = { nc: true };
+  const bedMat = M(0x16181c);
+  /* Chasis y caja trasera plana */
+  bx(g, 1.40, 0.24, 3.32, 0x111316, 0, 0.34, 0, null, false);
+  bx(g, 1.38, 0.14, 1.98, 0x090a0d, 0, 0.52, -0.64, blackPaint, true);
+  bx(g, 1.32, 0.08, 1.90, 0x16181c, 0, 0.60, -0.64, bedMat, false);
+  /* Barandas bajas de la caja */
+  bx(g, 0.06, 0.34, 1.98, 0x090a0d, -0.67, 0.74, -0.64, blackPaint, true);
+  bx(g, 0.06, 0.34, 1.98, 0x090a0d, 0.67, 0.74, -0.64, blackPaint, true);
+  bx(g, 1.38, 0.34, 0.06, 0x090a0d, 0, 0.74, -1.61, blackPaint, true);
+  /* Cabina delantera (kei truck cab-over) */
+  bx(g, 1.38, 0.60, 1.24, 0x090a0d, 0, 0.74, 1.00, blackPaint, true);
+  bx(g, 1.34, 0.12, 1.12, 0x090a0d, 0, 1.66, 0.90, blackPaint, true);
+  /* Pilares finos + vidrios semi-transparentes para ver al conductor sentado adentro */
+  bx(g, 1.30, 0.56, 0.06, 0x0d1a26, 0, 1.32, 1.54, glassMat, false);
+  bx(g, 1.28, 0.48, 0.05, 0x0d1a26, 0, 1.32, 0.38, glassMat, false);
+  for (const s of [-1, 1]) {
+    bx(g, 0.08, 0.62, 0.08, 0x090a0d, s * 0.65, 1.32, 1.50, blackPaint, false);
+    bx(g, 0.09, 0.64, 0.10, 0x090a0d, s * 0.65, 1.32, 0.40, blackPaint, false);
+    /* Puertas laterales delanteras articuladas (pivote en bisagra delantera z=1.46) */
+    const piv = new THREE.Group();
+    piv.name = s < 0 ? 'Door_FR_Pivot' : 'Door_FL_Pivot';
+    piv.position.set(s * 0.69, 0.76, 1.46);
+    const doorBody = bx(piv, 0.06, 0.58, 1.02, 0x090a0d, 0, 0.0, -0.51, blackPaint, true);
+    doorBody.name = s < 0 ? 'Door_FR_Panel' : 'Door_FL_Panel';
+    const doorGlass = bx(piv, 0.04, 0.48, 0.88, 0x0d1a26, 0, 0.52, -0.52, glassMat, false);
+    doorGlass.name = s < 0 ? 'Door_FR_Glass' : 'Door_FL_Glass';
+    bx(piv, 0.07, 0.05, 0.14, 0xd8d8dc, s * 0.02, 0.18, -0.82, null, false);
+    g.add(piv);
+  }
+  /* Interior básico visible (asientos + tablero + volante RHD a la derecha -X) */
+  bx(g, 1.24, 0.28, 0.34, 0x1a1c20, 0, 0.90, 1.38, null, false);
+  bx(g, 0.40, 0.16, 0.42, 0x22242a, -0.36, 0.66, 0.76, null, false);
+  bx(g, 0.40, 0.16, 0.42, 0x22242a, 0.36, 0.66, 0.76, null, false);
+  bx(g, 0.40, 0.52, 0.10, 0x22242a, -0.36, 0.98, 0.56, null, false);
+  bx(g, 0.40, 0.52, 0.10, 0x22242a, 0.36, 0.98, 0.56, null, false);
+  const steer = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.02, 6, 14), M(0x16181c));
+  steer.position.set(-0.36, 1.06, 1.18);
+  steer.rotation.x = 0.52;
+  g.add(steer);
+  /* Faros delanteros y luces traseras */
+  for (const s of [-1, 1]) {
+    bx(g, 0.26, 0.14, 0.06, 0, s * 0.48, 0.64, 1.63, hl, false);
+    bx(g, 0.24, 0.12, 0.06, 0, s * 0.48, 0.50, -1.64, tailMat, false);
+    for (const wz of [1.02, -0.96]) {
+      const ws = wheel(g, s * 0.64, wz, 0.28);
+      /* Tono BBS dorado en llantas del fallback */
+      ws.traverse(o => {
+        if (!o.isMesh || !o.scale) return;
+        const isRim = o.scale.y > 0.20 && o.scale.x < 0.22;
+        const isSpoke = o.scale.x > 0.30 && o.scale.z < 0.10;
+        if (isRim || isSpoke) o.material = goldRim;
+      });
+    }
+  }
+  wrapLowPoly(g);
+  /* Re-bind pivots low-poly para que la puerta funcione incluso antes de que cargue el GLB */
+  const lowFl = g._lowPoly.getObjectByName('Door_FL_Pivot');
+  const lowFr = g._lowPoly.getObjectByName('Door_FR_Pivot');
+  if (lowFl || lowFr) {
+    g._lowDoorRig = { pivots: { fl: lowFl, fr: lowFr }, tracks: { fl: {}, fr: {} } };
+  }
+  hondaActy.tpl ? useHondaActy(g) : hondaActy.list.push(g);
+  return g;
+}
+
 export const bmx = { tpl: null, list: [] };
 
 export function bike() {
@@ -2228,14 +2329,20 @@ export function spawnVeh(t, x, z, a, opts = null) {
   const isKamikaze = t === 'kamikaze';
   const isDragon = t === 'dragon';
   const isGsxr = t === 'gsxr';
+  const isActy = t === 'honda_acty';
   const effType = (isKamikaze || isDragon || isGsxr) ? 'moto' : t;
-  const g = isGsxr ? gsxrMoto() : isDragon ? dragonMoto() : isKamikaze ? kamikazeMoto() : t === 'moto' ? moto() : t === 'truck' ? truck() : t === 'bus' ? bus() : t === 'electric' ? electricCar() : t === 'lambo' ? lamboCar() : t === 'bentley' ? bentleyCar() : t === 'rolls' ? rollsCar() : t === 'saveiro' ? saveiroCar() : t === 'cle53' ? cle53Car() : t === 'pagani' ? paganiCar() : t === 'bmw_m1' ? bmwM1Car() : t === 'corvette' ? corvetteCar() : t === 'huracan' ? huracanCar() : car(opts);
+  const g = isGsxr ? gsxrMoto() : isDragon ? dragonMoto() : isKamikaze ? kamikazeMoto() : isActy ? hondaActyCar() : t === 'moto' ? moto() : t === 'truck' ? truck() : t === 'bus' ? bus() : t === 'electric' ? electricCar() : t === 'lambo' ? lamboCar() : t === 'bentley' ? bentleyCar() : t === 'rolls' ? rollsCar() : t === 'saveiro' ? saveiroCar() : t === 'cle53' ? cle53Car() : t === 'pagani' ? paganiCar() : t === 'bmw_m1' ? bmwM1Car() : t === 'corvette' ? corvetteCar() : t === 'huracan' ? huracanCar() : car(opts);
   g.rotation.order = 'YXZ';
   WORLD_ROOT.add(g);
   const v = {
     m: g, x, z, a, v: 0, vx: 0, vz: 0, roll: 0, pitch: 0,
-    type: effType, r: (isKamikaze || isDragon || isGsxr) ? 1.05 : ({ car: 1.7, moto: 1, truck: 2.1, bus: 2.2, electric: 1.85, lambo: 1.85, bentley: 1.9, rolls: 2.0, saveiro: 1.8, cle53: 1.9, pagani: 1.85, bmw_m1: 1.86, corvette: 1.88, huracan: 1.92 }[effType] || 1.7)
+    type: effType, r: (isKamikaze || isDragon || isGsxr) ? 1.05 : ({ car: 1.7, moto: 1, truck: 2.1, bus: 2.2, electric: 1.85, lambo: 1.85, bentley: 1.9, rolls: 2.0, saveiro: 1.8, cle53: 1.9, pagani: 1.85, bmw_m1: 1.86, corvette: 1.88, huracan: 1.92, honda_acty: 1.55 }[effType] || 1.7)
   };
+  if (isActy) {
+    v.model = 'honda_acty';
+    v.isHondaActy = true;
+    v.driverSide = 'right';
+  }
   if (isKamikaze) {
     v.isKamikaze = true;
     v.model = 'kamikaze';

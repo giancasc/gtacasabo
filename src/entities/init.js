@@ -36,8 +36,8 @@ import { enterZombiePlane, exitZombiePlane, hidePalancaDealer, syncMansionBossSt
 import { armoryActionNear, handleBulletHitArmoryVendor } from './armory.js';
 import { dapActionNear, resetCompanion } from './companion.js';
 import {
-  EXPLANADA_BMX_SPAWN, attachExhaustFlame, initNpcBmxAI, initNpcPeugeotAI, pickRandomNpcPeugeotSpawn,
-  resetNpcBmx, resetNpcPeugeot
+  EXPLANADA_BMX_SPAWN, attachCarjackApi, attachExhaustFlame, initNpcBmxAI, initNpcPeugeotAI, pickRandomNpcPeugeotSpawn,
+  resetNpcBmx, resetNpcPeugeot, resetTrafficVehicles, spawnCirculatingTraffic
 } from './traffic.js';
 import { getVehicleSeatSpec } from '../physics.js';
 
@@ -256,10 +256,13 @@ export function initEntities(deps) {
   peuDriver.rotation.set(0, 0, 0);
   animateHumanoid(peuDriver, 'sit_car', { steer: 0 }, 0.016);
   npcPeu.driverMesh = peuDriver;
+  attachCarjackApi(npcPeu);
   attachExhaustFlame(npcPeu);
   initNpcPeugeotAI(npcPeu);
   npcPeu._netId = 'npc_peugeot';
   runtime.npcPeugeot = npcPeu;
+  /* Tráfico NPC circulante: Honda Acty RHD cerca del spawn + 2º Acty + 3 autos/camionetas con conductores visibles */
+  spawnCirculatingTraffic({ spawnVeh, person });
   const spMoto = spawnVeh('moto', O + 4 * P_ - 3, O + 3 * P_ + 20, 0);
   spMoto._netId = 'spawn_moto';
   /* Superbike Kamikaze 1000 estacionada en el lado izquierdo (oeste) de Casabó, sobre Av. del Estadio */
@@ -966,6 +969,7 @@ export function initEntities(deps) {
     if (runtime.npcPeugeot) {
       resetNpcPeugeot(runtime.npcPeugeot);
     }
+    resetTrafficVehicles();
     if (runtime.npcBmx) {
       resetNpcBmx(runtime.npcBmx);
     }

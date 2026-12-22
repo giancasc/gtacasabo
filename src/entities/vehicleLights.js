@@ -71,6 +71,9 @@ function getVehicleHeadlightSpec(w) {
   if (t === 'huracan') {
     return { single: false, frontZ: 2.15, headX: 0.64, headY: 0.54, xenon: true };
   }
+  if (t === 'honda_acty') {
+    return { single: false, frontZ: 1.62, headX: 0.56, headY: 0.62, xenon: false };
+  }
   return { single: false, frontZ: 2.12, headX: 0.65, headY: 0.74, xenon: false };
 }
 

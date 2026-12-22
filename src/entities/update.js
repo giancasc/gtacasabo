@@ -25,7 +25,11 @@ import { isNpcOnCall, stepNpcCalls } from './npcCall.js';
 import { idle, punchAnim, shoot, stepEnemyFistHit } from './weapons.js';
 import { catTick, fwTick, mood, stadTick, thief, turTick } from './npcs.js';
 import { stepNpcBmx, stepNpcPeugeot } from './traffic.js';
+import { cancelCarjack, stepEjectedDriver, updateCarjack } from './carjack.js';
 import { updateVehicleLights } from './vehicleLights.js';
+
+GameState.hooks = GameState.hooks || {};
+GameState.hooks.cancelCarjack = cancelCarjack;
 
 /* ---------- Update por frame (0 alocaciones por frame) ---------- */
 export function updateEntities(dt) {
@@ -119,7 +123,7 @@ export function updateEntities(dt) {
   updateBallistics(dt);
 
   /* Retícula 3D exacta al crosshair + asalto a recepcionista + fuego continuo */
-  const gunReady = !!P.cur && !P.veh && !P.passenger && !SH.open && !G.busy && !runtime.mOpen;
+  const gunReady = !!P.cur && !P.veh && !P.passenger && !P.carjack && !SH.open && !G.busy && !runtime.mOpen;
   fx.reticle = gunReady;
   if (gunReady) {
     const g = GUN[P.cur];
@@ -215,7 +219,7 @@ export function updateEntities(dt) {
     const dSq = dxN * dxN + dzN * dzN;
     const nVis = (n.arr > 0 || (n._mansionBoss && n.dead && GameState.mansion.hasDoorKey))
       ? false
-      : (dSq < maxNpcD2 && (dSq < 400 || FrustumCull.intersects(n.x, g + 1.0, n.z, 1.4)));
+      : ((n._ejectedDriver && RagdollSystem.isActive(n.m)) || (dSq < maxNpcD2 && (dSq < 400 || FrustumCull.intersects(n.x, g + 1.0, n.z, 1.4))));
     if (n.m.visible !== nVis) n.m.visible = nVis;
     const step = nVis ? animStep(i, dSq, perf) : 0;
 
@@ -350,6 +354,8 @@ export function updateEntities(dt) {
           animateHumanoid(n.m, 'idle', _idleParams, dt * step);
         }
       }
+    } else if (n._ejectedDriver && (n.fleeT || 0) > 0) {
+      stepEjectedDriver(n, dt);
     } else if (n.th || n.arr > 0) {
       thief(n, dt);
     } else {
@@ -404,9 +410,10 @@ export function updateEntities(dt) {
 
   /* Brazos, idle y equipamiento del jugador (fricción normalizada por dt) */
   const inDap = !!runtime.dap;
+  const inCarjack = !!P.carjack;
   if (pm) {
     const pRag = RagdollSystem.isActive(pm);
-    const showGun = !!P.cur && !sit && !pRag && !inDap;
+    const showGun = !!P.cur && !sit && !pRag && !inDap && !inCarjack;
     pm.gun.visible = showGun;
     if (pm.gunSlots) {
       let activeLoaded = false;
@@ -430,7 +437,7 @@ export function updateEntities(dt) {
     if (P.cur && P.hold !== P.cur) { P.hold = P.cur; runtime.eqT = 0.4; }
     if (!P.cur && GUN[P.hold]) P.hold = 'fist';
     if (P.hold === 'palanca' && !(P.inv.palanca > 0) && !(runtime.palancaSmokeT > 0)) P.hold = 'fist';
-    if (!sit && !SEAT.on && !pRag && !P.enteringVeh && !P.passenger && !inDap) {
+    if (!sit && !SEAT.on && !pRag && !P.enteringVeh && !P.passenger && !inDap && !inCarjack) {
       const wantAimPose = !!(P.cur && input.aiming && !SH.open && !G.busy && !runtime.mOpen && !runtime.phO);
       entCtx._aimPoseT += ((wantAimPose ? 1 : 0) - entCtx._aimPoseT) * (1 - Math.exp(-13 * dt));
       if (entCtx._aimPoseT < 1e-4) entCtx._aimPoseT = 0;
@@ -546,10 +553,10 @@ export function updateEntities(dt) {
       entCtx._aimPoseT = 0;
       entCtx._guardPoseT = 0;
     }
-    if (runtime.batM) runtime.batM.visible = P.hold === 'bate' && !sit && !pRag && !inDap;
-    if (runtime.phM) runtime.phM.visible = (P.hold === 'cel' || runtime.phO) && !sit && !pRag && !inDap;
-    if (runtime.palancaM) runtime.palancaM.visible = (P.hold === 'palanca' || runtime.palancaSmokeT > 0) && !sit && !pRag && !inDap;
-    if (runtime.phO && !sit && !pRag && !inDap && P.hold === 'fist' && P.pc <= 0) {
+    if (runtime.batM) runtime.batM.visible = P.hold === 'bate' && !sit && !pRag && !inDap && !inCarjack;
+    if (runtime.phM) runtime.phM.visible = (P.hold === 'cel' || runtime.phO) && !sit && !pRag && !inDap && !inCarjack;
+    if (runtime.palancaM) runtime.palancaM.visible = (P.hold === 'palanca' || runtime.palancaSmokeT > 0) && !sit && !pRag && !inDap && !inCarjack;
+    if (runtime.phO && !sit && !pRag && !inDap && !inCarjack && P.hold === 'fist' && P.pc <= 0) {
       pm.rig.bones.upperArmR.rotation.x = -1.15;
       pm.rig.bones.lowerArmR.rotation.x = -0.85;
     }
@@ -607,8 +614,9 @@ export function updateEntities(dt) {
         eqFore.rotation.x = -0.4;
       }
     }
-    if (!inDap) punchAnim(dt);
+    if (!inDap && !inCarjack) punchAnim(dt);
   }
+  updateCarjack(dt);
   stepDap(dt);
   stepCompanion(dt);
   stepNpcCalls(dt);
@@ -743,6 +751,7 @@ export function updateEntities(dt) {
 
   /* Desmayo si HP <= 0 con guardia contra re-entrada (fx.fainting) y hook onFaint */
   if (P.hp <= 0 && !fx.fainting) {
+    if (P.carjack) cancelCarjack(false);
     fx.fainting = true;
     if (pm && !P.veh && !P.passenger && !RagdollSystem.isActive(pm)) {
       ragdollPlayer(-Math.sin(P.a) * 2.5, 1.8, -Math.cos(P.a) * 2.5, 'chest', 99, true);

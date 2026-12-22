@@ -1,10 +1,285 @@
 /* ===== src/entities/traffic.js — Tráfico NPC: Peugeot con rutas, llamas de escape y BMX de la Explanada ===== */
-import { GameState, O, P_, cl, pick, rnd } from '../state.js';
-import { markShared, rg } from '../graphics.js';
+import { GameState, O, PERSON_SCALE, P_, cl, pick, rnd } from '../state.js';
+import { M, UNIT_BOX, markShared, rg } from '../graphics.js';
 import { explanadaEastX, onSlab } from '../world.js';
-import { hit, rayWall } from '../physics.js';
+import { ensureVehicleDoors, getVehicleSeatSpec, hit, rayWall } from '../physics.js';
 import { animateHumanoid } from '../humanoid.js';
 import { spawnSparks } from './fx.js';
+import { HONDA_ACTY_SPEC } from './vehicleModels.js';
+
+const _DOOR_UP = new THREE.Vector3(0, 1, 0);
+const _doorTmpQ = new THREE.Quaternion();
+
+function sampleDoorTrack(track, t, outQuat) {
+  const times = track.times;
+  const vals = track.values;
+  const n = times.length;
+  if (!n) return;
+  if (t <= times[0]) {
+    outQuat.set(vals[0], vals[1], vals[2], vals[3]);
+    return;
+  }
+  const last = n - 1;
+  if (t >= times[last]) {
+    const o = last * 4;
+    outQuat.set(vals[o], vals[o + 1], vals[o + 2], vals[o + 3]);
+    return;
+  }
+  let lo = 0, hi = last;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (times[mid] <= t) lo = mid;
+    else hi = mid;
+  }
+  const span = times[hi] - times[lo];
+  const a = span > 1e-6 ? cl((t - times[lo]) / span, 0, 1) : 0;
+  const o0 = lo * 4, o1 = hi * 4;
+  outQuat.set(vals[o0], vals[o0 + 1], vals[o0 + 2], vals[o0 + 3]);
+  _doorTmpQ.set(vals[o1], vals[o1 + 1], vals[o1 + 2], vals[o1 + 3]);
+  outQuat.slerp(_doorTmpQ, a);
+}
+
+/* Spec de asiento, puerta y lado del volante para cualquier vehículo de tráfico NPC */
+export function getTrafficVehicleSpec(v) {
+  if (v && (v.isHondaActy || v.type === 'honda_acty' || v.model === 'honda_acty')) {
+    return {
+      driverSide: HONDA_ACTY_SPEC.driverSide,
+      doorSideKey: HONDA_ACTY_SPEC.doorSideKey,
+      seatLocalX: HONDA_ACTY_SPEC.seatLocalX,
+      seatLocalY: HONDA_ACTY_SPEC.seatLocalY,
+      seatLocalZ: HONDA_ACTY_SPEC.seatLocalZ,
+      seatBaseYOff: HONDA_ACTY_SPEC.seatLocalY - 0.58 * HONDA_ACTY_SPEC.driverScale * PERSON_SCALE,
+      doorLocalX: HONDA_ACTY_SPEC.doorLocalX,
+      doorLocalZ: HONDA_ACTY_SPEC.doorLocalZ,
+      driverScale: HONDA_ACTY_SPEC.driverScale,
+      outwardAngle: HONDA_ACTY_SPEC.outwardAngle,
+      isRightHandDrive: true
+    };
+  }
+  const spec = getVehicleSeatSpec(v);
+  const isRhd = spec.lx < -0.1;
+  const seatY = spec.baseYOff + 0.58 * spec.baseScale * PERSON_SCALE;
+  return {
+    driverSide: isRhd ? 'right' : 'left',
+    doorSideKey: isRhd ? 'fr' : 'fl',
+    seatLocalX: spec.lx,
+    seatLocalY: seatY,
+    seatLocalZ: spec.lz,
+    seatBaseYOff: spec.baseYOff,
+    doorLocalX: spec.doorLx,
+    doorLocalZ: spec.doorLz,
+    driverScale: spec.baseScale,
+    outwardAngle: isRhd ? 1.12 : -1.12,
+    isRightHandDrive: isRhd
+  };
+}
+
+function getActiveDoorRig(v) {
+  const g = v && v.m;
+  if (!g) return null;
+  if (g._doorRig && g._glb && g._glb.visible) return g._doorRig;
+  if (g._lowDoorRig && g._lowPoly && g._lowPoly.visible) return g._lowDoorRig;
+  if (g._doorRig) return g._doorRig;
+  if (g._lowDoorRig) return g._lowDoorRig;
+  return null;
+}
+
+/* Puerta procedural fallback para autos sin pivote Door_FL_Pivot / Door_FR_Pivot en el GLB */
+function ensureProceduralDoorPivot(v, side) {
+  const g = v && v.m;
+  if (!g) return null;
+  if (!g.__procDoorRig) g.__procDoorRig = { fl: null, fr: null };
+  if (g.__procDoorRig[side]) return g.__procDoorRig[side];
+
+  const isLeft = side === 'fl';
+  const sign = isLeft ? 1 : -1;
+  const isTruck = v.type === 'truck';
+  const isActy = v.type === 'honda_acty' || v.isHondaActy;
+  const halfW = isActy ? 0.70 : isTruck ? 1.00 : 0.96;
+  const doorLen = isActy ? 0.98 : isTruck ? 1.06 : 1.08;
+  const doorH = isActy ? 0.54 : isTruck ? 0.62 : 0.52;
+  const hingeY = isActy ? 0.74 : isTruck ? 0.88 : 0.72;
+  const hingeZ = isActy ? 1.38 : isTruck ? 0.94 : 0.58;
+
+  /* Intentar copiar color aproximado de la carrocería del vehículo */
+  let bodyCol = isActy ? 0x0b0c10 : isTruck ? 0x3b4d5a : 0x263238;
+  const bodySrc = g._lowPoly || g;
+  if (bodySrc) {
+    bodySrc.traverse(o => {
+      if (!o.isMesh || !o.material || Array.isArray(o.material)) return;
+      if (o.material.transparent || (o.material.userData && o.material.userData.nc)) return;
+      if (o.scale && o.scale.y > 0.4 && o.scale.z > 1.8 && o.material.color) {
+        bodyCol = o.material.color.getHex();
+      }
+    });
+  }
+
+  const piv = new THREE.Group();
+  piv.name = isLeft ? '__ProcDoor_FL_Pivot' : '__ProcDoor_FR_Pivot';
+  piv.position.set(sign * (halfW + 0.02), hingeY, hingeZ);
+
+  const panel = new THREE.Mesh(UNIT_BOX, M(bodyCol));
+  panel.scale.set(0.06, doorH, doorLen);
+  panel.position.set(0, 0, -doorLen * 0.5);
+  panel.castShadow = true;
+  piv.add(panel);
+
+  const windowMat = markShared(new THREE.MeshPhongMaterial({
+    color: 0x0d1b26, specular: 0x8fb8d8, shininess: 110,
+    transparent: true, opacity: 0.44, depthWrite: false, side: THREE.DoubleSide
+  }));
+  const glass = new THREE.Mesh(UNIT_BOX, windowMat);
+  glass.scale.set(0.035, doorH * 0.72, doorLen * 0.82);
+  glass.position.set(0, doorH * 0.82, -doorLen * 0.52);
+  piv.add(glass);
+
+  const handle = new THREE.Mesh(UNIT_BOX, M(0xd8dce2));
+  handle.scale.set(0.08, 0.04, 0.14);
+  handle.position.set(sign * 0.02, doorH * 0.24, -doorLen * 0.78);
+  piv.add(handle);
+
+  piv.visible = false;
+  g.add(piv);
+  g.__procDoorRig[side] = piv;
+  return piv;
+}
+
+/* API unificada en vehículos NPC para @carjack (puertas, conductor, lado, pausa de IA y liberación) */
+export function attachCarjackApi(v, customSpec = null) {
+  if (!v) return v;
+  const spec = customSpec || getTrafficVehicleSpec(v);
+  v.driverSide = spec.driverSide;
+  v.doorSideKey = spec.doorSideKey;
+  v.seatLocalX = spec.seatLocalX;
+  v.seatLocalY = spec.seatLocalY;
+  v.seatLocalZ = spec.seatLocalZ;
+  v.doorLocalX = spec.doorLocalX;
+  v.doorLocalZ = spec.doorLocalZ;
+  v.driverScale = spec.driverScale;
+  v.doorOpenT = v.doorOpenT || 0;
+  v.doorOpenAngle = v.doorOpenAngle || 0;
+  if (v._hijackPaused == null) v._hijackPaused = false;
+
+  /* Sincronizar v.driverNpc y v.driverMesh en una sola referencia */
+  if (!Object.prototype.hasOwnProperty.call(v, '_driverNpc')) {
+    const initial = v.driverNpc || v.driverMesh || null;
+    v._driverNpc = initial;
+    Object.defineProperty(v, 'driverNpc', {
+      configurable: true,
+      enumerable: true,
+      get() { return v._driverNpc; },
+      set(val) { v._driverNpc = val || null; }
+    });
+    Object.defineProperty(v, 'driverMesh', {
+      configurable: true,
+      enumerable: true,
+      get() { return v._driverNpc; },
+      set(val) { v._driverNpc = val || null; }
+    });
+  }
+
+  /* v.doorPivot apunta dinámicamente al pivote real del GLB (o low-poly / procedural fallback) */
+  if (!Object.getOwnPropertyDescriptor(v, 'doorPivot')?.get) {
+    Object.defineProperty(v, 'doorPivot', {
+      configurable: true,
+      enumerable: true,
+      get() {
+        const s = v.doorSideKey || 'fl';
+        const rig = getActiveDoorRig(v);
+        if (rig && rig.pivots && rig.pivots[s]) return rig.pivots[s];
+        if (v.m && v.m.__procDoorRig && v.m.__procDoorRig[s]) return v.m.__procDoorRig[s];
+        return null;
+      }
+    });
+  }
+
+  v.setDoorOpen = (t, side = null) => {
+    const amt = cl(Number(t) || 0, 0, 1);
+    const s = (side === 'fl' || side === 'fr') ? side : (v.doorSideKey || 'fl');
+    const outAng = s === 'fr' ? Math.abs(spec.outwardAngle || 1.12) : -Math.abs(spec.outwardAngle || 1.12);
+    const angle = outAng * amt;
+
+    const doors = ensureVehicleDoors(v);
+    if (doors && doors[s]) {
+      const d = doors[s];
+      d.open = amt;
+      d.target = amt >= 0.5 ? 1 : 0;
+      d.mode = 'idle';
+      d.t = amt * (d.dur || 0.43);
+      d.sfxTimer = -1;
+    }
+
+    const rig = getActiveDoorRig(v);
+    const glbPiv = rig && rig.pivots ? rig.pivots[s] : null;
+    if (glbPiv) {
+      /* Ocultar fallback procedural si el GLB real ya está activo */
+      if (v.m && v.m.__procDoorRig && v.m.__procDoorRig[s]) {
+        v.m.__procDoorRig[s].visible = false;
+      }
+      const tr = rig.tracks && rig.tracks[s] ? rig.tracks[s].open : null;
+      if (tr) {
+        sampleDoorTrack(tr, amt * tr.duration, glbPiv.quaternion);
+      } else {
+        glbPiv.quaternion.setFromAxisAngle(_DOOR_UP, angle);
+      }
+    } else if (amt > 0.001 || (v.m && v.m.__procDoorRig && v.m.__procDoorRig[s])) {
+      const procPiv = ensureProceduralDoorPivot(v, s);
+      if (procPiv) {
+        procPiv.visible = amt > 0.005;
+        procPiv.quaternion.setFromAxisAngle(_DOOR_UP, angle);
+      }
+    }
+
+    if (s === (v.doorSideKey || 'fl')) {
+      v.doorOpenT = amt;
+      v.doorOpenAngle = angle;
+    }
+    return angle;
+  };
+
+  v.getDoorOpen = (side = null) => {
+    const s = (side === 'fl' || side === 'fr') ? side : (v.doorSideKey || 'fl');
+    if (v.doors && v.doors[s]) return v.doors[s].open || 0;
+    return s === (v.doorSideKey || 'fl') ? (v.doorOpenT || 0) : 0;
+  };
+
+  v.setAiPaused = (paused) => {
+    v._hijackPaused = !!paused;
+    if (paused) {
+      v._sprintMode = false;
+      v._revBoost = 0;
+      if (v._ai) {
+        v._ai.revPopsLeft = 0;
+        v._ai.revHoldT = 0;
+        v._ai.revT = 0;
+      }
+    }
+  };
+
+  v.releaseDriver = () => {
+    const released = v._driverNpc || null;
+    v._driverNpc = null;
+    v.npcDriven = false;
+    v._hijackPaused = false;
+    v._sprintMode = false;
+    v._revBoost = 0;
+    v._wasHijacked = true;
+    if (v._exFlame) {
+      v._exFlame.t = 0;
+      v._exFlame.grp.visible = false;
+    }
+    return released;
+  };
+
+  if (v.m) {
+    v.m._onDoorRigAttached = () => {
+      const amt = v.doorOpenT || 0;
+      if (amt > 0.001) v.setDoorOpen(amt, v.doorSideKey);
+    };
+  }
+
+  return v;
+}
 
 /* ---------- Peugeot deportivo de NPC: recorre todo el mapa por la red vial con música propia ---------- */
 let _npcPeuRoutes = null;
@@ -122,7 +397,12 @@ function updateExhaustFlame(v, dt) {
   fl.glow.scale.setScalar(0.55 + 0.75 * k * flick);
 }
 
-function pickNpcSpeedMode(prevMode) {
+function pickNpcSpeedMode(prevMode, calm = false) {
+  if (calm) {
+    const next = prevMode === 'slow' ? 'cruise' : (Math.random() < 0.32 ? 'slow' : 'cruise');
+    if (next === 'slow') return { mode: 'slow', dur: rnd(4.5, 8.0), spd: rnd(4.8, 6.2) };
+    return { mode: 'cruise', dur: rnd(7.0, 12.0), spd: rnd(7.8, 11.2) };
+  }
   let next;
   if (prevMode === 'sprint') {
     next = Math.random() < 0.55 ? 'slow' : 'cruise';
@@ -136,7 +416,8 @@ function pickNpcSpeedMode(prevMode) {
   return { mode: 'cruise', dur: rnd(5.5, 9.5), spd: rnd(13.0, 15.5) };
 }
 
-export function initNpcPeugeotAI(v) {
+export function initNpcPeugeotAI(v, opts = null) {
+  const calm = !!(opts && opts.calm);
   const routes = getNpcPeuRoutes();
   if (!routes.length) {
     v._ai = null;
@@ -152,26 +433,38 @@ export function initNpcPeugeotAI(v) {
     }
   }
   const rt = routes[bestRi];
+  /* Elegir dirección que coincida mejor con el rumbo inicial v.a */
+  const fX = Math.sin(v.a || 0), fZ = Math.cos(v.a || 0);
   let dir = 1;
-  if (!rt.closed && bestPi >= rt.pts.length - 1) dir = -1;
+  if (!rt.closed && bestPi >= rt.pts.length - 1) {
+    dir = -1;
+  } else if (rt.pts.length >= 2) {
+    const lpF = getRouteLanePoint(rt, bestPi, 1);
+    const lpB = getRouteLanePoint(rt, bestPi, -1);
+    const dotF = lpF.tx * fX + lpF.tz * fZ;
+    const dotB = lpB.tx * fX + lpB.tz * fZ;
+    if (dotB > dotF && (rt.closed || bestPi > 0)) dir = -1;
+  }
   const visited = new Float64Array(routes.length);
   visited[bestRi] = 1;
   v._revBoost = 0;
   v._sprintMode = false;
+  v._calmTraffic = calm;
   v._ai = {
     routeIdx: bestRi,
     ptIdx: bestPi,
     dir,
+    calm,
     visited,
     visitClock: 1,
-    turnCd: 2.0,
+    turnCd: calm ? rnd(3.0, 6.0) : 2.0,
     stuckT: 0,
     hardStuckT: 0,
     revT: 0,
     revSteer: 0.48,
-    speedMode: 'slow',
-    modeT: rnd(5.0, 8.0),
-    modeTargetV: rnd(5.8, 6.8),
+    speedMode: calm ? 'cruise' : 'slow',
+    modeT: calm ? rnd(6.0, 11.0) : rnd(5.0, 8.0),
+    modeTargetV: calm ? rnd(6.8, 9.2) : rnd(5.8, 6.8),
     revCheckT: rnd(1.0, 2.2),
     revPopsLeft: 0,
     revPopT: 0,
@@ -245,6 +538,39 @@ export function pickRandomNpcPeugeotSpawn() {
   return { x: lp.x, z: lp.z, a: Math.atan2(lp.tx, lp.tz) };
 }
 
+/* Busca un punto de ruta cerca del spawn del jugador para que el Honda Acty aparezca circulando enseguida */
+export function pickNearPlayerTrafficSpawn(minDist = 12, maxDist = 36) {
+  const routes = getNpcPeuRoutes();
+  const refX = O + 4 * P_ + 6;
+  const refZ = O + 3 * P_ + 10;
+  if (!routes.length) {
+    return { x: O + 4 * P_ - 3, z: O + 3 * P_ + 6, a: Math.PI / 2 };
+  }
+  let best = null;
+  let bestScore = 1e12;
+  for (let ri = 0; ri < routes.length; ri++) {
+    const rt = routes[ri];
+    const pts = rt.pts;
+    for (let pi = 0; pi < pts.length; pi++) {
+      const dirs = rt.closed ? [1, -1] : (pi === 0 ? [1] : pi >= pts.length - 1 ? [-1] : [1, -1]);
+      for (const d of dirs) {
+        const lp = getRouteLanePoint(rt, pi, d);
+        const dist = Math.hypot(lp.x - refX, lp.z - refZ);
+        if (dist < minDist || dist > maxDist) continue;
+        /* Preferir que circule hacia adelante frente al spawn del jugador (+Z) */
+        const score = Math.abs(dist - 19) + (lp.z < refZ - 14 ? 8 : 0);
+        if (score < bestScore) {
+          bestScore = score;
+          best = { x: lp.x, z: lp.z, a: Math.atan2(lp.tx, lp.tz) };
+        }
+      }
+    }
+  }
+  if (best) return best;
+  /* Fallback: avenida principal junto al spawn del jugador */
+  return { x: O + 4 * P_ + 3, z: O + 3 * P_ + 2, a: Math.PI / 2 };
+}
+
 export function resetNpcPeugeot(v) {
   if (!v) return;
   const pose = pickRandomNpcPeugeotSpawn();
@@ -259,25 +585,60 @@ export function resetNpcPeugeot(v) {
   v._placed = false;
   v._revBoost = 0;
   v._sprintMode = false;
+  v._hijackPaused = false;
+  if (typeof v.setDoorOpen === 'function') v.setDoorOpen(0, v.doorSideKey);
   if (v._exFlame) { v._exFlame.t = 0; v._exFlame.grp.visible = false; }
-  initNpcPeugeotAI(v);
+  initNpcPeugeotAI(v, { calm: !!v._calmTraffic });
 }
 
 export function stepNpcPeugeot(v, dt) {
   if (!v || !v.npcDriven) return;
+  const simDt = Math.min(dt, 0.05);
+
+  /* Si @carjack pausó la IA del auto, frenar suave hasta detenerse por completo */
+  if (v._hijackPaused) {
+    v._sprintMode = false;
+    v._revBoost = 0;
+    updateExhaustFlame(v, simDt);
+    const vx = v.vx || 0, vz = v.vz || 0;
+    const spd = Math.hypot(vx, vz);
+    if (spd > 0.12) {
+      const decel = Math.min(spd, 28.0 * simDt);
+      const scale = (spd - decel) / spd;
+      v.vx = vx * scale;
+      v.vz = vz * scale;
+      const fx = Math.sin(v.a), fz = Math.cos(v.a);
+      v.v = v.vx * fx + v.vz * fz;
+      v.x += v.vx * simDt;
+      v.z += v.vz * simDt;
+      hit(v, v.r || 1.7);
+      v.pitch = cl((v.pitch || 0) + (0.045 - (v.pitch || 0)) * (1 - Math.exp(-10 * simDt)), -0.07, 0.08);
+    } else {
+      v.vx = 0; v.vz = 0; v.v = 0; v.yawVel = 0;
+      v.pitch = (v.pitch || 0) * Math.exp(-10 * simDt);
+    }
+    v.roll = (v.roll || 0) * Math.exp(-10 * simDt);
+    v.steerAngle = (v.steerAngle || 0) * Math.exp(-6 * simDt);
+    const drv = v.driverNpc || v.driverMesh;
+    if (drv && drv.parent === v.m && v.m.visible) {
+      animateHumanoid(drv, 'sit_car', { steer: v.steerAngle || 0 }, simDt);
+    }
+    return;
+  }
+
   const routes = getNpcPeuRoutes();
   if (!routes.length) return;
-  if (!v._ai) initNpcPeugeotAI(v);
+  if (!v._ai) initNpcPeugeotAI(v, { calm: !!v._calmTraffic });
   const ai = v._ai;
   if (!ai) return;
+  const calm = !!ai.calm;
 
   const { P, world } = GameState;
-  const simDt = Math.min(dt, 0.05);
   ai.turnCd = Math.max(0, ai.turnCd - simDt);
 
   let rt = routes[ai.routeIdx];
   if (!rt || !rt.pts || rt.pts.length < 2) {
-    initNpcPeugeotAI(v);
+    initNpcPeugeotAI(v, { calm });
     return;
   }
 
@@ -291,6 +652,13 @@ export function stepNpcPeugeot(v, dt) {
     const fwdX = Math.sin(v.a), fwdZ = Math.cos(v.a);
 
     const commitStraightRun = (forceSprintProb = 0.65) => {
+      if (calm) {
+        ai.turnCd = rnd(4.5, 9.5);
+        ai.speedMode = 'cruise';
+        ai.modeT = rnd(6.5, 11.5);
+        ai.modeTargetV = rnd(7.2, 10.6);
+        return;
+      }
       /* A veces seguir varias cuadras seguidas sin doblar e ir a tope */
       if (Math.random() < forceSprintProb) {
         ai.turnCd = rnd(7.5, 14.5);
@@ -367,11 +735,11 @@ export function stepNpcPeugeot(v, dt) {
   /* Variación de velocidad: lento (~20-25 km/h), crucero (~45-52 km/h) y acelerón enfermo (~95-115 km/h) */
   ai.modeT -= simDt;
   if (ai.modeT <= 0) {
-    const nxt = pickNpcSpeedMode(ai.speedMode);
+    const nxt = pickNpcSpeedMode(ai.speedMode, calm);
     ai.speedMode = nxt.mode;
     ai.modeT = nxt.dur;
     ai.modeTargetV = nxt.spd;
-    if (ai.speedMode !== 'slow') {
+    if (calm || ai.speedMode !== 'slow') {
       ai.revPopsLeft = 0;
       ai.revPopT = 0;
       ai.revHoldT = 0;
@@ -380,8 +748,8 @@ export function stepNpcPeugeot(v, dt) {
       ai.revCheckT = rnd(1.0, 2.2);
     }
   }
-  const isSprint = ai.speedMode === 'sprint';
-  const isSlow = ai.speedMode === 'slow';
+  const isSprint = !calm && ai.speedMode === 'sprint';
+  const isSlow = !calm && ai.speedMode === 'slow';
   v._sprintMode = isSprint;
 
   /* Embrague + aceleradas al corte con llama y mini explosión cuando va lento */
@@ -661,9 +1029,142 @@ export function stepNpcPeugeot(v, dt) {
     }
   }
 
-  /* Animar al conductor NPC sentado al volante */
-  if (v.driverMesh && v.m.visible && distP < 48) {
-    animateHumanoid(v.driverMesh, 'sit_car', { steer: v.steerAngle || 0 }, simDt);
+  /* Animar al conductor NPC sentado al volante (solo si sigue dentro del vehículo) */
+  const drv = v.driverNpc || v.driverMesh;
+  if (drv && drv.parent === v.m && v.m.visible && distP < 56) {
+    animateHumanoid(drv, 'sit_car', { steer: v.steerAngle || 0 }, simDt);
+  }
+}
+
+/* ---------- Flota circulante de tráfico NPC (Honda Acty RHD + autos civiles con conductores visibles) ---------- */
+let _cachedPersonFn = null;
+const TRAFFIC_DRIVER_PALETTES = [
+  { shirt: 0x1e3a5f, pants: 0x1f2937, skin: 0xd9a066, hair: 0x1b1512, style: 'jacket' },
+  { shirt: 0xd32f2f, pants: 0x263238, skin: 0xc68642, hair: 0x111111, style: 'casual' },
+  { shirt: 0xf5f5f5, pants: 0x1a237e, skin: 0xf1c27d, hair: 0x3e2723, style: 'casual' },
+  { shirt: 0x2e7d32, pants: 0x333333, skin: 0xd8a282, hair: 0x1b1512, style: 'jacket' },
+  { shirt: 0xff8f00, pants: 0x2b2e35, skin: 0x8d5524, hair: 0x141414, style: 'casual' }
+];
+
+export function attachNpcDriverToVehicle(v, personFn, palette = null) {
+  if (!v || !v.m || !personFn) return null;
+  const spec = getTrafficVehicleSpec(v);
+  const pal = palette || pick(TRAFFIC_DRIVER_PALETTES);
+  const drv = personFn(pal.shirt, pal.pants, pal.skin, v.m, {
+    style: pal.style || 'casual',
+    hair: 1,
+    hairCol: pal.hair || 0x1b1512
+  });
+  drv.scale.setScalar(spec.driverScale * PERSON_SCALE);
+  drv.position.set(spec.seatLocalX, spec.seatBaseYOff, spec.seatLocalZ);
+  drv.rotation.set(0, 0, 0);
+  animateHumanoid(drv, 'sit_car', { steer: 0 }, 0.016);
+  v.driverNpc = drv;
+  attachCarjackApi(v, spec);
+  return drv;
+}
+
+export function spawnCirculatingTraffic({ spawnVeh, person }) {
+  const { runtime } = GameState;
+  _cachedPersonFn = person || _cachedPersonFn;
+  const list = [];
+
+  /* 1) Hero Honda Acty negro brillante + BBS doradas circulando justo cerca del spawn del jugador */
+  const heroPose = pickNearPlayerTrafficSpawn(12, 34);
+  const heroActy = spawnVeh('honda_acty', heroPose.x, heroPose.z, heroPose.a);
+  heroActy.npcDriven = true;
+  heroActy._netId = 'npc_acty';
+  heroActy._trafficSpawn = { nearPlayer: true, minDist: 12, maxDist: 34 };
+  heroActy._origDriverPalette = TRAFFIC_DRIVER_PALETTES[0];
+  attachNpcDriverToVehicle(heroActy, person, heroActy._origDriverPalette);
+  initNpcPeugeotAI(heroActy, { calm: true });
+  runtime.npcActy = heroActy;
+  list.push(heroActy);
+
+  /* 2) Segundo Honda Acty + 3 autos/camionetas civiles circulando con conductores NPC visibles */
+  const fleetTypes = [
+    { type: 'honda_acty', id: 'npc_acty_2', near: false, minDist: 40, maxDist: 90, pal: TRAFFIC_DRIVER_PALETTES[2] },
+    { type: 'car',        id: 'npc_car_1',  near: true,  minDist: 28, maxDist: 62, pal: TRAFFIC_DRIVER_PALETTES[1] },
+    { type: 'car',        id: 'npc_car_2',  near: false, minDist: 40, maxDist: 90, pal: TRAFFIC_DRIVER_PALETTES[3] },
+    { type: 'truck',      id: 'npc_truck_1', near: false, minDist: 40, maxDist: 90, pal: TRAFFIC_DRIVER_PALETTES[4] }
+  ];
+  for (let i = 0; i < fleetTypes.length; i++) {
+    const cfg = fleetTypes[i];
+    let pose = cfg.near ? pickNearPlayerTrafficSpawn(cfg.minDist, cfg.maxDist) : pickRandomNpcPeugeotSpawn();
+    /* Evitar superponer dos vehículos de tráfico al nacer */
+    for (let t = 0; t < 8; t++) {
+      let tooClose = false;
+      for (let j = 0; j < list.length; j++) {
+        if (Math.hypot(pose.x - list[j].x, pose.z - list[j].z) < 12) { tooClose = true; break; }
+      }
+      if (!tooClose) break;
+      pose = pickRandomNpcPeugeotSpawn();
+    }
+    const tv = spawnVeh(cfg.type, pose.x, pose.z, pose.a);
+    tv.npcDriven = true;
+    tv._netId = cfg.id;
+    tv._trafficSpawn = { nearPlayer: cfg.near, minDist: cfg.minDist, maxDist: cfg.maxDist };
+    tv._origDriverPalette = cfg.pal;
+    attachNpcDriverToVehicle(tv, person, cfg.pal);
+    initNpcPeugeotAI(tv, { calm: true });
+    list.push(tv);
+  }
+
+  runtime.trafficVehs = list;
+  return list;
+}
+
+export function stepTrafficVehicles(dt) {
+  const { runtime } = GameState;
+  if (runtime.npcPeugeot && runtime.npcPeugeot.npcDriven) {
+    stepNpcPeugeot(runtime.npcPeugeot, dt);
+  }
+  const list = runtime.trafficVehs;
+  if (!list || !list.length) return;
+  for (let i = 0; i < list.length; i++) {
+    const v = list[i];
+    if (v && v.npcDriven) stepNpcPeugeot(v, dt);
+  }
+}
+
+export function resetTrafficVehicles() {
+  const { runtime } = GameState;
+  const list = runtime.trafficVehs;
+  if (!list || !list.length) return;
+  const placed = [];
+  for (let i = 0; i < list.length; i++) {
+    const v = list[i];
+    if (!v) continue;
+    const sp = v._trafficSpawn;
+    let pose = (sp && sp.nearPlayer)
+      ? pickNearPlayerTrafficSpawn(sp.minDist || 12, sp.maxDist || 34)
+      : pickRandomNpcPeugeotSpawn();
+    for (let t = 0; t < 8; t++) {
+      let tooClose = false;
+      for (let j = 0; j < placed.length; j++) {
+        if (Math.hypot(pose.x - placed[j].x, pose.z - placed[j].z) < 12) { tooClose = true; break; }
+      }
+      if (!tooClose) break;
+      pose = pickRandomNpcPeugeotSpawn();
+    }
+    placed.push(pose);
+    v.x = pose.x;
+    v.z = pose.z;
+    v.a = pose.a;
+    v.v = 0; v.vx = 0; v.vz = 0;
+    v.roll = 0; v.rollVel = 0;
+    v.pitch = 0; v.pitchVel = 0;
+    v.yawVel = 0; v.steerAngle = 0;
+    v.airborne = false; v.vy = 0;
+    v._placed = false;
+    v._hijackPaused = false;
+    v._wasHijacked = false;
+    if (typeof v.setDoorOpen === 'function') v.setDoorOpen(0, v.doorSideKey);
+    if (!v.driverNpc && _cachedPersonFn) {
+      attachNpcDriverToVehicle(v, _cachedPersonFn, v._origDriverPalette);
+    }
+    v.npcDriven = !!v.driverNpc;
+    initNpcPeugeotAI(v, { calm: true });
   }
 }
 

@@ -623,7 +623,7 @@ export function updateEntities(dt) {
     const effP = (pv.pitch || 0) + (pv._slopeP || 0);
     const effR = (pv.roll || 0) + (pv._slopeR || 0);
     const effY = pv.a || 0;
-    const baseY = pv.airborne ? (pv.y != null ? pv.y : onSlab(pv.x, pv.z)) : (onSlab(pv.x, pv.z) + (pv._liftY || 0) + (pv.squat || 0));
+    const baseY = pv.airborne ? (pv.y != null ? pv.y : onSlab(pv.x, pv.z, pv.y)) : (onSlab(pv.x, pv.z, pv.y) + (pv._liftY || 0) + (pv.squat || 0));
     /* traffic.js expone driverScale como multiplicador sobre PERSON_SCALE y seatLocalY como el tope del asiento */
     const drvScale = (pv.driverScale != null ? pv.driverScale : 1.0) * PERSON_SCALE;
     const lx = pv.seatLocalX || 0;
@@ -799,7 +799,7 @@ export function updateEntities(dt) {
     const nShadow = 0.95 * PERSON_SCALE;
     const maxBlobD = perf ? 45 : (R.shadowMap.enabled ? 45 : 70);
     const maxBlobD2 = maxBlobD * maxBlobD;
-    if (!P.veh && !P.passenger && pm && pm.visible) BlobShadows.add(P.x, onSlab(P.x, P.z), P.z, pShadow, pShadow);
+    if (!P.veh && !P.passenger && pm && pm.visible) BlobShadows.add(P.x, onSlab(P.x, P.z, P.y), P.z, pShadow, pShadow);
     for (let i = 0; i < world.vehs.length; i++) {
       const w = world.vehs[i];
       if (!w.m.visible) continue;
@@ -807,7 +807,7 @@ export function updateEntities(dt) {
       if (dxB * dxB + dzB * dzB > maxBlobD2) continue;
       const sx = w.type === 'bus' ? 3.0 : w.type === 'truck' ? 2.6 : w.type === 'yukon' ? 2.8 : (w.type === 'electric' || w.type === 'lambo' || w.type === 'huracan' || w.type === 'rolls' || w.type === 'cle53' || w.type === 'pagani' || w.type === 'bmw_m1' || w.type === 'corvette') ? 2.6 : w.type === 'saveiro' ? 2.2 : w.bike ? 0.6 : w.type === 'moto' ? 1.0 : 2.4;
       const sz = w.type === 'bus' ? 10.8 : w.type === 'truck' ? 5.6 : w.type === 'yukon' ? 5.6 : w.type === 'rolls' ? 5.4 : (w.type === 'electric' || w.type === 'lambo' || w.type === 'saveiro' || w.type === 'cle53') ? 4.8 : (w.type === 'pagani' || w.type === 'bmw_m1' || w.type === 'corvette' || w.type === 'huracan') ? 4.6 : w.bike ? 1.3 : w.type === 'moto' ? 2.1 : 4.6;
-      BlobShadows.add(w.x, (w._vy != null ? w._vy : onSlab(w.x, w.z)) + (w._liftY || 0), w.z, sx, sz, w.a);
+      BlobShadows.add(w.x, (w._vy != null ? w._vy : onSlab(w.x, w.z, w.y)) + (w._liftY || 0), w.z, sx, sz, w.a);
     }
     for (let i = 0; i < world.cops.length; i++) {
       const c = world.cops[i];

@@ -24,6 +24,9 @@ import {
   buildCustomMontevideoPoleGroup, updateStreetlights, getStreetlightActivation
 } from './streetlights.js';
 import { rebuildTerminalCerroMockup } from './terminalCerroMockup.js';
+import {
+  buildViceParking, viceParkingSurfaceY, updateViceParkingNightGlow, VICE_PARKING_CONFIG
+} from './viceParking.js';
 
 let _editorMode = false;
 let _inLandmarkGroup = false;
@@ -1156,8 +1159,12 @@ function flushBoxBatches() {
 }
 
 /* Altura de piso para jugador, vehículos y física (pasada única sin duplicar queryRoad ni _terrainPads) */
-export function onSlab(x, z) {
+export function onSlab(x, z, refY = null) {
   if (x > 1500) return 0;
+
+  /* Estacionamiento Vice City multi-planta (4 pisos + 3 rampas zig-zag + rampa de salto azotea) */
+  const vpY = viceParkingSurfaceY(x, z, refY);
+  if (vpY !== null) return vpY;
 
   /* Escalinata y pórtico frontal de la Mansión Privada (orientada hacia -Z / Norte) */
   const mdx = Math.abs(x - MANSION_X);
@@ -9813,6 +9820,28 @@ export function initWorld(deps) {
         LM.push({ n: 'Terminal del Cerro', x: tx + 10, z: tz + 6 });
       }, { fixedY: TERM_CERRO_Y, height: 12 });
     }
+
+    /* Estacionamiento Masivo Vice City (4 plantas Art Decó + rampas zig-zag + salto stunt) */
+    buildMovableLandmark(
+      VICE_PARKING_CONFIG.id,
+      'Estacionamiento Vice City',
+      VICE_PARKING_CONFIG.x,
+      VICE_PARKING_CONFIG.z,
+      TERM_CERRO_Y,
+      36,
+      () => buildViceParking({
+        baseY: TERM_CERRO_Y,
+        B,
+        addLandmarkPointSource,
+        attachAsyncLandmarkMesh,
+        WORLD_ROOT,
+        GraphicsController,
+        updateWorldChunks,
+        LM,
+        sp
+      }),
+      { fixedY: TERM_CERRO_Y, height: 19 }
+    );
   }
 
   /* ===== 5. DISTRIBUCIÓN ORGÁNICA DE CASAS Y KIOSCOS SIGUIENDO LAS RUTAS CURVAS ===== */
@@ -11727,6 +11756,7 @@ export function updateWorld(dt) {
 
   /* Alumbrado público funcional de Montevideo (luces reales dinámicas, charcos, halos, conos y postes derribados) */
   updateStreetlights(dt, _editorMode);
+  updateViceParkingNightGlow(1 - k);
 
   if ((_worldFrame++ & 3) === 0 && isOut) {
     const lbs = worldRefs.labels;

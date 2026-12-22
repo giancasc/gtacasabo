@@ -2,6 +2,7 @@
 import { GameState, SCRATCH, MX, MZ, PERSON_SCALE, cl, es_, rnd, registerResetHandler } from './state.js';
 import { Cam, R, FrustumCull } from './graphics.js';
 import { onSlab } from './world.js';
+import { collideViceParking } from './viceParking.js';
 import { hitStreetlights, collideVehicleWithStreetlights } from './streetlights.js';
 import { animateHumanoid } from './humanoid.js';
 import { RagdollSystem } from './ragdoll.js';
@@ -231,7 +232,7 @@ export function getVehicleSeatWorldPose(v, localX = null, localZ = null, out = n
   const effPitch = inWheelie ? (-v.wp + (v.pitch || 0) * 0.3 + slopeP) : ((v.pitch || 0) + slopeP);
   const effRoll = (v.roll || 0) + slopeR;
   const effYaw = v.a || 0;
-  const baseY = v.airborne ? (v.y != null ? v.y : onSlab(v.x, v.z)) : (onSlab(v.x, v.z) + (v._liftY || 0));
+  const baseY = v.airborne ? (v.y != null ? v.y : onSlab(v.x, v.z, v.y)) : (onSlab(v.x, v.z, v.y) + (v._liftY || 0));
   const yExtra = inWheelie
     ? Math.sin(v.wp) * (v.bike ? 0.75 : 0.8)
     : ((!isTwoWheel ? getVehicleContactLift(v, v.roll || 0, v.pitch || 0) : 0) + (v.squat && !v.airborne ? v.squat : 0));
@@ -411,7 +412,7 @@ export function updateVehicleWheels(w, dt, isNear = true, isPlayer = false) {
   const doTerrain = isNear && !airborne && !flipped;
   const sinA = doTerrain ? Math.sin(w.a || 0) : 0;
   const cosA = doTerrain ? Math.cos(w.a || 0) : 1;
-  const baseGroundY = doTerrain ? (w._vy != null ? w._vy : onSlab(w.x, w.z)) : 0;
+  const baseGroundY = doTerrain ? (w._vy != null ? w._vy : onSlab(w.x, w.z, w.y)) : 0;
   const pitchTotal = (w.pitch || 0) + (w._slopeP || 0);
   const rollTotal = (w.roll || 0) + (isTwoWheel ? 0 : (w._slopeR || 0));
 
@@ -461,7 +462,7 @@ export function updateVehicleWheels(w, dt, isNear = true, isPlayer = false) {
     } else if (doTerrain) {
       const wx = w.x + wh.baseX * cosA + wh.baseZ * sinA;
       const wz = w.z - wh.baseX * sinA + wh.baseZ * cosA;
-      const wheelGroundY = onSlab(wx, wz);
+      const wheelGroundY = onSlab(wx, wz, baseGroundY);
       const chassisDeltaY = -wh.baseZ * Math.sin(pitchTotal) + wh.baseX * Math.sin(rollTotal) + (w.squat || 0);
       targetSuspY = cl((wheelGroundY - baseGroundY) - chassisDeltaY, -maxTravel, maxTravel);
     }
@@ -816,6 +817,32 @@ function updateGates(simDt, hooks) {
         g.ang = targetAng;
         g.omega = 0;
       }
+    } else if (g.kind === 'vice_barrier') {
+      const P = GameState.P;
+      const pRef = P.veh || P;
+      const pDist = Math.hypot(pRef.x - g.gateCx, pRef.z - g.gateCz);
+      let wantOpen = pDist < 14.0 && Math.abs((pRef.y != null ? pRef.y : g.gateY) - g.gateY) < 3.5;
+      if (!wantOpen && GameState.world.vehs) {
+        const vehs = GameState.world.vehs;
+        for (let vi = 0; vi < vehs.length; vi++) {
+          const w = vehs[vi];
+          if (Math.hypot(w.x - g.gateCx, w.z - g.gateCz) < 12.5 && Math.abs((w.y != null ? w.y : g.gateY) - g.gateY) < 3.5) {
+            wantOpen = true;
+            break;
+          }
+        }
+      }
+      const targetAng = wantOpen ? g.openAng : 0;
+      const diff = targetAng - (g.ang || 0);
+      if (Math.abs(diff) > 1e-4) {
+        const speed = 2.8;
+        const step = Math.sign(diff) * Math.min(Math.abs(diff), speed * simDt);
+        g.ang = (g.ang || 0) + step;
+      } else {
+        g.ang = targetAng;
+      }
+      if (g.pivot) g.pivot.rotation.z = g.ang;
+      continue;
     } else if (g.kind === 'u_garage_sectional') {
       const targetProg = g.wantOpen ? 1 : 0;
       const diff = targetProg - (g.prog || 0);
@@ -921,6 +948,7 @@ export function hit(o, r) {
       }
     }
     if (hitStreetlights(o, r)) h = true;
+    if (collideViceParking(o, r)) h = true;
     const mp = GameState.world.mansionPos;
     const mX = mp ? mp.x : MX;
     const mZ = mp ? mp.z : MZ;
@@ -1272,8 +1300,9 @@ export function exitVehicle() {
   const endZ = cl(ez, -LIM, LIM);
   _probe.x = endX;
   _probe.z = endZ;
+  _probe.y = v.y;
   hit(_probe, 0.5);
-  const endY = onSlab(_probe.x, _probe.z);
+  const endY = onSlab(_probe.x, _probe.z, v.y);
 
   P.vy = 0;
   P.vx = 0;
@@ -1493,7 +1522,7 @@ export function jump() {
   const { G, P, SH, runtime } = GameState;
   if (G.paused || G.busy || runtime.mOpen || runtime.dap || P.veh || P.passenger || SH.open) return;
   if (P.ragdollT > 0 || RagdollSystem.isActive(runtime.pm)) return;
-  if (P.y <= onSlab(P.x, P.z) + 0.04 || _coyoteT > 0) {
+  if (P.y <= onSlab(P.x, P.z, P.y) + 0.04 || _coyoteT > 0) {
     P.vy = 8.5;
     P._jumpUpT = 0;
     P._fallT = 0;
@@ -2041,7 +2070,7 @@ export function updatePhysics(dt) {
 
         /* 9b. Física vertical: despegue en crestas/barrancos, gravedad, vuelcos en cordones y aterrizaje */
         {
-          const groundY = onSlab(v.x, v.z);
+          const groundY = onSlab(v.x, v.z, v.y);
           if (!v.airborne) {
             const prevY = v.y;
             const dGround = groundY - prevY;
@@ -2051,7 +2080,7 @@ export function updatePhysics(dt) {
             let isStep = false;
             if (Math.abs(dGround) > 0.05 && spd2d > 0.5) {
               const ux = v.vx / spd2d, uz = v.vz / spd2d;
-              const h1 = onSlab(v.x - ux * 0.8, v.z - uz * 0.8), h2 = onSlab(v.x - ux * 1.6, v.z - uz * 1.6);
+              const h1 = onSlab(v.x - ux * 0.8, v.z - uz * 0.8, prevY), h2 = onSlab(v.x - ux * 1.6, v.z - uz * 1.6, prevY);
               isStep = Math.abs(h1 - h2) < 0.025;
               if (isStep) {
                 gVy = 0;
@@ -2515,14 +2544,14 @@ export function updatePhysics(dt) {
         P.z += P.vz * dt;
 
         /* Bloquear escalones/pórticos demasiado altos (>0.32m) sin impedir subir escaleras normales */
-        let g = onSlab(P.x, P.z);
+        let g = onSlab(P.x, P.z, prevPy);
         if (g > prevPy + 0.32) {
-          const canX = onSlab(P.x, prevPz) <= prevPy + 0.32;
-          const canZ = onSlab(prevPx, P.z) <= prevPy + 0.32;
+          const canX = onSlab(P.x, prevPz, prevPy) <= prevPy + 0.32;
+          const canZ = onSlab(prevPx, P.z, prevPy) <= prevPy + 0.32;
           if (!canX) { P.x = prevPx; P.vx = 0; }
           if (!canZ) { P.z = prevPz; P.vz = 0; }
           if (canX && canZ) { P.x = prevPx; P.z = prevPz; P.vx = 0; P.vz = 0; }
-          g = onSlab(P.x, P.z);
+          g = onSlab(P.x, P.z, prevPy);
         }
 
         const moveSpd = Math.hypot(P.vx, P.vz);
@@ -2716,7 +2745,7 @@ export function updatePhysics(dt) {
 
       /* Si un vehículo quedó en el aire sin conductor, sigue cayendo por gravedad */
       if (w !== v && w.airborne) {
-        const gy_ = onSlab(w.x, w.z);
+        const gy_ = onSlab(w.x, w.z, w.y);
         w.vy = (w.vy || 0) - 22.0 * dt;
         w.y = (w.y != null ? w.y : gy_) + w.vy * dt;
         if (w.y <= gy_) {
@@ -2736,7 +2765,7 @@ export function updatePhysics(dt) {
       const idleParked = w._placed && w._px === w.x && w._pz === w.z && w._pa === w.a && !liftY && w !== v && !w.npcDriven && !w._npcCaller && !w.airborne && !w.vx && !w.vz && !wIsFlipped && Math.abs(w.roll || 0) < 1e-4 && Math.abs(w.pitch || 0) < 1e-4 && Math.abs(w.squat || 0) < 1e-4 && !(w.wp > 0.01) && !(w.wl > 0) && !(w._landSuspBump > 0);
       let vy = w._vy || 0;
       if (!idleParked) {
-        vy = onSlab(w.x, w.z);
+        vy = onSlab(w.x, w.z, w.y);
         w._vy = vy;
         if (w.y == null) w.y = vy;
         const drawY = w.airborne ? w.y : (vy + liftY);
@@ -2769,10 +2798,10 @@ export function updatePhysics(dt) {
       const halfL = w.type === 'bus' ? 3.6 : w.type === 'truck' ? 1.8 : isTwoWheel ? 0.85 : 1.45;
       const halfW = w.type === 'bus' ? 1.05 : isTwoWheel ? 0.35 : 0.9;
       const sf = Math.sin(w.a), cf = Math.cos(w.a);
-      const yF = onSlab(w.x + sf * halfL, w.z + cf * halfL);
-      const yB = onSlab(w.x - sf * halfL, w.z - cf * halfL);
-      const yR = onSlab(w.x + cf * halfW, w.z - sf * halfW);
-      const yL = onSlab(w.x - cf * halfW, w.z + sf * halfW);
+      const yF = onSlab(w.x + sf * halfL, w.z + cf * halfL, vy);
+      const yB = onSlab(w.x - sf * halfL, w.z - cf * halfL, vy);
+      const yR = onSlab(w.x + cf * halfW, w.z - sf * halfW, vy);
+      const yL = onSlab(w.x - cf * halfW, w.z + sf * halfW, vy);
       const freeAirOrFlip = !isTwoWheel && (w.airborne || wIsFlipped);
       const tgtSlopeP = freeAirOrFlip
         ? 0

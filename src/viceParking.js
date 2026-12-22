@@ -222,10 +222,12 @@ export function collideViceParking(o, r) {
     const c = _colliders3D[i];
     // Filtrado vertical estricto: solo colisiona si está en la altura de ese muro/columna
     if (ly + 1.25 <= c[4] || ly >= c[5] - 0.14) continue;
-    const clx = lx < c[0] ? c[0] : lx > c[2] ? c[2] : lx;
-    const clz = lz < c[1] ? c[1] : lz > c[3] ? c[3] : lz;
-    const dx = lx - clx;
-    const dz = lz - clz;
+    const curLx = o.x - _cfg.x;
+    const curLz = o.z - _cfg.z;
+    const clx = curLx < c[0] ? c[0] : curLx > c[2] ? c[2] : curLx;
+    const clz = curLz < c[1] ? c[1] : curLz > c[3] ? c[3] : curLz;
+    const dx = curLx - clx;
+    const dz = curLz - clz;
     if (dx * dx + dz * dz < r * r) {
       hitAny = true;
       if (dx || dz) {
@@ -233,19 +235,13 @@ export function collideViceParking(o, r) {
         o.x = _cfg.x + clx + (dx / d) * r;
         o.z = _cfg.z + clz + (dz / d) * r;
       } else {
-        const dl = lx - c[0], dr = c[2] - lx;
-        const dt = lz - c[1], db = c[3] - lz;
+        const dl = curLx - c[0], dr = c[2] - curLx;
+        const dt = curLz - c[1], db = c[3] - curLz;
         const mn = Math.min(dl, dr, dt, db);
         if (mn === dl) o.x = _cfg.x + c[0] - r;
         else if (mn === dr) o.x = _cfg.x + c[2] + r;
         else if (mn === dt) o.z = _cfg.z + c[1] - r;
         else o.z = _cfg.z + c[3] + r;
-      }
-      // Actualizar coordenadas locales para el siguiente colisionador
-      const nlx = o.x - _cfg.x;
-      const nlz = o.z - _cfg.z;
-      if (nlx !== lx || nlz !== lz) {
-        // continuar comprobando esquinas
       }
     }
   }

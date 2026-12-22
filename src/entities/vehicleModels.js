@@ -2186,18 +2186,18 @@ export function bus() {
 
 export const HONDA_ACTY_MODEL_URL = 'assets/models/honda_acty.glb';
 export const HONDA_ACTY_SPEC = {
-  targetLength: 3.395,
+  targetLength: 3.340,
   driverSide: 'right',
   doorSideKey: 'fr',
-  /* Coordenadas locales en Three.js (+Z frente, +Y arriba, +X izquierda, -X derecha RHD) */
-  seatLocalX: -0.36,
-  seatLocalY: 0.30,
-  seatLocalZ: 0.72,
-  doorLocalX: -1.24,
-  doorLocalZ: 0.68,
-  driverScale: 0.88,
-  outwardAngle: 1.12,
-  headlight: { single: false, frontZ: 1.62, headX: 0.56, headY: 0.62, xenon: false }
+  /* Coordenadas exactas del GLB en Three.js (+Z frente, +Y arriba, +X izquierda, -X derecha RHD) */
+  seatLocalX: -0.330,
+  seatLocalY: 0.894,
+  seatLocalZ: 0.780,
+  doorLocalX: -1.18,
+  doorLocalZ: 0.88,
+  driverScale: 0.96,
+  outwardAngle: 1.117,
+  headlight: { single: false, frontZ: 1.66, headX: 0.56, headY: 0.66, xenon: false }
 };
 export const hondaActy = { tpl: null, list: [], clips: null };
 

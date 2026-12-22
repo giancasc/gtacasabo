@@ -1,0 +1,189 @@
+{
+  "id": "estacionamiento_vice",
+  "name": "Vice City 4-Story Parking Garage",
+  "glb": "assets/models/estacionamiento_vice.glb",
+  "blend": "assets/models/estacionamiento_vice.blend",
+  "dimensions": {
+    "footprintWidthX": 64.0,
+    "footprintDepthY": 38.0,
+    "totalWidthWithTrim": 65.36,
+    "totalDepthWithMarquee": 41.67,
+    "totalHeightWithSigns": 18.85,
+    "clearHeightPerFloor": 3.8,
+    "floorToFloorHeight": 4.2,
+    "slabThickness": 0.4,
+    "parkingStallCount": 161
+  },
+  "colliderHalfW": 32.2,
+  "colliderHalfD": 19.2,
+  "levels": [
+    {
+      "id": "P1",
+      "elevation": 0.0,
+      "cutoutsThreeJS": []
+    },
+    {
+      "id": "P2",
+      "elevation": 4.2,
+      "cutoutsThreeJS": [
+        {
+          "minX": -18.0,
+          "maxX": 18.0,
+          "minZ": -18.6,
+          "maxZ": -9.4
+        }
+      ]
+    },
+    {
+      "id": "P3",
+      "elevation": 8.4,
+      "cutoutsThreeJS": [
+        {
+          "minX": -18.0,
+          "maxX": 18.0,
+          "minZ": 9.4,
+          "maxZ": 18.6
+        },
+        {
+          "minX": -18.0,
+          "maxX": 18.0,
+          "minZ": -18.6,
+          "maxZ": -9.4
+        }
+      ]
+    },
+    {
+      "id": "ROOF",
+      "elevation": 12.6,
+      "cutoutsThreeJS": [
+        {
+          "minX": -18.0,
+          "maxX": 18.0,
+          "minZ": -18.6,
+          "maxZ": -9.4
+        }
+      ]
+    }
+  ],
+  "ramps": [
+    {
+      "mesh": "Ramp_P1_P2",
+      "fromLevel": "P1",
+      "toLevel": "P2",
+      "slopePercent": 11.67,
+      "width": 9.2,
+      "lanes": 2,
+      "startThreeJS": {
+        "x": -18.0,
+        "y": 0.0,
+        "z": -14.0
+      },
+      "endThreeJS": {
+        "x": 18.0,
+        "y": 4.2,
+        "z": -14.0
+      }
+    },
+    {
+      "mesh": "Ramp_P2_P3",
+      "fromLevel": "P2",
+      "toLevel": "P3",
+      "slopePercent": 11.67,
+      "width": 9.2,
+      "lanes": 2,
+      "startThreeJS": {
+        "x": 18.0,
+        "y": 4.2,
+        "z": 14.0
+      },
+      "endThreeJS": {
+        "x": -18.0,
+        "y": 8.4,
+        "z": 14.0
+      }
+    },
+    {
+      "mesh": "Ramp_P3_ROOF",
+      "fromLevel": "P3",
+      "toLevel": "ROOF",
+      "slopePercent": 11.67,
+      "width": 9.2,
+      "lanes": 2,
+      "startThreeJS": {
+        "x": -18.0,
+        "y": 8.4,
+        "z": -14.0
+      },
+      "endThreeJS": {
+        "x": 18.0,
+        "y": 12.6,
+        "z": -14.0
+      }
+    }
+  ],
+  "stuntJump": {
+    "mesh": "StuntRamp_Roof",
+    "width": 6.2,
+    "length": 9.6,
+    "launchAngleDeg": 14.9,
+    "entryThreeJS": {
+      "x": -22.2,
+      "y": 12.6,
+      "z": 13.5
+    },
+    "lipThreeJS": {
+      "x": -31.8,
+      "y": 15.15,
+      "z": 13.5
+    },
+    "launchDirThreeJS": {
+      "x": -1.0,
+      "y": 0.266,
+      "z": 0.0
+    }
+  },
+  "interactive": {
+    "entranceSouthCenterThreeJS": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 19.0
+    },
+    "inLaneCenterThreeJS": {
+      "x": -5.0,
+      "y": 0.0,
+      "z": 19.25
+    },
+    "outLaneCenterThreeJS": {
+      "x": 5.0,
+      "y": 0.0,
+      "z": 19.25
+    },
+    "barriers": [
+      {
+        "mesh": "Barrier_In",
+        "pivotThreeJS": {
+          "x": -1.2,
+          "y": 1.05,
+          "z": 19.25
+        },
+        "openAxisThreeJS": "z",
+        "openAngleRad": -1.35
+      },
+      {
+        "mesh": "Barrier_Out",
+        "pivotThreeJS": {
+          "x": 1.2,
+          "y": 1.05,
+          "z": 19.25
+        },
+        "openAxisThreeJS": "z",
+        "openAngleRad": 1.35
+      }
+    ]
+  },
+  "stats": {
+    "meshCount": 27,
+    "vertices": 25207,
+    "triangles": 39333
+  }
+}

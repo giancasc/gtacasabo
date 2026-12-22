@@ -9,6 +9,7 @@ import {
   onGraphicsApply
 } from '../graphics.js';
 import { label, onSlab, spot } from '../world.js';
+import { VICE_PARKING_SPAWNS } from '../viceParking.js';
 import { getMapOverrides } from '../mapOverrides.js';
 import {
   animateHumanoid, attachAuto, attachToBone, disposeHumanoid, resetHumanoidPose, resetShirtColor,
@@ -231,12 +232,33 @@ export function initEntities(deps) {
   runtime.phM = phM;
   runtime.palancaM = palancaM;
 
-  /* Vehículos iniciales: Mercedes/Lambo en la Concesionaria + 1 deportivo PEU64 + 1 moto cerca */
-  const dp = world.dealershipPos;
+  /* Vehículos iniciales: ex-Concesionaria (Lambo, Huracán, G-Class) y ex-Cancha Azul (BMW M1, GSX-R) dispersos en el Vice Parking */
+  const applyParkingPose = (veh, pose) => {
+    if (!veh || !pose) return;
+    veh.x = pose.x;
+    veh.z = pose.z;
+    veh.y = pose.y;
+    veh._vy = pose.y;
+    veh.vy = 0;
+    veh.a = pose.a;
+    veh.v = 0;
+    veh.vx = 0;
+    veh.vz = 0;
+    veh.airborne = false;
+    veh.roll = 0;
+    veh.pitch = 0;
+    veh._placed = false;
+    if (veh.m) {
+      veh.m.position.set(pose.x, pose.y, pose.z);
+      veh.m.rotation.y = pose.a;
+    }
+  };
   const mp = world.mansionPos;
-  const lambo = spawnVeh('lambo', dp ? dp.lamboX : LAMBO_X, dp ? dp.lamboZ : LAMBO_Z, dp ? dp.lamboA : LAMBO_ANG);
+  const lambo = spawnVeh('lambo', VICE_PARKING_SPAWNS.lambo.x, VICE_PARKING_SPAWNS.lambo.z, VICE_PARKING_SPAWNS.lambo.a);
+  applyParkingPose(lambo, VICE_PARKING_SPAWNS.lambo);
   runtime.lambo = lambo;
-  const huracan = spawnVeh('huracan', dp ? dp.huracanX : HURACAN_X, dp ? dp.huracanZ : HURACAN_Z, dp ? dp.huracanA : HURACAN_ANG);
+  const huracan = spawnVeh('huracan', VICE_PARKING_SPAWNS.huracan.x, VICE_PARKING_SPAWNS.huracan.z, VICE_PARKING_SPAWNS.huracan.a);
+  applyParkingPose(huracan, VICE_PARKING_SPAWNS.huracan);
   runtime.huracan = huracan;
   const peuPose = pickRandomNpcPeugeotSpawn();
   const npcPeu = spawnVeh('car', peuPose.x, peuPose.z, peuPose.a, { sport: true });
@@ -292,11 +314,13 @@ export function initEntities(deps) {
   /* Pagani Zonda Negro Opaco estacionado en el patio de la Fortaleza del Cerro */
   const pagani = spawnVeh('pagani', PAGANI_X, PAGANI_Z, PAGANI_ANG);
   runtime.pagani = pagani;
-  /* BMW M1 Baroque Damask estacionado en la cancha azul de la Playa del Cerro */
-  const bmw_m1 = spawnVeh('bmw_m1', BMW_M1_X, BMW_M1_Z, BMW_M1_ANG);
+  /* BMW M1 Baroque Damask estacionado en el piso 2 (P3) del Vice Parking */
+  const bmw_m1 = spawnVeh('bmw_m1', VICE_PARKING_SPAWNS.bmw_m1.x, VICE_PARKING_SPAWNS.bmw_m1.z, VICE_PARKING_SPAWNS.bmw_m1.a);
+  applyParkingPose(bmw_m1, VICE_PARKING_SPAWNS.bmw_m1);
   runtime.bmw_m1 = bmw_m1;
-  /* Suzuki GSX-R Rosa con llamas plateadas estacionada en la cancha azul de la Playa del Cerro */
-  const gsxr = spawnVeh('gsxr', GSXR_X, GSXR_Z, GSXR_ANG);
+  /* Suzuki GSX-R Rosa con llamas plateadas estacionada en el piso 1 (P2) del Vice Parking */
+  const gsxr = spawnVeh('gsxr', VICE_PARKING_SPAWNS.gsxr.x, VICE_PARKING_SPAWNS.gsxr.z, VICE_PARKING_SPAWNS.gsxr.a);
+  applyParkingPose(gsxr, VICE_PARKING_SPAWNS.gsxr);
   runtime.gsxr = gsxr;
   /* Chevrolet Corvette C5 estacionado en Villa del Cerro (av. principal vc_ns_1) */
   const corvette = spawnVeh('corvette', CORVETTE_X, CORVETTE_Z, CORVETTE_ANG);
@@ -326,7 +350,8 @@ export function initEntities(deps) {
   g0.rotation.order = 'YXZ';
   wrapLowPoly(g0);
   WORLD_ROOT.add(g0);
-  const yk = { m: g0, x: dp ? dp.ykX : YKX, z: dp ? dp.ykZ : YKZ, a: dp ? dp.ykA : YK_ANG, v: 0, vx: 0, vz: 0, roll: 0, pitch: 0, type: 'yukon', r: 2.2, hid: 0 };
+  const yk = { m: g0, x: VICE_PARKING_SPAWNS.yk.x, z: VICE_PARKING_SPAWNS.yk.z, a: VICE_PARKING_SPAWNS.yk.a, v: 0, vx: 0, vz: 0, roll: 0, pitch: 0, type: 'yukon', r: 2.2, hid: 0 };
+  applyParkingPose(yk, VICE_PARKING_SPAWNS.yk);
   world.vehs.push(yk);
   runtime.yk = yk;
   GameState.hooks?.syncDealership?.();
@@ -850,20 +875,10 @@ export function initEntities(deps) {
       runtime.ev.locked = 1;
     }
     if (runtime.lambo) {
-      runtime.lambo.x = dpR ? dpR.lamboX : LAMBO_X;
-      runtime.lambo.z = dpR ? dpR.lamboZ : LAMBO_Z;
-      runtime.lambo.a = dpR ? dpR.lamboA : LAMBO_ANG;
-      runtime.lambo.v = 0;
-      runtime.lambo.vx = 0;
-      runtime.lambo.vz = 0;
+      applyParkingPose(runtime.lambo, VICE_PARKING_SPAWNS.lambo);
     }
     if (runtime.huracan) {
-      runtime.huracan.x = dpR ? dpR.huracanX : HURACAN_X;
-      runtime.huracan.z = dpR ? dpR.huracanZ : HURACAN_Z;
-      runtime.huracan.a = dpR ? dpR.huracanA : HURACAN_ANG;
-      runtime.huracan.v = 0;
-      runtime.huracan.vx = 0;
-      runtime.huracan.vz = 0;
+      applyParkingPose(runtime.huracan, VICE_PARKING_SPAWNS.huracan);
     }
     if (runtime.bentley) {
       runtime.bentley.x = O + 4 * P_ + 3.4;
@@ -907,12 +922,7 @@ export function initEntities(deps) {
       runtime.pagani.vz = 0;
     }
     if (runtime.bmw_m1) {
-      runtime.bmw_m1.x = BMW_M1_X;
-      runtime.bmw_m1.z = BMW_M1_Z;
-      runtime.bmw_m1.a = BMW_M1_ANG;
-      runtime.bmw_m1.v = 0;
-      runtime.bmw_m1.vx = 0;
-      runtime.bmw_m1.vz = 0;
+      applyParkingPose(runtime.bmw_m1, VICE_PARKING_SPAWNS.bmw_m1);
     }
     if (runtime.corvette) {
       runtime.corvette.x = CORVETTE_X;
@@ -939,20 +949,10 @@ export function initEntities(deps) {
       runtime.dragon.vz = 0;
     }
     if (runtime.gsxr) {
-      runtime.gsxr.x = GSXR_X;
-      runtime.gsxr.z = GSXR_Z;
-      runtime.gsxr.a = GSXR_ANG;
-      runtime.gsxr.v = 0;
-      runtime.gsxr.vx = 0;
-      runtime.gsxr.vz = 0;
+      applyParkingPose(runtime.gsxr, VICE_PARKING_SPAWNS.gsxr);
     }
     if (runtime.yk) {
-      runtime.yk.x = dpR ? dpR.ykX : YKX;
-      runtime.yk.z = dpR ? dpR.ykZ : YKZ;
-      runtime.yk.a = dpR ? dpR.ykA : YK_ANG;
-      runtime.yk.v = 0;
-      runtime.yk.vx = 0;
-      runtime.yk.vz = 0;
+      applyParkingPose(runtime.yk, VICE_PARKING_SPAWNS.yk);
       runtime.yk.seen = 0;
     }
     if (runtime.buses) {

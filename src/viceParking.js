@@ -26,6 +26,50 @@ export const VICE_PARKING_CONFIG = {
   stuntRise: 2.55,
 };
 
+/* Plazas dispersas por las 4 plantas para los autos de la ex-dealership y cancha azul */
+export const VICE_PARKING_SPAWNS = {
+  // P1 (Planta Baja, ly=0.0): Mercedes G-Class / Yukon en fila Sur-Este
+  yk: {
+    x: VICE_PARKING_CONFIG.x + 15.0,
+    z: VICE_PARKING_CONFIG.z + 15.6,
+    y: VICE_PARKING_CONFIG.baseY + 0.0,
+    a: Math.PI,
+    floor: 'P1'
+  },
+  // P2 (Piso 1, ly=4.2): Suzuki GSX-R Rosa en plaza central-Oeste Norte
+  gsxr: {
+    x: VICE_PARKING_CONFIG.x - 13.5,
+    z: VICE_PARKING_CONFIG.z - 6.75,
+    y: VICE_PARKING_CONFIG.baseY + 4.2,
+    a: 0,
+    floor: 'P2'
+  },
+  // P2 (Piso 1, ly=4.2): Lamborghini en pared Este mirando al Oeste
+  lambo: {
+    x: VICE_PARKING_CONFIG.x + 28.6,
+    z: VICE_PARKING_CONFIG.z + 1.4,
+    y: VICE_PARKING_CONFIG.baseY + 4.2,
+    a: -Math.PI / 2,
+    floor: 'P2'
+  },
+  // P3 (Piso 2, ly=8.4): BMW M1 Baroque Damask en plaza central-Este Sur
+  bmw_m1: {
+    x: VICE_PARKING_CONFIG.x + 13.5,
+    z: VICE_PARKING_CONFIG.z + 6.75,
+    y: VICE_PARKING_CONFIG.baseY + 8.4,
+    a: Math.PI,
+    floor: 'P3'
+  },
+  // ROOF (Azotea, ly=12.6): Lamborghini Huracán alineado en la pista del Stunt Jump mirando al Oeste (-X)
+  huracan: {
+    x: VICE_PARKING_CONFIG.x - 14.5,
+    z: VICE_PARKING_CONFIG.z + 13.5,
+    y: VICE_PARKING_CONFIG.baseY + 12.6,
+    a: -Math.PI / 2,
+    floor: 'ROOF'
+  }
+};
+
 const _cfg = VICE_PARKING_CONFIG;
 let _active = false;
 let _baseY = _cfg.baseY;

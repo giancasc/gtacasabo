@@ -6832,10 +6832,10 @@ export function initWorld(deps) {
     const hz = cz - 5.8;
     const hy = by + 0.21;
 
-    /* Vereda frontal de concreto y líneas guía amarillas hacia la entrada del garage */
-    B(1.4, 0.024, 11.4, 0x56544e, hx - 0.9, by + 0.206, hz, false, false);
+    /* Vereda frontal de concreto (al ras del umbral) y líneas guía amarillas hacia la entrada del garage */
+    B(1.6, 0.018, 11.4, 0x56544e, hx - 1.6, by + 0.202, hz, false, false);
     for (const sz of [-1.55, 1.55]) {
-      B(11.6, 0.026, 0.14, 0xd6960a, hx - 6.8, by + 0.208, hz + sz, false, false);
+      B(10.6, 0.022, 0.14, 0xd6960a, hx - 7.3, by + 0.204, hz + sz, false, false);
     }
 
     /* Estacionamiento exterior (lado Sur de la terraza) para los 3 autos de la ex concesionaria */

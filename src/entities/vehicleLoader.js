@@ -542,10 +542,16 @@ export function loadVehicleModels() {
       loader.load(HONDA_ACTY_MODEL_URL, gl => {
         const root = gl.scene;
         const matMap = new Map();
+        const matByName = new Map();
         const convertMat = sm => {
           if (!sm) return new THREE.MeshPhongMaterial({ color: 0x0a0b0e, specular: 0x9aa6b8, shininess: 120, side: THREE.FrontSide });
           if (matMap.has(sm)) return matMap.get(sm);
           const nm = sm.name || '';
+          if (nm && matByName.has(nm)) {
+            const cached = matByName.get(nm);
+            matMap.set(sm, cached);
+            return cached;
+          }
           const nml = nm.toLowerCase();
           if (sm.map) { sm.map.colorSpace = THREE.SRGBColorSpace; markShared(sm.map); }
           if (sm.emissiveMap) { sm.emissiveMap.colorSpace = THREE.SRGBColorSpace; markShared(sm.emissiveMap); }
@@ -557,7 +563,7 @@ export function loadVehicleModels() {
               specular: 0xffffff, shininess: 135, side: THREE.FrontSide
             });
             m.name = nm;
-            markShared(m); _nightFrontMats.push(m); matMap.set(sm, m); return m;
+            markShared(m); _nightFrontMats.push(m); matMap.set(sm, m); matByName.set(nm, m); return m;
           }
           if (nm === 'Mat_Tail_Red') {
             m = new THREE.MeshPhongMaterial({
@@ -565,7 +571,7 @@ export function loadVehicleModels() {
               specular: 0xff7070, shininess: 120, side: THREE.FrontSide
             });
             m.name = nm;
-            markShared(m); _nightBackMats.push(m); matMap.set(sm, m); return m;
+            markShared(m); _nightBackMats.push(m); matMap.set(sm, m); matByName.set(nm, m); return m;
           }
           if (nm === 'Mat_Headlight_Lens') {
             m = new THREE.MeshPhongMaterial({
@@ -635,6 +641,23 @@ export function loadVehicleModels() {
             m = new THREE.MeshPhongMaterial({
               color: 0x15171b, specular: 0x454c58, shininess: 46, side: THREE.FrontSide
             });
+          } else if (nm === 'Mat_Chassis_Black') {
+            m = new THREE.MeshPhongMaterial({
+              color: 0x101216, specular: 0x2a2e36, shininess: 24, side: THREE.FrontSide
+            });
+          } else if (nm === 'Mat_Brake_Disc') {
+            m = new THREE.MeshPhongMaterial({
+              color: 0xa4acb6, specular: 0xf4f8fc, shininess: 118, side: THREE.FrontSide
+            });
+          } else if (nm === 'Mat_Exhaust_Steel') {
+            m = new THREE.MeshPhongMaterial({
+              color: 0x8b8e94, specular: 0xffe8d0, shininess: 112, side: THREE.FrontSide
+            });
+          } else if (nm === 'Mat_WorkLight') {
+            m = new THREE.MeshPhongMaterial({
+              color: 0xfff6dc, emissive: 0xffdfa0, emissiveIntensity: 0.25,
+              specular: 0xffffff, shininess: 125, side: THREE.FrontSide
+            });
           } else if (nm === 'Mat_Rubber_Matte' || nm === 'Mat_Tire_Rubber') {
             m = new THREE.MeshPhongMaterial({
               color: 0x14161a, specular: 0x22262e, shininess: 16, side: THREE.FrontSide
@@ -656,6 +679,7 @@ export function loadVehicleModels() {
           m.userData = m.userData || { nc: false };
           markShared(m);
           matMap.set(sm, m);
+          if (nm) matByName.set(nm, m);
           return m;
         };
         root.traverse(o => {

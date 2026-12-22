@@ -3,7 +3,7 @@ import { GameState, PERSON_SCALE, cl } from '../state.js';
 import { WORLD_ROOT } from '../graphics.js';
 import { onSlab } from '../world.js';
 import {
-  ensureVehicleDoors, getVehicleSeatSpec, getVehicleSeatWorldPose, hit, rayWall, setVehicleDoor
+  ensureVehicleDoors, getVehicleSeatSpec, getVehicleSeatWorldPose, hit, npcCrashPair, npcCrashStep, npcMove, rayWall, setVehicleDoor
 } from '../physics.js';
 import { calcRoadRoute } from '../activities.js';
 import { animateHumanoid, resetHumanoidPose } from '../humanoid.js';
@@ -496,6 +496,7 @@ function computeDriverSteerAndThrottle(v, c, goalX, goalZ, desiredMaxV, isFinalS
 }
 
 function stepNpcVehiclePhysics(v, targetSteer, throttle, brake, maxV, accelRate, dt) {
+  if (npcCrashStep(v, dt)) return;
   const simDt = Math.min(dt, 0.05);
   const { P, world } = GameState;
   const cr = v.r || 1.7;
@@ -583,30 +584,7 @@ function stepNpcVehiclePhysics(v, targetSteer, throttle, brake, maxV, accelRate,
   v.pitch += v.pitchVel * simDt;
 
   /* Integración y colisión con muros */
-  const preX = v.x, preZ = v.z;
-  v.x += v.vx * simDt;
-  v.z += v.vz * simDt;
-  const postX = v.x, postZ = v.z;
-  if (hit(v, cr)) {
-    const pushX = v.x - postX, pushZ = v.z - postZ;
-    const pushL = Math.hypot(pushX, pushZ);
-    if (pushL > 1e-5) {
-      const nx = pushX / pushL, nz = pushZ / pushL;
-      const vn = v.vx * nx + v.vz * nz;
-      if (vn < 0) {
-        v.vx -= vn * nx * 1.12;
-        v.vz -= vn * nz * 1.12;
-        v.vx *= 0.72;
-        v.vz *= 0.72;
-      }
-    } else {
-      v.x = preX;
-      v.z = preZ;
-      v.vx *= 0.25;
-      v.vz *= 0.25;
-    }
-    v.v = v.vx * nFwdX + v.vz * nFwdZ;
-  }
+  npcMove(v, simDt);
 
   /* Límites dinámicos del mapa */
   const wb = getWorldBounds();
@@ -617,39 +595,18 @@ function stepNpcVehiclePhysics(v, targetSteer, throttle, brake, maxV, accelRate,
   const vehs = world.vehs || [];
   for (let i = 0; i < vehs.length; i++) {
     const w = vehs[i];
-    if (w === v) continue;
-    const dx = w.x - v.x, dz = w.z - v.z;
-    const d = Math.hypot(dx, dz);
-    const minR = cr + (w.r || 1.7);
-    if (d < minR && d > 0.01) {
-      const nx = dx / d, nz = dz / d;
-      const overlap = minR - d;
-      v.x -= nx * overlap * 0.55;
-      v.z -= nz * overlap * 0.55;
-      if (w !== P.veh) {
-        w.x = cl(w.x + nx * overlap * 0.45, wb.minX, wb.maxX);
-        w.z = cl(w.z + nz * overlap * 0.45, wb.minZ, wb.maxZ);
-        hit(w, w.r || 1.7);
-      } else {
-        P.veh.x = cl(P.veh.x + nx * overlap * 0.35, wb.minX, wb.maxX);
-        P.veh.z = cl(P.veh.z + nz * overlap * 0.35, wb.minZ, wb.maxZ);
-        hit(P.veh, P.veh.r || 1.7);
-        P.x = P.veh.x;
-        P.z = P.veh.z;
-      }
-      const relVn = (v.vx - (w.vx || 0)) * nx + (v.vz - (w.vz || 0)) * nz;
-      if (relVn > 0) {
-        v.vx -= nx * relVn * 0.65;
-        v.vz -= nz * relVn * 0.65;
-        if (w !== P.veh) {
-          w.vx = (w.vx || 0) + nx * relVn * 0.45;
-          w.vz = (w.vz || 0) + nz * relVn * 0.45;
-        }
-        v.v = v.vx * nFwdX + v.vz * nFwdZ;
-        if (relVn > 5 && w === P.veh) {
-          GameState.fx.shake = Math.min(1, (GameState.fx.shake || 0) + cl(relVn / 28, 0.08, 0.4));
-          spawnSparks((v.x + w.x) * 0.5, onSlab(v.x, v.z) + 0.7, (v.z + w.z) * 0.5, 6, 0xffcc44);
-        }
+    if (w === v || w._liftY > 0.5 || w._mpHiddenBy) continue;
+    const crash = npcCrashPair(v, w);
+    if (!crash) continue;
+    hit(v, cr);
+    hit(w, w.r || 1.7);
+    v.v = v.vx * nFwdX + v.vz * nFwdZ;
+    if (w === P.veh) {
+      P.x = w.x;
+      P.z = w.z;
+      if (crash.speed > 5) {
+        GameState.fx.shake = Math.min(1, (GameState.fx.shake || 0) + cl(crash.speed / 28, 0.08, 0.4));
+        spawnSparks(crash.x, onSlab(v.x, v.z) + 0.7, crash.z, 6, 0xffcc44);
       }
     }
   }

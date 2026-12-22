@@ -1078,6 +1078,42 @@ body.loading-active #mp-chat,body.loading-active #mp-pill,body.loading-active #b
 .mp-status-box.info{display:block;background:rgba(69,166,229,.18);border:1px solid rgba(69,166,229,.55);color:#bae6fd}
 .mp-status-box.err{display:block;background:rgba(224,72,72,.2);border:1px solid rgba(224,72,72,.6);color:#fecaca}
 .mp-status-box.ok{display:block;background:rgba(103,179,87,.22);border:1px solid rgba(103,179,87,.65);color:#bbf7d0}
+
+/* ===== Manejo en celular ===== */
+#drv-left{flex-wrap:wrap;width:178px;gap:10px}
+#drv-left #bL,#drv-left #bR{width:84px;height:84px;font-size:30px!important;background:rgba(0,0,0,.45)}
+#drv-left #bWl{order:-1;width:96px!important;height:52px!important;margin-right:0;border-radius:26px!important;font:900 13px var(--ui-font)!important}
+#drv-right #bGas{width:86px;height:112px}
+#drv-right #bRev{width:72px;height:88px}
+#drv-right #bHb{width:62px;height:62px;border-radius:50%;padding:0;font-size:22px!important;border-color:#ff8a80}
+#drv-right #bG6,#drv-right #bHn,#drv-right #bEx{height:42px}
+body.is-touch:not(.touch-hide).in-veh #spd{bottom:calc(env(safe-area-inset-bottom,0px) + 196px)}
+#drv-left #bDr{order:-1;width:72px;height:52px;border-radius:26px;font-size:12px!important;border-color:#45e5ff}
+#drv-left #bDr.on{background:rgba(69,229,255,.45);color:#fff}
+@media (max-width:560px){
+  #drv-left{left:calc(env(safe-area-inset-left,0px) + 8px);width:136px;gap:8px}
+  #drv-left #bL,#drv-left #bR{width:64px;height:64px}
+  #drv-left #bWl,#drv-left #bDr{width:64px!important;font-size:11px!important}
+  #drv-right{right:calc(env(safe-area-inset-right,0px) + 8px)}
+  #drv-pedals{gap:6px}
+  #drv-right #bGas{width:70px;height:100px}
+  #drv-right #bRev{width:58px;height:78px}
+  #drv-right #bHb{width:50px;height:50px}
+}
+
+/* Derrape y wheelie: columna a la derecha de las flechas */
+#drv-left{flex-wrap:nowrap;width:auto}
+#drv-extra{display:flex;flex-direction:column;align-items:center;gap:8px}
+#drv-left #bWl,#drv-left #bDr{order:0;margin:0;width:76px!important;height:52px!important;font-size:12px!important}
+@media (max-width:560px){
+  #drv-left{width:auto;gap:6px}
+  #drv-left #bL,#drv-left #bR{width:54px;height:54px}
+  #drv-left #bWl,#drv-left #bDr{width:52px!important;height:46px!important;font-size:9px!important;padding:0}
+  #drv-pedals{gap:5px}
+  #drv-right #bGas{width:64px}
+  #drv-right #bRev{width:52px}
+  #drv-right #bHb{width:46px;height:46px}
+}
 </style></head><body>
 <canvas id="c"></canvas>
 <div id="vignette"></div>
@@ -1104,7 +1140,6 @@ body.loading-active #mp-chat,body.loading-active #mp-pill,body.loading-active #b
     <b id="bChat" title="Chat Multijugador (T)">💬</b>
     <b id="bW" title="Cambiar arma (Q)">👊</b>
     <b id="bP" title="Celular (P)">📱</b>
-    <b id="bWl" title="Willy">WILLY</b>
     <b id="bRd" title="Radio (R)">📻</b>
     <b id="bFp" title="Primera persona (V)">👁️</b>
     <b id="bMap" title="Mapa (M)">🗺</b>
@@ -1160,15 +1195,19 @@ body.loading-active #mp-chat,body.loading-active #mp-pill,body.loading-active #b
 <div id="drv-left" aria-label="Dirección">
   <b id="bL" aria-label="Doblar izquierda">◀</b>
   <b id="bR" aria-label="Doblar derecha">▶</b>
+  <div id="drv-extra">
+    <b id="bDr" aria-label="Derrape">DERRAPE</b>
+    <b id="bWl" title="Willy">WILLY</b>
+  </div>
 </div>
 <div id="drv-right" aria-label="Conducción">
   <div id="drv-top">
     <b id="bG6" aria-label="Sexta marcha">6ª</b>
-    <b id="bHb" aria-label="Freno de mano">🛑</b>
     <b id="bHn" aria-label="Bocina">📯</b>
     <b id="bEx" aria-label="Salir del vehículo">SALIR</b>
   </div>
   <div id="drv-pedals">
+    <b id="bHb" aria-label="Freno de mano">🛑</b>
     <b id="bRev" aria-label="Reversa o frenar">▼<span>REV</span></b>
     <b id="bGas" aria-label="Acelerar">▲<span>GAS</span></b>
   </div>

@@ -761,6 +761,7 @@ export function clearInputs() {
   inp.aiming = 0;
   inp.firing = 0;
   inp.handbrake = 0;
+  inp.drift = 0;
   inp.wheelie = 0;
   inp.horn = 0;
   inp.vehLeft = 0;
@@ -768,6 +769,7 @@ export function clearInputs() {
   inp.vehGas = 0;
   inp.vehRev = 0;
   inp.gear6 = 0;
+  setClass(D.bDr, 'on', false);
   resetDrvHoldBtns();
   if (D.kn) D.kn.style.transform = '';
 }
@@ -3271,7 +3273,7 @@ export function initUI() {
     bL: $('bL'), bR: $('bR'), bGas: $('bGas'), bRev: $('bRev'), bG6: $('bG6'), bHb: $('bHb'), bHn: $('bHn'), bEx: $('bEx'),
     fade: $('fade'), faintBanner: $('faint-banner'), dlg: $('dlg'),
     fm: $('fm'), menu: $('menu'), tt: $('tt'), mb: $('mb'),
-    ph: $('ph'), bP: $('bP'), bWl: $('bWl'), bRd: $('bRd'), bFp: $('bFp'), bMap: $('bMap'),
+    ph: $('ph'), bP: $('bP'), bWl: $('bWl'), bDr: $('bDr'), bRd: $('bRd'), bFp: $('bFp'), bMap: $('bMap'),
     mapx: $('mapx'), mapLegend: $('map-legend'),
     job: $('job'), jobL1: $('job-l1'), jobL2: $('job-l2'), jobArw: $('job-arw'),
     sc: $('sc'), wpt: $('wpt'), fpsd: $('fpsd'),
@@ -3766,6 +3768,13 @@ export function initUI() {
     }
   };
   D.bWl.onpointerup = D.bWl.onpointercancel = D.bWl.onpointerleave = () => { input.wheelie = 0; };
+  if (D.bDr) D.bDr.onpointerdown = e => {
+    e.preventDefault();
+    if (G.paused || G.busy || runtime.mOpen || SH.open) return;
+    input.drift = input.drift ? 0 : 1;
+    setClass(D.bDr, 'on', !!input.drift);
+    playClick();
+  };
   bind(D.bRd, cycleRadioAction);
   bind(D.bFp, toggleFirstPersonAction);
   bind(D.bMap, () => { if (G.busy) return; playClick(); runtime.mOpen ? closeMap() : openMap(); });
@@ -4239,6 +4248,7 @@ export function updateUI(dt) {
       if (D.kn) D.kn.style.transform = '';
     } else {
       GameState.input.handbrake = 0;
+      GameState.input.drift = 0;
       GameState.input.wheelie = 0;
       GameState.input.horn = 0;
       GameState.input.vehLeft = 0;
@@ -4246,6 +4256,7 @@ export function updateUI(dt) {
       GameState.input.vehGas = 0;
       GameState.input.vehRev = 0;
       GameState.input.gear6 = 0;
+      setClass(D.bDr, 'on', false);
       resetDrvHoldBtns();
     }
   }
@@ -4272,7 +4283,7 @@ export function updateUI(dt) {
 
   const isTwoWheel = inVeh && (P.veh.type === 'moto' || !!P.veh.bike);
   const wpNow = isTwoWheel ? (P.veh.wp || 0) : 0;
-  setDisplay(D.bWl, isTwoWheel ? 'inline-flex' : 'none');
+  setDisplay(D.bWl, 'inline-flex');
   setClass(D.bWl, 'wl-off', !isTwoWheel || (Math.abs(P.veh.v || 0) <= 2.5 && wpNow <= 0.05));
   setClass(D.bWl, 'wl-danger', isTwoWheel && wpNow > 1.08);
 

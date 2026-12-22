@@ -2,7 +2,7 @@
 import { GameState, O, PERSON_SCALE, P_, cl, pick, rnd } from '../state.js';
 import { M, UNIT_BOX, markShared, rg } from '../graphics.js';
 import { explanadaEastX, onSlab } from '../world.js';
-import { ensureVehicleDoors, getVehicleSeatSpec, hit, rayWall } from '../physics.js';
+import { ensureVehicleDoors, getVehicleSeatSpec, hit, npcCrashPair, npcCrashStep, npcMove, rayWall } from '../physics.js';
 import { animateHumanoid } from '../humanoid.js';
 import { spawnSparks } from './fx.js';
 import { HONDA_ACTY_SPEC } from './vehicleModels.js';
@@ -593,6 +593,7 @@ export function resetNpcPeugeot(v) {
 
 export function stepNpcPeugeot(v, dt) {
   if (!v || !v.npcDriven) return;
+  if (npcCrashStep(v, dt)) return;
   const simDt = Math.min(dt, 0.05);
 
   /* Si @carjack pausó la IA del auto, frenar suave hasta detenerse por completo */
@@ -975,26 +976,7 @@ export function stepNpcPeugeot(v, dt) {
   v.pitch += v.pitchVel * simDt;
 
   /* Integración + colisión con muros y límites globales del mapa */
-  const preX = v.x, preZ = v.z;
-  v.x += v.vx * simDt;
-  v.z += v.vz * simDt;
-  const postX = v.x, postZ = v.z;
-  if (hit(v, v.r)) {
-    const pushX = v.x - postX, pushZ = v.z - postZ;
-    const pushL = Math.hypot(pushX, pushZ);
-    if (pushL > 1e-5) {
-      const nx = pushX / pushL, nz = pushZ / pushL;
-      const vn = v.vx * nx + v.vz * nz;
-      if (vn < 0) {
-        v.vx = (v.vx - vn * nx * 1.1) * 0.72;
-        v.vz = (v.vz - vn * nz * 1.1) * 0.72;
-      }
-    } else {
-      v.x = preX; v.z = preZ;
-      v.vx *= 0.25; v.vz *= 0.25;
-    }
-    v.v = v.vx * nFwdX + v.vz * nFwdZ;
-  }
+  npcMove(v, simDt);
 
   const wb = world.worldBounds;
   const minX = wb ? wb.minX + 5 : -186;
@@ -1007,24 +989,18 @@ export function stepNpcPeugeot(v, dt) {
   /* Separación física contra otros vehículos estacionados */
   for (let i = 0; i < world.vehs.length; i++) {
     const w = world.vehs[i];
-    if (w === v || w === P.veh || w._mpHiddenBy) continue;
-    const dx = w.x - v.x, dz = w.z - v.z;
-    const d = Math.hypot(dx, dz), minR = v.r + (w.r || 1.7);
-    if (d < minR && d > 0.01) {
-      const nx = dx / d, nz = dz / d;
-      const overlap = minR - d;
-      v.x -= nx * overlap * 0.6;
-      v.z -= nz * overlap * 0.6;
-      w.x = cl(w.x + nx * overlap * 0.4, minX, maxX);
-      w.z = cl(w.z + nz * overlap * 0.4, minZ, maxZ);
-      hit(w, w.r);
-      const relVn = (v.vx - (w.vx || 0)) * nx + (v.vz - (w.vz || 0)) * nz;
-      if (relVn > 0) {
-        w.vx = (w.vx || 0) + nx * relVn * 0.45;
-        w.vz = (w.vz || 0) + nz * relVn * 0.45;
-        v.vx -= nx * relVn * 0.6;
-        v.vz -= nz * relVn * 0.6;
-        v.v = v.vx * nFwdX + v.vz * nFwdZ;
+    if (w === v || w._liftY > 0.5 || w._mpHiddenBy) continue;
+    const crash = npcCrashPair(v, w);
+    if (!crash) continue;
+    hit(v, v.r || 1.7);
+    hit(w, w.r || 1.7);
+    v.v = v.vx * Math.sin(v.a) + v.vz * Math.cos(v.a);
+    if (w === GameState.P.veh) {
+      GameState.P.x = w.x;
+      GameState.P.z = w.z;
+      if (crash.speed > 5) {
+        GameState.fx.shake = Math.min(1, (GameState.fx.shake || 0) + cl(crash.speed / 28, 0.08, 0.4));
+        spawnSparks(crash.x, onSlab(v.x, v.z) + 0.7, crash.z, 6, 0xffcc44);
       }
     }
   }

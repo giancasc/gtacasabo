@@ -80,9 +80,9 @@ function getDriverSideInfo(v) {
     doorLx = Math.abs(doorLx || 1.44);
   }
 
-  const sideSign = doorLx >= 0 ? 1 : -1;
+  const sideSign = v.doorSideKey === 'fr' ? -1 : v.doorSideKey === 'fl' ? 1 : (doorLx >= 0 ? 1 : -1);
   /* En physics.js: doorSide 'fl' = +X (izquierda del vehículo), 'fr' = -X (derecha del vehículo) */
-  const doorSide = v.type === 'bus' ? 'both' : (sideSign >= 0 ? 'fl' : 'fr');
+  const doorSide = v.type === 'bus' ? 'both' : (v.doorSideKey || (sideSign >= 0 ? 'fl' : 'fr'));
   const armSide = doorSide === 'fr' ? 'R' : 'L';
   const driverScale = v.driverScale != null ? v.driverScale : (spec.baseScale * PERSON_SCALE);
   const standOutDist = Math.max(Math.abs(doorLx), 1.42);
@@ -113,15 +113,20 @@ function localToWorld(v, lx, lz, out) {
 
 function getVehicleDriverSeatWorld(v, info, out) {
   if (v.seatLocalX != null || v.seatLocalY != null || v.seatLocalZ != null) {
-    const cs = Math.cos(v.a || 0);
-    const sn = Math.sin(v.a || 0);
-    const baseY = v.airborne ? (v.y != null ? v.y : onSlab(v.x, v.z)) : (onSlab(v.x, v.z) + (v._liftY || 0));
-    out.x = v.x + cs * info.seatLx + sn * info.seatLz;
-    out.y = baseY + info.seatLy;
-    out.z = v.z - sn * info.seatLx + cs * info.seatLz;
-    out.pitch = (v.pitch || 0) + (v._slopeP || 0);
-    out.yaw = v.a || 0;
-    out.roll = (v.roll || 0) + (v._slopeR || 0);
+    const baseY = v.airborne ? (v.y != null ? v.y : onSlab(v.x, v.z)) : (onSlab(v.x, v.z) + (v._liftY || 0) + (v.squat || 0));
+    const effP = (v.pitch || 0) + (v._slopeP || 0);
+    const effY = v.a || 0;
+    const effR = (v.roll || 0) + (v._slopeR || 0);
+    const eul = getVehicleDriverSeatWorld._eul || (getVehicleDriverSeatWorld._eul = new THREE.Euler(0, 0, 0, 'YXZ'));
+    eul.set(effP, effY, effR, 'YXZ');
+    _tmpQuat.setFromEuler(eul);
+    _tmpPos.set(info.seatLx, info.seatLy, info.seatLz).applyQuaternion(_tmpQuat);
+    out.x = v.x + _tmpPos.x;
+    out.y = baseY + _tmpPos.y;
+    out.z = v.z + _tmpPos.z;
+    out.pitch = effP;
+    out.yaw = effY;
+    out.roll = effR;
     out.spec = info.spec;
     return out;
   }
@@ -134,7 +139,7 @@ function setCarDoorProgress(v, doorSide, t, playSfx = false, targetOpen = null) 
   const u = cl(t, 0, 1);
 
   if (typeof v.setDoorOpen === 'function') {
-    v.setDoorOpen(u);
+    v.setDoorOpen(u, doorSide);
     if (v.doors && v.doors[doorSide === 'fr' ? 'fr' : 'fl']) {
       const ds = v.doors[doorSide === 'fr' ? 'fr' : 'fl'];
       ds.open = u;
@@ -172,7 +177,7 @@ function setCarDoorProgress(v, doorSide, t, playSfx = false, targetOpen = null) 
 export function getVehicleDisplayName(v) {
   if (!v) return 'auto';
   if (v.displayName) return v.displayName;
-  if (v.type === 'acty' || v.isActy || v.modelId === 'honda_acty') return 'Honda Acty';
+  if (v.type === 'honda_acty' || v.type === 'acty' || v.isActy || v.modelId === 'honda_acty') return 'Honda Acty';
   if (v.type === 'bus') return 'ómnibus';
   if (v.type === 'truck') return 'camioneta';
   if (v.type === 'moto') return 'moto';

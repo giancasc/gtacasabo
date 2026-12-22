@@ -1,5 +1,5 @@
 /* ===== src/entities/update.js — updateEntities: loop por frame de entidades ===== */
-import { GUN, GameState, O, PERSON_SCALE, P_, SZ0, after, cl, isMatchDay, pick } from '../state.js';
+import { GUN, GameState, O, PERSON_SCALE, P_, SCRATCH, SZ0, after, cl, isMatchDay, pick } from '../state.js';
 import { BlobShadows, FrustumCull, R, W2 } from '../graphics.js';
 import { onSlab, out, worldRefs } from '../world.js';
 import { hit } from '../physics.js';
@@ -24,7 +24,7 @@ import { stepCompanion, stepDap } from './companion.js';
 import { isNpcOnCall, stepNpcCalls } from './npcCall.js';
 import { idle, punchAnim, shoot, stepEnemyFistHit } from './weapons.js';
 import { catTick, fwTick, mood, stadTick, thief, turTick } from './npcs.js';
-import { stepNpcBmx, stepNpcPeugeot } from './traffic.js';
+import { stepNpcBmx, stepTrafficVehicles } from './traffic.js';
 import { cancelCarjack, stepEjectedDriver, updateCarjack } from './carjack.js';
 import { updateVehicleLights } from './vehicleLights.js';
 
@@ -617,6 +617,25 @@ export function updateEntities(dt) {
     if (!inDap && !inCarjack) punchAnim(dt);
   }
   updateCarjack(dt);
+  /* Alinear al jugador dentro de la cabina en vehículos con seatLocalX/Y/Z explícito (ej. Honda Acty RHD) */
+  if (pm && P.veh && !SH.open && !input.fp && (P.veh.seatLocalX != null || P.veh.seatLocalY != null || P.veh.seatLocalZ != null)) {
+    const pv = P.veh;
+    const effP = (pv.pitch || 0) + (pv._slopeP || 0);
+    const effR = (pv.roll || 0) + (pv._slopeR || 0);
+    const effY = pv.a || 0;
+    const baseY = pv.airborne ? (pv.y != null ? pv.y : onSlab(pv.x, pv.z)) : (onSlab(pv.x, pv.z) + (pv._liftY || 0) + (pv.squat || 0));
+    const lx = pv.seatLocalX || 0;
+    const ly = pv.seatLocalY || 0;
+    const lz = pv.seatLocalZ || 0;
+    const eul = SCRATCH._seatEul || (SCRATCH._seatEul = new THREE.Euler(0, 0, 0, 'YXZ'));
+    const q = SCRATCH._seatQ || (SCRATCH._seatQ = new THREE.Quaternion());
+    eul.set(effP, effY, effR, 'YXZ');
+    q.setFromEuler(eul);
+    SCRATCH.v1.set(lx, ly, lz).applyQuaternion(q);
+    pm.position.set(pv.x + SCRATCH.v1.x, baseY + SCRATCH.v1.y, pv.z + SCRATCH.v1.z);
+    pm.rotation.set(effP, effY, effR);
+    if (pv.driverScale != null) pm.scale.setScalar(pv.driverScale);
+  }
   stepDap(dt);
   stepCompanion(dt);
   stepNpcCalls(dt);
@@ -677,9 +696,9 @@ export function updateEntities(dt) {
     }
   }
 
-  /* Peugeot deportivo de NPC recorriendo todo el mapa + BMX NPC en Explanada/Plaza */
+  /* Tráfico NPC recorriendo el mapa (Peugeot, Honda Acty, civiles) + BMX NPC en Explanada/Plaza */
   if (isAuth) {
-    if (runtime.npcPeugeot) stepNpcPeugeot(runtime.npcPeugeot, dt);
+    stepTrafficVehicles(dt);
     if (runtime.npcBmx) stepNpcBmx(runtime.npcBmx, dt);
   }
 

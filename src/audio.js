@@ -12,7 +12,9 @@ export const ST = [
   { n: 'YSY A · Siempre es Viernes', mp3: 'assets/audio/vier.mp3', dur: 132 },
   { n: 'Alan Gomez · En el Titán', mp3: 'assets/audio/tita.mp3', dur: 215 },
   { n: 'El Noba · Tamo Chelo', mp3: 'assets/audio/chelo.mp3', dur: 112 },
-  { n: 'Hoy te paso a buscar (Blam Blam)', mp3: 'assets/audio/blam.mp3', dur: 156 }
+  { n: 'Hoy te paso a buscar (Blam Blam)', mp3: 'assets/audio/blam.mp3', dur: 156 },
+  { n: 'Soy tu Baraja', mp3: 'assets/audio/baraja.mp3', dur: 123 },
+  { n: 'Bad Bunny · Otra Noche en Miami', mp3: 'assets/audio/miami.mp3', dur: 233 }
 ];
 
 /* Reloj global de emisión de la radio (segundos desde que inicia la partida) */

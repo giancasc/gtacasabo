@@ -227,6 +227,7 @@ function getVehStats(v) {
 
 export function getVehicleSeatSpec(v) {
   const isMoto = v.type === 'moto' || !!v.bike;
+  const isSportMoto = !!(v.isKamikaze || v.isDragon || v.isGsxr);
   const isBus = v.type === 'bus';
   const isCarLike = v.type === 'car' || v.type === 'electric' || v.type === 'patrol' || v.type === 'lambo' || v.type === 'huracan' || v.type === 'bentley' || v.type === 'rolls' || v.type === 'saveiro' || v.type === 'cle53' || v.type === 'sl_r129' || v.type === 'pagani' || v.type === 'bmw_m1' || v.type === 'corvette';
   const lx = isMoto ? 0 : isBus ? 0.58 : v.type === 'saveiro' ? 0.36 : v.type === 'pagani' ? 0.32 : v.type === 'bmw_m1' ? 0.35 : (v.type === 'corvette' || v.type === 'huracan') ? 0.36 : isCarLike ? 0.38 : v.type === 'yukon' ? 0.42 : -0.45;
@@ -239,7 +240,7 @@ export function getVehicleSeatSpec(v) {
   const baseYOff = seatY - buttLocalY * baseScale * PERSON_SCALE;
   const doorLx = isMoto ? 0.95 : isBus ? -1.85 : (lx < 0 ? -1.75 : v.type === 'yukon' ? 1.58 : v.type === 'rolls' ? 1.48 : v.type === 'saveiro' ? 1.38 : 1.44);
   const doorLz = isMoto ? -0.15 : isBus ? 3.85 : lz;
-  return { isMoto, lx, lz, baseScale, baseYOff, doorLx, doorLz };
+  return { isMoto, isSportMoto, lx, lz, baseScale, baseYOff, doorLx, doorLz };
 }
 
 const _seatPosTmp = new THREE.Vector3();
@@ -2607,7 +2608,7 @@ export function updatePhysics(dt) {
               pm.scale.setScalar((1 + (spec.baseScale - 1) * k) * PERSON_SCALE);
               pm.rotation.set(seatPose.pitch * k, P.a, seatPose.roll * k);
               if (spec.isMoto) {
-                animateHumanoid(pm, 'sit_moto', { steer: tv.steerAngle || 0 }, dt);
+                animateHumanoid(pm, 'sit_moto', { steer: tv.steerAngle || 0, sport: !!spec.isSportMoto }, dt);
               } else {
                 animateHumanoid(pm, 'clip', { clip: ent.armSide === 'R' ? 'CarEnterR' : 'CarEnterL', t: u * 0.43 }, dt);
               }
@@ -2634,7 +2635,7 @@ export function updatePhysics(dt) {
           pm.scale.setScalar((ex.startScale + (1 - ex.startScale) * k) * PERSON_SCALE);
           pm.rotation.set((ex.startPitch || 0) * (1 - k), P.a, (ex.startRoll || 0) * (1 - k));
           if (ex.isMoto) {
-            animateHumanoid(pm, u < 0.45 ? 'sit_moto' : 'walk', { ph: u * 3.2, speed: 4.0, steer: 0, lockArmR: false }, dt);
+            animateHumanoid(pm, u < 0.45 ? 'sit_moto' : 'walk', { ph: u * 3.2, speed: 4.0, steer: 0, sport: !!(ex.v && (ex.v.isKamikaze || ex.v.isDragon || ex.v.isGsxr)), lockArmR: false }, dt);
           } else {
             animateHumanoid(pm, 'clip', { clip: ex.armSide === 'R' ? 'CarExitR' : 'CarExitL', t: u * 0.43 }, dt);
           }
@@ -3142,7 +3143,7 @@ export function updatePhysics(dt) {
         pm.scale.setScalar(baseScale * PERSON_SCALE);
         pm.position.set(seatPose.x, seatPose.y, seatPose.z);
         pm.rotation.set(seatPose.pitch, seatPose.yaw, seatPose.roll);
-        animateHumanoid(pm, seatPose.spec.isMoto ? 'sit_moto' : 'sit_car', { steer: v.steerAngle || 0 }, dt);
+        animateHumanoid(pm, seatPose.spec.isMoto ? 'sit_moto' : 'sit_car', { steer: v.steerAngle || 0, sport: !!seatPose.spec.isSportMoto }, dt);
       } else if (!P.passenger && !RagdollSystem.isActive(pm) && !P.enteringVeh && !P.exitingVeh) {
         pm.scale.setScalar(pm.rig?.baseScale || PERSON_SCALE);
         pm.rotation.x = 0;

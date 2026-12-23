@@ -3492,7 +3492,7 @@ export function updateMultiplayer(dt) {
         if (rp.gunM) rp.gunM.visible = false;
         if (rp.batM) rp.batM.visible = false;
         const isMoto = v.type === 'moto' || !!v.bike;
-        animateHumanoid(rp.m, isMoto ? 'sit_moto' : 'sit_car', { steer: v.steerAngle || 0, wheelie: v.wp || 0 }, dt);
+        animateHumanoid(rp.m, isMoto ? 'sit_moto' : 'sit_car', { steer: v.steerAngle || 0, wheelie: v.wp || 0, sport: !!(v.isKamikaze || v.isDragon || v.isGsxr) }, dt);
         if (rp.tag) {
           rp.tag.visible = true;
           rp.tag.position.set(v.x, drawY + (v.type === 'bus' ? 3.7 : isMoto ? 2.3 : 2.55), v.z);

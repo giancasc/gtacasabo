@@ -1012,7 +1012,7 @@ function stepSingleCall(n, dt) {
     n.m.scale.setScalar((1 + (geo.spec.baseScale - 1) * k) * PERSON_SCALE);
     if (n.lb) n.lb.visible = false;
     if (c.isMoto) {
-      animateHumanoid(n.m, 'sit_moto', { steer: 0 }, dt);
+      animateHumanoid(n.m, 'sit_moto', { steer: 0, sport: !!(v.isKamikaze || v.isDragon || v.isGsxr) }, dt);
     } else {
       animateHumanoid(n.m, 'clip', { clip: c.armSide === 'R' ? 'CarEnterR' : 'CarEnterL', t: u * 0.43 }, dt);
     }
@@ -1116,7 +1116,7 @@ function stepSingleCall(n, dt) {
     n.m.scale.setScalar(geo.spec.baseScale * PERSON_SCALE);
     if (n.lb) n.lb.visible = false;
     if (n.m.visible) {
-      animateHumanoid(n.m, geo.isMoto ? 'sit_moto' : 'sit_car', { steer: v.steerAngle || 0 }, dt);
+      animateHumanoid(n.m, geo.isMoto ? 'sit_moto' : 'sit_car', { steer: v.steerAngle || 0, sport: !!geo.spec.isSportMoto }, dt);
     }
     return;
   }

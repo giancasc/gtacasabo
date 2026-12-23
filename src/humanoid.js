@@ -2794,19 +2794,39 @@ export function animateHumanoid(g, mode, params, dt = 0.016) {
     lerpR(b.lowerArmR, -0.55, 0, 0);
   } else if (mode === 'sit_moto') {
     const steer = p.steer || 0;
+    const sport = !!p.sport;
     hipY = 0.72;
-    lerpR(b.hips, 0, 0, 0);
-    lerpR(b.spine, 0.24, 0, 0);
-    lerpR(b.chest, 0.14, 0, 0);
-    lerpR(b.neck, -0.24, steer * 0.3, 0);
-    lerpR(b.thighL, -0.88, 0.18, -0.24);
-    lerpR(b.thighR, -0.88, -0.18, 0.24);
-    lerpR(b.shinL, 1.15, 0, 0);
-    lerpR(b.shinR, 1.15, 0, 0);
-    lerpR(b.upperArmL, -1.05 - steer * 0.25, 0, -0.12);
-    lerpR(b.upperArmR, -1.05 + steer * 0.25, 0, 0.12);
-    lerpR(b.lowerArmL, -0.45, 0, 0);
-    lerpR(b.lowerArmR, -0.45, 0, 0);
+    if (sport) {
+      lerpR(b.hips, 0.14, 0, 0);
+      lerpR(b.spine, 0.36, 0, 0);
+      lerpR(b.chest, 0.24, 0, 0);
+      lerpR(b.neck, -0.34, steer * 0.3, 0);
+      lerpR(b.head, -0.30, 0, 0);
+      lerpR(b.thighL, -1.00, 0.16, -0.24);
+      lerpR(b.thighR, -1.00, -0.16, 0.24);
+      lerpR(b.shinL, 1.28, 0, 0);
+      lerpR(b.shinR, 1.28, 0, 0);
+      lerpR(b.footL, 0.10, 0, 0);
+      lerpR(b.footR, 0.10, 0, 0);
+      lerpR(b.upperArmL, -1.42 - steer * 0.25, 0, -0.14);
+      lerpR(b.upperArmR, -1.42 + steer * 0.25, 0, 0.14);
+      lerpR(b.lowerArmL, -0.58, 0, 0);
+      lerpR(b.lowerArmR, -0.58, 0, 0);
+    } else {
+      lerpR(b.hips, 0, 0, 0);
+      lerpR(b.spine, 0.24, 0, 0);
+      lerpR(b.chest, 0.14, 0, 0);
+      lerpR(b.neck, -0.24, steer * 0.3, 0);
+      lerpR(b.head, 0, 0, 0);
+      lerpR(b.thighL, -0.88, 0.18, -0.24);
+      lerpR(b.thighR, -0.88, -0.18, 0.24);
+      lerpR(b.shinL, 1.15, 0, 0);
+      lerpR(b.shinR, 1.15, 0, 0);
+      lerpR(b.upperArmL, -1.05 - steer * 0.25, 0, -0.12);
+      lerpR(b.upperArmR, -1.05 + steer * 0.25, 0, 0.12);
+      lerpR(b.lowerArmL, -0.45, 0, 0);
+      lerpR(b.lowerArmR, -0.45, 0, 0);
+    }
   } else if (mode === 'sit_stadium') {
     hipY = 0.66;
     lerpR(b.hips, 0, 0, 0);

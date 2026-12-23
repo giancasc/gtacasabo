@@ -866,7 +866,7 @@ export function updateCarjack(dt) {
     pm.scale.setScalar(lerp(pm.rig?.baseScale || PERSON_SCALE, info.driverScale, k));
     pm.rotation.set(seatPose.pitch * k, P.a, seatPose.roll * k);
     if (isTwoWheel(v)) {
-      animateHumanoid(pm, 'sit_moto', { steer: 0 }, simDt);
+      animateHumanoid(pm, 'sit_moto', { steer: 0, sport: !!(v.isKamikaze || v.isDragon || v.isGsxr) }, simDt);
     } else {
       animateHumanoid(pm, 'clip', { clip: info.armSide === 'R' ? 'CarEnterR' : 'CarEnterL', t: u * 0.43 }, simDt);
     }

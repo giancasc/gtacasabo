@@ -23,7 +23,9 @@ import {
   initStreetlightsSystem, rebuildStreetLampMeshes, buildPlazaAndLandmarkPoles,
   buildCustomMontevideoPoleGroup, updateStreetlights, getStreetlightActivation
 } from './streetlights.js';
-import { rebuildTerminalCerroMockup } from './terminalCerroMockup.js';
+import {
+  rebuildTerminalCerroComplex, terminalCerroComplexSurfaceY, updateTerminalCerroNightGlow
+} from './terminalCerroComplex.js';
 import {
   buildViceParking, viceParkingSurfaceY, updateViceParkingNightGlow, VICE_PARKING_CONFIG
 } from './viceParking.js';
@@ -1165,6 +1167,10 @@ export function onSlab(x, z, refY = null) {
   /* Estacionamiento Vice City multi-planta (4 pisos + 3 rampas zig-zag + rampa de salto azotea) */
   const vpY = viceParkingSurfaceY(x, z, refY);
   if (vpY !== null) return vpY;
+
+  /* Complejo 3D Terminal del Cerro + Zona Alta (+1.2 m) + Gradas + Escalera + Azotea Hospital */
+  const tcY = terminalCerroComplexSurfaceY(x, z, refY);
+  if (tcY !== null) return tcY;
 
   /* Escalinata y pórtico frontal de la Mansión Privada (orientada hacia -Z / Norte) */
   const mdx = Math.abs(x - MANSION_X);
@@ -4859,7 +4865,7 @@ export function rebuildConcreteBases() {
   WORLD_ROOT.add(grp);
   worldRefs.basesGroup = grp;
   if (_roadSegments.length) {
-    worldRefs.terminalCerroMockup = rebuildTerminalCerroMockup({
+    worldRefs.terminalCerroMockup = rebuildTerminalCerroComplex({
       WORLD_ROOT,
       basesGroup: worldRefs.basesGroup,
       liveConcreteBases: _liveConcreteBases,
@@ -11771,6 +11777,7 @@ export function updateWorld(dt) {
   /* Alumbrado público funcional de Montevideo (luces reales dinámicas, charcos, halos, conos y postes derribados) */
   updateStreetlights(dt, _editorMode);
   updateViceParkingNightGlow(1 - k);
+  updateTerminalCerroNightGlow(1 - k);
 
   if ((_worldFrame++ & 3) === 0 && isOut) {
     const lbs = worldRefs.labels;

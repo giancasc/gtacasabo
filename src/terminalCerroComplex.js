@@ -783,8 +783,8 @@ function regAabb(minX, minZ, maxX, maxZ, minY, maxY) {
 function regObb(cx, cz, hx, hz, rotY, minY, maxY) {
   _obbColliders.push({
     cx, cz, hx, hz,
-    cos: Math.cos(-rotY),
-    sin: Math.sin(-rotY),
+    cos: Math.cos(rotY),
+    sin: Math.sin(rotY),
     minY, maxY
   });
 }
@@ -1181,7 +1181,7 @@ function buildSector2ManzanaEste(grp, getTerrainHeight, mats) {
     railMesh.position.set(rMid[0], baseY + elevH * 0.5 + 0.92, rMid[1]);
     railMesh.rotation.order = 'YXZ';
     railMesh.rotation.y = rotYWall;
-    railMesh.rotation.x = Math.atan2(elevH, stDepth - 0.45);
+    railMesh.rotation.x = -Math.atan2(elevH, stDepth - 0.45);
     grp.add(railMesh);
   }
 }

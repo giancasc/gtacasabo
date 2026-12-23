@@ -3,6 +3,7 @@ import { GameState, SCRATCH, MX, MZ, PERSON_SCALE, cl, es_, rnd, registerResetHa
 import { Cam, R, FrustumCull } from './graphics.js';
 import { onSlab } from './world.js';
 import { collideViceParking } from './viceParking.js';
+import { collideTerminalCerroComplex } from './terminalCerroComplex.js';
 import { hitStreetlights, collideVehicleWithStreetlights } from './streetlights.js';
 import { animateHumanoid } from './humanoid.js';
 import { RagdollSystem } from './ragdoll.js';
@@ -984,6 +985,7 @@ export function hit(o, r) {
     }
     if (hitStreetlights(o, r)) h = true;
     if (collideViceParking(o, r)) h = true;
+    if (collideTerminalCerroComplex(o, r)) h = true;
     const mp = GameState.world.mansionPos;
     const mX = mp ? mp.x : MX;
     const mZ = mp ? mp.z : MZ;

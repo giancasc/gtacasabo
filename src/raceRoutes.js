@@ -357,22 +357,14 @@ export function generateRaceRoute(startX, startZ, startYaw = 0, options = {}) {
     let dz = nt.z - rootAnchor.z;
     let segDist = Math.hypot(dx, dz);
 
-    if (segDist < 1e-3 && blockNode >= 0 && nodes[blockNode]) {
-      /* Si estamos parados casi sobre el nodo target, usamos la dirección desde blockNode */
-      dx = nt.x - nodes[blockNode].x;
-      dz = nt.z - nodes[blockNode].z;
-      const d2 = Math.hypot(dx, dz);
-      if (d2 < 1e-3) return null;
-      dx /= d2;
-      dz /= d2;
-      segDist = 0;
-    } else if (segDist >= 1e-3) {
-      dx /= segDist;
-      dz /= segDist;
-    } else {
+    if (segDist < 1e-3) {
+      /* Si estamos parados casi sobre el nodo target, mantenemos la orientación real del vehículo */
       dx = fwdX;
       dz = fwdZ;
       segDist = 0;
+    } else {
+      dx /= segDist;
+      dz /= segDist;
     }
 
     const alignDot = clamp(dx * fwdX + dz * fwdZ, -1, 1);
@@ -477,7 +469,7 @@ export function generateRaceRoute(startX, startZ, startYaw = 0, options = {}) {
         if (nbId == null || nbId < 0 || nbId >= nodes.length) continue;
         if (nbId === st.node) continue;
         /* Prohibir cruzar hacia atrás el segmento inicial en el primer paso */
-        if (st.depth === 1 && nbId === st.blockNode) continue;
+        if (st.depth === 1 && st.dist >= 1e-3 && nbId === st.blockNode) continue;
         /* Camino simple: no revisitar nodos (sin loops ni backtracking) */
         if (hasNodeInChain(st, nbId)) continue;
 

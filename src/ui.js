@@ -4445,7 +4445,7 @@ export function updateUI(dt) {
     setClass(D.raceCountdown, 'is-braking', true);
     setClass(D.raceCountdown, 'is-num', false);
     setClass(D.raceCountdown, 'is-go', false);
-    setClass(D.raceCountdown, 'pop-anim', false);
+    if (_lastRaceCdKey !== 'braking' && D.raceCountdown) D.raceCountdown.classList.remove('pop-anim');
     setText(D.raceCountdown, 'Alineando autos...');
     _lastRaceCdKey = 'braking';
   } else if (raceHudAllowed && race.phase === 'countdown') {
@@ -4483,7 +4483,7 @@ export function updateUI(dt) {
     setClass(D.raceCountdown, 'is-braking', false);
     setClass(D.raceCountdown, 'is-num', false);
     setClass(D.raceCountdown, 'is-go', false);
-    setClass(D.raceCountdown, 'pop-anim', false);
+    if (_lastRaceCdKey !== '' && D.raceCountdown) D.raceCountdown.classList.remove('pop-anim');
     _lastRaceCdKey = '';
   }
 

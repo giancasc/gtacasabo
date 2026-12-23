@@ -13,7 +13,7 @@ import {
 import { RagdollSystem } from './ragdoll.js';
 import { person } from './entities/builders.js';
 import {
-  bentleyCar, bike, bmwM1Car, bus, car, cle53Car, corvetteCar, dragonMoto, electricCar,
+  bentleyCar, bike, bmwM1Car, bus, car, cle53Car, slR129Car, corvetteCar, dragonMoto, electricCar,
   gsxrMoto, huracanCar, kamikazeMoto, lamboCar, moto, paganiCar, patrol, rollsCar,
   saveiroCar, spawnVeh, truck
 } from './entities/vehicleModels.js';
@@ -395,6 +395,7 @@ function createRemoteVehicleMesh(vehKey) {
     case 'rolls': g = rollsCar(); effType = 'rolls'; break;
     case 'saveiro': g = saveiroCar(); effType = 'saveiro'; break;
     case 'cle53': g = cle53Car(); effType = 'cle53'; break;
+    case 'sl_r129': g = slR129Car(); effType = 'sl_r129'; break;
     case 'pagani': g = paganiCar(); effType = 'pagani'; break;
     case 'bmw_m1': g = bmwM1Car(); effType = 'bmw_m1'; break;
     case 'corvette': g = corvetteCar(); effType = 'corvette'; break;

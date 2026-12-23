@@ -62,6 +62,9 @@ function getVehicleHeadlightSpec(w) {
   if (t === 'cle53') {
     return { single: false, frontZ: 2.40, headX: 0.68, headY: 0.68, xenon: true };
   }
+  if (t === 'sl_r129') {
+    return { single: false, frontZ: 2.18, headX: 0.56, headY: 0.52, xenon: false };
+  }
   if (t === 'pagani') {
     return { single: false, frontZ: 2.18, headX: 0.74, headY: 0.54, xenon: true };
   }

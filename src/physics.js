@@ -166,6 +166,13 @@ const VEH_STATS = {
     yawDamp: 6.6, hbYawBoost: 1.22, drag: 0.0046, rollRes: 0.34,
     rollScale: 0.062, pitchScale: 0.0020, motoLean: false
   },
+  sl_r129: {
+    mass: 1790, mxs: 54, ac: 30, brake: 42, rev: -14,
+    steerMax: 0.57, steerRate: 5.7, steerReturn: 7.3,
+    wheelbase: 2.51, latGrip: 19.8, driftGrip: 5.2, gripPeak: 11.0,
+    yawDamp: 6.4, hbYawBoost: 1.32, drag: 0.0048, rollRes: 0.35,
+    rollScale: 0.048, pitchScale: 0.0017, motoLean: false
+  },
   pagani: {
     mass: 1280, mxs: 64, ac: 38, brake: 50, rev: -16,
     steerMax: 0.58, steerRate: 6.2, steerReturn: 7.8,
@@ -208,13 +215,13 @@ function getVehStats(v) {
 export function getVehicleSeatSpec(v) {
   const isMoto = v.type === 'moto' || !!v.bike;
   const isBus = v.type === 'bus';
-  const isCarLike = v.type === 'car' || v.type === 'electric' || v.type === 'patrol' || v.type === 'lambo' || v.type === 'huracan' || v.type === 'bentley' || v.type === 'rolls' || v.type === 'saveiro' || v.type === 'cle53' || v.type === 'pagani' || v.type === 'bmw_m1' || v.type === 'corvette';
+  const isCarLike = v.type === 'car' || v.type === 'electric' || v.type === 'patrol' || v.type === 'lambo' || v.type === 'huracan' || v.type === 'bentley' || v.type === 'rolls' || v.type === 'saveiro' || v.type === 'cle53' || v.type === 'sl_r129' || v.type === 'pagani' || v.type === 'bmw_m1' || v.type === 'corvette';
   const lx = isMoto ? 0 : isBus ? 0.58 : v.type === 'saveiro' ? 0.36 : v.type === 'pagani' ? 0.32 : v.type === 'bmw_m1' ? 0.35 : (v.type === 'corvette' || v.type === 'huracan') ? 0.36 : isCarLike ? 0.38 : v.type === 'yukon' ? 0.42 : -0.45;
-  const lz = v.bike ? -0.12 : v.isSupermoto ? -0.14 : v.isKamikaze ? -0.22 : v.isDragon ? -0.22 : v.isGsxr ? -0.22 : isMoto ? -0.22 : isBus ? 3.45 : v.type === 'saveiro' ? 0.05 : v.type === 'rolls' ? -0.15 : v.type === 'pagani' ? 0.05 : v.type === 'bmw_m1' ? -0.04 : v.type === 'huracan' ? -0.05 : (v.type === 'lambo' || v.type === 'bentley' || v.type === 'cle53' || v.type === 'corvette') ? -0.10 : v.type === 'electric' ? -0.1 : (v.type === 'car' || v.type === 'patrol') ? -0.05 : v.type === 'yukon' ? 0.3 : -0.1;
+  const lz = v.bike ? -0.12 : v.isSupermoto ? -0.14 : v.isKamikaze ? -0.22 : v.isDragon ? -0.22 : v.isGsxr ? -0.22 : isMoto ? -0.22 : isBus ? 3.45 : v.type === 'saveiro' ? 0.05 : v.type === 'rolls' ? -0.15 : v.type === 'pagani' ? 0.05 : v.type === 'bmw_m1' ? -0.04 : v.type === 'huracan' ? -0.05 : (v.type === 'lambo' || v.type === 'bentley' || v.type === 'cle53' || v.type === 'sl_r129' || v.type === 'corvette') ? -0.10 : v.type === 'electric' ? -0.1 : (v.type === 'car' || v.type === 'patrol') ? -0.05 : v.type === 'yukon' ? 0.3 : -0.1;
   /* Escala completa en los vehículos para no achicar personajes (corvette tiene techo de 0.88m) */
   const baseScale = v.type === 'corvette' ? 0.82 : 1.0;
   /* Altura local deseada de la base de la pelvis sobre el suelo del vehículo (calibrada contra los asientos/ventanillas de cada GLB) */
-  const seatY = v.bike ? 0.68 : v.isSupermoto ? 0.86 : v.isKamikaze ? 0.90 : v.isDragon ? 0.87 : v.isGsxr ? 0.85 : isMoto ? 0.86 : isBus ? 0.92 : v.type === 'truck' ? 0.94 : v.type === 'yukon' ? 0.80 : v.type === 'rolls' ? 0.60 : v.type === 'cle53' ? 0.50 : v.type === 'saveiro' ? 0.47 : v.type === 'bentley' ? 0.46 : v.type === 'lambo' ? 0.43 : v.type === 'electric' ? 0.42 : (v.type === 'patrol' || v.type === 'car') ? 0.49 : v.type === 'huracan' ? 0.27 : v.type === 'bmw_m1' ? 0.28 : v.type === 'pagani' ? 0.25 : v.type === 'corvette' ? 0.14 : 0.48;
+  const seatY = v.bike ? 0.68 : v.isSupermoto ? 0.86 : v.isKamikaze ? 0.90 : v.isDragon ? 0.87 : v.isGsxr ? 0.85 : isMoto ? 0.86 : isBus ? 0.92 : v.type === 'truck' ? 0.94 : v.type === 'yukon' ? 0.80 : v.type === 'rolls' ? 0.60 : v.type === 'cle53' ? 0.50 : v.type === 'saveiro' ? 0.47 : v.type === 'bentley' ? 0.46 : v.type === 'lambo' ? 0.43 : v.type === 'electric' ? 0.42 : (v.type === 'patrol' || v.type === 'car') ? 0.49 : v.type === 'sl_r129' ? 0.36 : v.type === 'huracan' ? 0.27 : v.type === 'bmw_m1' ? 0.28 : v.type === 'pagani' ? 0.25 : v.type === 'corvette' ? 0.14 : 0.48;
   const buttLocalY = isMoto ? 0.62 : 0.58;
   const baseYOff = seatY - buttLocalY * baseScale * PERSON_SCALE;
   const doorLx = isMoto ? 0.95 : isBus ? -1.85 : (lx < 0 ? -1.75 : v.type === 'yukon' ? 1.58 : v.type === 'rolls' ? 1.48 : v.type === 'saveiro' ? 1.38 : 1.44);
@@ -748,6 +755,7 @@ function collidePlayerVehicles(P, r) {
     else if (w.type === 'rolls') { hx = 0.99; hz = 2.70; hTop = 1.56; }
     else if (w.type === 'saveiro') { hx = 0.90; hz = 2.38; hTop = 1.39; }
     else if (w.type === 'cle53') { hx = 0.98; hz = 2.43; hTop = 1.48; }
+    else if (w.type === 'sl_r129') { hx = 0.98; hz = 2.26; hTop = 1.22; }
     else if (w.type === 'pagani') { hx = 1.04; hz = 2.27; hTop = 1.16; }
     else if (w.type === 'bmw_m1') { hx = 0.96; hz = 2.25; hTop = 1.24; }
     else if (w.type === 'corvette') { hx = 1.04; hz = 2.32; hTop = 1.23; }
@@ -1894,7 +1902,7 @@ export function updatePhysics(dt) {
           if (v.type === 'moto') {
             hooks.spawnSparks?.(rx, wy, rz, 3, smokeCol);
           } else {
-            const trackHalf = v.type === 'bus' ? 0.92 : v.type === 'truck' ? 0.95 : (v.type === 'lambo' || v.type === 'cle53') ? 0.95 : (v.type === 'pagani' || v.type === 'corvette' || v.type === 'huracan') ? 0.86 : v.type === 'bmw_m1' ? 0.78 : (v.type === 'electric' || v.type === 'rolls') ? 0.86 : v.type === 'saveiro' ? 0.74 : 0.72;
+            const trackHalf = v.type === 'bus' ? 0.92 : v.type === 'truck' ? 0.95 : (v.type === 'lambo' || v.type === 'cle53') ? 0.95 : (v.type === 'pagani' || v.type === 'corvette' || v.type === 'huracan') ? 0.86 : (v.type === 'bmw_m1' || v.type === 'sl_r129') ? 0.78 : (v.type === 'electric' || v.type === 'rolls') ? 0.86 : v.type === 'saveiro' ? 0.74 : 0.72;
             hooks.spawnSparks?.(rx + nRightX * trackHalf, wy, rz + nRightZ * trackHalf, 2, smokeCol);
             hooks.spawnSparks?.(rx - nRightX * trackHalf, wy, rz - nRightZ * trackHalf, 2, smokeCol);
           }
@@ -2972,7 +2980,7 @@ export function updatePhysics(dt) {
     const cosPitch = Math.cos(pitch);
     const sinPitch = Math.sin(pitch);
     if (camVeh) {
-      const fpY = camVeh.type === 'moto' ? 1.38 : camVeh.type === 'bus' ? 1.72 : camVeh.type === 'truck' ? 1.62 : camVeh.type === 'yukon' ? 1.65 : camVeh.type === 'huracan' ? 1.00 : (camVeh.type === 'lambo' || camVeh.type === 'electric') ? 1.08 : camVeh.type === 'saveiro' ? 1.18 : 1.28;
+      const fpY = camVeh.type === 'moto' ? 1.38 : camVeh.type === 'bus' ? 1.72 : camVeh.type === 'truck' ? 1.62 : camVeh.type === 'yukon' ? 1.65 : camVeh.type === 'huracan' ? 1.00 : (camVeh.type === 'lambo' || camVeh.type === 'electric' || camVeh.type === 'sl_r129') ? 1.08 : camVeh.type === 'saveiro' ? 1.18 : 1.28;
       if (isRidingPassCam) {
         const passSpec = getVehicleSeatSpec(camVeh);
         const passEyeOff = passSpec.isMoto ? 1.14 : 1.51 * passSpec.baseScale * PERSON_SCALE;

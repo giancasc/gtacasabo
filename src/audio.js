@@ -1393,6 +1393,108 @@ function syncNpcPeugeotAudio() {
   }
 }
 
+/* ---------- Música ambiental del garage "Los Diablos Custom" ---------- */
+const LOS_DIABLOS_MP3_URL = 'assets/audio/los_diablos_custom.mp3';
+let losDiablosAudio = null;
+
+function ensureLosDiablosAudio() {
+  if (!AC || !unl) return null;
+  if (losDiablosAudio) return losDiablosAudio;
+  const el = document.createElement('audio');
+  el.src = LOS_DIABLOS_MP3_URL;
+  el.loop = true;
+  el.preload = 'metadata';
+  el.crossOrigin = 'anonymous';
+
+  const f = AC.createBiquadFilter();
+  f.type = 'lowpass';
+  f.frequency.value = 18000;
+  f.Q.value = 0.7;
+
+  const g = AC.createGain();
+  g.gain.value = 0;
+
+  const p = AC.createStereoPanner ? AC.createStereoPanner() : null;
+  f.connect(g);
+  if (p) { g.connect(p); p.connect(BUS_MUS || MG); } else g.connect(BUS_MUS || MG);
+
+  let src = null;
+  try {
+    src = AC.createMediaElementSource(el);
+    src.connect(f);
+  } catch (e) {
+    console.warn('Los Diablos Custom MediaElementSource fallback:', e);
+  }
+  losDiablosAudio = { el, src, f, g, p, playPending: false, nextPlayTry: 0 };
+  return losDiablosAudio;
+}
+
+function syncLosDiablosAudio() {
+  if (!AC || !unl) return;
+  const { G, P, O, input, world } = GameState;
+  const lmList = world && Array.isArray(world.LM) ? world.LM : null;
+  const spot = lmList ? lmList.find(l => l && l.n === 'Los Diablos Custom') : null;
+  if (!spot) {
+    if (losDiablosAudio && losDiablosAudio.el && !losDiablosAudio.el.paused) {
+      losDiablosAudio.el.pause();
+    }
+    return;
+  }
+
+  const pausedOrMenu = G.paused || _menuVisible() || document.hidden;
+  const maxDist = 52;
+  const cx = spot.x + 12; /* Centro aproximado del interior del taller */
+  const cz = spot.z;
+  const dx = cx - P.x, dz = cz - P.z;
+  const d = Math.hypot(dx, dz) || 1;
+
+  if (pausedOrMenu || G.inside >= 0 || d >= maxDist + 8) {
+    if (losDiablosAudio) {
+      if (losDiablosAudio.src) losDiablosAudio.g.gain.setTargetAtTime(0, AC.currentTime, 0.08);
+      else losDiablosAudio.el.volume = 0;
+      if (!losDiablosAudio.el.paused && (pausedOrMenu || d >= maxDist + 8)) {
+        losDiablosAudio.el.pause();
+      }
+    }
+    return;
+  }
+
+  const aud = ensureLosDiablosAudio();
+  if (!aud) return;
+
+  if (aud.el.paused && !aud.playPending) {
+    const now = performance.now();
+    if (now >= aud.nextPlayTry) {
+      aud.playPending = true;
+      aud.nextPlayTry = now + 900;
+      const pr = aud.el.play();
+      if (pr && typeof pr.then === 'function') {
+        pr.then(() => { aud.playPending = false; }).catch(() => { aud.playPending = false; });
+      } else {
+        aud.playPending = false;
+      }
+    }
+  }
+
+  const t = AC.currentTime;
+  let vol = 0, pan = 0, cut = 900;
+  if (d < maxDist) {
+    const k = Math.max(0, 1 - d / maxDist);
+    /* Volumen medio-bajo: pico 0.24 dentro del garage */
+    vol = Math.pow(k, 1.35) * 0.24;
+    cut = 650 + Math.pow(k, 1.4) * 15500;
+    pan = cl((dx * -Math.cos(input.camYaw) + dz * Math.sin(input.camYaw)) / d, -1, 1) * Math.min(1, d / 6);
+  }
+  if (aud.src) {
+    aud.g.gain.setTargetAtTime(vol, t, 0.12);
+    aud.f.frequency.setTargetAtTime(cut, t, 0.12);
+    if (aud.p) aud.p.pan.setTargetAtTime(pan, t, 0.12);
+  } else {
+    aud.el.muted = !!O.muted;
+    aud.el.volume = O.muted ? 0 : cl(O.vol * O.volMus * vol, 0, 1);
+  }
+}
+
 /* ---------- Motores (samples reales por categoría con fallback procedural, en BUS_AMB) ---------- */
 function mkEng(type) {
   const p = EPR[type] || EPR.car;
@@ -2052,6 +2154,7 @@ export function updateAudioAlways(dt) {
     spaceAcc = 0;
     radioSpace();
     syncNpcPeugeotAudio();
+    syncLosDiablosAudio();
   }
 }
 

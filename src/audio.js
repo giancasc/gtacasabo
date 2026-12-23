@@ -67,7 +67,7 @@ function resolveEngineCategory(vehType) {
   return ENGINE_CATEGORY_MAP[vehType] || vehType || 'car';
 }
 const ENG = new Map();
-let engAcc = 0, engPV = null;
+let engAcc = 0, engPV = null, engLastVeh = null;
 const WSC = (() => {
   const c = new Float32Array(256);
   for (let i = 0; i < 256; i++) c[i] = Math.tanh((i / 128 - 1) * 2.6);
@@ -1198,23 +1198,27 @@ function mkEng(type) {
 
 function setEng(e, sp, thr, vol, pan) {
   const p = e.p;
+  const absSp = Math.abs(sp || 0);
+  const idleAmt = cl(1 - absSp / 2.2, 0, 1) * (1 - cl(thr, 0, 1));
+  const t = AC.currentTime;
   if (e.sampleLoop) {
     if (p.electric) {
-      const spdNorm = Math.min(1, Math.abs(sp) / p.vm);
-      const idleHum = spdNorm < 0.02 && thr < 0.05 ? 0.25 : (0.45 + 0.45 * spdNorm + 0.22 * thr);
-      e.sampleLoop.update(spdNorm, thr, vol * idleHum * p.g * 1.8, pan, 0.08);
+      const spdNorm = Math.min(1, absSp / p.vm);
+      const idleHum = spdNorm < 0.02 && thr < 0.05 ? 0.34 : (0.48 + 0.45 * spdNorm + 0.22 * thr);
+      e.sampleLoop.update(spdNorm, thr, vol * idleHum * p.g * 1.9, pan, 0.08);
       return;
     }
-    const k = Math.min(0.999, Math.abs(sp) / p.vm);
+    const k = Math.min(0.999, absSp / p.vm);
     const g = Math.floor(k * p.n), w = k * p.n - g;
-    const rpm = Math.min(1, Math.max(0, 0.15 + 0.85 * (g ? 0.4 + 0.6 * w : w) + thr * 0.08));
-    e.sampleLoop.update(rpm, thr, vol * (0.62 + 0.28 * rpm + 0.32 * thr) * p.g * 1.8, pan, 0.08);
+    const rawRpm = absSp < 0.5 && thr < 0.05 ? 0.08 : (0.12 + 0.88 * (g ? 0.4 + 0.6 * w : w) + thr * 0.12);
+    const rpm = Math.min(1, Math.max(0, rawRpm));
+    const gainBoost = idleAmt > 0.5 ? 0.72 : (0.66 + 0.30 * rpm + 0.34 * thr);
+    e.sampleLoop.update(rpm, thr, vol * gainBoost * p.g * 1.9, pan, 0.08);
     return;
   }
-  const t = AC.currentTime;
   const S_ = (a, v, c) => a.setTargetAtTime(v, t, c || 0.07);
   if (p.electric) {
-    const spdNorm = Math.min(1, Math.abs(sp) / p.vm);
+    const spdNorm = Math.min(1, absSp / p.vm);
     const f = p.f0 + (p.f1 - p.f0) * Math.pow(spdNorm, 0.85) + thr * 35;
     S_(e.o1.frequency, f);
     S_(e.o2.frequency, f * 1.995);
@@ -1222,24 +1226,32 @@ function setEng(e, sp, thr, vol, pan) {
     S_(e.lfo.frequency, p.lf0 + (p.lf1 - p.lf0) * spdNorm);
     S_(e.lp.frequency, p.c0 + (p.c1 - p.c0) * (spdNorm * 0.75 + thr * 0.25));
     S_(e.nf.frequency, 900 + spdNorm * 2400);
-    S_(e.ng.gain, (spdNorm * 0.045 + thr * 0.035));
-    const idleHum = spdNorm < 0.02 && thr < 0.05 ? 0.14 : (0.28 + 0.52 * spdNorm + 0.26 * thr);
+    S_(e.ng.gain, (0.015 * idleAmt + spdNorm * 0.05 + thr * 0.04));
+    const idleHum = spdNorm < 0.02 && thr < 0.05 ? 0.26 : (0.34 + 0.52 * spdNorm + 0.26 * thr);
     S_(e.out.gain, vol * idleHum * p.g, 0.08);
     if (e.pn) S_(e.pn.pan, pan, 0.1);
     return;
   }
-  const k = Math.min(0.999, Math.abs(sp) / p.vm);
+  const k = Math.min(0.999, absSp / p.vm);
   const g = Math.floor(k * p.n), w = k * p.n - g;
-  const rpm = Math.min(1, Math.max(0, 0.15 + 0.85 * (g ? 0.4 + 0.6 * w : w) + thr * 0.08));
-  const f = p.f0 + (p.f1 - p.f0) * rpm;
+  const baseRpm = 0.12 + 0.88 * (g ? 0.4 + 0.6 * w : w) + thr * 0.1;
+  const rpm = Math.min(1, Math.max(0, absSp < 0.5 && thr < 0.05 ? 0.06 : baseRpm));
+  /* Respiración irregular sutil al ralentí ("motor quieto") para que suene vivo */
+  const lopeDepth = (e.type === 'v8' || e.type === 'v10' || e.type === 'truck' || e.type === 'bus' || e.type === 'yukon') ? 0.055 : (e.type === 'moto' ? 0.045 : 0.032);
+  const lope = idleAmt > 0.05
+    ? (Math.sin(t * 9.5) * 0.6 + Math.sin(t * 16.3) * 0.4) * lopeDepth * idleAmt
+    : 0;
+  const f = (p.f0 + (p.f1 - p.f0) * rpm) * (1 + lope);
   S_(e.o1.frequency, f);
-  S_(e.o2.frequency, f * 1.008);
+  S_(e.o2.frequency, f * (1.008 + idleAmt * 0.01));
   S_(e.o3.frequency, f * 0.5);
-  S_(e.lfo.frequency, p.lf0 + (p.lf1 - p.lf0) * rpm);
-  S_(e.lp.frequency, p.c0 + (p.c1 - p.c0) * (rpm * 0.7 + thr * 0.3));
-  S_(e.nf.frequency, 400 + rpm * 1500);
-  S_(e.ng.gain, thr * 0.1 * (0.3 + rpm));
-  S_(e.out.gain, vol * (0.55 + 0.3 * rpm + 0.35 * thr) * p.g, 0.08);
+  S_(e.lfo.frequency, p.lf0 + (p.lf1 - p.lf0) * rpm + lope * 14);
+  const idleCutBoost = idleAmt * 180;
+  S_(e.lp.frequency, p.c0 + idleCutBoost + (p.c1 - p.c0) * (rpm * 0.72 + thr * 0.3));
+  S_(e.nf.frequency, 280 + rpm * 1500 + idleAmt * 140);
+  S_(e.ng.gain, (0.055 * idleAmt) + thr * 0.12 * (0.3 + rpm));
+  const outMul = 0.68 + 0.30 * rpm + 0.36 * thr + 0.08 * idleAmt;
+  S_(e.out.gain, vol * outMul * p.g, 0.08);
   if (e.pn) S_(e.pn.pan, pan, 0.1);
 }
 
@@ -1278,37 +1290,82 @@ function engTick(dt) {
   if (v !== engPV) {
     engPV = v;
     if (v && !v.bike) {
+      engLastVeh = v;
       if (v.type === 'electric') {
         tn(440, 0.14, 'sine', 0.11, 0, 660);
         tn(660, 0.22, 'triangle', 0.1, 0.11, 880);
       } else {
-        nz(0.3, 0.12, 900, 0, 'bandpass');
-        tn(160, 0.35, 'sawtooth', 0.09, 0, 260);
+        nz(0.3, 0.14, 900, 0, 'bandpass');
+        tn(160, 0.35, 'sawtooth', 0.11, 0, 260);
       }
     }
   }
-  if (v && !v.bike && !SEAT.on) {
+  if (v && !v.bike && !v.destroyed && !SEAT.on) {
     const keys = input.keys;
     const ky = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
     const engType = resolveEngineCategory(v.type);
-    want.set(v, { type: engType, sp: v.v, thr: v.wl > 0 ? 1 : Math.min(1, Math.max(Math.abs(ky), Math.abs(input.jy), (input.vehGas || input.vehRev) ? 1 : 0)), vol: 0.17, pan: 0 });
+    want.set(v, { type: engType, sp: v.v, thr: v.wl > 0 ? 1 : Math.min(1, Math.max(Math.abs(ky), Math.abs(input.jy), (input.vehGas || input.vehRev) ? 1 : 0)), vol: 0.24, pan: 0 });
   }
   if (G.inside < 0) {
     const rx = -Math.cos(input.camYaw), rz = Math.sin(input.camYaw);
-    const add = (o, sp, thr = 0.5, volMul = 0.15) => {
+    /* Último vehículo del jugador: queda regulando (ralentí) cerca cuando te bajás */
+    if (engLastVeh && engLastVeh !== v && !engLastVeh.bike && !engLastVeh.destroyed && !engLastVeh.flipped) {
+      const dx = engLastVeh.x - P.x, dz = engLastVeh.z - P.z, d = Math.hypot(dx, dz);
+      if (d < 28) {
+        const k = 1 - d / 28;
+        want.set(engLastVeh, {
+          type: resolveEngineCategory(engLastVeh.type),
+          sp: Math.abs(engLastVeh.v || 0),
+          thr: 0,
+          vol: 0.18 * k * k,
+          pan: Math.max(-1, Math.min(1, (dx * rx + dz * rz) / Math.max(8, d)))
+        });
+      }
+    }
+    const npcCandidates = [];
+    const consider = (o, sp, thr, volMul, typeOverride) => {
+      if (!o || o === v || o.bike || o.destroyed) return;
       const dx = o.x - P.x, dz = o.z - P.z, d = Math.hypot(dx, dz);
-      if (sp < 0.8 || d > 95) return;
-      want.set(o, { type: 'car', sp, thr, vol: volMul * Math.pow(1 - d / 95, 2), pan: Math.max(-1, Math.min(1, (dx * rx + dz * rz) / 30)) });
+      const isIdle = sp < 0.8;
+      const maxD = isIdle ? 38 : 95;
+      if (d >= maxD) return;
+      const att = Math.pow(1 - d / maxD, 2);
+      const vol = (isIdle ? volMul * 0.72 : volMul) * att;
+      if (vol < 0.004) return;
+      npcCandidates.push({
+        o,
+        d,
+        cfg: {
+          type: typeOverride || resolveEngineCategory(o.type),
+          sp,
+          thr: isIdle ? 0 : thr,
+          vol,
+          pan: Math.max(-1, Math.min(1, (dx * rx + dz * rz) / 30))
+        }
+      });
     };
-    for (const c of world.cops) add(c, Math.abs(c.v || 0));
+    for (const c of world.cops) consider(c, Math.abs(c.v || 0), 0.5, 0.17, 'car');
     const peu = GameState.runtime.npcPeugeot;
     if (peu) {
       const revSp = peu._revBoost || 0;
       const baseSp = Math.abs(peu.v || 0);
       const effSp = Math.max(baseSp, revSp);
       const effThr = revSp > 1 ? 1.0 : (peu._sprintMode ? 0.95 : 0.55);
-      const effVol = revSp > 1 ? 0.36 : (peu._sprintMode ? 0.24 : 0.16);
-      add(peu, effSp, effThr, effVol);
+      const effVol = revSp > 1 ? 0.36 : (peu._sprintMode ? 0.24 : 0.18);
+      consider(peu, effSp, effThr, effVol, 'car');
+    }
+    if (world.vehs) {
+      for (let i = 0; i < world.vehs.length; i++) {
+        const w = world.vehs[i];
+        if (!w || !w.npcDriven || w === peu || w === v) continue;
+        consider(w, Math.abs(w.v || 0), 0.45, 0.15);
+      }
+    }
+    npcCandidates.sort((a, b) => a.d - b.d);
+    const maxNpc = Math.min(5, npcCandidates.length);
+    for (let i = 0; i < maxNpc; i++) {
+      const it = npcCandidates[i];
+      if (!want.has(it.o)) want.set(it.o, it.cfg);
     }
   }
   for (const [o, e] of ENG) if (!want.has(o)) { killEng(e); ENG.delete(o); }
@@ -1552,6 +1609,7 @@ export function initAudio(deps = {}) {
 
   registerResetHandler(() => {
     engPV = null;
+    engLastVeh = null;
     extSirenT = 0;
     silenceContinuousFx();
   });

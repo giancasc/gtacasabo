@@ -98,12 +98,13 @@ function buildColliders3D() {
     if (li === 0) {
       add(xMin, zMax - wt, -9.0, zMax, y0, y1);
       add(9.0, zMax - wt, xMax, zMax, y0, y1);
-      // Portal jamb piers flanking entrance
-      add(-9.8, zMax - 0.7, -8.8, zMax + 0.25, y0, y0 + 3.8);
-      add(8.8, zMax - 0.7, 9.8, zMax + 0.25, y0, y0 + 3.8);
-      // Central entrance divider pier + ticket kiosks
-      add(-0.9, zMax - 1.0, 0.9, zMax + 0.3, y0, y0 + 3.8);
-      add(-1.2, zMax - 3.6, 1.2, zMax - 0.2, y0, y0 + 1.2);
+      // Portal jamb piers flanking entrance (exact Blender footprint: x=±8.8..±9.8, z=18.55..19.35)
+      add(-9.8, zMax - 0.45, -8.8, zMax + 0.35, y0, y0 + 3.8);
+      add(8.8, zMax - 0.45, 9.8, zMax + 0.35, y0, y0 + 3.8);
+      // Central entrance divider pier (exact Blender footprint: x=-0.82..0.82, z=18.00..19.30)
+      add(-0.82, zMax - 1.0, 0.82, zMax + 0.30, y0, y0 + 3.85);
+      // Ticket kiosks (Kiosk_In / Kiosk_Out at x=±0.85, z=19.25)
+      add(-1.17, zMax - 0.10, 1.17, zMax + 0.60, y0, y0 + 1.28);
     } else {
       add(xMin, zMax - wt, xMax, zMax, y0, y1);
     }
@@ -141,10 +142,10 @@ function buildColliders3D() {
   add(rx1 - 0.35, n0, rx1, n1, 0.0, 3.8);    // Under Ramp 1 high end on P1
   add(rx0, s0, rx0 + 0.35, s1, 4.2, 8.0);    // Under Ramp 2 high end on P2
 
-  // Structural interior columns (skip absent P1 center column at X=0)
+  // Structural interior columns (skip absent P1 center column at X=0; tight to chamfered 0.34m shaft)
   const colXs = [-18.0, -9.0, 0.0, 9.0, 18.0];
   const colZs = [-9.4, -4.45, 4.45, 9.4];
-  const ch = 0.36;
+  const ch = 0.31;
   for (let li = 0; li < 3; li++) {
     const y0 = _cfg.levels[li];
     const y1 = y0 + 3.8;
@@ -156,29 +157,31 @@ function buildColliders3D() {
     }
   }
 
-  // Ramp inner safety barrier walls (prevent falling sideways off sloped ramps)
-  // Represented as stepped height-matched wall strips along the inner edge of each ramp
-  const steps = 12;
+  // Ramp inner safety barrier walls (24 fine steps matching exact sloped wall edges)
+  const steps = 24;
   for (let i = 0; i < steps; i++) {
     const t0 = i / steps;
     const t1 = (i + 1) / steps;
     const sx0 = rx0 + (rx1 - rx0) * t0;
     const sx1 = rx0 + (rx1 - rx0) * t1;
-    // Ramp 1 (North bay, W->E, z = n1 = -9.4)
-    const r1y = 4.2 * (t0 + t1) * 0.5;
-    add(sx0, n1 - 0.12, sx1, n1 + 0.25, r1y - 0.4, r1y + 1.0);
+    // Ramp 1 (North bay, W->E, z = n1 = -9.4 -> Blender inner wall y=9.15..9.50 -> Three z=-9.50..-9.15)
+    const r1yBot = 4.2 * t0;
+    const r1yTop = 4.2 * t1;
+    add(sx0, n1 - 0.10, sx1, n1 + 0.25, r1yBot, r1yTop + 0.95);
     // Ramp 1 enclosed spandrel below ramp down to P1
-    add(sx0, n1 - 0.12, sx1, n1 + 0.25, 0.0, r1y);
+    if (r1yBot > 0.05) add(sx0, n1 - 0.10, sx1, n1 + 0.25, 0.0, r1yBot);
 
-    // Ramp 2 (South bay, E->W, z = s0 = +9.4)
-    const r2y = 4.2 + 4.2 * (1.0 - (t0 + t1) * 0.5);
-    add(sx0, s0 - 0.25, sx1, s0 + 0.12, r2y - 0.4, r2y + 1.0);
+    // Ramp 2 (South bay, E->W, z = s0 = +9.4 -> Three z=9.15..9.50)
+    const r2yBot = 4.2 + 4.2 * (1.0 - t1);
+    const r2yTop = 4.2 + 4.2 * (1.0 - t0);
+    add(sx0, s0 - 0.25, sx1, s0 + 0.10, r2yBot, r2yTop + 0.95);
     // Ramp 2 enclosed spandrel down to P2
-    add(sx0, s0 - 0.25, sx1, s0 + 0.12, 4.2, r2y);
+    if (r2yBot > 4.25) add(sx0, s0 - 0.25, sx1, s0 + 0.10, 4.2, r2yBot);
 
     // Ramp 3 (North bay, W->E, z = n1 = -9.4)
-    const r3y = 8.4 + 4.2 * (t0 + t1) * 0.5;
-    add(sx0, n1 - 0.12, sx1, n1 + 0.25, r3y - 0.4, r3y + 1.0);
+    const r3yBot = 8.4 + 4.2 * t0;
+    const r3yTop = 8.4 + 4.2 * t1;
+    add(sx0, n1 - 0.10, sx1, n1 + 0.25, r3yBot, r3yTop + 0.95);
   }
 
   // NE corner stairwell bulkhead (Blender x=29.3..31.6, y=16.4..18.6 -> Three z=-18.6..-16.4)
@@ -264,8 +267,8 @@ export function collideViceParking(o, r) {
   let hitAny = false;
   for (let i = 0; i < _colliders3D.length; i++) {
     const c = _colliders3D[i];
-    // Filtrado vertical estricto: solo colisiona si está en la altura de ese muro/columna
-    if (ly + 1.25 <= c[4] || ly >= c[5] - 0.14) continue;
+    // Filtrado vertical ajustado: solo colisiona si está a la altura real de ese muro/columna
+    if (ly + 0.90 <= c[4] || ly >= c[5] - 0.14) continue;
     const curLx = o.x - _cfg.x;
     const curLz = o.z - _cfg.z;
     const clx = curLx < c[0] ? c[0] : curLx > c[2] ? c[2] : curLx;

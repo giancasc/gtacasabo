@@ -24,11 +24,12 @@ export function moveWithWalls(v, dt, hit) {
   const steps = clamp(Math.ceil(dist / (s.radius * 0.6)), 1, 8);
   const probes = s.half > 0 ? Math.ceil((2 * s.half) / s.radius) + 1 : 1;
   const h = dt / steps;
-  const o = { x: 0, z: 0 };
+  const o = { x: 0, y: v.y != null ? v.y : 0, z: 0 };
   let worst = null;
   for (let step = 0; step < steps; step++) {
     v.x += v.vx * h;
     v.z += v.vz * h;
+    o.y = v.y != null ? v.y : 0;
     const fx = Math.sin(v.a), fz = Math.cos(v.a);
     for (let i = 0; i < probes; i++) {
       const off = probes === 1 ? 0 : -s.half + (2 * s.half * i) / (probes - 1);

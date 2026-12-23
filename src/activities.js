@@ -26,6 +26,13 @@ let buberBeacon = null;
 let raceBeacon = null;
 let raceBeaconPillar = null;
 let raceBeaconRing = null;
+let raceCpActive = null;
+let raceCpActiveRing = null;
+let raceCpActiveBeam = null;
+let raceCpActiveChevron = null;
+let raceCpPreview = null;
+let raceCpPreviewRing = null;
+let raceCpPreviewBeam = null;
 let raceBeaconT = 0;
 const bagMatTrash = M(0x111111);
 const bagMatCarton = M(0xb08968);
@@ -1471,6 +1478,78 @@ export function initActivities(deps) {
   raceBeacon.visible = false;
   W2.add(raceBeacon);
 
+  /* Marcador 3D del próximo punto de control obligatorio (celeste #38d6ff) */
+  raceCpActive = new THREE.Group();
+  raceCpActiveRing = new THREE.Mesh(
+    new THREE.RingGeometry(6.8, 8.2, 40),
+    new THREE.MeshBasicMaterial({
+      color: 0x38d6ff,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+      fog: false,
+      side: THREE.DoubleSide
+    })
+  );
+  raceCpActiveRing.rotation.x = -Math.PI / 2;
+  raceCpActiveBeam = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.1, 1.8, 22, 16, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: 0x38d6ff,
+      transparent: true,
+      opacity: 0.24,
+      depthWrite: false,
+      fog: false,
+      side: THREE.DoubleSide
+    })
+  );
+  raceCpActiveBeam.position.y = 11;
+  raceCpActiveChevron = new THREE.Mesh(
+    new THREE.ConeGeometry(1.6, 2.8, 4),
+    new THREE.MeshBasicMaterial({
+      color: 0x38d6ff,
+      transparent: true,
+      opacity: 0.88,
+      depthWrite: false,
+      fog: false
+    })
+  );
+  raceCpActiveChevron.rotation.x = Math.PI;
+  raceCpActiveChevron.position.y = 8.5;
+  raceCpActive.add(raceCpActiveRing, raceCpActiveBeam, raceCpActiveChevron);
+  raceCpActive.visible = false;
+  W2.add(raceCpActive);
+
+  /* Vista previa tenue del siguiente punto de control (nextCheckpointIdx + 1) */
+  raceCpPreview = new THREE.Group();
+  raceCpPreviewRing = new THREE.Mesh(
+    new THREE.RingGeometry(5.5, 6.6, 32),
+    new THREE.MeshBasicMaterial({
+      color: 0x38d6ff,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+      fog: false,
+      side: THREE.DoubleSide
+    })
+  );
+  raceCpPreviewRing.rotation.x = -Math.PI / 2;
+  raceCpPreviewBeam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.65, 0.95, 13, 12, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: 0x38d6ff,
+      transparent: true,
+      opacity: 0.14,
+      depthWrite: false,
+      fog: false,
+      side: THREE.DoubleSide
+    })
+  );
+  raceCpPreviewBeam.position.y = 6.5;
+  raceCpPreview.add(raceCpPreviewRing, raceCpPreviewBeam);
+  raceCpPreview.visible = false;
+  W2.add(raceCpPreview);
+
   registerResetHandler(() => {
     endJ();
     const b = getBuberState();
@@ -1487,6 +1566,8 @@ export function initActivities(deps) {
     b.ratingCount = 0;
     setWP(null);
     if (raceBeacon) raceBeacon.visible = false;
+    if (raceCpActive) raceCpActive.visible = false;
+    if (raceCpPreview) raceCpPreview.visible = false;
     raceBeaconT = 0;
     _roadGraphCache = null;
     _roadGraphRoutesRef = null;
@@ -1555,7 +1636,7 @@ export function updateActivities(dt) {
     }
   }
 
-  /* Marcador 3D de meta de carrera (celeste #38d6ff) */
+  /* Marcadores 3D de meta y puntos de control obligatorios de carrera (celeste #38d6ff) */
   const race = GameState.race;
   const raceActive = !!(
     race &&
@@ -1565,25 +1646,80 @@ export function updateActivities(dt) {
     Number.isFinite(race.finish.z) &&
     G.inside < 0
   );
-  if (raceBeacon) {
-    if (raceActive) {
+  if (raceActive) {
+    raceBeaconT += dt;
+    const cpList = Array.isArray(race.checkpoints) ? race.checkpoints : [];
+    const cpIdx = Math.max(0, Math.floor(Number(race.nextCheckpointIdx) || 0));
+    const finishUnlocked = cpIdx >= cpList.length;
+
+    if (raceBeacon) {
       raceBeacon.visible = true;
-      raceBeaconT += dt;
       const fx = race.finish.x;
       const fz = race.finish.z;
       const fy = onSlab(fx, fz);
       raceBeacon.position.set(fx, 0, fz);
+      const pulse = Math.sin(raceBeaconT * 3.4);
+      const ringPulse = Math.sin(raceBeaconT * 4.2);
       if (raceBeaconRing) {
         raceBeaconRing.position.y = fy + 0.16;
-        const s = 1 + Math.sin(raceBeaconT * 4.2) * 0.14;
-        raceBeaconRing.scale.set(s, s, 1);
+        if (finishUnlocked) {
+          const s = 1 + ringPulse * 0.16;
+          raceBeaconRing.scale.set(s, s, 1);
+          raceBeaconRing.material.opacity = 0.64 + ringPulse * 0.12;
+        } else {
+          raceBeaconRing.scale.set(1, 1, 1);
+          raceBeaconRing.material.opacity = 0.22 + ringPulse * 0.04;
+        }
       }
       if (raceBeaconPillar) {
         raceBeaconPillar.position.y = fy + 31;
-        raceBeaconPillar.material.opacity = 0.28 + Math.sin(raceBeaconT * 3.4) * 0.08;
+        raceBeaconPillar.material.opacity = finishUnlocked
+          ? (0.36 + pulse * 0.10)
+          : (0.12 + pulse * 0.03);
       }
-    } else {
-      raceBeacon.visible = false;
     }
+
+    const activeCp = !finishUnlocked ? cpList[cpIdx] : null;
+    if (raceCpActive) {
+      if (activeCp && Number.isFinite(activeCp.x) && Number.isFinite(activeCp.z)) {
+        raceCpActive.visible = true;
+        const cpy = onSlab(activeCp.x, activeCp.z);
+        raceCpActive.position.set(activeCp.x, cpy, activeCp.z);
+        const cpPulse = Math.sin(raceBeaconT * 4.6);
+        if (raceCpActiveRing) {
+          raceCpActiveRing.position.y = 0.18;
+          const rs = 1 + cpPulse * 0.10;
+          raceCpActiveRing.scale.set(rs, rs, 1);
+          raceCpActiveRing.material.opacity = 0.68 + cpPulse * 0.14;
+        }
+        if (raceCpActiveBeam) {
+          raceCpActiveBeam.position.y = 11;
+          raceCpActiveBeam.material.opacity = 0.20 + cpPulse * 0.06;
+        }
+        if (raceCpActiveChevron) {
+          raceCpActiveChevron.position.y = 8.5 + Math.sin(raceBeaconT * 4.5) * 0.75;
+          raceCpActiveChevron.rotation.y = raceBeaconT * 1.8;
+          raceCpActiveChevron.material.opacity = 0.80 + cpPulse * 0.12;
+        }
+      } else {
+        raceCpActive.visible = false;
+      }
+    }
+
+    const previewCp = (cpIdx + 1 < cpList.length) ? cpList[cpIdx + 1] : null;
+    if (raceCpPreview) {
+      if (previewCp && Number.isFinite(previewCp.x) && Number.isFinite(previewCp.z)) {
+        raceCpPreview.visible = true;
+        const py = onSlab(previewCp.x, previewCp.z);
+        raceCpPreview.position.set(previewCp.x, py, previewCp.z);
+        if (raceCpPreviewRing) raceCpPreviewRing.position.y = 0.15;
+      } else {
+        raceCpPreview.visible = false;
+      }
+    }
+  } else {
+    if (raceBeacon) raceBeacon.visible = false;
+    if (raceCpActive) raceCpActive.visible = false;
+    if (raceCpPreview) raceCpPreview.visible = false;
   }
 }

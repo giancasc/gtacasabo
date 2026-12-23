@@ -413,6 +413,14 @@ body #msg{
 }
 body #wpt{color:var(--g5-purple)!important}
 body #race-wpt{color:#38d6ff!important}
+body #race-wpt.is-warn{
+  color:#fff3c4!important;
+  background:rgba(120,28,12,.92)!important;
+  border:1.5px solid #fbbf24!important;
+  border-radius:4px!important;
+  padding:4px 12px!important;
+  box-shadow:0 4px 14px rgba(0,0,0,.78),0 0 12px rgba(251,191,36,.42)!important;
+}
 body #race-prompt, body #race-prompt span, body #race-prompt kbd, body #race-countdown.is-braking{
   font-family:var(--g5-ui)!important;
 }
@@ -2925,12 +2933,50 @@ export function drawMM() {
       c.lineWidth = 3;
       c.stroke();
     }
+    const cpsMm = Array.isArray(raceMm.checkpoints) ? raceMm.checkpoints : [];
+    const nextCpMm = Math.max(0, Math.min(cpsMm.length, raceMm.nextCheckpointIdx | 0));
+    const finishUnlockedMm = nextCpMm >= cpsMm.length;
+
+    /* Meta: más tenue/contorno mientras falten puntos de control obligatorios */
     let rdx = (raceMm.finish.x - po.x) * k, rdz = (raceMm.finish.z - po.z) * k;
     const rsEdge = Math.max(Math.abs(rdx) / padX, Math.abs(rdz) / padY, 1);
     rdx /= rsEdge; rdz /= rsEdge;
-    c.beginPath(); c.arc(cx + rdx, cy + rdz, 5, 0, 7);
-    c.fillStyle = '#38d6ff'; c.fill();
-    c.strokeStyle = '#fff'; c.lineWidth = 2; c.stroke();
+    if (finishUnlockedMm) {
+      c.beginPath(); c.arc(cx + rdx, cy + rdz, 5, 0, 7);
+      c.fillStyle = '#38d6ff'; c.fill();
+      c.strokeStyle = '#fff'; c.lineWidth = 2; c.stroke();
+    } else {
+      c.beginPath(); c.arc(cx + rdx, cy + rdz, 4.5, 0, 7);
+      c.fillStyle = 'rgba(56,214,255,0.2)'; c.fill();
+      c.strokeStyle = 'rgba(255,255,255,0.65)'; c.lineWidth = 1.6; c.stroke();
+    }
+
+    /* Puntos de control obligatorios pendientes (futuros primero, activo encima) */
+    for (let i = nextCpMm + 1; i < cpsMm.length; i++) {
+      const cp = cpsMm[i];
+      if (!cp || !Number.isFinite(cp.x) || !Number.isFinite(cp.z)) continue;
+      const fx_ = cx + (cp.x - po.x) * k, fz_ = cy + (cp.z - po.z) * k;
+      if (fx_ < 6 || fx_ > w - 6 || fz_ < 6 || fz_ > h - 6) continue;
+      c.beginPath(); c.arc(fx_, fz_, 3.5, 0, 7);
+      c.fillStyle = 'rgba(56,214,255,0.55)'; c.fill();
+      c.strokeStyle = 'rgba(255,255,255,0.75)'; c.lineWidth = 1; c.stroke();
+    }
+    if (nextCpMm < cpsMm.length) {
+      const cpA = cpsMm[nextCpMm];
+      if (cpA && Number.isFinite(cpA.x) && Number.isFinite(cpA.z)) {
+        let cdx = (cpA.x - po.x) * k, cdz = (cpA.z - po.z) * k;
+        const cEdge = Math.max(Math.abs(cdx) / padX, Math.abs(cdz) / padY, 1);
+        cdx /= cEdge; cdz /= cEdge;
+        const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.008);
+        c.beginPath(); c.arc(cx + cdx, cy + cdz, 7.2 + pulse * 2.6, 0, 7);
+        c.strokeStyle = 'rgba(56,214,255,' + (0.45 + pulse * 0.35).toFixed(2) + ')';
+        c.lineWidth = 1.6;
+        c.stroke();
+        c.beginPath(); c.arc(cx + cdx, cy + cdz, 5.5, 0, 7);
+        c.fillStyle = '#38d6ff'; c.fill();
+        c.strokeStyle = '#fff'; c.lineWidth = 2; c.stroke();
+      }
+    }
   }
 
   /* Marcador de Mi Casa en el minimapa (clamped al borde si está lejos) */
@@ -3156,9 +3202,57 @@ export function drawMap() {
       g.strokeStyle = '#fff'; g.lineWidth = 7; g.stroke();
       g.strokeStyle = '#38d6ff'; g.lineWidth = 4; g.stroke();
     }
-    g.beginPath(); g.arc(X(raceMap.finish.x), Z(raceMap.finish.z), 9, 0, 7); g.fillStyle = '#38d6ff'; g.fill();
-    g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke();
-    g.beginPath(); g.arc(X(raceMap.finish.x), Z(raceMap.finish.z), 3, 0, 7); g.fillStyle = '#fff'; g.fill();
+    const cpsMap = Array.isArray(raceMap.checkpoints) ? raceMap.checkpoints : [];
+    const nextCpMap = Math.max(0, Math.min(cpsMap.length, raceMap.nextCheckpointIdx | 0));
+    const finishUnlockedMap = nextCpMap >= cpsMap.length;
+    const fx = X(raceMap.finish.x), fz = Z(raceMap.finish.z);
+
+    /* Meta en mapa completo (tenue hasta completar puntos obligatorios) */
+    g.save();
+    if (finishUnlockedMap) {
+      g.beginPath(); g.arc(fx, fz, 9, 0, 7); g.fillStyle = '#38d6ff'; g.fill();
+      g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke();
+      g.beginPath(); g.arc(fx, fz, 3, 0, 7); g.fillStyle = '#fff'; g.fill();
+    } else {
+      g.beginPath(); g.arc(fx, fz, 8, 0, 7); g.fillStyle = 'rgba(56,214,255,0.22)'; g.fill();
+      g.lineWidth = 2.2; g.strokeStyle = 'rgba(255,255,255,0.62)'; g.stroke();
+      g.beginPath(); g.arc(fx, fz, 2.5, 0, 7); g.fillStyle = 'rgba(255,255,255,0.68)'; g.fill();
+    }
+    g.font = 'bold 11px "Segoe UI", sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'bottom';
+    g.lineWidth = 3;
+    g.strokeStyle = '#000';
+    g.strokeText('META', fx, fz - 12);
+    g.fillStyle = finishUnlockedMap ? '#38d6ff' : 'rgba(180,235,255,0.75)';
+    g.fillText('META', fx, fz - 12);
+
+    /* Puntos de control obligatorios pendientes con número de orden */
+    g.textBaseline = 'middle';
+    for (let i = nextCpMap + 1; i < cpsMap.length; i++) {
+      const cp = cpsMap[i];
+      if (!cp || !Number.isFinite(cp.x) || !Number.isFinite(cp.z)) continue;
+      const cx_ = X(cp.x), cz_ = Z(cp.z);
+      g.beginPath(); g.arc(cx_, cz_, 6, 0, 7);
+      g.fillStyle = 'rgba(56,214,255,0.72)'; g.fill();
+      g.lineWidth = 1.6; g.strokeStyle = '#fff'; g.stroke();
+      g.font = 'bold 8px "Segoe UI", sans-serif';
+      g.fillStyle = '#04151e';
+      g.fillText(String(i + 1), cx_, cz_ + 0.5);
+    }
+    if (nextCpMap < cpsMap.length) {
+      const cpA = cpsMap[nextCpMap];
+      if (cpA && Number.isFinite(cpA.x) && Number.isFinite(cpA.z)) {
+        const cx_ = X(cpA.x), cz_ = Z(cpA.z);
+        g.beginPath(); g.arc(cx_, cz_, 9, 0, 7);
+        g.fillStyle = '#38d6ff'; g.fill();
+        g.lineWidth = 2.6; g.strokeStyle = '#fff'; g.stroke();
+        g.font = 'bold 10px "Segoe UI", sans-serif';
+        g.fillStyle = '#04151e';
+        g.fillText(String(nextCpMap + 1), cx_, cz_ + 0.5);
+      }
+    }
+    g.restore();
   }
   /* Marcador de Mi Casa en el mapa completo HD */
   const home = GameState.home;
@@ -4057,6 +4151,7 @@ export function initUI() {
     setDisplay(D.reticle, 'none');
     setDisplay(D.ctxHint, 'none');
     setDisplay(D.raceWpt, 'none');
+    setClass(D.raceWpt, 'is-warn', false);
     setDisplay(D.racePrompt, 'none');
     setDisplay(D.raceCountdown, 'none');
     setDisplay(D.raceResult, 'none');
@@ -4488,17 +4583,35 @@ export function updateUI(dt) {
   }
 
   if (raceHudAllowed && race.phase === 'racing' && race.finish) {
+    const cpsHud = Array.isArray(race.checkpoints) ? race.checkpoints : [];
+    const cpTotal = cpsHud.length;
+    const myCp = Math.max(0, Math.min(cpTotal, race.nextCheckpointIdx | 0));
+    const oppCp = Math.max(0, Math.min(cpTotal, race.oppCheckpointIdx | 0));
     const rawMyDist = (Number.isFinite(race.distLeft) && (race.distLeft > 0 || (race.raceStartMs || 0) > 0))
       ? race.distLeft
       : (race.totalDist || 0);
     const myM = Math.max(0, Math.round(rawMyDist));
-    const hasOppDist = !!race.opponentName && Number.isFinite(race.oppDistLeft) && race.oppDistLeft >= 0 && (race.totalDist || 0) > 0;
+    const hasOpp = !!race.opponentName && (race.totalDist || 0) > 0;
+    const hasOppDist = hasOpp && Number.isFinite(race.oppDistLeft) && race.oppDistLeft >= 0;
+    const missedWarn = (race.missedFinishHintT || 0) > 0 && cpTotal > 0 && myCp < cpTotal;
+
     setDisplay(D.raceWpt, 'block');
-    setText(D.raceWpt, hasOppDist
-      ? ('META: ' + myM + ' m · Rival: ' + Math.round(race.oppDistLeft) + ' m')
-      : ('META: ' + myM + ' m'));
+    setClass(D.raceWpt, 'is-warn', missedWarn);
+    if (missedWarn) {
+      setText(D.raceWpt, '⚠ ¡Pasá por todos los puntos! (' + myCp + '/' + cpTotal + ')');
+    } else if (cpTotal > 0 && myCp < cpTotal) {
+      const oppPart = hasOpp ? (' · Rival: ' + oppCp + '/' + cpTotal) : '';
+      setText(D.raceWpt, 'PC ' + (myCp + 1) + '/' + cpTotal + ' · ' + myM + ' m' + oppPart);
+    } else if (cpTotal > 0) {
+      const oppPart = hasOppDist ? (' · Rival: ' + Math.round(race.oppDistLeft) + ' m') : '';
+      setText(D.raceWpt, '¡A LA META! · ' + myM + ' m' + oppPart);
+    } else {
+      const oppPart = hasOppDist ? (' · Rival: ' + Math.round(race.oppDistLeft) + ' m') : '';
+      setText(D.raceWpt, 'META: ' + myM + ' m' + oppPart);
+    }
   } else {
     setDisplay(D.raceWpt, 'none');
+    setClass(D.raceWpt, 'is-warn', false);
   }
 
   if (raceHudAllowed && race.phase === 'finished' && (race.resultT || 0) > 0 && race.resultText) {

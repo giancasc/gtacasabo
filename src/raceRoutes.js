@@ -179,7 +179,7 @@ function hasNodeInChain(state, nodeId) {
   return false;
 }
 
-function buildFallbackRoute(startX, startZ, startYaw, dist) {
+function buildFallbackRoute(startX, startZ, startYaw, dist, cpOptions) {
   const fwdX = Math.sin(startYaw);
   const fwdZ = Math.cos(startYaw);
   const len = Math.max(120, dist);
@@ -192,7 +192,7 @@ function buildFallbackRoute(startX, startZ, startYaw, dist) {
       z: startZ + fwdZ * len * t
     });
   }
-  return finalizeRouteResult(route);
+  return finalizeRouteResult(route, undefined, cpOptions);
 }
 
 function cleanAndTrimPolyline(rawPts, maxDist) {
@@ -234,12 +234,105 @@ function cleanAndTrimPolyline(rawPts, maxDist) {
   return dedup;
 }
 
-function finalizeRouteResult(rawPts, maxDist) {
+function roundCoord(v) {
+  return Math.round(v * 10) / 10;
+}
+
+/**
+ * Genera puntos de control secuenciales obligatorios a lo largo de la polilínea de la ruta
+ * (NO incluye la meta final). Usa interpolación por longitud de arco con márgenes seguros.
+ *
+ * @param {Array<{ x: number, z: number }>} route
+ * @param {number} [totalDist]
+ * @param {object} [options]
+ * @returns {Array<{ x: number, z: number, r: number }>}
+ */
+export function buildRouteCheckpoints(route, totalDist, options = {}) {
+  if (!Array.isArray(route) || route.length < 2) return [];
+
+  const cum = [0];
+  let acc = 0;
+  for (let i = 1; i < route.length; i++) {
+    const a = route[i - 1];
+    const b = route[i];
+    if (!a || !b || !isFiniteNum(a.x) || !isFiniteNum(a.z) || !isFiniteNum(b.x) || !isFiniteNum(b.z)) {
+      return [];
+    }
+    acc += Math.hypot(b.x - a.x, b.z - a.z);
+    cum.push(acc);
+  }
+
+  const len = isFiniteNum(totalDist) && totalDist > 0 ? Math.min(totalDist, acc) : acc;
+  if (len < 150) return [];
+
+  const spacing = isFiniteNum(options.checkpointSpacing) && options.checkpointSpacing >= 40
+    ? options.checkpointSpacing
+    : 200;
+  const radius = isFiniteNum(options.checkpointRadius)
+    ? roundCoord(clamp(options.checkpointRadius, 8, 35))
+    : 18;
+  const maxCheckpoints = isFiniteNum(options.maxCheckpoints)
+    ? clamp(Math.floor(options.maxCheckpoints), 0, 12)
+    : 8;
+  if (maxCheckpoints <= 0) return [];
+
+  const startMargin = isFiniteNum(options.startMargin) && options.startMargin >= 0
+    ? options.startMargin
+    : 65;
+  const finishMargin = isFiniteNum(options.finishMargin) && options.finishMargin >= 0
+    ? options.finishMargin
+    : 75;
+
+  let count;
+  if (len <= 320) {
+    count = 1;
+  } else {
+    const raw = Math.round(len / spacing) - 1;
+    count = clamp(raw < 1 ? 1 : (spacing <= 250 && raw < 2 ? 2 : raw), 1, maxCheckpoints);
+  }
+
+  const lo = startMargin;
+  const hi = len - finishMargin;
+  const checkpoints = [];
+
+  let segIdx = 0;
+  const sampleAt = (targetD) => {
+    while (segIdx < cum.length - 2 && cum[segIdx + 1] < targetD) segIdx++;
+    const d0 = cum[segIdx];
+    const d1 = cum[segIdx + 1];
+    const a = route[segIdx];
+    const b = route[segIdx + 1];
+    const span = d1 - d0;
+    const t = span > 1e-6 ? clamp((targetD - d0) / span, 0, 1) : 0;
+    return {
+      x: roundCoord(a.x + (b.x - a.x) * t),
+      z: roundCoord(a.z + (b.z - a.z) * t),
+      r: radius
+    };
+  };
+
+  for (let i = 0; i < count; i++) {
+    let targetD = count === 1 ? len * 0.5 : (len * (i + 1)) / (count + 1);
+    targetD = hi >= lo ? clamp(targetD, lo, hi) : len * 0.5;
+    const pt = sampleAt(targetD);
+    if (!isFiniteNum(pt.x) || !isFiniteNum(pt.z)) continue;
+    if (checkpoints.length) {
+      const prev = checkpoints[checkpoints.length - 1];
+      if (Math.hypot(pt.x - prev.x, pt.z - prev.z) < 1.0) continue;
+    }
+    checkpoints.push(pt);
+  }
+
+  return checkpoints;
+}
+
+function finalizeRouteResult(rawPts, maxDist, cpOptions) {
   const route = cleanAndTrimPolyline(rawPts, maxDist);
   if (route.length === 0) {
     return {
       finish: { x: 0, z: 0 },
       route: [{ x: 0, z: 0 }],
+      checkpoints: [],
       totalDist: 0,
       turnCount: 0,
       avgCurvature: 0
@@ -264,9 +357,11 @@ function finalizeRouteResult(rawPts, maxDist) {
   }
 
   const last = route[route.length - 1];
+  const checkpoints = buildRouteCheckpoints(route, totalDist, cpOptions);
   return {
     finish: { x: last.x, z: last.z },
     route,
+    checkpoints,
     totalDist,
     turnCount,
     avgCurvature: totalDist > 1e-6 ? totalAbsRad / totalDist : 0
@@ -295,7 +390,7 @@ function reconstructNodePoints(state, nodes) {
  * @param {number} startZ
  * @param {number} startYaw
  * @param {object} [options]
- * @returns {{ finish: { x: number, z: number }, route: Array<{ x: number, z: number }>, totalDist: number, turnCount: number, avgCurvature: number }}
+ * @returns {{ finish: { x: number, z: number }, route: Array<{ x: number, z: number }>, checkpoints: Array<{ x: number, z: number, r: number }>, totalDist: number, turnCount: number, avgCurvature: number }}
  */
 export function generateRaceRoute(startX, startZ, startYaw = 0, options = {}) {
   const sx = isFiniteNum(startX) ? startX : 0;
@@ -324,7 +419,7 @@ export function generateRaceRoute(startX, startZ, startYaw = 0, options = {}) {
   const graph = normalizeGraph(rawGraph);
 
   if (!graph) {
-    return buildFallbackRoute(sx, sz, yaw, targetDist);
+    return buildFallbackRoute(sx, sz, yaw, targetDist, options);
   }
 
   const snapFn = typeof options.snapToRoadGraph === 'function'
@@ -339,12 +434,12 @@ export function generateRaceRoute(startX, startZ, startYaw = 0, options = {}) {
   }
 
   if (!startSnap || !isFiniteNum(startSnap.x) || !isFiniteNum(startSnap.z)) {
-    return buildFallbackRoute(sx, sz, yaw, targetDist);
+    return buildFallbackRoute(sx, sz, yaw, targetDist, options);
   }
 
   /* Si el jugador está demasiado lejos de cualquier calle, fallback recto */
   if (isFiniteNum(startSnap.dist) && startSnap.dist > 140) {
-    return buildFallbackRoute(sx, sz, yaw, targetDist);
+    return buildFallbackRoute(sx, sz, yaw, targetDist, options);
   }
 
   const { nodes, adj } = graph;
@@ -395,7 +490,7 @@ export function generateRaceRoute(startX, startZ, startYaw = 0, options = {}) {
   if (initV) frontier.push(initV);
 
   if (!frontier.length) {
-    return buildFallbackRoute(sx, sz, yaw, targetDist);
+    return buildFallbackRoute(sx, sz, yaw, targetDist, options);
   }
 
   /* Si ambas salidas existen, evitar arrancar claramente en reversa si hay opción hacia adelante */
@@ -532,7 +627,7 @@ export function generateRaceRoute(startX, startZ, startYaw = 0, options = {}) {
 
   const chosen = bestFinal || bestAny;
   if (!chosen) {
-    return buildFallbackRoute(sx, sz, yaw, targetDist);
+    return buildFallbackRoute(sx, sz, yaw, targetDist, options);
   }
 
   const nodePts = reconstructNodePoints(chosen, nodes);
@@ -545,9 +640,9 @@ export function generateRaceRoute(startX, startZ, startYaw = 0, options = {}) {
     rawPts.push(nodePts[i]);
   }
 
-  const result = finalizeRouteResult(rawPts, maxDist);
+  const result = finalizeRouteResult(rawPts, maxDist, options);
   if (result.route.length < 2 || result.totalDist < 10) {
-    return buildFallbackRoute(sx, sz, yaw, targetDist);
+    return buildFallbackRoute(sx, sz, yaw, targetDist, options);
   }
   return result;
 }

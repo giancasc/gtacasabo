@@ -317,24 +317,6 @@ function toggleMuteAction() {
     muted = !!GameState.O.muted;
   }
   syncMuteButton();
-
-  /* Botón pantalla completa solo en Android (menú principal y pausa) */
-  const androidFsSupported = isAndroidDevice() && canUseFullscreen();
-  if (document.body) {
-    document.body.classList.toggle('android-fs', androidFsSupported);
-  }
-  if (D.menuFsBtn && androidFsSupported) {
-    D.menuFsBtn.addEventListener('pointerdown', e => { e.stopPropagation(); });
-    D.menuFsBtn.addEventListener('click', e => {
-      e.stopPropagation();
-      playClick();
-      toggleAndroidFullscreen();
-    });
-    document.addEventListener('fullscreenchange', syncFullscreenButton);
-    document.addEventListener('webkitfullscreenchange', syncFullscreenButton);
-    document.addEventListener('msfullscreenchange', syncFullscreenButton);
-    syncFullscreenButton();
-  }
   say(muted ? '🔇 Sonido silenciado' : '🔊 Sonido activado');
   return muted;
 }
@@ -4490,24 +4472,6 @@ export function updateUI(dt) {
   setOpacity(D.fx, P.fx > 0 ? Math.min(0.9, P.fx / 3).toFixed(2) : '0');
   setText(D.zone, '📍 ' + _lastZoneName);
   syncMuteButton();
-
-  /* Botón pantalla completa solo en Android (menú principal y pausa) */
-  const androidFsSupported = isAndroidDevice() && canUseFullscreen();
-  if (document.body) {
-    document.body.classList.toggle('android-fs', androidFsSupported);
-  }
-  if (D.menuFsBtn && androidFsSupported) {
-    D.menuFsBtn.addEventListener('pointerdown', e => { e.stopPropagation(); });
-    D.menuFsBtn.addEventListener('click', e => {
-      e.stopPropagation();
-      playClick();
-      toggleAndroidFullscreen();
-    });
-    document.addEventListener('fullscreenchange', syncFullscreenButton);
-    document.addEventListener('webkitfullscreenchange', syncFullscreenButton);
-    document.addEventListener('msfullscreenchange', syncFullscreenButton);
-    syncFullscreenButton();
-  }
 
   /* Inventario con estado ON/OFF para linterna y radio + índices 1–5 (cada 6 frames o al cambiar) */
   if (slowUiTick) {

@@ -5,15 +5,50 @@ import { createSampleBank } from './audioSamples.js';
 
 export const ST = [
   { n: 'Apagada' },
-  { n: 'Black SUV', mp3: 'assets/audio/bsuv.mp3' },
-  { n: 'Cosmic Kid · Cashback', mp3: 'assets/audio/cash.mp3' },
-  { n: 'Rvssian · Santa', mp3: 'assets/audio/sant.mp3' },
-  { n: 'Duki · Sudaca', mp3: 'assets/audio/suda.mp3' },
-  { n: 'YSY A · Siempre es Viernes', mp3: 'assets/audio/vier.mp3' },
-  { n: 'Alan Gomez · En el Titán', mp3: 'assets/audio/tita.mp3' },
-  { n: 'El Noba · Tamo Chelo', mp3: 'assets/audio/chelo.mp3' },
-  { n: 'Hoy te paso a buscar (Blam Blam)', mp3: 'assets/audio/blam.mp3' }
+  { n: 'Black SUV', mp3: 'assets/audio/bsuv.mp3', dur: 164 },
+  { n: 'Cosmic Kid · Cashback', mp3: 'assets/audio/cash.mp3', dur: 140 },
+  { n: 'Rvssian · Santa', mp3: 'assets/audio/sant.mp3', dur: 193 },
+  { n: 'Duki · Sudaca', mp3: 'assets/audio/suda.mp3', dur: 170 },
+  { n: 'YSY A · Siempre es Viernes', mp3: 'assets/audio/vier.mp3', dur: 132 },
+  { n: 'Alan Gomez · En el Titán', mp3: 'assets/audio/tita.mp3', dur: 215 },
+  { n: 'El Noba · Tamo Chelo', mp3: 'assets/audio/chelo.mp3', dur: 112 },
+  { n: 'Hoy te paso a buscar (Blam Blam)', mp3: 'assets/audio/blam.mp3', dur: 156 }
 ];
+
+/* Reloj global de emisión de la radio (segundos desde que inicia la partida) */
+let radioClockSec = 0;
+
+export function getRadioClockState() {
+  const tracks = [];
+  let total = 0;
+  for (let i = 1; i < ST.length; i++) {
+    const t = ST[i];
+    if (!t || !t.mp3) continue;
+    const d = (Number.isFinite(t.dur) && t.dur > 1) ? t.dur : 180;
+    tracks.push({ idx: i, track: t, dur: d });
+    total += d;
+  }
+  if (!tracks.length || total <= 0) {
+    return { idx: 0, track: ST[0], offset: 0, dur: 0, clock: radioClockSec, total: 0 };
+  }
+  let pos = ((radioClockSec % total) + total) % total;
+  for (let i = 0; i < tracks.length; i++) {
+    const item = tracks[i];
+    if (pos < item.dur) {
+      return {
+        idx: item.idx,
+        track: item.track,
+        offset: pos,
+        dur: item.dur,
+        clock: radioClockSec,
+        total
+      };
+    }
+    pos -= item.dur;
+  }
+  const last = tracks[tracks.length - 1];
+  return { idx: last.idx, track: last.track, offset: 0, dur: last.dur, clock: radioClockSec, total };
+}
 
 export const MENU_TRACK = {
   ...MENU_MUSIC_META,
@@ -978,7 +1013,23 @@ export function updateSpatialSiren(dist, pan, active) {
 }
 
 /* ---------- Streaming MP3 vía <audio> + MediaElementAudioSourceNode (ítem 2.1) ---------- */
-function mp3Sync() {
+function seekAudioToOffset(el, offset) {
+  if (!el || !Number.isFinite(offset) || offset < 0) return;
+  const apply = () => {
+    try {
+      const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : null;
+      const target = dur ? cl(offset, 0, Math.max(0, dur - 0.15)) : offset;
+      el.currentTime = target;
+    } catch (_) {}
+  };
+  if (el.readyState >= 1) {
+    apply();
+  } else {
+    el.addEventListener('loadedmetadata', apply, { once: true });
+  }
+}
+
+function mp3Sync(forceOffset = null) {
   const url = mode && mode.mp3 ? mode.mp3 : null;
   if (!url || (activeAudioEl && activeAudioUrl !== url)) {
     if (activeAudioEl) {
@@ -989,7 +1040,13 @@ function mp3Sync() {
     if (!url) return;
   }
   if (!unl || !AC) return;
-  if (activeAudioEl && activeAudioUrl === url) {
+  const switching = !(activeAudioEl && activeAudioUrl === url);
+  if (!switching) {
+    if (forceOffset !== null && Number.isFinite(forceOffset)) {
+      if (activeAudioEl.readyState >= 1 && Math.abs((activeAudioEl.currentTime || 0) - forceOffset) > 1.8) {
+        seekAudioToOffset(activeAudioEl, forceOffset);
+      }
+    }
     if (activeAudioEl.paused && !document.hidden) activeAudioEl.play().catch(() => {});
     return;
   }
@@ -997,9 +1054,15 @@ function mp3Sync() {
   if (!entry) {
     const el = document.createElement('audio');
     el.src = url;
-    el.loop = true;
+    el.loop = false;
     el.preload = 'auto';
     el.crossOrigin = 'anonymous';
+    el.addEventListener('loadedmetadata', () => {
+      if (Number.isFinite(el.duration) && el.duration > 1) {
+        const stItem = ST.find(s => s && s.mp3 === url);
+        if (stItem) stItem.dur = el.duration;
+      }
+    });
     if (!mpG) {
       mpG = AC.createGain();
       mpG.gain.value = 0.9;
@@ -1018,15 +1081,20 @@ function mp3Sync() {
   }
   activeAudioEl = entry.el;
   activeAudioUrl = url;
+  if (forceOffset !== null && Number.isFinite(forceOffset)) {
+    seekAudioToOffset(activeAudioEl, forceOffset);
+  }
   if (!document.hidden) activeAudioEl.play().catch(() => {});
 }
 
-function setMode(m) {
+function setMode(m, offset = null) {
   if (m !== mode) {
     mode = m;
     step = 0;
     nextT = 0;
-    mp3Sync();
+    mp3Sync(offset);
+  } else if (m && m.mp3 && offset !== null) {
+    mp3Sync(offset);
   }
 }
 
@@ -1896,6 +1964,7 @@ export function initAudio(deps = {}) {
   ['pointerdown', 'keydown', 'touchstart'].forEach(e => addEventListener(e, unlock, { passive: true }));
 
   registerResetHandler(() => {
+    radioClockSec = 0;
     engPV = null;
     engLastVeh = null;
     _lastVehThr = 0;
@@ -1927,6 +1996,9 @@ export function updateAudioAlways(dt) {
 
   const menuEl = $('menu');
   const isPauseMenu = !!(mu && menuEl && menuEl.classList.contains('pm'));
+  if (!mu || isPauseMenu) {
+    radioClockSec += Math.min(Math.max(0, dt || 0), 0.25);
+  }
   menuMusic.tick(AC, BUS_MUS || MG, { active: mu, paused: isPauseMenu, fadeSec: 0.34 });
 
   modeAcc += dt;
@@ -1935,7 +2007,12 @@ export function updateAudioAlways(dt) {
     if (P.veh && !P.veh.bike) runtime.rVeh = P.veh;
     if (mu && !isPauseMenu) runtime.rVeh = null;
     const rb = rsrc();
-    setMode(mu ? null : rb ? ST[rb.st] : null);
+    if (mu || !rb || !rb.st) {
+      setMode(null);
+    } else {
+      const live = getRadioClockState();
+      setMode(live.track, live.offset);
+    }
     if (mu || G.paused) {
       silenceContinuousFx();
     }

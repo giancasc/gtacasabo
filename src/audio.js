@@ -6,10 +6,6 @@ import { createSampleBank } from './audioSamples.js';
 export const ST = [
   { n: 'Apagada' },
   { n: 'Black SUV', mp3: 'assets/audio/bsuv.mp3' },
-  { n: 'Frutiger Aero x Cumbia', mp3: 'assets/audio/frut.mp3' },
-  { n: 'Wachiturros · Tirate un paso', mp3: 'assets/audio/wach.mp3' },
-  { n: '¿Quién va a cantar?', mp3: 'assets/audio/qvc.mp3' },
-  { n: 'Rada · Muriendo de plena', mp3: 'assets/audio/rada.mp3' },
   { n: 'Cosmic Kid · Cashback', mp3: 'assets/audio/cash.mp3' },
   { n: 'Rvssian · Santa', mp3: 'assets/audio/sant.mp3' },
   { n: 'Duki · Sudaca', mp3: 'assets/audio/suda.mp3' },

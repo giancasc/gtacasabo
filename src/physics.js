@@ -676,7 +676,7 @@ function resolvePlayerVehicleOBB(P, r, vx, vz, va, hx, hz, hTop) {
   const dx = P.x - vx;
   const dz = P.z - vz;
   if (Math.abs(dx) > maxR || Math.abs(dz) > maxR) return false;
-  if (P.y >= onSlab(vx, vz) + hTop - 0.15) return false;
+  if (P.y >= onSlab(vx, vz, P.y) + hTop - 0.15) return false;
 
   const cs = Math.cos(va);
   const sn = Math.sin(va);
@@ -1274,6 +1274,7 @@ export function exitVehicle() {
     if (Math.abs(cx) > LIM || Math.abs(cz) > LIM) continue;
     _probe.x = cx;
     _probe.z = cz;
+    _probe.y = v.y;
     if (!hit(_probe, 0.5)) {
       ex = cx;
       ez = cz;
@@ -2172,7 +2173,7 @@ export function updatePhysics(dt) {
           for (let i = 0; i < vehs.length; i++) {
             const w = vehs[i];
             if (w === v || w._liftY > 0.5 || w._mpHiddenBy) continue;
-            if (v.airborne && v.y > onSlab(w.x, w.z) + 1.4) continue;
+            if (v.airborne && v.y > onSlab(w.x, w.z, w.y) + 1.4) continue;
             const ax0 = v.vx || 0, az0 = v.vz || 0, bx0 = w.vx || 0, bz0 = w.vz || 0;
             const crash = collidePair(v, m1, w, getVehStats(w).mass);
             if (crash) {
@@ -2246,7 +2247,7 @@ export function updatePhysics(dt) {
         const pPos = RagdollSystem.getPelvisPos(pm);
         P.x = cl(pPos.x, -LIM, LIM);
         P.z = cl(pPos.z, -LIM, LIM);
-        P.y = Math.max(onSlab(P.x, P.z), pPos.y - 0.6 * PERSON_SCALE);
+        P.y = Math.max(onSlab(P.x, P.z, P.y), pPos.y - 0.6 * PERSON_SCALE);
         P.vx = 0;
         P.vz = 0;
         P.vy = 0;
@@ -2304,7 +2305,7 @@ export function updatePhysics(dt) {
               P.x = cl(P.x + (dx / d) * stepD, -LIM, LIM);
               P.z = cl(P.z + (dz / d) * stepD, -LIM, LIM);
               hit(P, 0.42);
-              P.y = onSlab(P.x, P.z);
+              P.y = onSlab(P.x, P.z, P.y);
               P.vx = 0; P.vz = 0; P.vy = 0;
               P.ph += dt * spd * 1.44;
               const stepIdx = Math.floor(P.ph / Math.PI);
@@ -2389,7 +2390,7 @@ export function updatePhysics(dt) {
         }
         if (u >= 1) {
           hit(P, 0.5);
-          P.y = onSlab(P.x, P.z);
+          P.y = onSlab(P.x, P.z, ex.endY);
           if (pm) {
             pm.position.set(P.x, P.y, P.z);
             pm.rotation.set(0, P.a, 0);
@@ -3076,7 +3077,7 @@ export function updatePhysics(dt) {
       const yOff = Math.max(0.55, yBase * (0.68 + 0.32 * (safeDist / baseDist)) - Math.sin(pitch) * safeDist * 0.75);
       const camX = camAnchorX + backX * safeDist + rightX;
       const camZ = camAnchorZ + backZ * safeDist + rightZ;
-      const minCamY = (G.inside < 0 && !SH.open && SH.t <= 0) ? (onSlab(camX, camZ) + 0.65) : -1e9;
+      const minCamY = (G.inside < 0 && !SH.open && SH.t <= 0) ? (onSlab(camX, camZ, camAnchorY) + 0.65) : -1e9;
       SCRATCH.camTarget.set(
         camX,
         Math.max(camAnchorY + yOff, minCamY),
@@ -3129,7 +3130,7 @@ export function updatePhysics(dt) {
       const yOff = Math.max(0.55, yBase * (0.68 + 0.32 * (_camDist / baseDist)) - Math.sin(pitch) * _camDist * 0.75);
       const camX = P.x + backX * _camDist + rightX;
       const camZ = P.z + backZ * _camDist + rightZ;
-      const minCamY = (G.inside < 0 && !SH.open && SH.t <= 0) ? (onSlab(camX, camZ) + 0.65) : -1e9;
+      const minCamY = (G.inside < 0 && !SH.open && SH.t <= 0) ? (onSlab(camX, camZ, P.y) + 0.65) : -1e9;
       const targetY = Math.max(P.y + yOff, minCamY);
       if (farReset) {
         _camY = targetY;

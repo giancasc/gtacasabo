@@ -448,7 +448,7 @@ export function updateEntities(dt) {
         runtime.eqT > 0 || runtime.phO || P.pc > 0 || runtime.palancaSmokeT > 0
       );
       const movingNow = mvg || Math.hypot(P.vx || 0, P.vz || 0) > 0.35;
-      if (!mvg && P.pc <= 0 && !(P._landT > 0) && !(P._pivotT > 0) && Math.hypot(P.vx || 0, P.vz || 0) <= 0.25 && P.y <= onSlab(P.x, P.z) + 0.08) {
+      if (!mvg && P.pc <= 0 && !(P._landT > 0) && !(P._pivotT > 0) && Math.hypot(P.vx || 0, P.vz || 0) <= 0.25 && P.y <= onSlab(P.x, P.z, P.y) + 0.08) {
         idle(pm, dt, false, lockL, lockR);
       } else if (Math.abs(P._turnAnim || 0) < 0.05 && !(P._pivotT > 0)) {
         pm.hg.rotation.y *= Math.exp(-13 * dt);

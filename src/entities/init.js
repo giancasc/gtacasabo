@@ -311,6 +311,10 @@ export function initEntities(deps) {
   /* Mercedes-AMG CLE 53 Coupe estacionado en la punta noreste (arriba a la derecha) del mapa */
   const cle53 = spawnVeh('cle53', CLE53_X, CLE53_Z, CLE53_ANG);
   runtime.cle53 = cle53;
+  /* Mercedes-Benz SL R129 Hardtop Coupe Rosa estacionado en planta baja (P1) del Vice Parking */
+  const sl_r129 = spawnVeh('sl_r129', VICE_PARKING_SPAWNS.sl_r129.x, VICE_PARKING_SPAWNS.sl_r129.z, VICE_PARKING_SPAWNS.sl_r129.a);
+  applyParkingPose(sl_r129, VICE_PARKING_SPAWNS.sl_r129);
+  runtime.sl_r129 = sl_r129;
   /* Pagani Zonda Negro Opaco estacionado en el patio de la Fortaleza del Cerro */
   const pagani = spawnVeh('pagani', PAGANI_X, PAGANI_Z, PAGANI_ANG);
   runtime.pagani = pagani;
@@ -434,6 +438,7 @@ export function initEntities(deps) {
       ['veh_rolls', runtime.rolls],
       ['veh_saveiro', runtime.saveiro],
       ['veh_cle53', runtime.cle53],
+      ['veh_sl_r129', runtime.sl_r129],
       ['veh_pagani', runtime.pagani],
       ['veh_bmw_m1', runtime.bmw_m1],
       ['veh_gsxr', runtime.gsxr],
@@ -918,6 +923,9 @@ export function initEntities(deps) {
       runtime.cle53.v = 0;
       runtime.cle53.vx = 0;
       runtime.cle53.vz = 0;
+    }
+    if (runtime.sl_r129) {
+      applyParkingPose(runtime.sl_r129, VICE_PARKING_SPAWNS.sl_r129);
     }
     if (runtime.pagani) {
       runtime.pagani.x = PAGANI_X;

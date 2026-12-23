@@ -29,6 +29,9 @@ export const SAVEIRO_ANG = 0;
 export const CLE53_X = 588.0;
 export const CLE53_Z = -280.0;
 export const CLE53_ANG = -2.35;
+export const SL_R129_X = 571.5;
+export const SL_R129_Z = -191.25;
+export const SL_R129_ANG = 0;
 export const PAGANI_X = 124.0;
 export const PAGANI_Z = 197.0;
 export const PAGANI_ANG = Math.PI;
@@ -306,6 +309,7 @@ export const GameState = {
     rolls: null,
     saveiro: null,
     cle53: null,
+    sl_r129: null,
     pagani: null,
     bmw_m1: null,
     gsxr: null,

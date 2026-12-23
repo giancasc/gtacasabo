@@ -4,8 +4,8 @@ import { M, hl, markShared, peuGlow, tailMat } from '../graphics.js';
 import { _nightBackMats, _nightFrontMats, entCtx } from './shared.js';
 import { attachGlbDetail, optimizeGlbMeshes, rigWheelObjects, splitMeshByPredicate } from './builders.js';
 import {
-  BENTLEY_MODEL_URL, BMW_M1_MODEL_URL, CLE53_MODEL_URL, CORVETTE_MODEL_URL, DRAGON_MODEL_URL, ELECTRIC_MODEL_URL, GSXR_MODEL_URL, SUPERMOTO_MODEL_URL, HONDA_ACTY_MODEL_URL, HONDA_ACTY_SPEC, HURACAN_MODEL_URL, KAMIKAZE_MODEL_URL, LAMBO_MODEL_URL, PAGANI_MODEL_URL, ROLLS_MODEL_URL, SAVEIRO_MODEL_URL,
-  applyBentleyModel, applyBmwM1Model, applyCle53Model, applyCorvetteModel, applyDragonModel, applyElectricCarModel, applyGsxrModel, applySupermotoModel, applyHuracanModel, applyKamikazeModel, applyLamboModel, applyPaganiModel, applyRollsModel, applySaveiroModel, bmx,
+  BENTLEY_MODEL_URL, BMW_M1_MODEL_URL, CLE53_MODEL_URL, SL_R129_MODEL_URL, CORVETTE_MODEL_URL, DRAGON_MODEL_URL, ELECTRIC_MODEL_URL, GSXR_MODEL_URL, SUPERMOTO_MODEL_URL, HONDA_ACTY_MODEL_URL, HONDA_ACTY_SPEC, HURACAN_MODEL_URL, KAMIKAZE_MODEL_URL, LAMBO_MODEL_URL, PAGANI_MODEL_URL, ROLLS_MODEL_URL, SAVEIRO_MODEL_URL,
+  applyBentleyModel, applyBmwM1Model, applyCle53Model, applySlR129Model, applyCorvetteModel, applyDragonModel, applyElectricCarModel, applyGsxrModel, applySupermotoModel, applyHuracanModel, applyKamikazeModel, applyLamboModel, applyPaganiModel, applyRollsModel, applySaveiroModel, bmx,
   cutcsa, hondaActy, peu, pickup, useBikeModel, useBus, useHondaActy, usePeu, usePickup, useVespa, vespa
 } from './vehicleModels.js';
 
@@ -302,6 +302,10 @@ export function loadVehicleModels() {
     /* Mercedes-AMG CLE 53 Coupe (punta noreste del mapa) */
     if (CLE53_MODEL_URL) {
       applyCle53Model(CLE53_MODEL_URL);
+    }
+    /* Mercedes-Benz SL R129 Hardtop Coupe Rosa (P1 del Vice Parking) */
+    if (SL_R129_MODEL_URL) {
+      applySlR129Model(SL_R129_MODEL_URL);
     }
     /* Pagani Zonda Negro Opaco (Fortaleza del Cerro) */
     if (PAGANI_MODEL_URL) {

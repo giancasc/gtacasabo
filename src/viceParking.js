@@ -36,6 +36,14 @@ export const VICE_PARKING_SPAWNS = {
     a: Math.PI,
     floor: 'P1'
   },
+  // P1 (Planta Baja, ly=0.0): Mercedes-Benz SL R129 Rosa en plaza central-Este Sur mirando a la entrada
+  sl_r129: {
+    x: VICE_PARKING_CONFIG.x + 13.5,
+    z: VICE_PARKING_CONFIG.z + 6.75,
+    y: VICE_PARKING_CONFIG.baseY + 0.0,
+    a: 0,
+    floor: 'P1'
+  },
   // P1 (Planta Baja, ly=0.0): Supermoto 450 Negro Mate cerca de la entrada Sur-Oeste
   supermoto: {
     x: VICE_PARKING_CONFIG.x - 13.5,

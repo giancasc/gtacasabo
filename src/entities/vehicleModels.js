@@ -880,6 +880,185 @@ export function applyCle53Model(url, targetLength = 4.85) {
   }, undefined, e => console.warn('CLE 53 Coupe GLB load error:', e));
 }
 
+/* Mercedes-Benz SL R129 Hardtop Coupe Rosa (tipo 'sl_r129', P1 del Vice Parking) */
+export const SL_R129_MODEL_URL = 'assets/models/mercedes_sl_r129.glb';
+
+export function slR129Car() {
+  const g = new THREE.Group();
+  g.userData.vehicleType = 'sl_r129';
+  bx(g, 1.86, 0.50, 4.48, 0xe87ea4, 0, 0.48, 0, null, true);
+  bx(g, 1.88, 0.12, 4.50, 0x20151b, 0, 0.16, 0, null, false);
+  bx(g, 1.46, 0.42, 1.85, 0x16181c, 0, 0.96, -0.18, evCabinGlass, false);
+  bx(g, 1.50, 0.06, 0.28, 0xe87ea4, 0, 0.96, -2.02, null, true);
+  for (const s of [-1, 1]) {
+    bx(g, 0.34, 0.14, 0.08, 0, s * 0.58, 0.52, 2.18, hl, false);
+    bx(g, 0.42, 0.14, 0.08, 0, s * 0.58, 0.58, -2.18, tailMat, false);
+    wheel(g, s * 0.82, 1.31, 0.32);
+    wheel(g, s * 0.82, -1.20, 0.32);
+  }
+  return wrapLowPoly(g);
+}
+
+export function applySlR129Model(url, targetLength = 4.52) {
+  const carObj = GameState.runtime.sl_r129;
+  if (!carObj || !url || !THREE.GLTFLoader) return;
+  const loader = new THREE.GLTFLoader();
+  loader.load(url, gl => {
+    const root = gl.scene;
+    const matMap = new Map();
+    const convertMat = sm => {
+      if (!sm) return M(0xe87ea4);
+      if (matMap.has(sm)) return matMap.get(sm);
+      const nm = sm.name || '';
+      if (sm.map) { sm.map.colorSpace = THREE.SRGBColorSpace; markShared(sm.map); }
+      if (sm.emissiveMap) { sm.emissiveMap.colorSpace = THREE.SRGBColorSpace; markShared(sm.emissiveMap); }
+
+      let m;
+      if (nm === 'Mat_PearlPink') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xe67da4, emissive: 0x1c0810, specular: 0xffe4ef, shininess: 118, side: THREE.DoubleSide
+        });
+      } else if (nm === 'Mat_GlassTinted') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x0b0e12, specular: 0x8ea4b8, shininess: 128,
+          transparent: true, opacity: 0.68, depthWrite: false, side: THREE.DoubleSide
+        });
+        m.userData = { nc: true };
+      } else if (nm === 'Mat_HeadlightGlass') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xe8eff6, specular: 0xffffff, shininess: 145,
+          transparent: true, opacity: 0.24, depthWrite: false, side: THREE.DoubleSide
+        });
+        m.userData = { nc: true };
+      } else if (nm === 'Mat_CornerTurnLens') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xd8d4d0, specular: 0xffffff, shininess: 132,
+          transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide
+        });
+        m.userData = { nc: true };
+      } else if (nm === 'Mat_Reflector') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xdce2ea, emissive: 0x181c22, emissiveIntensity: 0.0,
+          specular: 0xffffff, shininess: 140, side: THREE.DoubleSide
+        });
+        m.name = nm;
+        markShared(m); _nightFrontMats.push(m); matMap.set(sm, m); return m;
+      } else if (nm === 'Mat_TailSmokedPurple') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x5c2e72, specular: 0xe0c4f0, shininess: 130,
+          transparent: true, opacity: 0.66, depthWrite: false, side: THREE.DoubleSide
+        });
+        m.userData = { nc: true };
+      } else if (nm === 'Mat_TailRedCell') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x721c44, emissive: 0x6a1436, emissiveIntensity: 0.35,
+          specular: 0xffa8cc, shininess: 110, side: THREE.DoubleSide
+        });
+        m.name = nm;
+        markShared(m); _nightBackMats.push(m); matMap.set(sm, m); return m;
+      } else if (nm === 'Mat_TailClearCell') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x9c8cb0, specular: 0xf4ecff, shininess: 115, side: THREE.DoubleSide
+        });
+      } else if (nm === 'Mat_TailBacking') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x2c1638, specular: 0x705080, shininess: 80, side: THREE.DoubleSide
+        });
+      } else if (nm === 'Mat_Chrome') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xe8ecf2, specular: 0xffffff, shininess: 150, side: THREE.DoubleSide
+        });
+      } else if (nm === 'Mat_RimSilver') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x8a909a, specular: 0xf0f4f8, shininess: 108, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_BarrelBlack') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x16171a, specular: 0x353942, shininess: 32, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_TireRubber') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x16171a, specular: 0x22262e, shininess: 16, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_BrakeDisc') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x7c828c, specular: 0xe8eef4, shininess: 102, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_BrakeCaliper') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x2c3038, specular: 0x707886, shininess: 78, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_GlossBlack') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x0c0d10, specular: 0xb0b8c4, shininess: 122, side: THREE.DoubleSide
+        });
+      } else if (nm === 'Mat_MatteBlack' || nm === 'Mat_PanelSeam') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x141416, specular: 0x222428, shininess: 16, side: THREE.DoubleSide
+        });
+      } else if (nm === 'Mat_InteriorDark' || nm === 'Mat_InteriorLeather') {
+        m = new THREE.MeshPhongMaterial({
+          color: nm === 'Mat_InteriorLeather' ? 0x2b2d34 : 0x18191e,
+          specular: 0x343840, shininess: 24, side: THREE.DoubleSide
+        });
+      } else {
+        m = new THREE.MeshPhongMaterial({
+          color: sm.color ? sm.color.getHex() : 0x202228,
+          specular: 0x484e58, shininess: 40, side: THREE.FrontSide
+        });
+      }
+      m.name = nm;
+      m.userData = m.userData || {};
+      if (nm === 'Mat_GlassTinted' || nm === 'Mat_HeadlightGlass' || nm === 'Mat_CornerTurnLens' || nm === 'Mat_TailSmokedPurple') {
+        m.userData.nc = true;
+      }
+      markShared(m);
+      matMap.set(sm, m);
+      return m;
+    };
+    root.traverse(o => {
+      if (!o.isMesh) return;
+      markShared(o.geometry);
+      o.material = Array.isArray(o.material) ? o.material.map(convertMat) : convertMat(o.material);
+      const isGlass = !Array.isArray(o.material) && o.material.userData && o.material.userData.nc;
+      o.castShadow = !isGlass;
+      o.receiveShadow = true;
+    });
+    root.updateMatrixWorld(true);
+    let bb = new THREE.Box3().setFromObject(root);
+    let sz = bb.getSize(new THREE.Vector3());
+    if (sz.x > sz.z * 1.15) {
+      root.rotation.y = Math.PI / 2;
+      root.updateMatrixWorld(true);
+      bb = new THREE.Box3().setFromObject(root);
+      sz = bb.getSize(new THREE.Vector3());
+    }
+    const refLen = sz.z > 0.01 ? sz.z : Math.max(sz.x, 0.01);
+    root.scale.multiplyScalar(targetLength / refLen);
+    root.updateMatrixWorld(true);
+    bb = new THREE.Box3().setFromObject(root);
+    root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+    const w = new THREE.Group();
+    w.add(root);
+    const slWheels = [];
+    for (const tag of ['FL', 'FR', 'RL', 'RR']) {
+      const obj = root.getObjectByName('Wheel_' + tag);
+      const cal = root.getObjectByName('R129_BrakeCaliper_' + tag);
+      if (obj) {
+        slWheels.push({
+          spin: [obj],
+          steer: cal ? [cal] : [],
+          isFront: tag[0] === 'F',
+          radius: 0.318
+        });
+      }
+    }
+    if (slWheels.length >= 4) rigWheelObjects(w, slWheels);
+    optimizeGlbMeshes(w);
+    attachGlbDetail(carObj.m, w);
+  }, undefined, e => console.warn('SL R129 GLB load error:', e));
+}
+
 /* Pagani Zonda Negro Opaco (tipo 'pagani', estacionado en la Fortaleza del Cerro) */
 export const PAGANI_MODEL_URL = 'assets/models/pagani_zonda.glb';
 
@@ -2433,12 +2612,12 @@ export function spawnVeh(t, x, z, a, opts = null) {
   const isSupermoto = t === 'supermoto';
   const isActy = t === 'honda_acty';
   const effType = (isKamikaze || isDragon || isGsxr || isSupermoto) ? 'moto' : t;
-  const g = isSupermoto ? supermotoMoto() : isGsxr ? gsxrMoto() : isDragon ? dragonMoto() : isKamikaze ? kamikazeMoto() : isActy ? hondaActyCar() : t === 'moto' ? moto() : t === 'truck' ? truck() : t === 'bus' ? bus() : t === 'electric' ? electricCar() : t === 'lambo' ? lamboCar() : t === 'bentley' ? bentleyCar() : t === 'rolls' ? rollsCar() : t === 'saveiro' ? saveiroCar() : t === 'cle53' ? cle53Car() : t === 'pagani' ? paganiCar() : t === 'bmw_m1' ? bmwM1Car() : t === 'corvette' ? corvetteCar() : t === 'huracan' ? huracanCar() : car(opts);
+  const g = isSupermoto ? supermotoMoto() : isGsxr ? gsxrMoto() : isDragon ? dragonMoto() : isKamikaze ? kamikazeMoto() : isActy ? hondaActyCar() : t === 'moto' ? moto() : t === 'truck' ? truck() : t === 'bus' ? bus() : t === 'electric' ? electricCar() : t === 'lambo' ? lamboCar() : t === 'bentley' ? bentleyCar() : t === 'rolls' ? rollsCar() : t === 'saveiro' ? saveiroCar() : t === 'cle53' ? cle53Car() : t === 'sl_r129' ? slR129Car() : t === 'pagani' ? paganiCar() : t === 'bmw_m1' ? bmwM1Car() : t === 'corvette' ? corvetteCar() : t === 'huracan' ? huracanCar() : car(opts);
   g.rotation.order = 'YXZ';
   WORLD_ROOT.add(g);
   const v = {
     m: g, x, z, a, v: 0, vx: 0, vz: 0, roll: 0, pitch: 0,
-    type: effType, r: (isKamikaze || isDragon || isGsxr || isSupermoto) ? 1.05 : ({ car: 1.7, moto: 1, truck: 2.1, bus: 2.2, electric: 1.85, lambo: 1.85, bentley: 1.9, rolls: 2.0, saveiro: 1.8, cle53: 1.9, pagani: 1.85, bmw_m1: 1.86, corvette: 1.88, huracan: 1.92, honda_acty: 1.55 }[effType] || 1.7)
+    type: effType, r: (isKamikaze || isDragon || isGsxr || isSupermoto) ? 1.05 : ({ car: 1.7, moto: 1, truck: 2.1, bus: 2.2, electric: 1.85, lambo: 1.85, bentley: 1.9, rolls: 2.0, saveiro: 1.8, cle53: 1.9, sl_r129: 1.86, pagani: 1.85, bmw_m1: 1.86, corvette: 1.88, huracan: 1.92, honda_acty: 1.55 }[effType] || 1.7)
   };
   if (isActy) {
     v.model = 'honda_acty';

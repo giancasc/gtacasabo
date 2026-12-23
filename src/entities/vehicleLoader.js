@@ -4,8 +4,8 @@ import { M, hl, markShared, peuGlow, tailMat } from '../graphics.js';
 import { _nightBackMats, _nightFrontMats, entCtx } from './shared.js';
 import { attachGlbDetail, optimizeGlbMeshes, rigWheelObjects, splitMeshByPredicate } from './builders.js';
 import {
-  BENTLEY_MODEL_URL, BMW_M1_MODEL_URL, CLE53_MODEL_URL, CORVETTE_MODEL_URL, DRAGON_MODEL_URL, ELECTRIC_MODEL_URL, GSXR_MODEL_URL, HONDA_ACTY_MODEL_URL, HONDA_ACTY_SPEC, HURACAN_MODEL_URL, KAMIKAZE_MODEL_URL, LAMBO_MODEL_URL, PAGANI_MODEL_URL, ROLLS_MODEL_URL, SAVEIRO_MODEL_URL,
-  applyBentleyModel, applyBmwM1Model, applyCle53Model, applyCorvetteModel, applyDragonModel, applyElectricCarModel, applyGsxrModel, applyHuracanModel, applyKamikazeModel, applyLamboModel, applyPaganiModel, applyRollsModel, applySaveiroModel, bmx,
+  BENTLEY_MODEL_URL, BMW_M1_MODEL_URL, CLE53_MODEL_URL, CORVETTE_MODEL_URL, DRAGON_MODEL_URL, ELECTRIC_MODEL_URL, GSXR_MODEL_URL, SUPERMOTO_MODEL_URL, HONDA_ACTY_MODEL_URL, HONDA_ACTY_SPEC, HURACAN_MODEL_URL, KAMIKAZE_MODEL_URL, LAMBO_MODEL_URL, PAGANI_MODEL_URL, ROLLS_MODEL_URL, SAVEIRO_MODEL_URL,
+  applyBentleyModel, applyBmwM1Model, applyCle53Model, applyCorvetteModel, applyDragonModel, applyElectricCarModel, applyGsxrModel, applySupermotoModel, applyHuracanModel, applyKamikazeModel, applyLamboModel, applyPaganiModel, applyRollsModel, applySaveiroModel, bmx,
   cutcsa, hondaActy, peu, pickup, useBikeModel, useBus, useHondaActy, usePeu, usePickup, useVespa, vespa
 } from './vehicleModels.js';
 
@@ -333,6 +333,11 @@ export function loadVehicleModels() {
     /* Suzuki GSX-R Rosa con llamas plateadas (Cancha azul de la Playa del Cerro) */
     if (GSXR_MODEL_URL) {
       applyGsxrModel(GSXR_MODEL_URL);
+    }
+
+    /* Supermoto 450 Negro Mate (P1 del Vice Parking) */
+    if (SUPERMOTO_MODEL_URL) {
+      applySupermotoModel(SUPERMOTO_MODEL_URL);
     }
 
     /* Lifan Dynamic 125 (todas las motos del mundo; reemplaza vespa_scooter_optimized.glb) */

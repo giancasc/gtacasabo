@@ -2097,6 +2097,107 @@ export function applyGsxrModel(url, targetLen = 2.05) {
 
 export const vespa = { tpl: null, list: [] };
 
+/* Supermoto 450 Negro Mate (Hinson, estacionada en P1 del Vice Parking) */
+export const SUPERMOTO_MODEL_URL = 'assets/models/supermoto_450.glb';
+export const supermotoStore = { tpl: null, list: [] };
+
+export function useSupermoto(g) {
+  if (!supermotoStore.tpl || g.userData.supermoto) return;
+  g.userData.supermoto = 1;
+  attachGlbDetail(g, supermotoStore.tpl.clone());
+}
+
+export function supermotoMoto() {
+  const g = new THREE.Group();
+  g.userData.vehicleType = 'moto';
+  g.userData.isSupermoto = true;
+  /* Fallback low-poly mientras carga assets/models/supermoto_450.glb */
+  bx(g, 0.36, 0.52, 1.88, 0x16171a, 0, 0.68, 0.0, null, true);
+  bx(g, 0.24, 0.14, 0.72, 0x121316, 0, 0.86, -0.05, null, false);
+  bx(g, 0.84, 0.06, 0.08, 0x141518, 0, 1.04, 0.34, null, false);
+  wheel(g, 0, 0.735, 0.310);
+  wheel(g, 0, -0.735, 0.312);
+  wrapLowPoly(g);
+  supermotoStore.tpl ? useSupermoto(g) : supermotoStore.list.push(g);
+  return g;
+}
+
+export function applySupermotoModel(url, targetLen = 2.09) {
+  if (!url || !THREE.GLTFLoader || supermotoStore.tpl) return;
+  const loader = new THREE.GLTFLoader();
+  loader.load(url, gl => {
+    const root = gl.scene;
+    const matMap = new Map();
+    const convertMat = sm => {
+      if (!sm) return M(0x141518);
+      if (matMap.has(sm)) return matMap.get(sm);
+      const nm = sm.name || '';
+      if (sm.map) { sm.map.colorSpace = THREE.SRGBColorSpace; markShared(sm.map); }
+      let m;
+      if (nm === 'SM_Plastic_Matte') {
+        m = new THREE.MeshPhongMaterial({ color: 0x16171a, specular: 0x3b3e46, shininess: 48, side: THREE.DoubleSide });
+      } else if (nm === 'SM_Plastic_Satin') {
+        m = new THREE.MeshPhongMaterial({ color: 0x121316, specular: 0x525660, shininess: 76, side: THREE.DoubleSide });
+      } else if (nm === 'SM_Tire_Rubber' || nm === 'SM_Seat_Gripper') {
+        m = new THREE.MeshPhongMaterial({ color: 0x131416, specular: 0x24262b, shininess: 18, side: THREE.FrontSide });
+      } else if (nm === 'SM_Fork_DLC') {
+        m = new THREE.MeshPhongMaterial({ color: 0x1a1c20, specular: 0x9aa2b0, shininess: 140, side: THREE.FrontSide });
+      } else if (nm === 'SM_Brake_Steel' || nm === 'SM_Chrome_Metal' || nm === 'SM_Bolt_Silver' || nm === 'SM_Hinson_Logo') {
+        m = new THREE.MeshPhongMaterial({ color: nm === 'SM_Chrome_Metal' ? 0xd8dce2 : nm === 'SM_Hinson_Logo' ? 0xc2c6cc : 0xa6acb4, specular: 0xf4f6f8, shininess: 125, side: THREE.DoubleSide });
+      } else if (nm === 'SM_Exhaust_Steel') {
+        m = new THREE.MeshPhongMaterial({ color: 0x484642, specular: 0x8e8a82, shininess: 85, side: THREE.FrontSide });
+      } else if (nm === 'SM_Engine_Cast' || nm === 'SM_Hinson_Cover') {
+        m = new THREE.MeshPhongMaterial({ color: 0x23252a, specular: 0x5a5e68, shininess: 62, side: THREE.FrontSide });
+      } else {
+        m = new THREE.MeshPhongMaterial({ color: 0x15161a, specular: 0x4a4e58, shininess: 64, side: THREE.DoubleSide });
+      }
+      m.name = nm;
+      markShared(m);
+      matMap.set(sm, m);
+      return m;
+    };
+    const frontWheelParts = [];
+    const rearWheelParts = [];
+    root.traverse(o => {
+      if (!o.isMesh) return;
+      markShared(o.geometry);
+      o.material = Array.isArray(o.material) ? o.material.map(convertMat) : convertMat(o.material);
+      o.castShadow = true;
+      o.receiveShadow = true;
+      if (/^SM_Front_(Tire|Rim|Hub|Spokes|Nipples|BrakeRotor)/.test(o.name)) {
+        frontWheelParts.push(o);
+      } else if (/^SM_Rear_(Tire|Rim|Hub|Spokes|Nipples|BrakeRotor|Sprocket)/.test(o.name)) {
+        rearWheelParts.push(o);
+      }
+    });
+    root.updateMatrixWorld(true);
+    let bb = new THREE.Box3().setFromObject(root);
+    let sz = bb.getSize(new THREE.Vector3());
+    if (sz.x > sz.z * 1.15) {
+      root.rotation.y = Math.PI / 2;
+      root.updateMatrixWorld(true);
+      bb = new THREE.Box3().setFromObject(root);
+      sz = bb.getSize(new THREE.Vector3());
+    }
+    const refLen = sz.z > 0.01 ? sz.z : Math.max(sz.x, 0.01);
+    const scaleFactor = targetLen / refLen;
+    root.scale.multiplyScalar(scaleFactor);
+    root.updateMatrixWorld(true);
+    bb = new THREE.Box3().setFromObject(root);
+    root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+    const w = new THREE.Group();
+    w.add(root);
+    const gEntries = [];
+    if (frontWheelParts.length) gEntries.push({ spin: frontWheelParts, isFront: true, radius: 0.310 * scaleFactor });
+    if (rearWheelParts.length) gEntries.push({ spin: rearWheelParts, isFront: false, radius: 0.312 * scaleFactor });
+    if (gEntries.length) rigWheelObjects(w, gEntries);
+    optimizeGlbMeshes(w);
+    supermotoStore.tpl = w;
+    supermotoStore.list.forEach(useSupermoto);
+    supermotoStore.list.length = 0;
+  }, undefined, e => console.warn('Supermoto 450 GLB load error:', e));
+}
+
 export function useBikeModel(store, key, g) {
   if (!store.tpl || g.userData[key]) return;
   g.userData[key] = 1;
@@ -2329,14 +2430,15 @@ export function spawnVeh(t, x, z, a, opts = null) {
   const isKamikaze = t === 'kamikaze';
   const isDragon = t === 'dragon';
   const isGsxr = t === 'gsxr';
+  const isSupermoto = t === 'supermoto';
   const isActy = t === 'honda_acty';
-  const effType = (isKamikaze || isDragon || isGsxr) ? 'moto' : t;
-  const g = isGsxr ? gsxrMoto() : isDragon ? dragonMoto() : isKamikaze ? kamikazeMoto() : isActy ? hondaActyCar() : t === 'moto' ? moto() : t === 'truck' ? truck() : t === 'bus' ? bus() : t === 'electric' ? electricCar() : t === 'lambo' ? lamboCar() : t === 'bentley' ? bentleyCar() : t === 'rolls' ? rollsCar() : t === 'saveiro' ? saveiroCar() : t === 'cle53' ? cle53Car() : t === 'pagani' ? paganiCar() : t === 'bmw_m1' ? bmwM1Car() : t === 'corvette' ? corvetteCar() : t === 'huracan' ? huracanCar() : car(opts);
+  const effType = (isKamikaze || isDragon || isGsxr || isSupermoto) ? 'moto' : t;
+  const g = isSupermoto ? supermotoMoto() : isGsxr ? gsxrMoto() : isDragon ? dragonMoto() : isKamikaze ? kamikazeMoto() : isActy ? hondaActyCar() : t === 'moto' ? moto() : t === 'truck' ? truck() : t === 'bus' ? bus() : t === 'electric' ? electricCar() : t === 'lambo' ? lamboCar() : t === 'bentley' ? bentleyCar() : t === 'rolls' ? rollsCar() : t === 'saveiro' ? saveiroCar() : t === 'cle53' ? cle53Car() : t === 'pagani' ? paganiCar() : t === 'bmw_m1' ? bmwM1Car() : t === 'corvette' ? corvetteCar() : t === 'huracan' ? huracanCar() : car(opts);
   g.rotation.order = 'YXZ';
   WORLD_ROOT.add(g);
   const v = {
     m: g, x, z, a, v: 0, vx: 0, vz: 0, roll: 0, pitch: 0,
-    type: effType, r: (isKamikaze || isDragon || isGsxr) ? 1.05 : ({ car: 1.7, moto: 1, truck: 2.1, bus: 2.2, electric: 1.85, lambo: 1.85, bentley: 1.9, rolls: 2.0, saveiro: 1.8, cle53: 1.9, pagani: 1.85, bmw_m1: 1.86, corvette: 1.88, huracan: 1.92, honda_acty: 1.55 }[effType] || 1.7)
+    type: effType, r: (isKamikaze || isDragon || isGsxr || isSupermoto) ? 1.05 : ({ car: 1.7, moto: 1, truck: 2.1, bus: 2.2, electric: 1.85, lambo: 1.85, bentley: 1.9, rolls: 2.0, saveiro: 1.8, cle53: 1.9, pagani: 1.85, bmw_m1: 1.86, corvette: 1.88, huracan: 1.92, honda_acty: 1.55 }[effType] || 1.7)
   };
   if (isActy) {
     v.model = 'honda_acty';
@@ -2354,6 +2456,10 @@ export function spawnVeh(t, x, z, a, opts = null) {
   if (isGsxr) {
     v.isGsxr = true;
     v.model = 'gsxr';
+  }
+  if (isSupermoto) {
+    v.isSupermoto = true;
+    v.model = 'supermoto';
   }
   if (opts && opts.locked) v.locked = 1;
   GameState.world.vehs.push(v);

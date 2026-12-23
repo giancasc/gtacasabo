@@ -309,6 +309,7 @@ export const GameState = {
     pagani: null,
     bmw_m1: null,
     gsxr: null,
+    supermoto: null,
     corvette: null,
     huracan: null,
     mansionBoss: null,

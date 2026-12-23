@@ -322,6 +322,10 @@ export function initEntities(deps) {
   const gsxr = spawnVeh('gsxr', VICE_PARKING_SPAWNS.gsxr.x, VICE_PARKING_SPAWNS.gsxr.z, VICE_PARKING_SPAWNS.gsxr.a);
   applyParkingPose(gsxr, VICE_PARKING_SPAWNS.gsxr);
   runtime.gsxr = gsxr;
+  /* Supermoto 450 Negro Mate estacionada en planta baja (P1) del Vice Parking */
+  const supermoto = spawnVeh('supermoto', VICE_PARKING_SPAWNS.supermoto.x, VICE_PARKING_SPAWNS.supermoto.z, VICE_PARKING_SPAWNS.supermoto.a);
+  applyParkingPose(supermoto, VICE_PARKING_SPAWNS.supermoto);
+  runtime.supermoto = supermoto;
   /* Chevrolet Corvette C5 estacionado en Villa del Cerro (av. principal vc_ns_1) */
   const corvette = spawnVeh('corvette', CORVETTE_X, CORVETTE_Z, CORVETTE_ANG);
   runtime.corvette = corvette;
@@ -433,6 +437,7 @@ export function initEntities(deps) {
       ['veh_pagani', runtime.pagani],
       ['veh_bmw_m1', runtime.bmw_m1],
       ['veh_gsxr', runtime.gsxr],
+      ['veh_supermoto', runtime.supermoto],
       ['veh_corvette', runtime.corvette],
       ['veh_kamikaze', runtime.kamikaze],
       ['veh_dragon', runtime.dragon],
@@ -951,6 +956,9 @@ export function initEntities(deps) {
     }
     if (runtime.gsxr) {
       applyParkingPose(runtime.gsxr, VICE_PARKING_SPAWNS.gsxr);
+    }
+    if (runtime.supermoto) {
+      applyParkingPose(runtime.supermoto, VICE_PARKING_SPAWNS.supermoto);
     }
     if (runtime.yk) {
       applyParkingPose(runtime.yk, VICE_PARKING_SPAWNS.yk);

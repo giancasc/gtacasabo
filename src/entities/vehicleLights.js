@@ -21,6 +21,9 @@ function getVehicleHeadlightSpec(w) {
   if (!w || w.bike) return null;
   const t = w.type || 'car';
   if (t === 'moto') {
+    if (w.isSupermoto) {
+      return { single: true, frontZ: 0.72, headX: 0, headY: 0.90, xenon: true };
+    }
     if (w.isGsxr) {
       return { single: true, frontZ: 0.84, headX: 0, headY: 0.80, xenon: true };
     }

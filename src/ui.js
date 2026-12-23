@@ -1786,7 +1786,7 @@ export function getContextAction() {
     const encHint = (!v.bike && v.type !== 'moto') ? ' · [G] PUERTA' : '';
     return {
       type: 'enterVehicle',
-      label: (v.isGsxr ? '🏍️ GSX-R ROSA' : v.type === 'bus' ? '🚌 ENTRAR' : v.type === 'lambo' ? '🏎️ ENTRAR' : v.type === 'huracan' ? '🏎️ HURACÁN' : v.type === 'pagani' ? '🏎️ PAGANI ZONDA' : v.type === 'bmw_m1' ? '🏎️ BMW M1' : v.type === 'corvette' ? '🏎️ CORVETTE C5' : v.type === 'bentley' ? '🚘 BENTLEY' : v.type === 'rolls' ? '🚘 ROLLS-ROYCE' : v.type === 'saveiro' ? '🛻 SAVEIRO G5' : v.type === 'cle53' ? '🚘 CLE 53 COUPE' : v.type === 'electric' ? '⚡ ENTRAR' : v.type === 'patrol' ? '🚔 ENTRAR' : 'ENTRAR') + encHint,
+      label: (v.isSupermoto ? '🏍️ SUPERMOTO 450' : v.isGsxr ? '🏍️ GSX-R ROSA' : v.type === 'bus' ? '🚌 ENTRAR' : v.type === 'lambo' ? '🏎️ ENTRAR' : v.type === 'huracan' ? '🏎️ HURACÁN' : v.type === 'pagani' ? '🏎️ PAGANI ZONDA' : v.type === 'bmw_m1' ? '🏎️ BMW M1' : v.type === 'corvette' ? '🏎️ CORVETTE C5' : v.type === 'bentley' ? '🚘 BENTLEY' : v.type === 'rolls' ? '🚘 ROLLS-ROYCE' : v.type === 'saveiro' ? '🛻 SAVEIRO G5' : v.type === 'cle53' ? '🚘 CLE 53 COUPE' : v.type === 'electric' ? '⚡ ENTRAR' : v.type === 'patrol' ? '🚔 ENTRAR' : 'ENTRAR') + encHint,
       run: () => enterVehicle(v)
     };
   }

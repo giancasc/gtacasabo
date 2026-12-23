@@ -24,7 +24,7 @@ import {
   MP, buildInviteUrl, cancelLocalPassengerBoarding, disconnectMultiplayer,
   exitLocalPassenger, findNearbyRemoteDriverVehicle, getRemotePlayersForMap,
   hostGameServer, isLocalRidingPassenger, isMultiplayerActive, joinGameServer,
-  kickRemotePlayer, loadMPPrefs, notifyLocalHorn, notifyUGarage, onMPChange, sendChat,
+  kickRemotePlayer, loadMPPrefs, notifyLocalHorn, notifyUGarage, onMPChange, requestParallelRace, sendChat,
   setServerPvp, startPassengerBoarding, getSyncedCopsForMap
 } from './multiplayer.js';
 
@@ -399,7 +399,7 @@ body, body *:not(canvas):not(script):not(style):not(#gta-loading):not(.ls-text){
 body input, body button, body select, body textarea{font-family:var(--g5-pd)!important}
 
 /* Texto flotante del HUD: sin cajas, con contorno negro como en GTA V */
-body #clk, body #zone, body #slots, body #fpsd, body #wpt{
+body #clk, body #zone, body #slots, body #fpsd, body #wpt, body #race-wpt{
   font-family:var(--g5-ui)!important; color:var(--g5-white)!important; font-weight:700!important;
   letter-spacing:.04em; background:transparent!important; border:0!important; box-shadow:none!important;
   text-shadow:-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000,0 2px 6px rgba(0,0,0,.85)!important;
@@ -411,6 +411,13 @@ body #msg{
   text-shadow:-2px -2px 0 #000,2px -2px 0 #000,-2px 2px 0 #000,2px 2px 0 #000,0 3px 10px rgba(0,0,0,.92)!important;
 }
 body #wpt{color:var(--g5-purple)!important}
+body #race-wpt{color:#38d6ff!important}
+body #race-prompt, body #race-prompt span, body #race-prompt kbd, body #race-countdown.is-braking{
+  font-family:var(--g5-ui)!important;
+}
+body #race-countdown.is-num, body #race-countdown.is-go, body #race-result{
+  font-family:var(--g5-pd)!important;
+}
 body #fpsd{font-family:var(--g5-pd)!important;opacity:.85}
 
 /* Dinero: tipografía Pricedown, verde GTA con contorno grueso */
@@ -2892,6 +2899,39 @@ export function drawMM() {
     c.strokeStyle = '#fff'; c.lineWidth = 2; c.stroke();
   }
 
+  /* Ruta y Waypoint celeste (carrera paralela multijugador) */
+  const raceMm = GameState.race;
+  const showRaceMm = !!(
+    raceMm &&
+    (raceMm.phase === 'braking' || raceMm.phase === 'countdown' || raceMm.phase === 'racing') &&
+    raceMm.finish &&
+    Number.isFinite(raceMm.finish.x) &&
+    Number.isFinite(raceMm.finish.z)
+  );
+  if (showRaceMm) {
+    const rrt = Array.isArray(raceMm.route) ? raceMm.route : [];
+    if (rrt.length > 1) {
+      c.lineJoin = 'round';
+      c.beginPath();
+      for (let i = 0; i < rrt.length; i++) {
+        const px = cx + (rrt[i].x - po.x) * k, pz = cy + (rrt[i].z - po.z) * k;
+        if (i) c.lineTo(px, pz); else c.moveTo(px, pz);
+      }
+      c.strokeStyle = 'rgba(56,214,255,0.45)';
+      c.lineWidth = 5;
+      c.stroke();
+      c.strokeStyle = '#38d6ff';
+      c.lineWidth = 3;
+      c.stroke();
+    }
+    let rdx = (raceMm.finish.x - po.x) * k, rdz = (raceMm.finish.z - po.z) * k;
+    const rsEdge = Math.max(Math.abs(rdx) / padX, Math.abs(rdz) / padY, 1);
+    rdx /= rsEdge; rdz /= rsEdge;
+    c.beginPath(); c.arc(cx + rdx, cy + rdz, 5, 0, 7);
+    c.fillStyle = '#38d6ff'; c.fill();
+    c.strokeStyle = '#fff'; c.lineWidth = 2; c.stroke();
+  }
+
   /* Marcador de Mi Casa en el minimapa (clamped al borde si está lejos) */
   const home = GameState.home;
   if (home && home.assigned) {
@@ -3096,6 +3136,29 @@ export function drawMap() {
     g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke();
     g.beginPath(); g.arc(X(WP.x), Z(WP.z), 3, 0, 7); g.fillStyle = '#fff'; g.fill();
   }
+
+  /* Ruta y Waypoint celeste (carrera paralela multijugador) */
+  const raceMap = GameState.race;
+  const showRaceMap = !!(
+    raceMap &&
+    (raceMap.phase === 'braking' || raceMap.phase === 'countdown' || raceMap.phase === 'racing') &&
+    raceMap.finish &&
+    Number.isFinite(raceMap.finish.x) &&
+    Number.isFinite(raceMap.finish.z)
+  );
+  if (showRaceMap) {
+    const rrt = Array.isArray(raceMap.route) ? raceMap.route : [];
+    if (rrt.length > 1) {
+      g.lineJoin = 'round';
+      g.beginPath();
+      rrt.forEach((p, i) => i ? g.lineTo(X(p.x), Z(p.z)) : g.moveTo(X(p.x), Z(p.z)));
+      g.strokeStyle = '#fff'; g.lineWidth = 7; g.stroke();
+      g.strokeStyle = '#38d6ff'; g.lineWidth = 4; g.stroke();
+    }
+    g.beginPath(); g.arc(X(raceMap.finish.x), Z(raceMap.finish.z), 9, 0, 7); g.fillStyle = '#38d6ff'; g.fill();
+    g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke();
+    g.beginPath(); g.arc(X(raceMap.finish.x), Z(raceMap.finish.z), 3, 0, 7); g.fillStyle = '#fff'; g.fill();
+  }
   /* Marcador de Mi Casa en el mapa completo HD */
   const home = GameState.home;
   if (home && home.assigned) {
@@ -3277,10 +3340,26 @@ export function initUI() {
     mapx: $('mapx'), mapLegend: $('map-legend'),
     job: $('job'), jobL1: $('job-l1'), jobL2: $('job-l2'), jobArw: $('job-arw'),
     sc: $('sc'), wpt: $('wpt'), fpsd: $('fpsd'),
+    raceWpt: $('race-wpt'), racePrompt: $('race-prompt'), racePromptTxt: $('race-prompt-txt'),
+    raceCountdown: $('race-countdown'), raceResult: $('race-result'),
     spd: $('spd'), spdV: $('spd-v'), gear: $('gear'), reticle: $('reticle'),
     buberToast: $('buber-toast'), btPay: $('bt-pay'), btPass: $('bt-pass'),
     btRoute: $('bt-route'), btBarFill: $('bt-bar-fill'), btAcc: $('bt-acc'), btRej: $('bt-rej')
   });
+
+  if (D.racePrompt) {
+    const triggerRaceFromUi = e => {
+      if (e) { e.stopPropagation(); e.preventDefault(); }
+      const race = GameState.race;
+      if (race && race.canChallenge && race.phase === 'idle' && P.veh && !G.paused && !SH.open && !runtime.mOpen) {
+        requestParallelRace();
+      }
+    };
+    D.racePrompt.addEventListener('pointerdown', triggerRaceFromUi);
+    D.racePrompt.addEventListener('keydown', e => {
+      if (e.code === 'Enter' || e.code === 'Space') triggerRaceFromUi(e);
+    });
+  }
 
   if (D.btAcc) D.btAcc.onclick = e => { e.stopPropagation(); acceptBuberOffer(); if (runtime.phO) phDraw(); };
   if (D.btRej) D.btRej.onclick = e => { e.stopPropagation(); rejectBuberOffer(false); if (runtime.phO) phDraw(); };
@@ -3503,7 +3582,14 @@ export function initUI() {
         jump();
       }
     } else if (e.code === 'KeyQ') {
-      if (!e.repeat) cycleWeaponSafe();
+      if (!e.repeat) {
+        const race = GameState.race;
+        if (race && race.canChallenge && race.phase === 'idle' && P.veh && !G.paused && !SH.open && !runtime.mOpen) {
+          requestParallelRace();
+          return;
+        }
+        cycleWeaponSafe();
+      }
     } else if (e.code === 'KeyP') {
       if (!e.repeat) { playClick(); phToggle(!runtime.phO); }
     } else if (e.code === 'KeyR') {
@@ -3969,6 +4055,11 @@ export function initUI() {
     setDisplay(D.spd, 'none');
     setDisplay(D.reticle, 'none');
     setDisplay(D.ctxHint, 'none');
+    setDisplay(D.raceWpt, 'none');
+    setDisplay(D.racePrompt, 'none');
+    setDisplay(D.raceCountdown, 'none');
+    setDisplay(D.raceResult, 'none');
+    _lastRaceCdKey = '';
     if (runtime.mOpen) closeMap();
   });
 
@@ -4335,6 +4426,87 @@ export function updateUI(dt) {
     setText(D.wpt, activityHudState.wpText);
   } else {
     setDisplay(D.wpt, 'none');
+  }
+
+  /* HUD Carrera Paralela Multijugador (prompt Q, braking, 3-2-1-¡YA!, META celeste, resultado) */
+  const race = GameState.race;
+  const raceHudAllowed = !!(race && playing && G.inside < 0);
+  if (raceHudAllowed && race.canChallenge && race.phase === 'idle' && inVeh) {
+    setDisplay(D.racePrompt, 'flex');
+    const cand = race.candidateName ? (' · vs ' + race.candidateName) : '';
+    setText(D.racePromptTxt, 'Presiona Q para hacer una carrera' + cand);
+  } else {
+    setDisplay(D.racePrompt, 'none');
+  }
+
+  if (raceHudAllowed && race.phase === 'braking') {
+    setDisplay(D.raceCountdown, 'block');
+    setClass(D.raceCountdown, 'is-braking', true);
+    setClass(D.raceCountdown, 'is-num', false);
+    setClass(D.raceCountdown, 'is-go', false);
+    setClass(D.raceCountdown, 'pop-anim', false);
+    setText(D.raceCountdown, 'Alineando autos...');
+    _lastRaceCdKey = 'braking';
+  } else if (raceHudAllowed && race.phase === 'countdown') {
+    const cdVal = Number.isFinite(race.countdown) && race.countdown > 0 ? Math.ceil(race.countdown) : 0;
+    if (cdVal > 0) {
+      const cdKey = 'n-' + cdVal;
+      setDisplay(D.raceCountdown, 'block');
+      setClass(D.raceCountdown, 'is-braking', false);
+      setClass(D.raceCountdown, 'is-go', false);
+      setClass(D.raceCountdown, 'is-num', true);
+      setText(D.raceCountdown, String(cdVal));
+      if (_lastRaceCdKey !== cdKey && D.raceCountdown) {
+        _lastRaceCdKey = cdKey;
+        D.raceCountdown.classList.remove('pop-anim');
+        void D.raceCountdown.offsetWidth;
+        D.raceCountdown.classList.add('pop-anim');
+      }
+    } else {
+      setDisplay(D.raceCountdown, 'none');
+    }
+  } else if (raceHudAllowed && race.phase === 'racing' && (race.goFlashT || 0) > 0) {
+    setDisplay(D.raceCountdown, 'block');
+    setClass(D.raceCountdown, 'is-braking', false);
+    setClass(D.raceCountdown, 'is-num', false);
+    setClass(D.raceCountdown, 'is-go', true);
+    setText(D.raceCountdown, '¡YA!');
+    if (_lastRaceCdKey !== 'go' && D.raceCountdown) {
+      _lastRaceCdKey = 'go';
+      D.raceCountdown.classList.remove('pop-anim');
+      void D.raceCountdown.offsetWidth;
+      D.raceCountdown.classList.add('pop-anim');
+    }
+  } else {
+    setDisplay(D.raceCountdown, 'none');
+    setClass(D.raceCountdown, 'is-braking', false);
+    setClass(D.raceCountdown, 'is-num', false);
+    setClass(D.raceCountdown, 'is-go', false);
+    setClass(D.raceCountdown, 'pop-anim', false);
+    _lastRaceCdKey = '';
+  }
+
+  if (raceHudAllowed && race.phase === 'racing' && race.finish) {
+    const rawMyDist = Number.isFinite(race.distLeft) && race.distLeft > 0 ? race.distLeft : (race.totalDist || 0);
+    const myM = Math.max(0, Math.round(rawMyDist));
+    const hasOppDist = !!race.opponentName && Number.isFinite(race.oppDistLeft) && race.oppDistLeft >= 0 && (race.totalDist || 0) > 0;
+    setDisplay(D.raceWpt, 'block');
+    setText(D.raceWpt, hasOppDist
+      ? ('META: ' + myM + ' m · Rival: ' + Math.round(race.oppDistLeft) + ' m')
+      : ('META: ' + myM + ' m'));
+  } else {
+    setDisplay(D.raceWpt, 'none');
+  }
+
+  if (raceHudAllowed && race.phase === 'finished' && (race.resultT || 0) > 0 && race.resultText) {
+    setDisplay(D.raceResult, 'block');
+    setClass(D.raceResult, 'is-win', race.winnerId === 'local');
+    setClass(D.raceResult, 'is-lose', !!(race.winnerId && race.winnerId !== 'local'));
+    setText(D.raceResult, race.resultText);
+  } else {
+    setDisplay(D.raceResult, 'none');
+    setClass(D.raceResult, 'is-win', false);
+    setClass(D.raceResult, 'is-lose', false);
   }
 
   /* Notificación Buber abajo a la derecha */

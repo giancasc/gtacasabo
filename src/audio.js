@@ -9,7 +9,10 @@ export const ST = [
   { n: 'Cosmic Kid · Cashback', mp3: 'assets/audio/cash.mp3' },
   { n: 'Rvssian · Santa', mp3: 'assets/audio/sant.mp3' },
   { n: 'Duki · Sudaca', mp3: 'assets/audio/suda.mp3' },
-  { n: 'YSY A · Siempre es Viernes', mp3: 'assets/audio/vier.mp3' }
+  { n: 'YSY A · Siempre es Viernes', mp3: 'assets/audio/vier.mp3' },
+  { n: 'Alan Gomez · En el Titán', mp3: 'assets/audio/tita.mp3' },
+  { n: 'El Noba · Tamo Chelo', mp3: 'assets/audio/chelo.mp3' },
+  { n: 'Hoy te paso a buscar (Blam Blam)', mp3: 'assets/audio/blam.mp3' }
 ];
 
 export const MENU_TRACK = {

@@ -527,65 +527,65 @@ def build_sl_r129(save_path=None):
     )
     # Dark smoked coupe glass matching reference turnaround
     mat_glass_tint = make_mat(
-        "Mat_GlassTinted", (0.016, 0.019, 0.023),
-        metallic=0.15, roughness=0.02, clearcoat=1.0, cc_rough=0.012,
-        specular=0.95, alpha=0.80, blend='BLEND'
+        "Mat_GlassTinted", (0.009, 0.011, 0.014),
+        metallic=0.14, roughness=0.02, clearcoat=1.0, cc_rough=0.012,
+        specular=0.95, alpha=0.86, blend='BLEND'
     )
     mat_glass_clear = make_mat(
-        "Mat_HeadlightGlass", (0.88, 0.91, 0.95),
-        metallic=0.05, roughness=0.03, clearcoat=1.0, cc_rough=0.015,
-        specular=0.98, alpha=0.28, blend='BLEND'
+        "Mat_HeadlightGlass", (0.90, 0.93, 0.96),
+        metallic=0.04, roughness=0.03, clearcoat=1.0, cc_rough=0.015,
+        specular=0.98, alpha=0.22, blend='BLEND'
     )
     mat_corner_lens = make_mat(
-        "Mat_CornerTurnLens", (0.76, 0.74, 0.72),
-        metallic=0.10, roughness=0.07, clearcoat=1.0, cc_rough=0.02,
-        specular=0.92, alpha=0.42, blend='BLEND'
+        "Mat_CornerTurnLens", (0.82, 0.80, 0.78),
+        metallic=0.10, roughness=0.06, clearcoat=1.0, cc_rough=0.02,
+        specular=0.94, alpha=0.36, blend='BLEND'
     )
     mat_chrome = make_mat(
         "Mat_Chrome", (0.92, 0.93, 0.96),
         metallic=1.0, roughness=0.05, specular=0.95
     )
     mat_reflector = make_mat(
-        "Mat_Reflector", (0.85, 0.87, 0.90),
-        metallic=0.98, roughness=0.12, specular=0.90
+        "Mat_Reflector", (0.86, 0.88, 0.92),
+        metallic=0.92, roughness=0.14, specular=0.92
     )
     mat_rim_silver = make_mat(
-        "Mat_RimSilver", (0.58, 0.60, 0.63),
-        metallic=0.92, roughness=0.18, clearcoat=0.6, cc_rough=0.08
+        "Mat_RimSilver", (0.40, 0.42, 0.46),
+        metallic=0.88, roughness=0.22, clearcoat=0.5, cc_rough=0.10
     )
     mat_barrel_blk = make_mat(
-        "Mat_BarrelBlack", (0.022, 0.022, 0.026),
-        metallic=0.35, roughness=0.45
+        "Mat_BarrelBlack", (0.018, 0.018, 0.022),
+        metallic=0.30, roughness=0.48
     )
     mat_tire = make_mat(
         "Mat_TireRubber", (0.020, 0.020, 0.023),
         metallic=0.0, roughness=0.76, specular=0.20
     )
     mat_brake_disc = make_mat(
-        "Mat_BrakeDisc", (0.44, 0.46, 0.49),
-        metallic=0.92, roughness=0.26
+        "Mat_BrakeDisc", (0.40, 0.42, 0.45),
+        metallic=0.90, roughness=0.28
     )
     mat_caliper = make_mat(
-        "Mat_BrakeCaliper", (0.16, 0.17, 0.19),
-        metallic=0.72, roughness=0.30
+        "Mat_BrakeCaliper", (0.14, 0.15, 0.17),
+        metallic=0.72, roughness=0.32
     )
     # Smoked lavender-purple ridged taillights matching Rear View!
     mat_tail_purple = make_mat(
-        "Mat_TailSmokedPurple", (0.28, 0.13, 0.34),
-        metallic=0.22, roughness=0.06, clearcoat=1.0, cc_rough=0.015,
-        specular=0.92, alpha=0.74, blend='BLEND'
+        "Mat_TailSmokedPurple", (0.36, 0.16, 0.44),
+        metallic=0.18, roughness=0.06, clearcoat=1.0, cc_rough=0.015,
+        specular=0.92, alpha=0.66, blend='BLEND'
     )
     mat_tail_backing = make_mat(
-        "Mat_TailBacking", (0.14, 0.05, 0.18),
-        metallic=0.65, roughness=0.20, specular=0.80
+        "Mat_TailBacking", (0.16, 0.07, 0.22),
+        metallic=0.60, roughness=0.22, specular=0.80
     )
     mat_tail_red_cell = make_mat(
-        "Mat_TailRedCell", (0.38, 0.05, 0.16),
-        metallic=0.50, roughness=0.16, emission=(0.40, 0.04, 0.12), em_str=0.20
+        "Mat_TailRedCell", (0.42, 0.09, 0.24),
+        metallic=0.48, roughness=0.18, emission=(0.35, 0.06, 0.18), em_str=0.18
     )
     mat_tail_clear_cell = make_mat(
-        "Mat_TailClearCell", (0.56, 0.50, 0.64),
-        metallic=0.68, roughness=0.16
+        "Mat_TailClearCell", (0.62, 0.54, 0.72),
+        metallic=0.64, roughness=0.16
     )
     mat_interior = make_mat(
         "Mat_InteriorDark", (0.026, 0.028, 0.032),
@@ -835,9 +835,9 @@ def build_sl_r129(save_path=None):
     loft_grid(bm_hn, hn_grid, closed_u=False, closed_v=False)
     make_obj_bm("R129_HoodNoseCap", bm_hn, col_body, mat_pink, mirror=True, subsurf=1)
 
-    # Recessed front radiator/fascia backing wall (matte black behind grille & headlights)
+    # Recessed front radiator/fascia backing wall (tucked cleanly behind grille & headlights)
     bm_fbk = bmesh.new()
-    add_box(bm_fbk, (0.0, -2.095, 0.505), (1.52, 0.06, 0.24))
+    add_box(bm_fbk, (0.0, -2.065, 0.505), (1.46, 0.05, 0.22))
     make_obj_bm("R129_FrontFasciaBacking", bm_fbk, col_body, mat_matte_blk)
 
     # ── 1c. Sculpted Protruding Rear Aero Bumper + Trunk Back Panel (with Plate Recess!) ──
@@ -864,40 +864,37 @@ def build_sl_r129(save_path=None):
             dx = rb_arc[idx + 1][0] - rb_arc[idx - 1][0]
             dy = rb_arc[idx + 1][1] - rb_arc[idx - 1][1]
             L = math.hypot(dx, dy) + 1e-9
-            # Tangent goes (+dx, -dy) since ay decreases as ax increases -> outward (+X, +Y) is (-dy, dx)
             nx, ny = -dy / L, dx / L
 
-        # Exhaust cutout arch at X ~ 0.53
-        ex_cut = math.exp(-((ax - 0.53) / 0.095) ** 2) * 0.055
+        # Crisp arched exhaust cutout at X ~ 0.53
+        ex_cut = math.exp(-((ax - 0.53) / 0.105) ** 2) * 0.072
         prof = [
-            (-0.088, 0.488),             # tucked neatly beneath taillights & trunk lip
-            (-0.010, 0.482),             # classic R129 upper rear bumper shelf!
-            ( 0.006, 0.452),             # bumper top radius
-            ( 0.008, 0.375),             # main rear bumper fullness
-            (-0.006, 0.280),             # lower rear bumper gentle tuck
-            (-0.018, 0.205),             # rear aero skirt crease
-            (-0.030, 0.135 + ex_cut),    # bottom valance edge (raises cleanly over oval exhaust!)
-            (-0.085, 0.138 + ex_cut),    # under-bumper return
+            (-0.088, 0.488),
+            (-0.010, 0.482),
+            ( 0.006, 0.452),
+            ( 0.008, 0.375),
+            (-0.006, 0.280),
+            (-0.018, 0.205),
+            (-0.032, 0.132 + ex_cut),
+            (-0.088, 0.136 + ex_cut),
         ]
         rb_grid.append([Vector((ax + off * nx, ay + off * ny, pz)) for (off, pz) in prof])
 
     loft_grid(bm_rb, rb_grid, closed_u=False, closed_v=False)
     make_obj_bm("R129_RearAeroBumper", bm_rb, col_body, mat_pink, mirror=True, subsurf=1, auto_smooth_deg=45)
 
-    # Rear Trunk Vertical Tail Panel (sits at Y = 2.145..2.165 between the taillights, with molded plate pocket!)
+    # Rear Trunk Vertical Tail Panel (sits at Y = 2.155..2.172 between the taillights, with molded PINK plate pocket!)
     bm_tp = bmesh.new()
-    tp_xs = [0.00, 0.16, 0.205, 0.225, 0.385, 0.40]
-    tp_zs = [0.478, 0.505, 0.525, 0.655, 0.680, 0.745, 0.784]
+    tp_xs = [0.00, 0.16, 0.205, 0.228, 0.388, 0.402]
+    tp_zs = [0.478, 0.502, 0.522, 0.652, 0.678, 0.745, 0.784]
     tp_grid = []
     for tx in tp_xs:
         row = []
         for tz in tp_zs:
-            # Base gentle rear curve
-            ty = 2.162 - (tx * tx) * 0.10 - (tz - 0.50) * 0.08
-            # Trapezoidal license plate pocket recess: X < 0.21, Z in [0.515, 0.665]
-            in_px = 1.0 - smoothstep(0.195, 0.222, tx)
-            in_pz = smoothstep(0.500, 0.522, tz) * (1.0 - smoothstep(0.652, 0.676, tz))
-            ty -= 0.036 * in_px * in_pz
+            ty = 2.168 - (tx * tx) * 0.10 - (tz - 0.50) * 0.07
+            in_px = 1.0 - smoothstep(0.195, 0.224, tx)
+            in_pz = smoothstep(0.500, 0.520, tz) * (1.0 - smoothstep(0.650, 0.674, tz))
+            ty -= 0.034 * in_px * in_pz
             row.append(Vector((tx, ty, tz)))
         tp_grid.append(row)
     loft_grid(bm_tp, tp_grid, closed_u=False, closed_v=False)
@@ -909,7 +906,7 @@ def build_sl_r129(save_path=None):
     tb_grid = []
     for tx in tb_xs:
         zc_t = lerp(0.782, 0.768, (tx / 0.745) ** 2)
-        ty_e = 2.140 - (tx * tx) * 0.12
+        ty_e = 2.144 - (tx * tx) * 0.12
         tb_grid.append([
             Vector((tx, 2.09, zc_t + 0.014)),
             Vector((tx, ty_e, zc_t)),
@@ -918,9 +915,9 @@ def build_sl_r129(save_path=None):
     loft_grid(bm_tb, tb_grid, closed_u=False, closed_v=False)
     make_obj_bm("R129_TrunkRearEdge", bm_tb, col_body, mat_pink, mirror=True, subsurf=1)
 
-    # Recessed Rear Taillight Backing Cavity (matte black behind taillights so corners are sealed)
+    # Recessed Rear Taillight Backing Cavity (kept cleanly forward at Y=2.04 so it NEVER pokes through the plate pocket!)
     bm_rbk = bmesh.new()
-    add_box(bm_rbk, (0.0, 2.095, 0.615), (1.58, 0.08, 0.24))
+    add_box(bm_rbk, (0.0, 2.040, 0.610), (1.56, 0.06, 0.24))
     make_obj_bm("R129_RearFasciaBacking", bm_rbk, col_body, mat_matte_blk)
 
     # Underbody Floor Pan & Deep Matte-Black Wheelhouse Tubs
@@ -1149,51 +1146,55 @@ def build_sl_r129(save_path=None):
     ]
     build_tube("R129_RearWindowSeal", rw_seal, 0.010, col_roof, mat_gloss_blk, closed=False, mirror=True)
 
-    # ── 3. Front Fascia (100% Unobstructed Classic R129 Grille, Star, Headlights, Fog Lights!) ──
-    # 3a. Grille Dark Matte Backing Box (sits at Y = -2.145..-2.170, completely clear of body shell!)
+    # ── 3. Front Fascia (100% Unobstructed Classic R129 Grille, Star, Bright Bosch Headlights, Fog Lights!) ──
     bm_gr_bg = bmesh.new()
-    add_box(bm_gr_bg, (0.0, -2.155, 0.506), (0.77, 0.045, 0.162), rot_deg=(-8, 0, 0), bevel=0.008)
+    add_box(bm_gr_bg, (0.0, -2.142, 0.508), (0.76, 0.040, 0.158), rot_deg=(-8, 0, 0), bevel=0.006)
     make_obj_bm("R129_GrilleBacking", bm_gr_bg, col_front, mat_matte_blk)
 
-    # 3b. Bright Chrome Outer Grille Frame
-    gr_frame_pts = [
-        (0.0,   -2.182, 0.586),
-        (0.382, -2.168, 0.584),
-        (0.398, -2.176, 0.506),
-        (0.380, -2.188, 0.432),
-        (0.0,   -2.200, 0.430),
-    ]
-    build_tube("R129_GrilleFrame", gr_frame_pts, 0.010, col_front, mat_chrome, closed=False, mirror=True)
+    # Vertical Pink Separator Pillars between Grille and Headlights (matches Front View!)
+    bm_gr_sep = bmesh.new()
+    add_box(bm_gr_sep, (0.398, -2.164, 0.508), (0.026, 0.042, 0.162), rot_deg=(-8, 0, 0), bevel=0.005)
+    make_obj_bm("R129_GrilleSeparators", bm_gr_sep, col_front, mat_pink, mirror=True)
 
-    # 3c. 5 Horizontal Chrome Grille Slats
+    # Bright Chrome Outer Grille Frame
+    gr_frame_pts = [
+        (0.0,   -2.184, 0.586),
+        (0.376, -2.172, 0.584),
+        (0.386, -2.178, 0.508),
+        (0.374, -2.190, 0.434),
+        (0.0,   -2.202, 0.432),
+    ]
+    build_tube("R129_GrilleFrame", gr_frame_pts, 0.0095, col_front, mat_chrome, closed=False, mirror=True)
+
+    # 5 Crisp Horizontal Chrome Grille Slats
     bm_slats = bmesh.new()
     for k in range(5):
-        zs = lerp(0.448, 0.568, k / 4.0)
+        zs = lerp(0.450, 0.568, k / 4.0)
         ys = lerp(-2.192, -2.176, k / 4.0)
         s_grid = []
-        for xs in (-0.380, -0.20, 0.0, 0.20, 0.380):
+        for xs in (-0.372, -0.20, 0.0, 0.20, 0.372):
             yc = ys + (xs * xs) * 0.095
             s_grid.append([
-                Vector((xs, yc - 0.010, zs + 0.0042)),
-                Vector((xs, yc + 0.014, zs + 0.0042)),
-                Vector((xs, yc + 0.014, zs - 0.0042)),
-                Vector((xs, yc - 0.010, zs - 0.0042)),
+                Vector((xs, yc - 0.011, zs + 0.0044)),
+                Vector((xs, yc + 0.014, zs + 0.0044)),
+                Vector((xs, yc + 0.014, zs - 0.0044)),
+                Vector((xs, yc - 0.011, zs - 0.0044)),
             ])
         loft_grid(bm_slats, s_grid, closed_u=False, closed_v=True)
     make_obj_bm("R129_GrilleSlats", bm_slats, col_front, mat_chrome)
 
-    # 3d. Iconic Large Front Grille Mercedes-Benz Star
+    # Iconic Large Front Grille Mercedes-Benz Star (bold & unmistakable!)
     build_mercedes_star(
         "R129_FrontStar",
-        center_pos=Vector((0.0, -2.198, 0.506)),
-        radius=0.078,
-        forward_vec=Vector((0.0, -1.0, 0.14)),
+        center_pos=Vector((0.0, -2.204, 0.508)),
+        radius=0.086,
+        forward_vec=Vector((0.0, -1.0, 0.12)),
         col=col_front,
         ring_mat=mat_chrome,
         disc_mat=mat_gloss_blk,
     )
 
-    # 3e. Small Round Hood Emblem just above grille
+    # Small Round Hood Emblem just above grille
     bm_hb_em = bmesh.new()
     g = bmesh.ops.create_cone(bm_hb_em, cap_ends=True, cap_tris=False, segments=24,
                               radius1=0.020, radius2=0.019, depth=0.005)
@@ -1204,79 +1205,87 @@ def build_sl_r129(save_path=None):
     )
     make_obj_bm("R129_HoodEmblem", bm_hb_em, col_front, mat_chrome)
 
-    # 3f. 1990s Rectangular Wrap-Around Headlights + Clear-Smoked Corner Indicators
-    # Internal dark housing box
-    bm_hl_bg = bmesh.new()
-    add_box(bm_hl_bg, (0.565, -2.125, 0.506), (0.315, 0.075, 0.156), rot_deg=(-8, 0, -11), bevel=0.010)
-    make_obj_bm("R129_HeadlightHousing", bm_hl_bg, col_front, mat_matte_blk, mirror=True)
-
-    # Chrome internal dual reflector buckets + chrome surround tray
+    # Bright 1990s Bosch Rectangular Headlights + Clear Wrap-Around Corner Turn Signals
     bm_hl_ref = bmesh.new()
-    add_box(bm_hl_ref, (0.562, -2.142, 0.506), (0.285, 0.016, 0.136), rot_deg=(-8, 0, -11), bevel=0.006)
+    hl_ref_cols = [
+        (0.415, -2.156),
+        (0.515, -2.148),
+        (0.625, -2.126),
+        (0.728, -2.092),
+        (0.805, -2.042),
+        (0.858, -1.965),
+        (0.878, -1.878),
+    ]
+    ref_grid = []
+    for xr, yr in hl_ref_cols:
+        ref_grid.append([
+            Vector((xr, yr,        0.436)),
+            Vector((xr, yr + 0.022, 0.478)),
+            Vector((xr, yr + 0.024, 0.540)),
+            Vector((xr, yr + 0.006, 0.578)),
+        ])
+    loft_grid(bm_hl_ref, ref_grid, closed_u=False, closed_v=False)
+
     for rx, ry, rz, rad_w, rad_h in (
-        (0.478, -2.154, 0.506, 0.052, 0.052),
-        (0.618, -2.128, 0.506, 0.062, 0.058),
+        (0.488, -2.150, 0.506, 0.056, 0.056),
+        (0.635, -2.122, 0.506, 0.068, 0.062),
     ):
         g = bmesh.ops.create_cone(bm_hl_ref, cap_ends=True, cap_tris=False, segments=28,
-                                  radius1=rad_w, radius2=rad_w * 0.45, depth=0.038)
+                                  radius1=rad_w, radius2=rad_w * 0.44, depth=0.036)
         bmesh.ops.scale(bm_hl_ref, vec=(1.0, rad_h / rad_w, 1.0), verts=g['verts'])
         bmesh.ops.transform(
             bm_hl_ref,
             matrix=Matrix.Translation((rx, ry, rz))
-                   @ Matrix.Rotation(math.radians(-11), 4, 'Z')
+                   @ Matrix.Rotation(math.radians(-12), 4, 'Z')
                    @ Matrix.Rotation(math.radians(90), 4, 'X'),
             verts=g['verts']
         )
-    make_obj_bm("R129_HeadlightReflectors", bm_hl_ref, col_front, mat_reflector, mirror=True)
+    make_obj_bm("R129_HeadlightReflectors", bm_hl_ref, col_front, mat_reflector, mirror=True, auto_smooth_deg=45)
 
-    # Clear rectangular main glass lens (wrapping slightly to X=0.71)
     bm_hl_gl = bmesh.new()
     hl_cols = [
-        (0.402, -2.174),
-        (0.495, -2.164),
-        (0.600, -2.145),
-        (0.708, -2.115),
+        (0.412, -2.176),
+        (0.510, -2.166),
+        (0.618, -2.146),
+        (0.722, -2.114),
     ]
     hl_grid = []
     for xh, yh in hl_cols:
         hl_grid.append([
-            Vector((xh, yh - 0.012, 0.430)),
-            Vector((xh, yh - 0.016, 0.476)),
-            Vector((xh, yh - 0.012, 0.542)),
-            Vector((xh, yh - 0.002, 0.582)),
+            Vector((xh, yh - 0.012, 0.432)),
+            Vector((xh, yh - 0.017, 0.478)),
+            Vector((xh, yh - 0.013, 0.542)),
+            Vector((xh, yh - 0.003, 0.580)),
         ])
     loft_grid(bm_hl_gl, hl_grid, closed_u=False, closed_v=False)
     make_obj_bm("R129_HeadlightGlass", bm_hl_gl, col_front, mat_glass_clear, mirror=True, subsurf=1)
 
-    # Wrap-around Corner Turn Signal Lens (classic R129 clear/smoked fender corner!)
     bm_turn = bmesh.new()
     turn_cols = [
-        (0.706, -2.116),
-        (0.778, -2.078),
-        (0.832, -2.016),
-        (0.862, -1.936),
-        (0.876, -1.868),
+        (0.720, -2.115),
+        (0.792, -2.075),
+        (0.848, -2.012),
+        (0.878, -1.932),
+        (0.892, -1.862),
     ]
     turn_grid = []
     for xt, yt in turn_cols:
         turn_grid.append([
-            Vector((xt,         yt, 0.436)),
-            Vector((xt + 0.008, yt, 0.482)),
-            Vector((xt + 0.008, yt, 0.542)),
-            Vector((xt - 0.004, yt, 0.584)),
+            Vector((xt,         yt, 0.438)),
+            Vector((xt + 0.010, yt, 0.484)),
+            Vector((xt + 0.010, yt, 0.544)),
+            Vector((xt - 0.002, yt, 0.582)),
         ])
     loft_grid(bm_turn, turn_grid, closed_u=False, closed_v=False)
     make_obj_bm("R129_CornerTurnLens", bm_turn, col_front, mat_corner_lens, mirror=True, subsurf=1)
 
-    # Gloss-black perimeter seal around headlight & corner turn signal
     hl_trim_pts = [
-        (0.400, -2.176, 0.428), (0.708, -2.116, 0.432), (0.874, -1.868, 0.436),
-        (0.870, -1.868, 0.584), (0.706, -2.110, 0.582), (0.400, -2.164, 0.582),
+        (0.412, -2.178, 0.430), (0.722, -2.116, 0.434), (0.890, -1.862, 0.438),
+        (0.886, -1.862, 0.582), (0.720, -2.110, 0.580), (0.412, -2.166, 0.580),
     ]
-    build_tube("R129_HeadlightTrim", hl_trim_pts, 0.0055, col_front, mat_gloss_blk, closed=True, mirror=True)
-    # Thin vertical divider between main headlight and wrap-around corner lens
-    build_tube("R129_HeadlightDivider", [(0.708, -2.120, 0.432), (0.706, -2.114, 0.582)],
-               0.005, col_front, mat_gloss_blk, closed=False, mirror=True)
+    build_tube("R129_HeadlightTrim", hl_trim_pts, 0.0052, col_front, mat_gloss_blk, closed=True, mirror=True)
+    build_tube("R129_HeadlightDivider", [(0.722, -2.120, 0.434), (0.720, -2.114, 0.580)],
+               0.0045, col_front, mat_gloss_blk, closed=False, mirror=True)
 
     # 3g. Lower Front Bumper Wide Intake Opening + 2 Horizontal Pink Slats + Fog Lights
     # Dark backing inside bumper pocket (sits proud inside the bumper recess, never blocked!)
@@ -1404,22 +1413,22 @@ def build_sl_r129(save_path=None):
     )
     make_obj_bm("R129_TrunkKeyhole", bm_kh, col_rear, mat_gloss_blk)
 
-    # Lower Rear Valance Shadow + Dual Wide Oval Polished Chrome Exhaust Tips
+    # Lower Rear Valance Shadow + Bold Dual Wide Oval Polished Chrome Exhaust Tips
     bm_diff = bmesh.new()
-    add_box(bm_diff, (0.0, 2.125, 0.145), (1.38, 0.10, 0.075), bevel=0.012)
+    add_box(bm_diff, (0.0, 2.135, 0.145), (1.38, 0.09, 0.070), bevel=0.012)
     make_obj_bm("R129_RearLowerValance", bm_diff, col_rear, mat_matte_blk)
 
     bm_ex_chr = bmesh.new()
     bm_ex_in = bmesh.new()
     segs_ex = 32
-    rx_ex, rz_ex = 0.074, 0.036
+    rx_ex, rz_ex = 0.082, 0.042
     ex_ring_stations = [
         (2.08, 1.00),
-        (2.19, 1.00),
-        (2.226, 0.99),
-        (2.230, 0.92),
-        (2.214, 0.85),
-        (2.10, 0.84),
+        (2.21, 1.00),
+        (2.256, 0.99),
+        (2.260, 0.90),
+        (2.242, 0.83),
+        (2.12, 0.82),
     ]
     ex_grid = []
     for ye, sc in ex_ring_stations:
@@ -1427,17 +1436,17 @@ def build_sl_r129(save_path=None):
         for i in range(segs_ex):
             a = 2 * math.pi * i / segs_ex
             y_slant = ye - 0.012 * math.cos(a)
-            row.append(Vector((0.530 + rx_ex * sc * math.cos(a), y_slant, 0.148 + rz_ex * sc * math.sin(a))))
+            row.append(Vector((0.530 + rx_ex * sc * math.cos(a), y_slant, 0.162 + rz_ex * sc * math.sin(a))))
         ex_grid.append(row)
     loft_grid(bm_ex_chr, ex_grid, closed_u=False, closed_v=True)
     make_obj_bm("R129_ExhaustTips", bm_ex_chr, col_rear, mat_chrome, mirror=True, auto_smooth_deg=45)
 
     g = bmesh.ops.create_cone(bm_ex_in, cap_ends=True, cap_tris=False, segments=24,
-                              radius1=rx_ex * 0.84, radius2=rx_ex * 0.84, depth=0.04)
+                              radius1=rx_ex * 0.82, radius2=rx_ex * 0.82, depth=0.04)
     bmesh.ops.scale(bm_ex_in, vec=(1.0, rz_ex / rx_ex, 1.0), verts=g['verts'])
     bmesh.ops.transform(
         bm_ex_in,
-        matrix=Matrix.Translation((0.530, 2.14, 0.148)) @ Matrix.Rotation(math.radians(90), 4, 'X'),
+        matrix=Matrix.Translation((0.530, 2.16, 0.162)) @ Matrix.Rotation(math.radians(90), 4, 'X'),
         verts=g['verts']
     )
     make_obj_bm("R129_ExhaustInteriors", bm_ex_in, col_rear, mat_matte_blk, mirror=True)
@@ -1618,6 +1627,10 @@ def build_sl_r129(save_path=None):
     bmesh.ops.transform(bm_sw, matrix=sw_mt, verts=g['verts'])
     make_obj_bm("R129_SteeringWheel", bm_sw, col_int, mat_interior_mid)
 
+    bm_hl = bmesh.new()
+    add_box(bm_hl, (0.0, 0.46, 1.182), (1.06, 0.82, 0.024), bevel=0.008)
+    make_obj_bm("R129_InteriorHeadliner", bm_hl, col_int, mat_interior)
+
     bm_irm = bmesh.new()
     add_box(bm_irm, (0.0, -0.06, 1.105), (0.21, 0.032, 0.052), bevel=0.008)
     make_obj_bm("R129_InteriorMirror", bm_irm, col_int, mat_gloss_blk)
@@ -1673,12 +1686,12 @@ def build_sl_r129(save_path=None):
         lo.location = Vector(loc)
         lo.rotation_euler = (Vector(tgt) - Vector(loc)).to_track_quat('-Z', 'Y').to_euler()
 
-    add_area("Key_TopLongStrip",   (0.0,  0.0, 4.0),  (0.0,  0.0, 0.60), 720, 2.0, 6.2, (1.0, 0.99, 0.99))
-    add_area("Key_FrontLeftSoft",  (-4.2, -4.6, 2.1), (0.0, -0.5, 0.55), 520, 3.2, 1.6, (1.0, 0.99, 1.0))
-    add_area("Fill_FrontRight",    ( 4.4, -4.2, 1.9), (0.0, -0.5, 0.55), 420, 3.0, 1.5, (1.0, 0.99, 0.98))
-    add_area("Side_RightFill",     ( 5.0,  0.0, 1.4), (0.0,  0.0, 0.55), 320, 5.0, 1.2, (1.0, 0.99, 1.0))
-    add_area("Rim_RearRight",      ( 3.8,  4.5, 2.1), (0.0,  0.6, 0.58), 480, 3.2, 1.5, (0.99, 0.99, 1.0))
-    add_area("Rim_RearLeft",       (-3.8,  4.5, 2.1), (0.0,  0.6, 0.58), 440, 3.2, 1.5, (1.0, 0.99, 1.0))
+    add_area("Key_TopLongStrip",   (0.0,  0.0, 4.0),  (0.0,  0.0, 0.60), 680, 2.0, 6.2, (1.0, 0.99, 0.99))
+    add_area("Key_FrontLeftSoft",  (-4.2, -4.6, 2.3), (0.0, -0.5, 0.55), 480, 3.2, 1.6, (1.0, 0.99, 1.0))
+    add_area("Fill_FrontRight",    ( 4.4, -4.2, 2.2), (0.0, -0.5, 0.55), 380, 3.0, 1.5, (1.0, 0.99, 0.98))
+    add_area("Side_RightUpper",    ( 4.6,  0.0, 3.1), (0.0,  0.0, 0.55), 240, 4.6, 1.2, (1.0, 0.99, 1.0))
+    add_area("Rim_RearRight",      ( 3.8,  4.5, 2.2), (0.0,  0.6, 0.58), 460, 3.2, 1.5, (0.99, 0.99, 1.0))
+    add_area("Rim_RearLeft",       (-3.8,  4.5, 2.2), (0.0,  0.6, 0.58), 420, 3.2, 1.5, (1.0, 0.99, 1.0))
 
     cam_d = bpy.data.cameras.new("Camera")
     cam_d.lens = 68

@@ -27,10 +27,15 @@ const SAMPLE_BANK = createSampleBank();
 
 /* Contexto, sub-buses y compresor maestro */
 let AC = null, MG = null, COMP = null;
-let BUS_SFX = null, BUS_MUS = null, BUS_AMB = null;
+let BUS_SFX = null, BUS_MUS = null, BUS_MUS_DUCK = null, BUS_AMB = null;
+let REV_SEND = null, REV_NODE = null, REV_OUT = null;
 let RDB = null, RDBass = null, RDCab = null, RDMid = null, RDF = null, RDP = null, NBF = null;
 let OUT = null, mpG = null;
 let unl = 0;
+let _duckUntil = 0, _duckActive = false;
+let _lastVehThr = 0, _lastVehSp = 0, _popCooldown = 0, _bovCooldown = 0;
+let _roadWindNode = null;
+const _npcPrevPos = new Map();
 
 let mode = null, step = 0, nextT = 0;
 let activeAudioEl = null, activeAudioUrl = null;
@@ -263,6 +268,170 @@ function nzSweep(d, v, f0, f1, ft = 'bandpass', q = 1.6, at = 0) {
   s.stop(t + d + 0.04);
 }
 
+/* ---------- Punch, Ducking de música y Eco urbano en memoria ---------- */
+function makeSoftClipCurve(drive = 1.65) {
+  const n = 512;
+  const c = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = (i / (n - 1)) * 2 - 1;
+    c[i] = Math.tanh(x * drive) * 0.94;
+  }
+  return c;
+}
+const SFX_CLIP_CURVE = makeSoftClipCurve(1.65);
+
+function createUrbanImpulseBuffer(ac, seconds = 0.95) {
+  const rate = ac.sampleRate;
+  const len = Math.max(1, Math.floor(rate * seconds));
+  const buf = ac.createBuffer(2, len, rate);
+  /* Reflexiones tempranas de fachadas / calle (en segundos) */
+  const taps = [
+    { t: 0.055, g: 0.65, ch: 0 },
+    { t: 0.072, g: 0.58, ch: 1 },
+    { t: 0.135, g: 0.42, ch: 1 },
+    { t: 0.165, g: 0.36, ch: 0 },
+    { t: 0.245, g: 0.25, ch: 0 },
+    { t: 0.285, g: 0.22, ch: 1 }
+  ];
+  for (let ch = 0; ch < 2; ch++) {
+    const data = buf.getChannelData(ch);
+    let lp = 0;
+    for (let i = 0; i < len; i++) {
+      const u = i / len;
+      const env = Math.pow(1 - u, 2.7);
+      const white = Math.random() * 2 - 1;
+      lp = lp * 0.62 + white * 0.38;
+      data[i] = lp * env * 0.55;
+    }
+    for (let k = 0; k < taps.length; k++) {
+      const tap = taps[k];
+      if (tap.ch !== ch) continue;
+      const idx = Math.floor(tap.t * rate);
+      for (let j = 0; j < 26 && idx + j < len; j++) {
+        data[idx + j] += (Math.random() * 2 - 1) * tap.g * Math.exp(-j / 9);
+      }
+    }
+  }
+  return buf;
+}
+
+function duckMusic(amount = 0.45, holdMs = 240) {
+  if (!AC || !BUS_MUS_DUCK || !unl) return;
+  const target = cl(1 - amount, 0.18, 1);
+  const now = AC.currentTime;
+  const curTarget = _duckActive ? target : target;
+  BUS_MUS_DUCK.gain.setTargetAtTime(Math.min(curTarget, BUS_MUS_DUCK.gain.value), now, 0.014);
+  _duckUntil = Math.max(_duckUntil, performance.now() + holdMs);
+  _duckActive = true;
+}
+
+function updateDuckRelease() {
+  if (!_duckActive || !AC || !BUS_MUS_DUCK) return;
+  if (performance.now() >= _duckUntil) {
+    BUS_MUS_DUCK.gain.setTargetAtTime(1.0, AC.currentTime, 0.18);
+    _duckActive = false;
+  }
+}
+
+function sendUrbanEcho(amount = 0.36, dur = 0.22, freq = 1450) {
+  if (!AC || !REV_SEND || !NBF || !unl) return;
+  const t = AC.currentTime;
+  const s = AC.createBufferSource();
+  const f = AC.createBiquadFilter();
+  const g = AC.createGain();
+  s.buffer = NBF;
+  s.loop = true;
+  f.type = 'bandpass';
+  f.frequency.setValueAtTime(freq, t);
+  f.Q.value = 0.75;
+  g.gain.setValueAtTime(Math.max(0.001, amount), t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  s.connect(f);
+  f.connect(g);
+  g.connect(REV_SEND);
+  s.start(t);
+  s.stop(t + dur + 0.04);
+}
+
+/* ---------- Silbido breve de descarga turbo / blow-off valve ---------- */
+function playBlowOff(strength = 0.65) {
+  if (!AC || !unl || !NBF) return;
+  const k = cl(strength, 0.2, 1);
+  nzSweep(0.32, 0.14 * k, 4600, 1450, 'bandpass', 2.4, 0);
+  nzSweep(0.24, 0.08 * k, 2800, 1100, 'highpass', 1.2, 0.03);
+}
+
+/* ---------- Pop seco corto de escape (pops & bangs al soltar acelerador) ---------- */
+function playExhaustPop(intensity = 0.7) {
+  if (!AC || !unl || !NBF) return;
+  const k = cl(intensity, 0.25, 1.1);
+  if (SAMPLE_BANK.play('backfire', { dest: BUS_SFX || MG, gain: 0.55 * k, jitter: 0.12, maxDuration: 0.45 })) {
+    duckMusic(0.18 * k, 140);
+    sendUrbanEcho(0.26 * k, 0.18, 1200);
+    return;
+  }
+  const p = rnd(0.88, 1.22);
+  nz(0.055, 0.44 * k, 1650 * p, 0, 'bandpass', 1.0);
+  tn(180 * p, 0.06, 'triangle', 0.34 * k, 0, 42);
+  sendUrbanEcho(0.32 * k, 0.2, 1100 * p);
+  duckMusic(0.18 * k, 140);
+}
+
+/* ---------- Ambiente continuo: rodadura + viento al manejar, aire suave a pie ---------- */
+function ensureRoadWindNode() {
+  if (_roadWindNode || !AC || !NBF) return;
+  const sRoad = AC.createBufferSource();
+  const fRoad = AC.createBiquadFilter();
+  const gRoad = AC.createGain();
+  sRoad.buffer = NBF; sRoad.loop = true;
+  fRoad.type = 'lowpass'; fRoad.frequency.value = 280; fRoad.Q.value = 0.8;
+  gRoad.gain.value = 0;
+  sRoad.connect(fRoad); fRoad.connect(gRoad); gRoad.connect(BUS_AMB || MG);
+
+  const sWind = AC.createBufferSource();
+  const fWind = AC.createBiquadFilter();
+  const gWind = AC.createGain();
+  sWind.buffer = NBF; sWind.loop = true;
+  fWind.type = 'bandpass'; fWind.frequency.value = 460; fWind.Q.value = 0.9;
+  gWind.gain.value = 0;
+  sWind.connect(fWind); fWind.connect(gWind); gWind.connect(BUS_AMB || MG);
+
+  sRoad.start();
+  sWind.start();
+  _roadWindNode = { sRoad, fRoad, gRoad, sWind, fWind, gWind };
+}
+
+function updateRoadWind(speed, inVeh, outdoors) {
+  if (!AC || !unl) return;
+  const { G } = GameState;
+  if (G.paused || _menuVisible() || !outdoors) {
+    if (_roadWindNode) {
+      _roadWindNode.gRoad.gain.setTargetAtTime(0, AC.currentTime, 0.12);
+      _roadWindNode.gWind.gain.setTargetAtTime(0, AC.currentTime, 0.12);
+    }
+    return;
+  }
+  ensureRoadWindNode();
+  if (!_roadWindNode) return;
+  const t = AC.currentTime;
+  const sp = Math.abs(speed || 0);
+  if (inVeh) {
+    const k = cl(sp / 44, 0, 1);
+    const roadGain = k * 0.13;
+    const windGain = k * k * 0.16;
+    _roadWindNode.fRoad.frequency.setTargetAtTime(220 + k * 420, t, 0.1);
+    _roadWindNode.gRoad.gain.setTargetAtTime(roadGain, t, 0.1);
+    _roadWindNode.fWind.frequency.setTargetAtTime(340 + k * 1150, t, 0.1);
+    _roadWindNode.gWind.gain.setTargetAtTime(windGain, t, 0.1);
+  } else {
+    /* Susurro muy suave de viento exterior / ciudad a pie */
+    _roadWindNode.fRoad.frequency.setTargetAtTime(160, t, 0.2);
+    _roadWindNode.gRoad.gain.setTargetAtTime(0.018, t, 0.25);
+    _roadWindNode.fWind.frequency.setTargetAtTime(520, t, 0.2);
+    _roadWindNode.gWind.gain.setTargetAtTime(0.012, t, 0.25);
+  }
+}
+
 /* ---------- Helper para intentar reproducir un sample real antes del fallback procedural ---------- */
 function playSample(slotName, opts = {}) {
   if (!AC || !unl) return false;
@@ -276,45 +445,53 @@ function playSample(slotName, opts = {}) {
 export const SFX = {
   /* Armas */
   shot: () => {
-    if (playSample('shot', { gain: 0.9, jitter: 0.05 })) return;
-    nz(0.14, 0.48, 2200, 0, 'bandpass', 1.1);
-    nz(0.13, 0.36, 900, 0, 'lowpass');
-    tn(220, 0.09, 'sawtooth', 0.24, 0, 52);
+    duckMusic(0.38, 190);
+    sendUrbanEcho(0.42, 0.2, 1650);
+    if (playSample('shot', { gain: 0.95, jitter: 0.05 })) return;
+    nz(0.14, 0.58, 2200, 0, 'bandpass', 1.1);
+    nz(0.14, 0.44, 900, 0, 'lowpass');
+    tn(220, 0.1, 'sawtooth', 0.30, 0, 50);
   },
   smg: () => {
-    if (playSample('smg', { gain: 0.72, jitter: 0.06 })) return;
+    duckMusic(0.22, 120);
+    sendUrbanEcho(0.18, 0.12, 2200);
+    if (playSample('smg', { gain: 0.78, jitter: 0.06 })) return;
     /* Disparo silenciado seco para Uzi con silenciador */
-    nz(0.042, 0.16, 2600, 0, 'bandpass', 2.2);
-    nz(0.032, 0.10, 4800, 0, 'highpass');
-    tn(190, 0.032, 'triangle', 0.10, 0, 75);
-    tn(1100, 0.015, 'sine', 0.04, 0.012, 420);
+    nz(0.045, 0.22, 2600, 0, 'bandpass', 2.2);
+    nz(0.036, 0.14, 4800, 0, 'highpass');
+    tn(190, 0.035, 'triangle', 0.14, 0, 72);
+    tn(1100, 0.016, 'sine', 0.05, 0.012, 420);
   },
   ak: () => {
-    if (playSample('ak', { gain: 0.92, jitter: 0.05 })) return;
+    duckMusic(0.42, 210);
+    sendUrbanEcho(0.45, 0.22, 1500);
+    if (playSample('ak', { gain: 0.96, jitter: 0.05 })) return;
     /* Disparo silenciado nítido y con cuerpo de AK-47 7.62mm con PBS-1 ("PFFW-TCHK") */
-    nzSweep(0.11, 0.65, 3200, 900, 'bandpass', 1.1, 0);
-    nz(0.085, 0.34, 2800, 0, 'highpass');
-    nz(0.095, 0.36, 950, 0, 'lowpass');
-    tn(210, 0.085, 'triangle', 0.38, 0, 56);
-    tn(125, 0.095, 'sine', 0.32, 0, 44);
+    nzSweep(0.11, 0.72, 3200, 900, 'bandpass', 1.1, 0);
+    nz(0.088, 0.40, 2800, 0, 'highpass');
+    nz(0.1, 0.44, 950, 0, 'lowpass');
+    tn(210, 0.09, 'triangle', 0.44, 0, 52);
+    tn(125, 0.105, 'sine', 0.38, 0, 42);
     /* Golpe mecánico metálico del cerrojo AK */
-    nz(0.032, 0.24, 3800, 0.022, 'bandpass', 2.2);
-    tn(1350, 0.022, 'triangle', 0.14, 0.022, 520);
+    nz(0.032, 0.26, 3800, 0.022, 'bandpass', 2.2);
+    tn(1350, 0.022, 'triangle', 0.16, 0.022, 520);
   },
   shotgun: () => {
-    if (playSample('shotgun', { gain: 0.98, jitter: 0.04 })) {
-      playSample('shotgunPump', { delay: 0.28, gain: 0.75, jitter: 0.04 });
+    duckMusic(0.56, 340);
+    sendUrbanEcho(0.62, 0.32, 1100);
+    if (playSample('shotgun', { gain: 1.0, jitter: 0.04 })) {
+      playSample('shotgunPump', { delay: 0.28, gain: 0.8, jitter: 0.04 });
       return;
     }
-    nz(0.38, 0.62, 680, 0, 'lowpass');
-    nz(0.22, 0.45, 1650, 0, 'bandpass', 0.9);
-    tn(115, 0.26, 'sawtooth', 0.42, 0, 30);
-    tn(85, 0.32, 'sine', 0.36, 0, 26);
+    nz(0.4, 0.74, 680, 0, 'lowpass');
+    nz(0.24, 0.54, 1650, 0, 'bandpass', 0.9);
+    tn(115, 0.28, 'sawtooth', 0.48, 0, 28);
+    tn(82, 0.34, 'sine', 0.44, 0, 24);
     /* Corredera (pump-action) en 2 tiempos: "CHK" atrás (0.28s) + "CHK" adelante (0.43s) */
-    nz(0.065, 0.26, 2600, 0.28, 'bandpass', 2.4);
-    tn(460, 0.045, 'triangle', 0.12, 0.285, 210);
-    nz(0.075, 0.30, 1950, 0.43, 'bandpass', 2.0);
-    tn(340, 0.055, 'triangle', 0.16, 0.435, 140);
+    nz(0.065, 0.28, 2600, 0.28, 'bandpass', 2.4);
+    tn(460, 0.045, 'triangle', 0.14, 0.285, 210);
+    nz(0.075, 0.32, 1950, 0.43, 'bandpass', 2.0);
+    tn(340, 0.055, 'triangle', 0.18, 0.435, 140);
   },
   empty: () => {
     if (playSample('empty', { gain: 0.65, jitter: 0.05 })) return;
@@ -354,12 +531,14 @@ export const SFX = {
     }
   },
   explosion: () => {
+    duckMusic(0.72, 540);
+    sendUrbanEcho(0.85, 0.48, 720);
     if (playSample('explosion', { gain: 1.0, jitter: 0.05 })) return;
-    nz(1.05, 0.72, 420, 0, 'lowpass');
-    nzSweep(0.75, 0.48, 1600, 220, 'bandpass', 0.9, 0.02);
-    tn(95, 0.68, 'sawtooth', 0.46, 0, 24);
-    tn(62, 0.82, 'sine', 0.52, 0, 20);
-    nz(0.35, 0.26, 2600, 0.08, 'highpass');
+    nz(1.15, 0.85, 420, 0, 'lowpass');
+    nzSweep(0.82, 0.56, 1600, 200, 'bandpass', 0.9, 0.02);
+    tn(95, 0.74, 'sawtooth', 0.54, 0, 22);
+    tn(58, 0.92, 'sine', 0.62, 0, 18);
+    nz(0.38, 0.32, 2600, 0.08, 'highpass');
   },
   hitmarker: (isHead = false) => {
     if (playSample(isHead ? 'hitmarkerHead' : 'hitmarker', { gain: isHead ? 0.75 : 0.65, jitter: 0.04 })) return;
@@ -380,22 +559,24 @@ export const SFX = {
     tn(125, 0.14, 'sine', 0.12, 0.02, 210);
   },
   uppercutHit: () => {
-    if (playSample('uppercutHit', { gain: 0.9, jitter: 0.06 })) return;
-    tn(135, 0.18, 'sine', 0.44, 0, 38);
-    tn(260, 0.09, 'triangle', 0.28, 0, 75);
-    nz(0.13, 0.46, 980, 0, 'bandpass', 1.3);
-    nz(0.05, 0.24, 2400, 0, 'highpass');
+    duckMusic(0.28, 160);
+    if (playSample('uppercutHit', { gain: 0.94, jitter: 0.06 })) return;
+    tn(135, 0.18, 'sine', 0.50, 0, 36);
+    tn(260, 0.09, 'triangle', 0.32, 0, 72);
+    nz(0.13, 0.52, 980, 0, 'bandpass', 1.3);
+    nz(0.05, 0.28, 2400, 0, 'highpass');
   },
   bat: () => {
-    if (playSample('bat', { gain: 0.8, jitter: 0.07 })) return;
-    nzSweep(0.16, 0.28, 460, 190, 'bandpass', 1.5);
-    tn(180, 0.12, 'sine', 0.09, 0, 85);
+    if (playSample('bat', { gain: 0.82, jitter: 0.07 })) return;
+    nzSweep(0.16, 0.3, 460, 190, 'bandpass', 1.5);
+    tn(180, 0.12, 'sine', 0.1, 0, 85);
   },
   batHit: () => {
-    if (playSample('batHit', { gain: 0.9, jitter: 0.06 })) return;
-    tn(165, 0.13, 'triangle', 0.36, 0, 50);
-    tn(680, 0.065, 'sine', 0.2, 0, 320);
-    nz(0.09, 0.38, 1450, 0, 'bandpass', 1.4);
+    duckMusic(0.28, 160);
+    if (playSample('batHit', { gain: 0.94, jitter: 0.06 })) return;
+    tn(165, 0.14, 'triangle', 0.44, 0, 48);
+    tn(680, 0.065, 'sine', 0.24, 0, 320);
+    nz(0.09, 0.44, 1450, 0, 'bandpass', 1.4);
   },
 
   /* Movimiento y colisiones */
@@ -423,15 +604,17 @@ export const SFX = {
   },
   crash: (speed) => {
     const k = cl((Number.isFinite(speed) ? Math.abs(speed) : 14) / 30, 0.22, 1.25);
-    const crashGain = cl(0.85 * k, 0.2, 1.05);
+    duckMusic(cl(0.26 + 0.32 * k, 0.24, 0.62), Math.round(240 + 180 * k));
+    sendUrbanEcho(cl(0.28 * k, 0.12, 0.55), 0.24, 980);
+    const crashGain = cl(0.95 * k, 0.24, 1.15);
     if (k > 0.45 && playSample('crashHeavy', { gain: crashGain, jitter: 0.06 })) return;
     if (playSample('crashLight', { gain: crashGain, jitter: 0.07 })) return;
-    tn(95, 0.18 + 0.14 * k, 'triangle', 0.36 * k, 0, 28);
-    nz(0.16 + 0.14 * k, 0.36 * k, 1350, 0, 'bandpass', 1.3);
-    nz(0.14 + 0.1 * k, 0.32 * k, 420, 0, 'lowpass');
+    tn(95, 0.2 + 0.15 * k, 'triangle', 0.46 * k, 0, 26);
+    nz(0.18 + 0.15 * k, 0.46 * k, 1350, 0, 'bandpass', 1.3);
+    nz(0.16 + 0.12 * k, 0.40 * k, 420, 0, 'lowpass');
     if (k > 0.45) {
-      nz(0.2, 0.18 * k, 3200, 0.025, 'highpass');
-      tn(520, 0.14, 'sawtooth', 0.1 * k, 0.02, 210);
+      nz(0.24, 0.24 * k, 3200, 0.025, 'highpass');
+      tn(520, 0.15, 'sawtooth', 0.14 * k, 0.02, 210);
     }
   },
   doorOpen: (vehType = 'car') => {
@@ -715,7 +898,7 @@ export function updateSkidSound(intensity) {
     }
     if (skidLoop) {
       if (skidNode) skidNode.g.gain.setTargetAtTime(0, AC.currentTime, 0.04);
-      skidLoop.set(val * 0.42, 0.88 + val * 0.28, null, 0.04);
+      skidLoop.set(val * 0.56, 0.88 + val * 0.28, null, 0.04);
       return;
     }
   }
@@ -725,7 +908,7 @@ export function updateSkidSound(intensity) {
   const t = AC.currentTime;
   const freq = cl(1800 + val * 560 + Math.sin(t * 24) * 40, 1800, 2400);
   skidNode.bp.frequency.setTargetAtTime(freq, t, 0.04);
-  skidNode.g.gain.setTargetAtTime(val * 0.22, t, 0.04);
+  skidNode.g.gain.setTargetAtTime(val * 0.34, t, 0.04);
 }
 
 /* ---------- Sirena policial espacial (LFO 650-980Hz + 1 - d/80 + StereoPannerNode) ---------- */
@@ -781,7 +964,7 @@ export function updateSpatialSiren(dist, pan, active) {
     }
     if (sirenLoop) {
       if (sirenNode) sirenNode.g.gain.setTargetAtTime(0, AC.currentTime, 0.08);
-      sirenLoop.set(att * att * 0.38, 1.0, safePan, 0.08);
+      sirenLoop.set(att * att * 0.52, 1.0, safePan, 0.08);
       return;
     }
   }
@@ -789,7 +972,7 @@ export function updateSpatialSiren(dist, pan, active) {
   ensureSirenNode();
   if (!sirenNode) return;
   const t = AC.currentTime;
-  sirenNode.g.gain.setTargetAtTime(att * att * 0.13, t, 0.08);
+  sirenNode.g.gain.setTargetAtTime(att * att * 0.22, t, 0.08);
   if (sirenNode.pan) {
     sirenNode.pan.pan.setTargetAtTime(safePan, t, 0.08);
   }

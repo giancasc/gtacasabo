@@ -233,6 +233,10 @@ export const GameState = {
     laneSide: 0,            // -1 | +1
     finish: null,           // { x, z } | null
     route: null,            // [{ x, z }, ...] | null
+    checkpoints: [],        // [{ x, z, r }, ...] mandatory sequential checkpoints
+    nextCheckpointIdx: 0,   // 0..checkpoints.length
+    oppCheckpointIdx: 0,
+    missedFinishHintT: 0,   // seconds remaining for missed-checkpoint warning
     totalDist: 0,
     distLeft: 0,
     oppDistLeft: 0,
@@ -491,6 +495,10 @@ export function resetWorldState() {
       laneSide: 0,
       finish: null,
       route: null,
+      checkpoints: [],
+      nextCheckpointIdx: 0,
+      oppCheckpointIdx: 0,
+      missedFinishHintT: 0,
       totalDist: 0,
       distLeft: 0,
       oppDistLeft: 0,

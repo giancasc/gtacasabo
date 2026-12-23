@@ -3,6 +3,33 @@
 export const MP_PROTOCOL_VERSION = 1;
 export const MP_PEER_PREFIX = 'gtacasabo-v1-';
 export const MAX_RACE_ROUTE_POINTS = 180;
+export const MAX_RACE_CHECKPOINTS = 12;
+
+export function sanitizeRaceCheckpoints(list, maxCount = MAX_RACE_CHECKPOINTS) {
+  if (!Array.isArray(list)) return [];
+  const cap = Math.max(0, Math.min(MAX_RACE_CHECKPOINTS, Number(maxCount) || MAX_RACE_CHECKPOINTS));
+  const out = [];
+  for (let i = 0; i < list.length && out.length < cap; i++) {
+    const raw = list[i];
+    if (!raw || typeof raw !== 'object') continue;
+    const pt = sanitizeRacePoint(raw, 1);
+    if (!pt) continue;
+    const rawR = Number(raw.r);
+    const r = Number.isFinite(rawR)
+      ? Math.max(8, Math.min(35, Math.round(rawR * 10) / 10))
+      : 18;
+    let dup = false;
+    for (let j = 0; j < out.length; j++) {
+      if (Math.hypot(out[j].x - pt.x, out[j].z - pt.z) < 1.0) {
+        dup = true;
+        break;
+      }
+    }
+    if (dup) continue;
+    out.push({ x: pt.x, z: pt.z, r });
+  }
+  return out;
+}
 
 export function sanitizeRacePoint(p, decimals = 1) {
   if (!p || typeof p !== 'object') return null;
@@ -819,6 +846,7 @@ export class MultiplayerServerCore {
       const stopB = sanitizeRaceStopTarget(data.stopB);
       const finish = sanitizeRacePoint(data.finish, 1);
       const route = sanitizeRaceRoute(data.route, MAX_RACE_ROUTE_POINTS);
+      const checkpoints = sanitizeRaceCheckpoints(data.checkpoints, MAX_RACE_CHECKPOINTS);
       const sharedYaw = Number(data.sharedYaw);
       if (!stopA || !stopB || !finish || !route || !Number.isFinite(sharedYaw)) return;
 
@@ -841,7 +869,12 @@ export class MultiplayerServerCore {
         raceId,
         a: sender.id,
         b: target.id,
-        winnerId: null
+        winnerId: null,
+        checkpointCount: checkpoints.length,
+        cpProgress: {
+          [sender.id]: 0,
+          [target.id]: 0
+        }
       });
 
       const pkt = {
@@ -858,13 +891,14 @@ export class MultiplayerServerCore {
         sharedYaw: Math.round(sharedYaw * 1000) / 1000,
         brakeDurationMs,
         route,
+        checkpoints,
         finish,
         totalDist,
         startTs
       };
       this._deliverToPlayer(target, pkt);
       this._broadcastSystemChat('🏁 ' + sender.nick + ' vs ' + target.nick + ' — ¡Carrera en paralelo!');
-      this._log('[RACE] ' + sender.nick + ' vs ' + target.nick + ' (' + Math.round(totalDist) + 'm, ' + route.length + ' pts)', 'ok');
+      this._log('[RACE] ' + sender.nick + ' vs ' + target.nick + ' (' + Math.round(totalDist) + 'm, ' + route.length + ' pts, ' + checkpoints.length + ' PCs)', 'ok');
       return;
     }
 
@@ -874,6 +908,21 @@ export class MultiplayerServerCore {
       const distLeft = Number(data.distLeft);
       if (!Number.isFinite(distLeft)) return;
       const speed = Number(data.speed);
+      const found = this._findActiveRace(raceId, sender.id, target.id);
+      const maxCp = found ? (found.race.checkpointCount | 0) : MAX_RACE_CHECKPOINTS;
+      let cpIdxOut;
+      if (data.cpIdx != null && Number.isFinite(Number(data.cpIdx))) {
+        const clampedCp = Math.max(0, Math.min(maxCp, Math.floor(Number(data.cpIdx))));
+        if (found) {
+          const prevCp = found.race.cpProgress[sender.id] | 0;
+          cpIdxOut = Math.max(prevCp, clampedCp);
+          found.race.cpProgress[sender.id] = cpIdxOut;
+        } else {
+          cpIdxOut = clampedCp;
+        }
+      } else if (found) {
+        cpIdxOut = found.race.cpProgress[sender.id] | 0;
+      }
       const pkt = {
         t: 'race_progress',
         raceId,
@@ -881,6 +930,7 @@ export class MultiplayerServerCore {
         distLeft: Math.max(0, Math.min(50000, Math.round(distLeft * 10) / 10)),
         speed: Number.isFinite(speed) ? Math.max(0, Math.min(200, Math.round(speed * 10) / 10)) : 0
       };
+      if (cpIdxOut !== undefined) pkt.cpIdx = cpIdxOut;
       this._deliverToPlayer(target, pkt);
       return;
     }
@@ -892,6 +942,21 @@ export class MultiplayerServerCore {
         : this.players.get(data.toId);
       if (found) {
         if (found.race.winnerId) return; // Primer ganador es autoritativo
+        const cpCount = found.race.checkpointCount | 0;
+        const trackedCp = found.race.cpProgress[sender.id] | 0;
+        const rawProvidedCp = Number(data.cpIdx);
+        const providedCp = Number.isFinite(rawProvidedCp) ? Math.floor(rawProvidedCp) : 0;
+        const validatedCp = Math.max(0, Math.min(cpCount, Math.max(providedCp, trackedCp)));
+        if (cpCount > 0 && validatedCp < cpCount) {
+          this._deliverToPlayer(sender, {
+            t: 'race_finish_rejected',
+            raceId,
+            cpIdx: trackedCp,
+            cpCount
+          });
+          return;
+        }
+        found.race.cpProgress[sender.id] = validatedCp;
         found.race.winnerId = sender.id;
         this._activeRaces.delete(found.key);
       } else if (!target || target.id === sender.id) {

@@ -567,19 +567,20 @@ export function initEntities(deps) {
     runtime.npcBmx = npcBmx;
   }
 
-  /* Peatones */
+  /* Peatones (reemplazados alternando entre los nuevos personajes GLB de Blender: pelado y steampunk) */
   for (let n = 0; n < 30; n++) {
     const ax = Math.random() < 0.5 ? 0 : 1, k = 1 + ((Math.random() * 6) | 0);
     const l = pick([-7.2, 7.2]), u = rnd(-170, 170), o = O + k * P_ + l;
     const x = ax ? o : u, z = ax ? u : o;
     if (x > 95 && z > 95) continue;
+    const pedSkin = (n % 2 === 0) ? 'pelado' : 'steampunk';
     world.npcs.push({
       m: person(
-        pick([0xe53935, 0x43a047, 0xfdd835, 0x8e24aa, 0xff7043, 0xeeeeee, 0x1e88e5]),
-        pick([0x333333, 0x1a237e, 0x4e342e, 0x263238]),
-        pick([0xf1c27d, 0xc68642, 0x8d5524, 0xffdbac]),
+        pedSkin === 'pelado' ? 0x9a9ea4 : 0x26272a,
+        pedSkin === 'pelado' ? 0x808389 : 0x16171a,
+        0xd6a68a,
         WORLD_ROOT,
-        { style: Math.random() < 0.35 ? 'jacket' : 'casual', varyBuild: true }
+        { skin: pedSkin, varyBuild: true }
       ),
       x, z, ax, dir: pick([-1, 1]), ph: rnd(0, 6), dn: 0, vx: 0, vz: 0,
       _netId: 'ped' + n, _netPed: true

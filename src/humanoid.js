@@ -98,7 +98,7 @@ export function setF(g, e) {
     }
     return;
   }
-  if (g.rig && (g.rig.skin === 'gian' || g.rig.skin === 'alexandro' || g.rig.skin === 'deiongress' || g.rig.skin === 'portugal')) {
+  if (g.rig && (g.rig.skin === 'gian' || g.rig.skin === 'alexandro' || g.rig.skin === 'deiongress' || g.rig.skin === 'portugal' || g.rig.skin === 'pelado' || g.rig.skin === 'steampunk')) {
     g.fe = e;
     return;
   }
@@ -1041,6 +1041,160 @@ function mountPortugalGlb(g) {
   }
 }
 
+/* ---------- Modelo 3D NPC Pelado desde Blender (assets/models/npc_pelado.glb, 17 huesos) ---------- */
+const PELADO_GLB_URL = 'assets/models/npc_pelado.glb?v=1';
+const _peladoGlb = {
+  loading: false,
+  loaded: false,
+  failed: false,
+  parts: null,
+  waiters: []
+};
+
+const PELADO_MAT_TUNING = {
+  Mat_Bald_Face:   { specular: 0x2c221b, shininess: 16 },
+  Mat_Bald_Skin:   { specular: 0x2c221b, shininess: 16 },
+  Mat_Bald_Tank:   { specular: 0x16181c, shininess: 8 },
+  Mat_Bald_Sweats: { specular: 0x15171b, shininess: 8 },
+  Mat_Bald_Trim:   { specular: 0x181a1e, shininess: 10 },
+  Mat_Bald_Sandal: { specular: 0x2e3034, shininess: 22 },
+  Mat_Bald_Sole:   { specular: 0x1a1b1f, shininess: 12 }
+};
+
+function convertPeladoGlbMaterial(sm, _hasMorphs, _hasMorphNormals, cache) {
+  const nm = (sm && sm.name) ? sm.name : '';
+  const key = sm ? (sm.uuid + '|' + nm) : 'null';
+  if (cache.has(key)) return cache.get(key);
+
+  const map = sm && sm.map ? sm.map : null;
+  if (map) {
+    map.colorSpace = THREE.SRGBColorSpace;
+    markShared(map);
+  }
+  const tune = PELADO_MAT_TUNING[nm] || { specular: 0x22262e, shininess: 14 };
+  const mat = markShared(new THREE.MeshPhongMaterial({
+    map,
+    color: map ? 0xffffff : (sm && sm.color ? sm.color.clone() : 0xcccccc),
+    specular: tune.specular,
+    shininess: tune.shininess,
+    skinning: true,
+    side: sm && sm.side != null ? sm.side : THREE.FrontSide
+  }));
+  mat.name = nm;
+  cache.set(key, mat);
+  return mat;
+}
+
+function mountPeladoGlb(g) {
+  if (!g || !g.rig || !g.rig.peladoGroup) return;
+  const rig = g.rig;
+  if (!_peladoGlb.loaded) {
+    if (_peladoGlb.waiters.indexOf(g) < 0) _peladoGlb.waiters.push(g);
+    loadSkinnedCharacterGlb(_peladoGlb, PELADO_GLB_URL, convertPeladoGlbMaterial, mountPeladoGlb);
+    return;
+  }
+  if (!rig.peladoMounted) {
+    rig.peladoMounted = true;
+    const parts = _peladoGlb.parts || [];
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      const sm = new THREE.SkinnedMesh(part.geometry, part.material);
+      sm.name = part.name;
+      sm.frustumCulled = false;
+      sm.castShadow = !!(rig.baseOpts && rig.baseOpts.castShadow);
+      sm.receiveShadow = true;
+      sm.bind(rig.skeleton, _IDENTITY_BIND);
+      rig.peladoGroup.add(sm);
+    }
+  }
+  const active = (rig.skin === 'pelado');
+  rig.peladoGroup.visible = active;
+  if (active) {
+    rig.mesh.visible = false;
+    rig.headVisuals.visible = false;
+  }
+}
+
+/* ---------- Modelo 3D NPC Steampunk desde Blender (assets/models/npc_steampunk.glb, 17 huesos) ---------- */
+const STEAMPUNK_GLB_URL = 'assets/models/npc_steampunk.glb?v=1';
+const _steampunkGlb = {
+  loading: false,
+  loaded: false,
+  failed: false,
+  parts: null,
+  waiters: []
+};
+
+const STEAMPUNK_MAT_TUNING = {
+  Mat_Elder_Face:     { specular: 0x2c221b, shininess: 16 },
+  Mat_Elder_Skin:     { specular: 0x2c221b, shininess: 16 },
+  Mat_Elder_Beard:    { specular: 0x1e1d1a, shininess: 10 },
+  Mat_Elder_Cardigan: { specular: 0x141518, shininess: 8 },
+  Mat_Elder_Rib:      { specular: 0x141518, shininess: 8 },
+  Mat_Elder_Shirt:    { specular: 0x14161a, shininess: 12 },
+  Mat_Elder_Toggle:   { specular: 0x4a3826, shininess: 30 },
+  Mat_Elder_Leather:  { specular: 0x52565e, shininess: 56 },
+  Mat_Elder_Boot:     { specular: 0x4c5058, shininess: 52 },
+  Mat_Elder_Hat:      { specular: 0x1a1a1d, shininess: 16 },
+  Mat_Elder_Brass:    { specular: 0xe8c474, shininess: 96 },
+  Mat_Elder_Band:     { specular: 0x3a2a1c, shininess: 26 },
+  Mat_Elder_Lens:     { specular: 0xc8dce8, shininess: 140 }
+};
+
+function convertSteampunkGlbMaterial(sm, _hasMorphs, _hasMorphNormals, cache) {
+  const nm = (sm && sm.name) ? sm.name : '';
+  const key = sm ? (sm.uuid + '|' + nm) : 'null';
+  if (cache.has(key)) return cache.get(key);
+
+  const map = sm && sm.map ? sm.map : null;
+  if (map) {
+    map.colorSpace = THREE.SRGBColorSpace;
+    markShared(map);
+  }
+  const tune = STEAMPUNK_MAT_TUNING[nm] || { specular: 0x22262e, shininess: 14 };
+  const mat = markShared(new THREE.MeshPhongMaterial({
+    map,
+    color: map ? 0xffffff : (sm && sm.color ? sm.color.clone() : 0xcccccc),
+    specular: tune.specular,
+    shininess: tune.shininess,
+    skinning: true,
+    side: sm && sm.side != null ? sm.side : THREE.FrontSide
+  }));
+  mat.name = nm;
+  cache.set(key, mat);
+  return mat;
+}
+
+function mountSteampunkGlb(g) {
+  if (!g || !g.rig || !g.rig.steampunkGroup) return;
+  const rig = g.rig;
+  if (!_steampunkGlb.loaded) {
+    if (_steampunkGlb.waiters.indexOf(g) < 0) _steampunkGlb.waiters.push(g);
+    loadSkinnedCharacterGlb(_steampunkGlb, STEAMPUNK_GLB_URL, convertSteampunkGlbMaterial, mountSteampunkGlb);
+    return;
+  }
+  if (!rig.steampunkMounted) {
+    rig.steampunkMounted = true;
+    const parts = _steampunkGlb.parts || [];
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      const sm = new THREE.SkinnedMesh(part.geometry, part.material);
+      sm.name = part.name;
+      sm.frustumCulled = false;
+      sm.castShadow = !!(rig.baseOpts && rig.baseOpts.castShadow);
+      sm.receiveShadow = true;
+      sm.bind(rig.skeleton, _IDENTITY_BIND);
+      rig.steampunkGroup.add(sm);
+    }
+  }
+  const active = (rig.skin === 'steampunk');
+  rig.steampunkGroup.visible = active;
+  if (active) {
+    rig.mesh.visible = false;
+    rig.headVisuals.visible = false;
+  }
+}
+
 /* ---------- Clips de animación desde Blender (assets/models/humanoid_anims.glb, compartidos por todos los humanoides) ---------- */
 const HUMANOID_ANIMS_GLB_URL = 'assets/models/humanoid_anims.glb';
 const _animLib = {
@@ -1804,7 +1958,7 @@ function buildHeadVisuals(g, skinCol, o) {
 /* ---------- Creación del Humanoide Completo ---------- */
 export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts = null) {
   const o = opts || {};
-  const skinId = o.skin === 'gigachad' ? 'gigachad' : (o.skin === 'gian' ? 'gian' : (o.skin === 'alexandro' ? 'alexandro' : (o.skin === 'deiongress' ? 'deiongress' : (o.skin === 'portugal' ? 'portugal' : 'classic'))));
+  const skinId = o.skin === 'gigachad' ? 'gigachad' : (o.skin === 'gian' ? 'gian' : (o.skin === 'alexandro' ? 'alexandro' : (o.skin === 'deiongress' ? 'deiongress' : (o.skin === 'portugal' ? 'portugal' : (o.skin === 'pelado' ? 'pelado' : (o.skin === 'steampunk' ? 'steampunk' : 'classic'))))));
   const classicStyle = o.style === 'jacket' ? 'jacket' : 'casual';
   const g = new THREE.Group();
   g.rotation.order = 'YXZ';
@@ -1878,6 +2032,16 @@ export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts 
   portugalGroup.visible = false;
   g.add(portugalGroup);
 
+  const peladoGroup = new THREE.Group();
+  peladoGroup.name = 'PeladoGlbGroup';
+  peladoGroup.visible = false;
+  g.add(peladoGroup);
+
+  const steampunkGroup = new THREE.Group();
+  steampunkGroup.name = 'SteampunkGlbGroup';
+  steampunkGroup.visible = false;
+  g.add(steampunkGroup);
+
   /* 3. Contenedor de visuales de cabeza clásica */
   const headVisuals = new THREE.Group();
   bones.head.add(headVisuals);
@@ -1905,6 +2069,10 @@ export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts 
     deiongressMounted: false,
     portugalGroup,
     portugalMounted: false,
+    peladoGroup,
+    peladoMounted: false,
+    steampunkGroup,
+    steampunkMounted: false,
     headVisuals,
     skin: skinId,
     style: classicStyle,
@@ -1929,6 +2097,10 @@ export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts 
     mountDeiongressGlb(g);
   } else if (skinId === 'portugal') {
     mountPortugalGlb(g);
+  } else if (skinId === 'pelado') {
+    mountPeladoGlb(g);
+  } else if (skinId === 'steampunk') {
+    mountSteampunkGlb(g);
   } else if (useClassicGlb) {
     mountClassicPlayerGlb(g);
   }
@@ -1956,7 +2128,7 @@ export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts 
 
 export function setHumanoidSkin(g, skinId) {
   if (!g || !g.rig) return;
-  const nextSkin = skinId === 'gigachad' ? 'gigachad' : (skinId === 'gian' ? 'gian' : (skinId === 'alexandro' ? 'alexandro' : (skinId === 'deiongress' ? 'deiongress' : (skinId === 'portugal' ? 'portugal' : 'classic'))));
+  const nextSkin = skinId === 'gigachad' ? 'gigachad' : (skinId === 'gian' ? 'gian' : (skinId === 'alexandro' ? 'alexandro' : (skinId === 'deiongress' ? 'deiongress' : (skinId === 'portugal' ? 'portugal' : (skinId === 'pelado' ? 'pelado' : (skinId === 'steampunk' ? 'steampunk' : 'classic'))))));
   const rig = g.rig;
   rig.skin = nextSkin;
   if (nextSkin === 'gigachad') {
@@ -1967,6 +2139,8 @@ export function setHumanoidSkin(g, skinId) {
     if (rig.alexandroGroup) rig.alexandroGroup.visible = false;
     if (rig.deiongressGroup) rig.deiongressGroup.visible = false;
     if (rig.portugalGroup) rig.portugalGroup.visible = false;
+    if (rig.peladoGroup) rig.peladoGroup.visible = false;
+    if (rig.steampunkGroup) rig.steampunkGroup.visible = false;
     rig.gigaGroup.visible = true;
     rig.baseScale = PERSON_SCALE * GIGACHAD_SCALE_MULT;
     mountGigaChadGlb(g);
@@ -1976,6 +2150,8 @@ export function setHumanoidSkin(g, skinId) {
     if (rig.alexandroGroup) rig.alexandroGroup.visible = false;
     if (rig.deiongressGroup) rig.deiongressGroup.visible = false;
     if (rig.portugalGroup) rig.portugalGroup.visible = false;
+    if (rig.peladoGroup) rig.peladoGroup.visible = false;
+    if (rig.steampunkGroup) rig.steampunkGroup.visible = false;
     rig.baseScale = PERSON_SCALE;
     if (rig.gianMounted) {
       rig.mesh.visible = false;
@@ -1996,6 +2172,8 @@ export function setHumanoidSkin(g, skinId) {
     if (rig.gianGroup) rig.gianGroup.visible = false;
     if (rig.deiongressGroup) rig.deiongressGroup.visible = false;
     if (rig.portugalGroup) rig.portugalGroup.visible = false;
+    if (rig.peladoGroup) rig.peladoGroup.visible = false;
+    if (rig.steampunkGroup) rig.steampunkGroup.visible = false;
     rig.baseScale = PERSON_SCALE;
     if (rig.alexandroMounted) {
       rig.mesh.visible = false;
@@ -2016,6 +2194,8 @@ export function setHumanoidSkin(g, skinId) {
     if (rig.gianGroup) rig.gianGroup.visible = false;
     if (rig.alexandroGroup) rig.alexandroGroup.visible = false;
     if (rig.portugalGroup) rig.portugalGroup.visible = false;
+    if (rig.peladoGroup) rig.peladoGroup.visible = false;
+    if (rig.steampunkGroup) rig.steampunkGroup.visible = false;
     rig.baseScale = PERSON_SCALE;
     if (rig.deiongressMounted) {
       rig.mesh.visible = false;
@@ -2036,6 +2216,8 @@ export function setHumanoidSkin(g, skinId) {
     if (rig.gianGroup) rig.gianGroup.visible = false;
     if (rig.alexandroGroup) rig.alexandroGroup.visible = false;
     if (rig.deiongressGroup) rig.deiongressGroup.visible = false;
+    if (rig.peladoGroup) rig.peladoGroup.visible = false;
+    if (rig.steampunkGroup) rig.steampunkGroup.visible = false;
     rig.baseScale = PERSON_SCALE;
     if (rig.portugalMounted) {
       rig.mesh.visible = false;
@@ -2050,12 +2232,58 @@ export function setHumanoidSkin(g, skinId) {
     }
     g.scale.setScalar(rig.baseScale);
     return;
+  } else if (nextSkin === 'pelado') {
+    rig.gigaGroup.visible = false;
+    if (rig.classicGroup) rig.classicGroup.visible = false;
+    if (rig.gianGroup) rig.gianGroup.visible = false;
+    if (rig.alexandroGroup) rig.alexandroGroup.visible = false;
+    if (rig.deiongressGroup) rig.deiongressGroup.visible = false;
+    if (rig.portugalGroup) rig.portugalGroup.visible = false;
+    if (rig.steampunkGroup) rig.steampunkGroup.visible = false;
+    rig.baseScale = PERSON_SCALE;
+    if (rig.peladoMounted) {
+      rig.mesh.visible = false;
+      rig.headVisuals.visible = false;
+      rig.peladoGroup.visible = true;
+    } else {
+      rig.mesh.geometry = BODY_GEOS[rig.style || 'casual'];
+      rig.mesh.material = rig.classicMats;
+      rig.mesh.visible = true;
+      buildHeadVisuals(g, rig.baseSkinCol, Object.assign({}, rig.baseOpts || {}, { skin: nextSkin }));
+      mountPeladoGlb(g);
+    }
+    g.scale.setScalar(rig.baseScale);
+    return;
+  } else if (nextSkin === 'steampunk') {
+    rig.gigaGroup.visible = false;
+    if (rig.classicGroup) rig.classicGroup.visible = false;
+    if (rig.gianGroup) rig.gianGroup.visible = false;
+    if (rig.alexandroGroup) rig.alexandroGroup.visible = false;
+    if (rig.deiongressGroup) rig.deiongressGroup.visible = false;
+    if (rig.portugalGroup) rig.portugalGroup.visible = false;
+    if (rig.peladoGroup) rig.peladoGroup.visible = false;
+    rig.baseScale = PERSON_SCALE;
+    if (rig.steampunkMounted) {
+      rig.mesh.visible = false;
+      rig.headVisuals.visible = false;
+      rig.steampunkGroup.visible = true;
+    } else {
+      rig.mesh.geometry = BODY_GEOS[rig.style || 'casual'];
+      rig.mesh.material = rig.classicMats;
+      rig.mesh.visible = true;
+      buildHeadVisuals(g, rig.baseSkinCol, Object.assign({}, rig.baseOpts || {}, { skin: nextSkin }));
+      mountSteampunkGlb(g);
+    }
+    g.scale.setScalar(rig.baseScale);
+    return;
   } else {
     rig.gigaGroup.visible = false;
     if (rig.gianGroup) rig.gianGroup.visible = false;
     if (rig.alexandroGroup) rig.alexandroGroup.visible = false;
     if (rig.deiongressGroup) rig.deiongressGroup.visible = false;
     if (rig.portugalGroup) rig.portugalGroup.visible = false;
+    if (rig.peladoGroup) rig.peladoGroup.visible = false;
+    if (rig.steampunkGroup) rig.steampunkGroup.visible = false;
     rig.baseScale = PERSON_SCALE;
     if (rig.useClassicGlb) {
       if (rig.classicGlbMounted) {
@@ -2090,7 +2318,7 @@ export function setShirtColor(g, hex) {
   if (g.rig.classicShirtMat) {
     g.rig.classicShirtMat.color.setHex(hex);
   }
-  if (g.rig.skin === 'gigachad' || g.rig.skin === 'gian' || g.rig.skin === 'alexandro' || g.rig.skin === 'deiongress' || g.rig.skin === 'portugal') return;
+  if (g.rig.skin === 'gigachad' || g.rig.skin === 'gian' || g.rig.skin === 'alexandro' || g.rig.skin === 'deiongress' || g.rig.skin === 'portugal' || g.rig.skin === 'pelado' || g.rig.skin === 'steampunk') return;
   const mats = g.rig.mesh.material;
   if (Array.isArray(mats) && mats.length > 1) {
     mats[1] = getSkinnedMat(hex);

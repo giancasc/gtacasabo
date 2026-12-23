@@ -19,7 +19,7 @@ import {
   getBuberState, toggleBuberActive, acceptBuberOffer, rejectBuberOffer, cancelBuberRide,
   buberHasOffer, isValidBuberVeh
 } from './activities.js';
-import { ST, snd, tn, isAudioUnlocked, getMasterGain, setMasterVolume, suspendAudio, resumeAudio } from './audio.js';
+import { ST, getRadioClockState, snd, tn, isAudioUnlocked, getMasterGain, setMasterVolume, suspendAudio, resumeAudio } from './audio.js';
 import {
   MP, buildInviteUrl, cancelLocalPassengerBoarding, disconnectMultiplayer,
   exitLocalPassenger, findNearbyRemoteDriverVehicle, getRemotePlayersForMap,
@@ -925,12 +925,14 @@ function cycleRadioAction() {
   const { G, P, PR, SH, runtime } = GameState;
   if (G.paused || G.busy || runtime.mOpen || SH.open) return;
   if (P.veh && !P.veh.bike) {
-    runtime.radio = (runtime.radio + 1) % ST.length;
-    say('📻 ' + ST[runtime.radio].n);
+    runtime.radio = runtime.radio > 0 ? 0 : 1;
+    const live = getRadioClockState();
+    say('📻 ' + (runtime.radio > 0 ? 'En vivo: ' + live.track.n : 'Apagada'));
     playClick();
   } else if (ownsPortableRadio()) {
-    PR.st = (PR.st + 1) % ST.length;
-    say('📻 ' + ST[PR.st].n);
+    PR.st = PR.st > 0 ? 0 : 1;
+    const live = getRadioClockState();
+    say('📻 ' + (PR.st > 0 ? 'En vivo: ' + live.track.n : 'Apagada'));
     playClick();
   } else {
     say('📻 Necesitás un auto o radio portátil');
@@ -1155,8 +1157,9 @@ function useItem(k) {
   if (t.sp) P.sp = t.sp;
   if (t.special === 'radio') {
     if (ownsPortableRadio()) {
-      PR.st = (PR.st + 1) % ST.length;
-      say('📻 ' + ST[PR.st].n);
+      PR.st = PR.st > 0 ? 0 : 1;
+      const live = getRadioClockState();
+      say('📻 ' + (PR.st > 0 ? 'En vivo: ' + live.track.n : 'Apagada'));
     }
   } else if (t.special === 'lint') {
     LIGHT.on = LIGHT.on ? 0 : 1;
@@ -1555,16 +1558,20 @@ function phDraw() {
     if (!places.length) body.push('<div class="ph-card">No hay puntos cargados en el GPS.</div>');
   } else if (phv === 'rad') {
     const canRadio = (P.veh && !P.veh.bike) || ownsPortableRadio();
-    const curIdx = (P.veh && !P.veh.bike) ? runtime.radio : PR.st;
+    const isOn = ((P.veh && !P.veh.bike) ? runtime.radio : PR.st) > 0;
+    const live = getRadioClockState();
     body.push('<div class="ph-appbar"><b>📻 Radio</b><button type="button" class="ph-back" data-a="h">← Inicio</button></div>');
     if (!canRadio) {
-      body.push('<div class="ph-card">Necesitás estar en un auto o tener una <b>radio portátil</b> para sintonizar emisoras.</div>');
+      body.push('<div class="ph-card">Necesitás estar en un auto o tener una <b>radio portátil</b> para escuchar la transmisión.</div>');
     } else {
-      body.push('<div class="ph-card"><b>Sonando:</b> ' + (ST[curIdx] ? ST[curIdx].n : 'Apagada') + '</div>');
-      ST.forEach((st, idx) => {
-        const active = idx === curIdx;
-        body.push('<button type="button" class="ph-list-btn" data-a="rad:' + idx + '" style="' + (active ? 'border-color:#10b981;background:rgba(16,185,129,.22)' : '') + '"><span>' + (active ? '▶ ' : '🎵 ') + st.n + '</span><small>' + (active ? 'ON' : '') + '</small></button>');
-      });
+      body.push('<div class="ph-card"><b>' + (isOn ? '▶ En vivo:' : '⏸ Apagada · Emitiendo:') + '</b> ' + live.track.n + '</div>');
+      body.push('<button type="button" class="ph-list-btn" data-a="rad:toggle" style="' + (isOn ? 'border-color:#ef4444;background:rgba(239,68,68,.18)' : 'border-color:#10b981;background:rgba(16,185,129,.22)') + '"><span>' + (isOn ? '⏹ Apagar radio' : '▶ Encender radio') + '</span><small>' + (isOn ? 'ON' : 'OFF') + '</small></button>');
+      body.push('<div class="ph-card" style="opacity:.82;font-size:.8em"><b>Programación en cola:</b></div>');
+      for (let idx = 1; idx < ST.length; idx++) {
+        const st = ST[idx];
+        const active = idx === live.idx;
+        body.push('<div class="ph-list-btn" style="pointer-events:none;opacity:' + (active ? '1' : '.68') + ';' + (active ? 'border-color:#10b981;background:rgba(16,185,129,.18)' : '') + '"><span>' + (active ? '▶ ' : '🎵 ') + st.n + '</span><small>' + (active ? 'AHORA' : '') + '</small></div>');
+      }
     }
   } else if (phv === 'iphone') {
     const d = GameState.debt;
@@ -1915,8 +1922,9 @@ export function getContextAction() {
   if (rad) {
     return {
       type: 'radio', label: '📻 RADIO', run: () => {
-        rad.st = (rad.st + 1) % ST.length;
-        say('📻 ' + ST[rad.st].n);
+        rad.st = rad.st > 0 ? 0 : 1;
+        const live = getRadioClockState();
+        say('📻 ' + (rad.st > 0 ? 'En vivo: ' + live.track.n : 'Apagada'));
         playClick();
       }
     };
@@ -4175,15 +4183,13 @@ export function initUI() {
         }
       }
     } else if (a.startsWith('rad:')) {
-      const idx = Number(a.slice(4));
-      if (idx >= 0 && idx < ST.length) {
-        if (P.veh && !P.veh.bike) {
-          runtime.radio = idx;
-          say('📻 ' + ST[idx].n);
-        } else if (ownsPortableRadio()) {
-          PR.st = idx;
-          say('📻 ' + ST[idx].n);
-        }
+      const live = getRadioClockState();
+      if (P.veh && !P.veh.bike) {
+        runtime.radio = runtime.radio > 0 ? 0 : 1;
+        say('📻 ' + (runtime.radio > 0 ? 'En vivo: ' + live.track.n : 'Apagada'));
+      } else if (ownsPortableRadio()) {
+        PR.st = PR.st > 0 ? 0 : 1;
+        say('📻 ' + (PR.st > 0 ? 'En vivo: ' + live.track.n : 'Apagada'));
       }
     } else if (a[0] === 'c') callService(a[2]);
     else if (a[0] === 'k') { a.slice(2) === 'no' ? endJ() : startJ(a.slice(2)); phToggle(0); return; }

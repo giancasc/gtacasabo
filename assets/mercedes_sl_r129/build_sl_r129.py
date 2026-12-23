@@ -273,9 +273,9 @@ def build_mercedes_star(name_prefix, center_pos, radius, forward_vec, col, ring_
         ang = math.radians(90 + k * 120)
         ang_in = ang + math.radians(60)
         po.append(bm_s.verts.new(mat_t @ Vector((radius * 0.89 * math.cos(ang),
-                                                 radius * 0.89 * math.sin(ang), 0.006))))
-        pi_.append(bm_s.verts.new(mat_t @ Vector((radius * 0.16 * math.cos(ang_in),
-                                                  radius * 0.16 * math.sin(ang_in), 0.006))))
+                                                 radius * 0.89 * math.sin(ang), 0.008))))
+        pi_.append(bm_s.verts.new(mat_t @ Vector((radius * 0.22 * math.cos(ang_in),
+                                                  radius * 0.22 * math.sin(ang_in), 0.008))))
     for k in range(3):
         bm_s.faces.new((vt, po[k], pi_[k]))
         bm_s.faces.new((vt, pi_[(k - 1) % 3], po[k]))
@@ -525,11 +525,11 @@ def build_sl_r129(save_path=None):
         "Mat_PanelSeam", (0.010, 0.008, 0.010),
         metallic=0.0, roughness=0.88, specular=0.10
     )
-    # Dark smoked coupe glass matching reference turnaround
+    # Dark smoked coupe glass matching reference turnaround (rich charcoal tint, crisp reflections)
     mat_glass_tint = make_mat(
-        "Mat_GlassTinted", (0.009, 0.011, 0.014),
-        metallic=0.14, roughness=0.02, clearcoat=1.0, cc_rough=0.012,
-        specular=0.95, alpha=0.86, blend='BLEND'
+        "Mat_GlassTinted", (0.015, 0.018, 0.022),
+        metallic=0.12, roughness=0.045, clearcoat=0.90, cc_rough=0.02,
+        specular=0.72, alpha=0.91, blend='BLEND'
     )
     mat_glass_clear = make_mat(
         "Mat_HeadlightGlass", (0.90, 0.93, 0.96),
@@ -1186,9 +1186,9 @@ def build_sl_r129(save_path=None):
     # Iconic Large Front Grille Mercedes-Benz Star (bold & unmistakable!)
     build_mercedes_star(
         "R129_FrontStar",
-        center_pos=Vector((0.0, -2.204, 0.508)),
-        radius=0.086,
-        forward_vec=Vector((0.0, -1.0, 0.12)),
+        center_pos=Vector((0.0, -2.212, 0.508)),
+        radius=0.088,
+        forward_vec=Vector((0.0, -1.0, 0.10)),
         col=col_front,
         ring_mat=mat_chrome,
         disc_mat=mat_gloss_blk,
@@ -1628,7 +1628,7 @@ def build_sl_r129(save_path=None):
     make_obj_bm("R129_SteeringWheel", bm_sw, col_int, mat_interior_mid)
 
     bm_hl = bmesh.new()
-    add_box(bm_hl, (0.0, 0.46, 1.182), (1.06, 0.82, 0.024), bevel=0.008)
+    add_box(bm_hl, (0.0, 0.40, 1.158), (0.98, 0.66, 0.020), bevel=0.006)
     make_obj_bm("R129_InteriorHeadliner", bm_hl, col_int, mat_interior)
 
     bm_irm = bmesh.new()
@@ -1706,7 +1706,7 @@ def build_sl_r129(save_path=None):
     if save_path:
         os.makedirs(os.path.dirname(save_path), exist_ok=True)
         bpy.ops.wm.save_as_mainfile(filepath=save_path)
-    print(f"SL R129 V2 built! Total objects: {len(bpy.data.objects)}")
+    print(f"SL R129 V3 built! Total objects: {len(bpy.data.objects)}")
 
 
 if __name__ == "__main__":

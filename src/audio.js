@@ -1379,22 +1379,23 @@ function mkEng(type) {
   return { p, type, o1, o2, o3, lfo, lp, nf, ng, out, pn, src: [o1, o2, o3, lfo, ns] };
 }
 
-function setEng(e, sp, thr, vol, pan) {
+function setEng(e, sp, thr, vol, pan, doppler = 1) {
   const p = e.p;
   const absSp = Math.abs(sp || 0);
+  const dop = cl(Number.isFinite(doppler) ? doppler : 1, 0.78, 1.28);
   const idleAmt = cl(1 - absSp / 2.2, 0, 1) * (1 - cl(thr, 0, 1));
   const t = AC.currentTime;
   if (e.sampleLoop) {
     if (p.electric) {
       const spdNorm = Math.min(1, absSp / p.vm);
       const idleHum = spdNorm < 0.02 && thr < 0.05 ? 0.34 : (0.48 + 0.45 * spdNorm + 0.22 * thr);
-      e.sampleLoop.update(spdNorm, thr, vol * idleHum * p.g * 1.9, pan, 0.08);
+      e.sampleLoop.update(cl(spdNorm * dop, 0, 1), thr, vol * idleHum * p.g * 1.9, pan, 0.08);
       return;
     }
     const k = Math.min(0.999, absSp / p.vm);
     const g = Math.floor(k * p.n), w = k * p.n - g;
     const rawRpm = absSp < 0.5 && thr < 0.05 ? 0.08 : (0.12 + 0.88 * (g ? 0.4 + 0.6 * w : w) + thr * 0.12);
-    const rpm = Math.min(1, Math.max(0, rawRpm));
+    const rpm = Math.min(1, Math.max(0, rawRpm * dop));
     const gainBoost = idleAmt > 0.5 ? 0.72 : (0.66 + 0.30 * rpm + 0.34 * thr);
     e.sampleLoop.update(rpm, thr, vol * gainBoost * p.g * 1.9, pan, 0.08);
     return;
@@ -1402,7 +1403,7 @@ function setEng(e, sp, thr, vol, pan) {
   const S_ = (a, v, c) => a.setTargetAtTime(v, t, c || 0.07);
   if (p.electric) {
     const spdNorm = Math.min(1, absSp / p.vm);
-    const f = p.f0 + (p.f1 - p.f0) * Math.pow(spdNorm, 0.85) + thr * 35;
+    const f = (p.f0 + (p.f1 - p.f0) * Math.pow(spdNorm, 0.85) + thr * 35) * dop;
     S_(e.o1.frequency, f);
     S_(e.o2.frequency, f * 1.995);
     S_(e.o3.frequency, f * 0.5);
@@ -1424,7 +1425,7 @@ function setEng(e, sp, thr, vol, pan) {
   const lope = idleAmt > 0.05
     ? (Math.sin(t * 9.5) * 0.6 + Math.sin(t * 16.3) * 0.4) * lopeDepth * idleAmt
     : 0;
-  const f = (p.f0 + (p.f1 - p.f0) * rpm) * (1 + lope);
+  const f = (p.f0 + (p.f1 - p.f0) * rpm) * (1 + lope) * dop;
   S_(e.o1.frequency, f);
   S_(e.o2.frequency, f * (1.008 + idleAmt * 0.01));
   S_(e.o3.frequency, f * 0.5);
@@ -1462,9 +1463,16 @@ export function engOff() {
 
 function engTick(dt) {
   const { G, P, SEAT, input, world } = GameState;
-  if (G.paused || _menuVisible()) { engOff(); return; }
+  if (G.paused || _menuVisible()) {
+    engOff();
+    updateRoadWind(0, false, false);
+    return;
+  }
+  if (_popCooldown > 0) _popCooldown -= dt;
+  if (_bovCooldown > 0) _bovCooldown -= dt;
   engAcc += dt;
   if (engAcc < 0.05) return;
+  const stepDt = engAcc;
   engAcc = 0;
   if (!unl || !AC) return;
 
@@ -1472,14 +1480,16 @@ function engTick(dt) {
   const v = P.veh;
   if (v !== engPV) {
     engPV = v;
+    _lastVehThr = 0;
+    _lastVehSp = 0;
     if (v && !v.bike) {
       engLastVeh = v;
       if (v.type === 'electric') {
         tn(440, 0.14, 'sine', 0.11, 0, 660);
         tn(660, 0.22, 'triangle', 0.1, 0.11, 880);
       } else {
-        nz(0.3, 0.14, 900, 0, 'bandpass');
-        tn(160, 0.35, 'sawtooth', 0.11, 0, 260);
+        nz(0.32, 0.18, 900, 0, 'bandpass');
+        tn(160, 0.38, 'sawtooth', 0.14, 0, 260);
       }
     }
   }
@@ -1487,8 +1497,28 @@ function engTick(dt) {
     const keys = input.keys;
     const ky = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
     const engType = resolveEngineCategory(v.type);
-    want.set(v, { type: engType, sp: v.v, thr: v.wl > 0 ? 1 : Math.min(1, Math.max(Math.abs(ky), Math.abs(input.jy), (input.vehGas || input.vehRev) ? 1 : 0)), vol: 0.24, pan: 0 });
+    const thr = v.wl > 0 ? 1 : Math.min(1, Math.max(Math.abs(ky), Math.abs(input.jy), (input.vehGas || input.vehRev) ? 1 : 0));
+    const absSp = Math.abs(v.v || 0);
+    /* Blow-off valve / turbo y pops & bangs al soltar acelerador en autos deportivos o moto */
+    if (_lastVehThr > 0.65 && thr < 0.2 && absSp > 12) {
+      if ((engType === 'v10' || engType === 'v8') && _bovCooldown <= 0) {
+        playBlowOff(cl(absSp / 38, 0.45, 1));
+        _bovCooldown = 0.9;
+      }
+      if ((engType === 'v10' || engType === 'v8' || engType === 'moto') && _popCooldown <= 0) {
+        playExhaustPop(cl(absSp / 36, 0.45, 1));
+        if (engType === 'v10' && Math.random() < 0.65) {
+          setTimeout(() => { if (unl && !GameState.G.paused) playExhaustPop(0.62); }, 95 + ((Math.random() * 65) | 0));
+        }
+        _popCooldown = 0.55;
+      }
+    }
+    _lastVehThr = thr;
+    _lastVehSp = absSp;
+    want.set(v, { type: engType, sp: v.v, thr, vol: 0.34, pan: 0, doppler: 1 });
   }
+  updateRoadWind(v ? v.v : 0, !!(v && !SEAT.on), G.inside < 0);
+
   if (G.inside < 0) {
     const rx = -Math.cos(input.camYaw), rz = Math.sin(input.camYaw);
     /* Último vehículo del jugador: queda regulando (ralentí) cerca cuando te bajás */
@@ -1500,21 +1530,34 @@ function engTick(dt) {
           type: resolveEngineCategory(engLastVeh.type),
           sp: Math.abs(engLastVeh.v || 0),
           thr: 0,
-          vol: 0.18 * k * k,
-          pan: Math.max(-1, Math.min(1, (dx * rx + dz * rz) / Math.max(8, d)))
+          vol: 0.24 * k * k,
+          pan: Math.max(-1, Math.min(1, (dx * rx + dz * rz) / Math.max(8, d))),
+          doppler: 1
         });
       }
     }
     const npcCandidates = [];
+    const seenNpc = new Set();
     const consider = (o, sp, thr, volMul, typeOverride) => {
       if (!o || o === v || o.bike || o.destroyed) return;
       const dx = o.x - P.x, dz = o.z - P.z, d = Math.hypot(dx, dz);
       const isIdle = sp < 0.8;
-      const maxD = isIdle ? 38 : 95;
+      const maxD = isIdle ? 40 : 98;
       if (d >= maxD) return;
-      const att = Math.pow(1 - d / maxD, 2);
+      const att = Math.pow(1 - d / maxD, 1.85);
       const vol = (isIdle ? volMul * 0.72 : volMul) * att;
       if (vol < 0.004) return;
+      /* Efecto Doppler real aproximando velocidad radial respecto al jugador */
+      let doppler = 1;
+      const prev = _npcPrevPos.get(o);
+      if (prev && stepDt > 0.005) {
+        const vx = (o.x - prev.x) / stepDt;
+        const vz = (o.z - prev.z) / stepDt;
+        const vRad = (dx * vx + dz * vz) / Math.max(2, d); // >0 se aleja, <0 se acerca
+        doppler = cl(1 - vRad / 185, 0.78, 1.28);
+      }
+      _npcPrevPos.set(o, { x: o.x, z: o.z });
+      seenNpc.add(o);
       npcCandidates.push({
         o,
         d,
@@ -1523,26 +1566,30 @@ function engTick(dt) {
           sp,
           thr: isIdle ? 0 : thr,
           vol,
-          pan: Math.max(-1, Math.min(1, (dx * rx + dz * rz) / 30))
+          pan: Math.max(-1, Math.min(1, (dx * rx + dz * rz) / 30)),
+          doppler
         }
       });
     };
-    for (const c of world.cops) consider(c, Math.abs(c.v || 0), 0.5, 0.17, 'car');
+    for (const c of world.cops) consider(c, Math.abs(c.v || 0), 0.55, 0.25, 'car');
     const peu = GameState.runtime.npcPeugeot;
     if (peu) {
       const revSp = peu._revBoost || 0;
       const baseSp = Math.abs(peu.v || 0);
       const effSp = Math.max(baseSp, revSp);
-      const effThr = revSp > 1 ? 1.0 : (peu._sprintMode ? 0.95 : 0.55);
-      const effVol = revSp > 1 ? 0.36 : (peu._sprintMode ? 0.24 : 0.18);
+      const effThr = revSp > 1 ? 1.0 : (peu._sprintMode ? 0.95 : 0.6);
+      const effVol = revSp > 1 ? 0.46 : (peu._sprintMode ? 0.34 : 0.24);
       consider(peu, effSp, effThr, effVol, 'car');
     }
     if (world.vehs) {
       for (let i = 0; i < world.vehs.length; i++) {
         const w = world.vehs[i];
         if (!w || !w.npcDriven || w === peu || w === v) continue;
-        consider(w, Math.abs(w.v || 0), 0.45, 0.15);
+        consider(w, Math.abs(w.v || 0), 0.5, 0.22);
       }
+    }
+    for (const key of _npcPrevPos.keys()) {
+      if (!seenNpc.has(key)) _npcPrevPos.delete(key);
     }
     npcCandidates.sort((a, b) => a.d - b.d);
     const maxNpc = Math.min(5, npcCandidates.length);
@@ -1559,7 +1606,7 @@ function engTick(dt) {
       e = mkEng(w.type);
       ENG.set(o, e);
     }
-    setEng(e, w.sp, w.thr, w.vol, w.pan);
+    setEng(e, w.sp, w.thr, w.vol, w.pan, w.doppler);
   }
 }
 
@@ -1572,6 +1619,9 @@ function playSpatialBackfire(dist, pan = 0) {
   if (dist >= maxD) return;
   const k = Math.pow(Math.max(0, 1 - dist / maxD), 1.0);
   if (k < 0.015) return;
+
+  duckMusic(cl(0.18 + 0.38 * k, 0.15, 0.55), 220);
+  sendUrbanEcho(cl(0.65 * k, 0.15, 0.75), 0.34, 980);
 
   if (SAMPLE_BANK.play('backfire', {
     dest: BUS_SFX || MG,
@@ -1652,6 +1702,10 @@ function silenceContinuousFx() {
   if (skidNode) skidNode.g.gain.setTargetAtTime(0, t, 0.04);
   if (sirenLoop) sirenLoop.set(0, 1, null, 0.08);
   if (sirenNode) sirenNode.g.gain.setTargetAtTime(0, t, 0.08);
+  if (_roadWindNode) {
+    _roadWindNode.gRoad.gain.setTargetAtTime(0, t, 0.06);
+    _roadWindNode.gWind.gain.setTargetAtTime(0, t, 0.06);
+  }
 }
 
 /* ---------- Inicialización y registro de hooks ---------- */
@@ -1719,22 +1773,74 @@ export function initAudio(deps = {}) {
   MG.connect(AC.destination);
 
   COMP = AC.createDynamicsCompressor();
-  COMP.threshold.value = -12;
-  COMP.knee.value = 18;
-  COMP.ratio.value = 6;
-  COMP.attack.value = 0.005;
-  COMP.release.value = 0.15;
+  COMP.threshold.value = -14;
+  COMP.knee.value = 12;
+  COMP.ratio.value = 8;
+  COMP.attack.value = 0.003;
+  COMP.release.value = 0.14;
   COMP.connect(MG);
 
   BUS_SFX = AC.createGain();
   BUS_MUS = AC.createGain();
+  BUS_MUS_DUCK = AC.createGain();
   BUS_AMB = AC.createGain();
   BUS_SFX.gain.value = cl(GameState.O.volSfx ?? 1, 0, 1);
   BUS_MUS.gain.value = cl(GameState.O.volMus ?? 1, 0, 1);
+  BUS_MUS_DUCK.gain.value = 1.0;
   BUS_AMB.gain.value = cl(GameState.O.volSfx ?? 1, 0, 1);
-  BUS_SFX.connect(COMP);
-  BUS_MUS.connect(COMP);
-  BUS_AMB.connect(COMP);
+
+  /* Cadena de punch para SFX: realce de subgraves + presencia + soft-clipper */
+  const sfxBass = AC.createBiquadFilter();
+  sfxBass.type = 'lowshelf';
+  sfxBass.frequency.value = 85;
+  sfxBass.gain.value = 5.5;
+  const sfxPres = AC.createBiquadFilter();
+  sfxPres.type = 'peaking';
+  sfxPres.frequency.value = 2800;
+  sfxPres.Q.value = 0.9;
+  sfxPres.gain.value = 3.5;
+  const sfxDrive = AC.createWaveShaper();
+  sfxDrive.curve = SFX_CLIP_CURVE;
+  sfxDrive.oversample = '2x';
+  BUS_SFX.connect(sfxBass);
+  sfxBass.connect(sfxPres);
+  sfxPres.connect(sfxDrive);
+  sfxDrive.connect(COMP);
+
+  /* Música con ducking automático ante disparos, explosiones y choques */
+  BUS_MUS.connect(BUS_MUS_DUCK);
+  BUS_MUS_DUCK.connect(COMP);
+
+  /* Cadena de cuerpo para motores / ambiente */
+  const ambBass = AC.createBiquadFilter();
+  ambBass.type = 'lowshelf';
+  ambBass.frequency.value = 80;
+  ambBass.gain.value = 4.5;
+  const ambPres = AC.createBiquadFilter();
+  ambPres.type = 'peaking';
+  ambPres.frequency.value = 1900;
+  ambPres.Q.value = 0.85;
+  ambPres.gain.value = 2.5;
+  BUS_AMB.connect(ambBass);
+  ambBass.connect(ambPres);
+  ambPres.connect(COMP);
+
+  /* Eco urbano / reverb por convolución generado en memoria (sin archivos extra) */
+  if (AC.createConvolver) {
+    REV_SEND = AC.createGain();
+    REV_SEND.gain.value = 1.0;
+    REV_NODE = AC.createConvolver();
+    REV_NODE.buffer = createUrbanImpulseBuffer(AC, 0.95);
+    const revHP = AC.createBiquadFilter();
+    revHP.type = 'highpass';
+    revHP.frequency.value = 180;
+    REV_OUT = AC.createGain();
+    REV_OUT.gain.value = 0.42;
+    REV_SEND.connect(REV_NODE);
+    REV_NODE.connect(revHP);
+    revHP.connect(REV_OUT);
+    REV_OUT.connect(COMP);
+  }
 
   OUT = BUS_SFX;
 
@@ -1793,6 +1899,13 @@ export function initAudio(deps = {}) {
   registerResetHandler(() => {
     engPV = null;
     engLastVeh = null;
+    _lastVehThr = 0;
+    _lastVehSp = 0;
+    _popCooldown = 0;
+    _bovCooldown = 0;
+    _duckActive = false;
+    _npcPrevPos.clear();
+    if (BUS_MUS_DUCK && AC) BUS_MUS_DUCK.gain.setTargetAtTime(1.0, AC.currentTime, 0.05);
     extSirenT = 0;
     silenceContinuousFx();
   });
@@ -1801,6 +1914,7 @@ export function initAudio(deps = {}) {
 /* Tick siempre-activo para música de menú y radio incluso en pausa (sin setInterval) */
 export function updateAudioAlways(dt) {
   if (!AC || !unl) return;
+  updateDuckRelease();
   const { G, P, runtime } = GameState;
   const mu = _menuVisible();
   const ld = _loadingVisible();

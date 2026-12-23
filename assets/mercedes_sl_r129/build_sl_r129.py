@@ -206,7 +206,7 @@ def add_box(bm, center, size, rot_deg=(0.0, 0.0, 0.0), bevel=0.0, bevel_segs=2, 
         edges = list({e for v in verts for e in v.link_edges})
         res = bmesh.ops.bevel(bm, geom=edges, offset=bevel, segments=bevel_segs,
                               affect='EDGES', clamp_overlap=True)
-        verts = list(set(verts) | set(res['verts']))
+        verts = [v for v in (set(verts) | set(res['verts'])) if v.is_valid]
     rot_m = Euler([math.radians(a) for a in rot_deg], 'XYZ').to_matrix().to_4x4()
     bmesh.ops.transform(bm, matrix=Matrix.Translation(center) @ rot_m, verts=verts)
     for v in verts:

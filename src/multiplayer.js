@@ -915,7 +915,7 @@ function handleIncomingEvent(pkt) {
     }
     case 'race_cancel': {
       const race = getRaceState();
-      if (!race || race.phase === 'idle') break;
+      if (!race || race.phase === 'idle' || race.phase === 'finished') break;
       if ((pkt.raceId | 0) === race.raceId || (pkt.fromId && pkt.fromId === race.opponentId)) {
         const reason = pkt.reason ? (': ' + pkt.reason) : '';
         resetRaceState();
@@ -2935,24 +2935,6 @@ export function requestParallelRace() {
   const raceId = (((Date.now() & 0x3fffff) << 8) | ((Math.random() * 255) | 0)) || 1;
   const startTs = Date.now();
 
-  const sent = sendRacePacket({
-    t: 'race_start',
-    raceId,
-    fromId: MP.myId,
-    toId: cand.peerId,
-    stopA: plan.stopA,
-    stopB: plan.stopB,
-    laneA: plan.laneA,
-    laneB: plan.laneB,
-    sharedYaw: plan.sharedYaw,
-    brakeDurationMs: plan.brakeDurationMs,
-    route: finalRoute,
-    finish: finalFinish,
-    totalDist,
-    startTs
-  });
-  if (!sent) return false;
-
   Object.assign(race, {
     phase: 'braking',
     raceId,
@@ -2982,6 +2964,30 @@ export function requestParallelRace() {
   _raceBrakeDurationMs = plan.brakeDurationMs;
   _lastCountdownVal = 0;
   _raceProgressAcc = 0;
+
+  const sent = sendRacePacket({
+    t: 'race_start',
+    raceId,
+    fromId: MP.myId,
+    toId: cand.peerId,
+    stopA: plan.stopA,
+    stopB: plan.stopB,
+    laneA: plan.laneA,
+    laneB: plan.laneB,
+    sharedYaw: plan.sharedYaw,
+    brakeDurationMs: plan.brakeDurationMs,
+    route: finalRoute,
+    finish: finalFinish,
+    totalDist,
+    startTs
+  });
+  if (!sent) {
+    resetRaceState();
+    return false;
+  }
+  if (race.phase !== 'braking' || race.raceId !== raceId) {
+    return false;
+  }
   _deps.say('🏁 ¡Carrera iniciada contra ' + cand.name + '! Frenando...');
   emitChange('race', race);
   return true;

@@ -1404,7 +1404,7 @@ export function onSlab(x, z, refY = null) {
 }
 
 export function B(w, h, d, c, x, y, z, col, cast = true) {
-  if (col) GameState.world.colliders.push([x - w / 2, z - d / 2, x + w / 2, z + d / 2]);
+  if (col) GameState.world.colliders.push([x - w / 2, z - d / 2, x + w / 2, z + d / 2, y + h]);
   if (_batching) {
     const item = { x, y: y + h / 2, z, sx: w, sy: h, sz: d, c };
     if (_curRoot === INTERIORS_ROOT) _boxBatches.intNo.push(item);
@@ -1433,7 +1433,7 @@ export function cyl(r, h, c, x, y, z, col, seg = 12) {
   }
   m.castShadow = true;
   _curRoot.add(m);
-  if (col) GameState.world.colliders.push([x - r, z - r, x + r, z + r]);
+  if (col) GameState.world.colliders.push([x - r, z - r, x + r, z + r, y + h]);
   return m;
 }
 
@@ -5501,6 +5501,19 @@ export function initWorld(deps) {
   /* Terraza nivelada de Terminal del Cerro calibrada + playa diagonal + lote reservado del Banco BROU */
   addLmPad('landmark_term_cerro', 504, -228, 98, 62, TERM_CERRO_Y, 14, false);
 
+  /* Terraza nivelada a la altura de la vereda de Av. Carlos María Ramírez para el Estacionamiento Vice City */
+  const VICE_PARKING_Y = +(rawTerrainHeight(VICE_PARKING_CONFIG.x, -168) + 0.30).toFixed(3);
+  addLmPad(
+    VICE_PARKING_CONFIG.id,
+    VICE_PARKING_CONFIG.x,
+    VICE_PARKING_CONFIG.z,
+    VICE_PARKING_CONFIG.halfW + 6,
+    VICE_PARKING_CONFIG.halfD + 6,
+    VICE_PARKING_Y - 0.20,
+    14,
+    false
+  );
+
   /* Guardar snapshot de pads base y anexar pads de bases de cemento editables */
   _baseTerrainPads = _terrainPads.slice();
   syncConcreteBasePads();
@@ -5583,7 +5596,7 @@ export function initWorld(deps) {
       _pendingCustomTrees.push({ holder: grp, modelId: def.id, colorHex });
       if (def.colliderRadius > 0) {
         const crR = def.colliderRadius * baseScale;
-        colliders.push([x - crR, z - crR, x + crR, z + crR]);
+        colliders.push([x - crR, z - crR, x + crR, z + crR, ty + (def.height || 8) * baseScale]);
       }
       return;
     }
@@ -5616,7 +5629,7 @@ export function initWorld(deps) {
 
     if (!isDel && def.colliderRadius > 0) {
       const colR = def.colliderRadius * fsc;
-      colliders.push([fx - colR, fz - colR, fx + colR, fz + colR]);
+      colliders.push([fx - colR, fz - colR, fx + colR, fz + colR, ty + (def.height || 8) * fsc]);
     }
     /* Huella 2D para mapa HD (isGlb evita dibujar esferas primitivas viejas) */
     if (!isDel) {
@@ -5844,6 +5857,7 @@ export function initWorld(deps) {
         c[1] = Math.min(p1[1], p2[1], p3[1], p4[1]);
         c[2] = Math.max(p1[0], p2[0], p3[0], p4[0]);
         c[3] = Math.max(p1[1], p2[1], p3[1], p4[1]);
+        if (c.length >= 5) c[4] = targetY + (c[4] - baseY) * scale;
       }
       for (let i = shopStart; i < shops.length; i++) {
         const sh = shops[i];
@@ -5979,7 +5993,7 @@ export function initWorld(deps) {
         capY: by + 0.17
       });
     }
-    if (!isDel) colliders.push([fx - colHW, fz - colHD, fx + colHW, fz + colHD]);
+    if (!isDel) colliders.push([fx - colHW, fz - colHD, fx + colHW, fz + colHD, by + (def.height || 6) * fsc]);
 
     /* Huella 2D para minimapa y mapa HD (isGlb omite cajita 3D vieja y graffitis) */
     if (!isDel) hb.push({ x: fx, y: by + 0.2, z: fz, sx: worldW, sy: def.height * fsc, sz: worldD, ax, sg, c: colorInt, isGlb: true });
@@ -9827,10 +9841,10 @@ export function initWorld(deps) {
       'Estacionamiento Vice City',
       VICE_PARKING_CONFIG.x,
       VICE_PARKING_CONFIG.z,
-      TERM_CERRO_Y,
+      VICE_PARKING_Y,
       36,
       () => buildViceParking({
-        baseY: TERM_CERRO_Y,
+        baseY: VICE_PARKING_Y,
         B,
         addLandmarkPointSource,
         attachAsyncLandmarkMesh,
@@ -9840,7 +9854,7 @@ export function initWorld(deps) {
         LM,
         sp
       }),
-      { fixedY: TERM_CERRO_Y, height: 19 }
+      { fixedY: VICE_PARKING_Y, height: 19 }
     );
   }
 

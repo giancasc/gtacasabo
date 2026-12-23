@@ -959,6 +959,7 @@ function updateFallingPoles(dt, px, pz) {
 /* Colisión sólida a pie o a baja velocidad (llamada desde hit() en physics.js) */
 export function hitStreetlights(o, r) {
   if (!_poleGrid.size || GameState.G.inside >= 0) return false;
+  const oY = (o.y != null && Number.isFinite(o.y)) ? o.y : null;
   const poleR = 0.24;
   const minR = r + poleR;
   const minR2 = minR * minR;
@@ -975,6 +976,10 @@ export function hitStreetlights(o, r) {
       for (let i = 0; i < list.length; i++) {
         const p = list[i];
         if (p.broken || p.deleted) continue;
+        if (oY !== null) {
+          const topY = p.y + (p.height || IM_REF_H) * (p.scale || 1);
+          if (oY >= topY || oY + 2.2 <= p.y) continue;
+        }
         const dx = o.x - p.x;
         const dz = o.z - p.z;
         const d2 = dx * dx + dz * dz;
@@ -1000,6 +1005,7 @@ export function collideVehicleWithStreetlights(v, hooks) {
   const spd = Math.hypot(v.vx || 0, v.vz || 0);
   const breakThreshold = v.type === 'moto' ? 9.5 : 6.2;
   if (spd < breakThreshold) return false;
+  const vY = (v.y != null && Number.isFinite(v.y)) ? v.y : null;
 
   const minR = (v.r || 1.2) + 0.28;
   const minR2 = minR * minR;
@@ -1016,6 +1022,10 @@ export function collideVehicleWithStreetlights(v, hooks) {
       for (let i = 0; i < list.length; i++) {
         const p = list[i];
         if (p.broken || p.deleted || !p.breakable) continue;
+        if (vY !== null) {
+          const topY = p.y + (p.height || IM_REF_H) * (p.scale || 1);
+          if (vY >= topY || vY + 2.4 <= p.y) continue;
+        }
         const dx = v.x - p.x;
         const dz = v.z - p.z;
         const d2 = dx * dx + dz * dz;

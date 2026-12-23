@@ -923,6 +923,7 @@ function hitAabb(o, r, x0, z0, x1, z1) {
 export function hit(o, r) {
   const colliders = GameState.world.colliders;
   if (HGn !== colliders.length) hgBuild();
+  const oY = (o.y != null && Number.isFinite(o.y)) ? o.y : null;
   let h = false;
   const st = ++_hs;
   const a0 = Math.floor((o.x - r) / 16), a1 = Math.floor((o.x + r) / 16);
@@ -935,6 +936,7 @@ export function hit(o, r) {
         const c = l[i];
         if (c._s === st) continue;
         c._s = st;
+        if (c.length >= 5 && oY !== null && oY >= c[4]) continue;
         const px = cl(o.x, c[0], c[2]);
         const pz = cl(o.z, c[1], c[3]);
         const dx = o.x - px;

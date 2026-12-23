@@ -6,7 +6,7 @@ export const VICE_PARKING_CONFIG = {
   glb: 'assets/models/estacionamiento_vice.glb',
   x: 558.0,
   z: -198.0,
-  baseY: 2.6,
+  baseY: 1.31,
   halfW: 32.0,
   halfD: 19.0,
   floorH: 4.2,
@@ -333,6 +333,14 @@ export function buildViceParking(ctx) {
   } = ctx;
 
   _baseY = baseY;
+  _cfg.baseY = baseY;
+  const floorOffsets = { P1: 0.0, P2: 4.2, P3: 8.4, ROOF: 12.6 };
+  for (const key in VICE_PARKING_SPAWNS) {
+    const spItem = VICE_PARKING_SPAWNS[key];
+    if (spItem && spItem.floor in floorOffsets) {
+      spItem.y = baseY + floorOffsets[spItem.floor];
+    }
+  }
   _colliders3D = buildColliders3D();
   _emissiveMats = [];
   _active = true;
@@ -340,10 +348,10 @@ export function buildViceParking(ctx) {
   const cx = _cfg.x;
   const cz = _cfg.z;
 
-  // Explanada asfaltada frontal conectando la entrada (z = -179) con Av. Carlos María Ramírez (z = -168, borde -173.2)
-  B(66.4, 0.04, 10.6, 0x20242c, cx, baseY - 0.01, cz + 21.8, false, false);
-  // Base de concreto bajo la huella completa para evitar huecos visuales en los bordes
-  B(64.4, 0.25, 38.4, 0x454952, cx, baseY - 0.26, cz, false, false);
+  // Explanada asfaltada frontal conectando la entrada (z = -179) al nivel de la vereda de Av. Carlos María Ramírez (z = -175.7)
+  B(66.4, 0.30, 3.8, 0x20242c, cx, baseY - 0.30, cz + 20.7, false, false);
+  // Base de concreto bajo la huella completa anclada al terreno para evitar huecos visuales en los bordes
+  B(64.4, 0.45, 38.4, 0x454952, cx, baseY - 0.46, cz, false, false);
 
   // Publicar referencia global para minimapa / colisiones / físicas
   GameState.world.viceParking = {

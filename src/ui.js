@@ -317,6 +317,24 @@ function toggleMuteAction() {
     muted = !!GameState.O.muted;
   }
   syncMuteButton();
+
+  /* Botón pantalla completa solo en Android (menú principal y pausa) */
+  const androidFsSupported = isAndroidDevice() && canUseFullscreen();
+  if (document.body) {
+    document.body.classList.toggle('android-fs', androidFsSupported);
+  }
+  if (D.menuFsBtn && androidFsSupported) {
+    D.menuFsBtn.addEventListener('pointerdown', e => { e.stopPropagation(); });
+    D.menuFsBtn.addEventListener('click', e => {
+      e.stopPropagation();
+      playClick();
+      toggleAndroidFullscreen();
+    });
+    document.addEventListener('fullscreenchange', syncFullscreenButton);
+    document.addEventListener('webkitfullscreenchange', syncFullscreenButton);
+    document.addEventListener('msfullscreenchange', syncFullscreenButton);
+    syncFullscreenButton();
+  }
   say(muted ? '🔇 Sonido silenciado' : '🔊 Sonido activado');
   return muted;
 }
@@ -348,6 +366,91 @@ function applyTouchMode() {
   b.classList.add('touch-' + mode);
   b.classList.add(isTouchUIActive() ? 'is-touch' : 'is-desktop');
   if (typeof syncMinimapDPR === 'function' && D.mm) requestAnimationFrame(syncMinimapDPR);
+}
+
+/* ---------- Pantalla completa para Android (menú principal y pausa) ---------- */
+function isAndroidDevice() {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const platform = (navigator.userAgentData && navigator.userAgentData.platform) || '';
+  return /Android/i.test(ua) || /Android/i.test(platform);
+}
+
+function getFullscreenElement() {
+  if (typeof document === 'undefined') return null;
+  return document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement || null;
+}
+
+function canUseFullscreen() {
+  if (typeof document === 'undefined') return false;
+  const root = document.documentElement;
+  if (!root) return false;
+  const hasMethod =
+    typeof root.requestFullscreen === 'function' ||
+    typeof root.webkitRequestFullscreen === 'function' ||
+    typeof root.msRequestFullscreen === 'function';
+  if (!hasMethod) return false;
+  if (document.fullscreenEnabled === true || document.webkitFullscreenEnabled === true) return true;
+  return document.fullscreenEnabled === undefined && document.webkitFullscreenEnabled === undefined;
+}
+
+function syncFullscreenButton() {
+  const btn = D.menuFsBtn;
+  if (!btn) return;
+  const active = !!getFullscreenElement();
+  btn.classList.toggle('fs-on', active);
+  btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  const label = active ? 'Salir pantalla completa' : 'Pantalla completa';
+  btn.setAttribute('aria-label', label);
+  btn.title = label;
+  setText(D.menuFsLbl, active ? 'Salir' : 'Pantalla completa');
+}
+
+function toggleAndroidFullscreen() {
+  const root = document.documentElement;
+  if (!root) return;
+  if (getFullscreenElement()) {
+    try {
+      const exitFn = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
+      if (exitFn) {
+        const res = exitFn.call(document);
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+      }
+      if (typeof screen !== 'undefined' && screen.orientation && typeof screen.orientation.unlock === 'function') {
+        screen.orientation.unlock();
+      }
+    } catch (_) {}
+    return;
+  }
+  const lockLandscape = () => {
+    try {
+      if (typeof screen !== 'undefined' && screen.orientation && typeof screen.orientation.lock === 'function') {
+        const lockRes = screen.orientation.lock('landscape');
+        if (lockRes && typeof lockRes.catch === 'function') lockRes.catch(() => {});
+      }
+    } catch (_) {}
+  };
+  try {
+    if (typeof root.requestFullscreen === 'function') {
+      let res;
+      try {
+        res = root.requestFullscreen({ navigationUI: 'hide' });
+      } catch (_) {
+        res = root.requestFullscreen();
+      }
+      if (res && typeof res.then === 'function') {
+        res.then(lockLandscape).catch(() => {});
+      } else {
+        lockLandscape();
+      }
+    } else if (typeof root.webkitRequestFullscreen === 'function') {
+      root.webkitRequestFullscreen();
+      lockLandscape();
+    } else if (typeof root.msRequestFullscreen === 'function') {
+      root.msRequestFullscreen();
+      lockLandscape();
+    }
+  } catch (_) {}
 }
 
 /* ---------- Estado local UI ---------- */
@@ -556,6 +659,26 @@ body #sg-prev:hover, body #sg-next:hover, body #sx:hover{background:var(--g5-whi
 /* Menú principal / pausa: oscuro, cinematográfico, selección blanca con texto negro */
 body #menu{box-shadow:inset 0 0 180px rgba(0,0,0,.7)!important;font-family:var(--g5-ui)!important}
 body #menu.pm{background:rgba(0,0,0,.8)!important}
+body #menu-fs-btn{
+  font-family:var(--g5-ui)!important;
+  font-weight:800!important;
+  color:var(--g5-white)!important;
+  background:rgba(0,0,0,.58)!important;
+  border:2px solid rgba(255,255,255,.72)!important;
+  border-radius:3px!important;
+  text-shadow:0 1px 2px #000!important;
+}
+body #menu-fs-btn.fs-on{
+  border-color:var(--g5-yellow)!important;
+  color:var(--g5-yellow)!important;
+  background:rgba(240,200,80,.18)!important;
+}
+body #menu-fs-btn:active{
+  background:rgba(242,242,242,.92)!important;
+  color:#0a0a0a!important;
+  border-color:#fff!important;
+  text-shadow:none!important;
+}
 body #tt{font-family:var(--g5-pd)!important}
 body #tt .gt1{color:#fff!important;letter-spacing:.06em;text-transform:uppercase;text-shadow:-2px -2px 0 #000,2px -2px 0 #000,-2px 2px 0 #000,2px 2px 0 #000,0 4px 10px rgba(0,0,0,.7)!important}
 body #tt .gt2{
@@ -3430,7 +3553,7 @@ export function initUI() {
     bA: $('bA'), bB: $('bB'), bC: $('bC'), bD: $('bD'), bW: $('bW'), pz: $('pz'), bMute: $('bMute'),
     bL: $('bL'), bR: $('bR'), bGas: $('bGas'), bRev: $('bRev'), bG6: $('bG6'), bHb: $('bHb'), bHn: $('bHn'), bEx: $('bEx'),
     fade: $('fade'), faintBanner: $('faint-banner'), dlg: $('dlg'),
-    fm: $('fm'), menu: $('menu'), tt: $('tt'), mb: $('mb'),
+    fm: $('fm'), menu: $('menu'), menuFsBtn: $('menu-fs-btn'), menuFsLbl: $('menu-fs-lbl'), tt: $('tt'), mb: $('mb'),
     ph: $('ph'), bP: $('bP'), bWl: $('bWl'), bDr: $('bDr'), bRd: $('bRd'), bFp: $('bFp'), bMap: $('bMap'),
     mapx: $('mapx'), mapLegend: $('map-legend'),
     job: $('job'), jobL1: $('job-l1'), jobL2: $('job-l2'), jobArw: $('job-arw'),
@@ -3479,6 +3602,24 @@ export function initUI() {
     _fineMQ.addEventListener('change', applyTouchMode);
   }
   syncMuteButton();
+
+  /* Botón pantalla completa solo en Android (menú principal y pausa) */
+  const androidFsSupported = isAndroidDevice() && canUseFullscreen();
+  if (document.body) {
+    document.body.classList.toggle('android-fs', androidFsSupported);
+  }
+  if (D.menuFsBtn && androidFsSupported) {
+    D.menuFsBtn.addEventListener('pointerdown', e => { e.stopPropagation(); });
+    D.menuFsBtn.addEventListener('click', e => {
+      e.stopPropagation();
+      playClick();
+      toggleAndroidFullscreen();
+    });
+    document.addEventListener('fullscreenchange', syncFullscreenButton);
+    document.addEventListener('webkitfullscreenchange', syncFullscreenButton);
+    document.addEventListener('msfullscreenchange', syncFullscreenButton);
+    syncFullscreenButton();
+  }
 
   /* Botones de inventario cacheados (cero innerHTML por frame + botón soltar en keep:1) */
   for (const k in ITEMS) {
@@ -4349,6 +4490,24 @@ export function updateUI(dt) {
   setOpacity(D.fx, P.fx > 0 ? Math.min(0.9, P.fx / 3).toFixed(2) : '0');
   setText(D.zone, '📍 ' + _lastZoneName);
   syncMuteButton();
+
+  /* Botón pantalla completa solo en Android (menú principal y pausa) */
+  const androidFsSupported = isAndroidDevice() && canUseFullscreen();
+  if (document.body) {
+    document.body.classList.toggle('android-fs', androidFsSupported);
+  }
+  if (D.menuFsBtn && androidFsSupported) {
+    D.menuFsBtn.addEventListener('pointerdown', e => { e.stopPropagation(); });
+    D.menuFsBtn.addEventListener('click', e => {
+      e.stopPropagation();
+      playClick();
+      toggleAndroidFullscreen();
+    });
+    document.addEventListener('fullscreenchange', syncFullscreenButton);
+    document.addEventListener('webkitfullscreenchange', syncFullscreenButton);
+    document.addEventListener('msfullscreenchange', syncFullscreenButton);
+    syncFullscreenButton();
+  }
 
   /* Inventario con estado ON/OFF para linterna y radio + índices 1–5 (cada 6 frames o al cambiar) */
   if (slowUiTick) {

@@ -481,6 +481,37 @@ input[type=range]{width:100%;touch-action:pan-x;accent-color:var(--gta-green)}
 #sk{position:absolute;left:0;bottom:0;width:100%;height:38%;object-fit:cover;object-position:bottom;opacity:.42}
 #menu.pm{background:rgba(5,7,10,.84);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
 #menu.pm::before,#menu.pm::after,#menu.pm #sk{display:none}
+#menu-fs-btn{
+  position:absolute;
+  left:calc(env(safe-area-inset-left,0px) + 14px);
+  top:calc(env(safe-area-inset-top,0px) + 12px);
+  z-index:4;
+  display:none;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  padding:8px 12px;
+  min-height:38px;
+  background:var(--gta-bg);
+  border:1.5px solid rgba(255,255,255,.45);
+  border-radius:3px;
+  color:#f2f4f8;
+  font:700 12.5px/1 var(--ui-font);
+  letter-spacing:.04em;
+  text-transform:uppercase;
+  white-space:nowrap;
+  cursor:pointer;
+  touch-action:manipulation;
+  box-shadow:0 3px 12px rgba(0,0,0,.6);
+  transition:background .12s,border-color .12s,color .12s,transform .08s;
+}
+body.android-fs #menu-fs-btn{display:inline-flex}
+#menu-fs-btn svg{width:16px;height:16px;flex:0 0 auto;display:block}
+#menu-fs-btn .fs-ico-exit{display:none}
+#menu-fs-btn.fs-on .fs-ico-enter{display:none}
+#menu-fs-btn.fs-on .fs-ico-exit{display:block}
+#menu-fs-btn.fs-on{border-color:var(--gta-gold);color:var(--gta-gold);background:rgba(240,200,80,.16)}
+#menu-fs-btn:active{transform:scale(.95);background:rgba(242,242,242,.92);color:#0a0a0a;border-color:#fff}
 #tt{position:relative;z-index:2;font-family:var(--gta-font);font-size:clamp(54px,13vw,98px);line-height:.88;font-weight:normal;color:#fff;-webkit-text-stroke:2.5px #000;paint-order:stroke fill;text-shadow:0 6px 24px rgba(0,0,0,.9);animation:pop .6s cubic-bezier(.2,1.3,.4,1) both;text-align:center}
 #tt small{display:block;font-family:var(--ui-font);font-size:.24em;font-weight:700;color:#cfd8dc;margin-top:10px;-webkit-text-stroke:0;text-shadow:0 2px 6px #000;letter-spacing:1px;text-transform:uppercase}
 .gt1{display:block;font-family:var(--gta-font);font-size:.42em;line-height:1;letter-spacing:.06em;color:#fff;-webkit-text-stroke:1.8px #000;paint-order:stroke fill;text-shadow:2px 2px 0 #000}
@@ -1101,6 +1132,13 @@ body.perf-mode *{box-shadow:none!important}
   .ph-anr-btn{min-height:38px;touch-action:manipulation}
 
   /* Menús y tienda en horizontal compacto */
+  #menu-fs-btn{
+    left:calc(env(safe-area-inset-left,0px) + 10px);
+    top:calc(env(safe-area-inset-top,0px) + 8px);
+    min-height:34px;
+    padding:6px 10px;
+    font-size:11.5px;
+  }
   #tt{font-size:clamp(32px,9dvh,56px)}
   #mb{margin-top:10px;max-height:66dvh;width:min(82vw,360px)}
   #mb button{padding:9px 12px;font-size:13.5px}
@@ -1367,7 +1405,7 @@ body.is-touch:not(.touch-hide).in-veh #spd{bottom:calc(env(safe-area-inset-botto
 <canvas id="fm"></canvas>
 <div id="mapx">✕ Cerrar (M)</div>
 <div id="map-legend">Clic: marcar/quitar destino · <span style="color:#22d3ee">●</span> NPC único · <span style="color:#ffd54a">●</span> El Reja · <span class="lg-o">◆</span> Objetivo · <b>M</b> cerrar</div>
-<div id="menu"><canvas id="sk"></canvas><div id="tt"></div><div id="mb"></div></div>
+<div id="menu"><canvas id="sk"></canvas><button id="menu-fs-btn" type="button" aria-label="Pantalla completa" aria-pressed="false" title="Pantalla completa"><svg class="fs-ico-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg><svg class="fs-ico-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14h6v6"/><path d="M20 10h-6V4"/><path d="M14 10l7-7"/><path d="M3 21l7-7"/></svg><span id="menu-fs-lbl">Pantalla completa</span></button><div id="tt"></div><div id="mb"></div></div>
 <div id="gta-loading" aria-label="Cargando">
   <div class="ls-stage"><div class="ls-layers"></div></div>
   <div class="ls-vignette"></div>

@@ -1,6 +1,7 @@
 /* ===== src/audio.js — Motor Web Audio 3-bus + Compressor, streaming <audio> MP3, radio 3D y SFX procedurales ===== */
 import { GameState, $, rnd, cl, registerResetHandler } from './state.js';
 import { MENU_MUSIC_META, createMenuMusicController } from './menuMusic.js';
+import { createSampleBank } from './audioSamples.js';
 
 export const ST = [
   { n: 'Apagada' },
@@ -22,6 +23,7 @@ export const MENU_TRACK = {
 };
 
 const menuMusic = createMenuMusicController();
+const SAMPLE_BANK = createSampleBank();
 
 /* Contexto, sub-buses y compresor maestro */
 let AC = null, MG = null, COMP = null;
@@ -37,8 +39,10 @@ const mpCache = new Map();
 /* Audio 3D dedicado para la música siempre-activa del Peugeot del NPC */
 let npcPeuAudio = null; // { el, src, g, f, p, url }
 
-/* Motores procedurales */
+/* Motores procedurales (y perfiles de categoría para samples reales) */
 const EPR = {
+  v10:      { f0: 96,  f1: 265, c0: 680, c1: 2900, sub: 0.42, lf0: 14, lf1: 42, g: 1.08, n: 6, vm: 58 },
+  v8:       { f0: 64,  f1: 158, c0: 460, c1: 2150, sub: 0.68, lf0: 10, lf1: 30, g: 1.08, n: 5, vm: 50 },
   car:      { f0: 60,  f1: 112, c0: 420, c1: 1700, sub: 0.55, lf0: 9,  lf1: 26, g: 1,    n: 4, vm: 36 },
   moto:     { f0: 92,  f1: 250, c0: 700, c1: 3000, sub: 0.25, lf0: 16, lf1: 48, g: 0.9,  n: 5, vm: 34 },
   yukon:    { f0: 50,  f1: 96,  c0: 360, c1: 1400, sub: 0.7,  lf0: 8,  lf1: 23, g: 1.1,  n: 4, vm: 40 },
@@ -46,6 +50,22 @@ const EPR = {
   bus:      { f0: 36,  f1: 68,  c0: 260, c1: 860,  sub: 0.9,  lf0: 6,  lf1: 15, g: 1.2,  n: 4, vm: 24 },
   electric: { electric: true, f0: 140, f1: 760, c0: 900, c1: 4200, sub: 0.35, lf0: 6, lf1: 24, g: 0.75, n: 1, vm: 54 }
 };
+const ENGINE_CATEGORY_MAP = {
+  lambo: 'v10',
+  huracan: 'v10',
+  pagani: 'v10',
+  corvette: 'v8',
+  cle53: 'v8',
+  sl_r129: 'v8',
+  bmw_m1: 'v8',
+  patrol: 'car',
+  saveiro: 'car',
+  bentley: 'yukon',
+  rolls: 'yukon'
+};
+function resolveEngineCategory(vehType) {
+  return ENGINE_CATEGORY_MAP[vehType] || vehType || 'car';
+}
 const ENG = new Map();
 let engAcc = 0, engPV = null;
 const WSC = (() => {
@@ -54,9 +74,11 @@ const WSC = (() => {
   return c;
 })();
 
-/* Nodos continuos: derrape y sirena policial */
+/* Nodos continuos: derrape y sirena policial (procedurales + loops de samples) */
 let skidNode = null;
+let skidLoop = null;
 let sirenNode = null;
+let sirenLoop = null;
 let extSirenT = 0;
 
 let seqAcc = 0, spaceAcc = 0, modeAcc = 0;
@@ -120,6 +142,9 @@ export function isAudioUnlocked() { return !!unl; }
 export function getMasterGain() { return MG; }
 export function getMusicBus() {
   return { ctx: AC, bus: BUS_MUS, unlocked: () => !!unl };
+}
+export function getSampleBankStatus() {
+  return SAMPLE_BANK.getStatus();
 }
 export function stopMenuAudioImmediate() {
   menuMusic.stop(0.14);
@@ -238,15 +263,26 @@ function nzSweep(d, v, f0, f1, ft = 'bandpass', q = 1.6, at = 0) {
   s.stop(t + d + 0.04);
 }
 
-/* ---------- Banco de SFX procedurales ---------- */
+/* ---------- Helper para intentar reproducir un sample real antes del fallback procedural ---------- */
+function playSample(slotName, opts = {}) {
+  if (!AC || !unl) return false;
+  return SAMPLE_BANK.play(slotName, {
+    dest: OUT || BUS_SFX || MG,
+    ...opts
+  });
+}
+
+/* ---------- Banco de SFX (samples reales con fallback procedural automático) ---------- */
 export const SFX = {
   /* Armas */
   shot: () => {
+    if (playSample('shot', { gain: 0.9, jitter: 0.05 })) return;
     nz(0.14, 0.48, 2200, 0, 'bandpass', 1.1);
     nz(0.13, 0.36, 900, 0, 'lowpass');
     tn(220, 0.09, 'sawtooth', 0.24, 0, 52);
   },
   smg: () => {
+    if (playSample('smg', { gain: 0.72, jitter: 0.06 })) return;
     /* Disparo silenciado seco para Uzi con silenciador */
     nz(0.042, 0.16, 2600, 0, 'bandpass', 2.2);
     nz(0.032, 0.10, 4800, 0, 'highpass');
@@ -254,6 +290,7 @@ export const SFX = {
     tn(1100, 0.015, 'sine', 0.04, 0.012, 420);
   },
   ak: () => {
+    if (playSample('ak', { gain: 0.92, jitter: 0.05 })) return;
     /* Disparo silenciado nítido y con cuerpo de AK-47 7.62mm con PBS-1 ("PFFW-TCHK") */
     nzSweep(0.11, 0.65, 3200, 900, 'bandpass', 1.1, 0);
     nz(0.085, 0.34, 2800, 0, 'highpass');
@@ -265,6 +302,10 @@ export const SFX = {
     tn(1350, 0.022, 'triangle', 0.14, 0.022, 520);
   },
   shotgun: () => {
+    if (playSample('shotgun', { gain: 0.98, jitter: 0.04 })) {
+      playSample('shotgunPump', { delay: 0.28, gain: 0.75, jitter: 0.04 });
+      return;
+    }
     nz(0.38, 0.62, 680, 0, 'lowpass');
     nz(0.22, 0.45, 1650, 0, 'bandpass', 0.9);
     tn(115, 0.26, 'sawtooth', 0.42, 0, 30);
@@ -276,10 +317,12 @@ export const SFX = {
     tn(340, 0.055, 'triangle', 0.16, 0.435, 140);
   },
   empty: () => {
+    if (playSample('empty', { gain: 0.65, jitter: 0.05 })) return;
     tn(1600, 0.025, 'square', 0.12, 0, 1250);
     nz(0.02, 0.09, 3600, 0, 'highpass');
   },
   bulletImpact: (matType = 'concrete') => {
+    if (playSample(`bulletImpact_${matType}`, { gain: 0.75, jitter: 0.1 })) return;
     const p = rnd(0.88, 1.15);
     if (matType === 'metal') {
       nz(0.045, 0.22, 3400 * p, 0, 'bandpass', 2.6);
@@ -311,6 +354,7 @@ export const SFX = {
     }
   },
   explosion: () => {
+    if (playSample('explosion', { gain: 1.0, jitter: 0.05 })) return;
     nz(1.05, 0.72, 420, 0, 'lowpass');
     nzSweep(0.75, 0.48, 1600, 220, 'bandpass', 0.9, 0.02);
     tn(95, 0.68, 'sawtooth', 0.46, 0, 24);
@@ -318,6 +362,7 @@ export const SFX = {
     nz(0.35, 0.26, 2600, 0.08, 'highpass');
   },
   hitmarker: (isHead = false) => {
+    if (playSample(isHead ? 'hitmarkerHead' : 'hitmarker', { gain: isHead ? 0.75 : 0.65, jitter: 0.04 })) return;
     if (isHead) {
       tn(2250, 0.045, 'triangle', 0.15, 0, 1650);
       tn(3150, 0.055, 'sine', 0.12, 0.028, 2400);
@@ -326,23 +371,28 @@ export const SFX = {
     }
   },
   swing: () => {
+    if (playSample('swing', { gain: 0.7, jitter: 0.08 })) return;
     nzSweep(0.12, 0.2, 720, 310, 'bandpass', 1.8);
   },
   uppercutSwing: () => {
+    if (playSample('uppercutSwing', { gain: 0.8, jitter: 0.06 })) return;
     nzSweep(0.18, 0.26, 260, 880, 'bandpass', 1.6, 0.04);
     tn(125, 0.14, 'sine', 0.12, 0.02, 210);
   },
   uppercutHit: () => {
+    if (playSample('uppercutHit', { gain: 0.9, jitter: 0.06 })) return;
     tn(135, 0.18, 'sine', 0.44, 0, 38);
     tn(260, 0.09, 'triangle', 0.28, 0, 75);
     nz(0.13, 0.46, 980, 0, 'bandpass', 1.3);
     nz(0.05, 0.24, 2400, 0, 'highpass');
   },
   bat: () => {
+    if (playSample('bat', { gain: 0.8, jitter: 0.07 })) return;
     nzSweep(0.16, 0.28, 460, 190, 'bandpass', 1.5);
     tn(180, 0.12, 'sine', 0.09, 0, 85);
   },
   batHit: () => {
+    if (playSample('batHit', { gain: 0.9, jitter: 0.06 })) return;
     tn(165, 0.13, 'triangle', 0.36, 0, 50);
     tn(680, 0.065, 'sine', 0.2, 0, 320);
     nz(0.09, 0.38, 1450, 0, 'bandpass', 1.4);
@@ -350,6 +400,7 @@ export const SFX = {
 
   /* Movimiento y colisiones */
   step: (hard) => {
+    if (playSample(hard ? 'stepHard' : 'stepSoft', { gain: hard ? 0.45 : 0.36, jitter: 0.12, gainJitter: 0.1 })) return;
     const pitch = rnd(0.88, 1.14);
     if (hard) {
       nz(0.045, 0.13, 1280 * pitch, 0, 'bandpass', 2.0);
@@ -360,16 +411,21 @@ export const SFX = {
     }
   },
   jump: () => {
+    if (playSample('jump', { gain: 0.55, jitter: 0.06 })) return;
     tn(140, 0.11, 'sine', 0.12, 0, 310);
     nzSweep(0.09, 0.12, 520, 1150, 'bandpass', 1.5);
   },
   land: (speed) => {
     const k = cl((Number.isFinite(speed) ? Math.abs(speed) : 6) / 14, 0.25, 1.3);
+    if (playSample('land', { gain: cl(0.65 * k, 0.18, 1.0), jitter: 0.07 })) return;
     tn(115, 0.09 + 0.05 * k, 'sine', 0.18 * k, 0, 38);
     nz(0.08 + 0.03 * k, 0.17 * k, 650 + 380 * k, 0, 'lowpass');
   },
   crash: (speed) => {
     const k = cl((Number.isFinite(speed) ? Math.abs(speed) : 14) / 30, 0.22, 1.25);
+    const crashGain = cl(0.85 * k, 0.2, 1.05);
+    if (k > 0.45 && playSample('crashHeavy', { gain: crashGain, jitter: 0.06 })) return;
+    if (playSample('crashLight', { gain: crashGain, jitter: 0.07 })) return;
     tn(95, 0.18 + 0.14 * k, 'triangle', 0.36 * k, 0, 28);
     nz(0.16 + 0.14 * k, 0.36 * k, 1350, 0, 'bandpass', 1.3);
     nz(0.14 + 0.1 * k, 0.32 * k, 420, 0, 'lowpass');
@@ -380,6 +436,7 @@ export const SFX = {
   },
   doorOpen: (vehType = 'car') => {
     if (vehType === 'bus') {
+      if (playSample('doorOpenBus', { gain: 0.78, jitter: 0.04 })) return;
       /* Puerta neumática de ómnibus: siseo de aire + destrabe mecánico */
       nzSweep(0.28, 0.2, 4200, 1400, 'bandpass', 2.2, 0);
       tn(240, 0.065, 'triangle', 0.14, 0.04, 145);
@@ -387,6 +444,8 @@ export const SFX = {
       return;
     }
     const heavy = vehType === 'truck' || vehType === 'yukon' || vehType === 'rolls';
+    if (heavy && playSample('doorOpenHeavy', { gain: 0.78, jitter: 0.04 })) return;
+    if (playSample('doorOpen', { gain: 0.72, jitter: 0.05 })) return;
     const fMul = heavy ? 0.86 : 1.0;
     /* 1. Perilla / manija levantándose (click metálico/plástico agudo) */
     tn(1950 * fMul, 0.022, 'triangle', 0.12, 0, 1180 * fMul);
@@ -400,6 +459,7 @@ export const SFX = {
   },
   doorClose: (vehType = 'car') => {
     if (vehType === 'bus') {
+      if (playSample('doorCloseBus', { gain: 0.82, jitter: 0.04 })) return;
       /* Cierre neumático de ómnibus: golpe de hojas con goma + descarga breve */
       nz(0.14, 0.14, 2400, 0, 'bandpass', 1.8);
       tn(118, 0.14, 'sine', 0.28, 0.04, 42);
@@ -408,6 +468,8 @@ export const SFX = {
       return;
     }
     const heavy = vehType === 'truck' || vehType === 'yukon' || vehType === 'rolls';
+    if (heavy && playSample('doorCloseHeavy', { gain: 0.84, jitter: 0.04 })) return;
+    if (playSample('doorClose', { gain: 0.78, jitter: 0.05 })) return;
     /* 1. Traba metálica al hacer contacto con el marco */
     nz(heavy ? 0.024 : 0.02, heavy ? 0.2 : 0.18, heavy ? 2200 : 2500, 0, 'bandpass', 2.1);
     tn(heavy ? 420 : 510, 0.028, 'triangle', heavy ? 0.14 : 0.12, 0, heavy ? 160 : 210);
@@ -421,14 +483,17 @@ export const SFX = {
   door: (vehType = 'car') => SFX.doorClose(vehType),
   gatePush: (k = 0.6) => {
     const v = cl(k, 0.25, 1);
+    if (playSample('gatePush', { gain: 0.65 * v, jitter: 0.06 })) return;
     nz(0.08, 0.14 * v, 1400, 0, 'bandpass', 2.2);
     tn(260, 0.12, 'triangle', 0.12 * v, 0, 190);
   },
   electricGate: (opening = true) => {
+    if (playSample('electricGate', { gain: 0.55, rate: opening ? 1 : 0.94, jitter: 0.03 })) return;
     tn(opening ? 150 : 210, 0.32, 'sine', 0.09, 0, opening ? 235 : 135);
     nz(0.28, 0.06, 620, 0, 'bandpass', 1.6);
   },
   garageMotor: (opening = true) => {
+    if (playSample('garageMotor', { gain: 0.48, rate: opening ? 1 : 0.95, jitter: 0.02 })) return;
     /* Motor + cadena de portón seccional eléctrico (suave ~1.8s) */
     if (!AC || !unl) return;
     tn(opening ? 82 : 96, 1.75, 'sawtooth', 0.032, 0, opening ? 104 : 74);
@@ -439,6 +504,7 @@ export const SFX = {
     tn(opening ? 320 : 180, 0.14, 'triangle', 0.05, 1.68, 110);
   },
   horn: () => {
+    if (playSample('horn', { gain: 0.68, jitter: 0.03 })) return;
     if (!AC || !unl) return;
     const t = AC.currentTime;
     const dur = 0.34;
@@ -463,42 +529,75 @@ export const SFX = {
   },
 
   /* Clásicos preservados y mejorados */
-  boom: () => { nz(0.7, 0.5, 500); tn(90, 0.5, 'sine', 0.4, 0, 30); },
-  punch: () => { nz(0.1, 0.4, 700); tn(110, 0.1, 'sine', 0.3, 0, 50); },
-  cash: () => { tn(880, 0.08, 'square', 0.08); tn(1320, 0.15, 'square', 0.08, 0.07); },
-  ouch: () => tn(300, 0.2, 'sawtooth', 0.12, 0, 120),
-  notif: () => { tn(880, 0.12, 'sine', 0.2); tn(1175, 0.2, 'sine', 0.2, 0.13); tn(1568, 0.3, 'sine', 0.18, 0.28); },
-  launch: () => nz(0.6, 0.12, 3000, 0, 'bandpass'),
+  boom: () => {
+    if (playSample('boom', { gain: 0.9, jitter: 0.06 })) return;
+    nz(0.7, 0.5, 500); tn(90, 0.5, 'sine', 0.4, 0, 30);
+  },
+  punch: () => {
+    if (playSample('punch', { gain: 0.85, jitter: 0.07 })) return;
+    nz(0.1, 0.4, 700); tn(110, 0.1, 'sine', 0.3, 0, 50);
+  },
+  cash: () => {
+    if (playSample('cash', { gain: 0.6, jitter: 0.02 })) return;
+    tn(880, 0.08, 'square', 0.08); tn(1320, 0.15, 'square', 0.08, 0.07);
+  },
+  ouch: () => {
+    if (playSample('ouch', { gain: 0.72, jitter: 0.08 })) return;
+    tn(300, 0.2, 'sawtooth', 0.12, 0, 120);
+  },
+  notif: () => {
+    if (playSample('notif', { gain: 0.65, jitter: 0.01 })) return;
+    tn(880, 0.12, 'sine', 0.2); tn(1175, 0.2, 'sine', 0.2, 0.13); tn(1568, 0.3, 'sine', 0.18, 0.28);
+  },
+  launch: () => {
+    if (playSample('launch', { gain: 0.7, jitter: 0.04 })) return;
+    nz(0.6, 0.12, 3000, 0, 'bandpass');
+  },
   click: () => {
+    if (playSample('click', { gain: 0.55, jitter: 0.03 })) return;
     tn(960, 0.032, 'triangle', 0.1, 0, 620);
     nz(0.015, 0.06, 2800, 0, 'highpass');
   },
-  roar: () => nz(1.6, 0.3, 1200, 0, 'bandpass'),
-  meow: () => tn(700, 0.35, 'triangle', 0.1, 0, 420),
-  knife: () => nz(0.12, 0.25, 5000, 0, 'highpass'),
+  roar: () => {
+    if (playSample('roar', { gain: 0.8, jitter: 0.05 })) return;
+    nz(1.6, 0.3, 1200, 0, 'bandpass');
+  },
+  meow: () => {
+    if (playSample('meow', { gain: 0.65, jitter: 0.07 })) return;
+    tn(700, 0.35, 'triangle', 0.1, 0, 420);
+  },
+  knife: () => {
+    if (playSample('knife', { gain: 0.72, jitter: 0.07 })) return;
+    nz(0.12, 0.25, 5000, 0, 'highpass');
+  },
   breaker: () => {
+    if (playSample('breaker', { gain: 0.8, jitter: 0.03 })) return;
     nz(0.06, 0.28, 1900, 0, 'bandpass', 2.2);
     tn(180, 0.08, 'square', 0.16, 0, 55);
     tn(260, 0.42, 'sine', 0.14, 0.04, 48);
     nz(0.18, 0.16, 3600, 0.02, 'highpass');
   },
   forceDoor: () => {
+    if (playSample('forceDoor', { gain: 0.85, jitter: 0.05 })) return;
     nz(0.14, 0.38, 1400, 0, 'bandpass', 1.4);
     tn(145, 0.16, 'sawtooth', 0.22, 0, 52);
     nz(0.18, 0.32, 820, 0.16, 'lowpass');
     tn(210, 0.14, 'triangle', 0.18, 0.16, 70);
   },
   locked: () => {
+    if (playSample('locked', { gain: 0.65, jitter: 0.03 })) return;
     tn(220, 0.07, 'square', 0.12, 0, 180);
     tn(175, 0.09, 'square', 0.12, 0.09, 140);
   },
   keyPickup: () => {
+    if (playSample('keyPickup', { gain: 0.72, jitter: 0.02 })) return;
     tn(1046, 0.09, 'sine', 0.16, 0);
     tn(1318, 0.11, 'sine', 0.16, 0.08);
     tn(1568, 0.18, 'triangle', 0.18, 0.16);
     tn(2093, 0.26, 'sine', 0.14, 0.24);
   },
   alarm: () => {
+    if (playSample('alarm', { gain: 0.7, jitter: 0.02 })) return;
     for (let i = 0; i < 6; i++) {
       const off = i * 0.26;
       tn(880, 0.12, 'sawtooth', 0.14, off, 660);
@@ -506,10 +605,12 @@ export const SFX = {
     }
   },
   hydraulic: () => {
+    if (playSample('hydraulic', { gain: 0.65, jitter: 0.03 })) return;
     tn(95, 1.4, 'sawtooth', 0.09, 0, 58);
     nz(1.2, 0.07, 620, 0.05, 'lowpass');
   },
   whistle: () => {
+    if (playSample('whistle', { gain: 0.7, jitter: 0.04 })) return;
     if (!AC || !unl) return;
     const t = AC.currentTime;
     const dur = 0.52;
@@ -535,6 +636,7 @@ export const SFX = {
   },
   dap: () => {
     if (!AC || !unl) return;
+    if (playSample('dap', { gain: 0.95, jitter: 0.04 })) return;
     if (_dapMp3.status === 'ready' && _dapMp3.buffer) {
       const src = AC.createBufferSource();
       const g = AC.createGain();
@@ -603,9 +705,21 @@ export function updateSkidSound(intensity) {
   const { G } = GameState;
   const val = (!G.paused && !_menuVisible() && Number.isFinite(intensity)) ? cl(intensity, 0, 1) : 0;
   if (val <= 0.02) {
+    if (skidLoop) skidLoop.set(0, 1, null, 0.04);
     if (skidNode) skidNode.g.gain.setTargetAtTime(0, AC.currentTime, 0.04);
     return;
   }
+  if (SAMPLE_BANK.has('skid')) {
+    if (!skidLoop || !skidLoop.isActive()) {
+      skidLoop = SAMPLE_BANK.createLoop('skid', { dest: BUS_SFX || MG });
+    }
+    if (skidLoop) {
+      if (skidNode) skidNode.g.gain.setTargetAtTime(0, AC.currentTime, 0.04);
+      skidLoop.set(val * 0.42, 0.88 + val * 0.28, null, 0.04);
+      return;
+    }
+  }
+  if (skidLoop) skidLoop.set(0, 1, null, 0.04);
   ensureSkidNode();
   if (!skidNode) return;
   const t = AC.currentTime;
@@ -656,15 +770,28 @@ export function updateSpatialSiren(dist, pan, active) {
   const d = Number.isFinite(dist) ? Math.max(0, dist) : 999;
   const att = active && !G.paused && !_menuVisible() ? Math.max(0, 1 - d / 80) : 0;
   if (att <= 0.001) {
+    if (sirenLoop) sirenLoop.set(0, 1, null, 0.08);
     if (sirenNode) sirenNode.g.gain.setTargetAtTime(0, AC.currentTime, 0.08);
     return;
   }
+  const safePan = cl(Number.isFinite(pan) ? pan : 0, -1, 1);
+  if (SAMPLE_BANK.has('siren')) {
+    if (!sirenLoop || !sirenLoop.isActive()) {
+      sirenLoop = SAMPLE_BANK.createLoop('siren', { dest: BUS_SFX || MG });
+    }
+    if (sirenLoop) {
+      if (sirenNode) sirenNode.g.gain.setTargetAtTime(0, AC.currentTime, 0.08);
+      sirenLoop.set(att * att * 0.38, 1.0, safePan, 0.08);
+      return;
+    }
+  }
+  if (sirenLoop) sirenLoop.set(0, 1, null, 0.08);
   ensureSirenNode();
   if (!sirenNode) return;
   const t = AC.currentTime;
   sirenNode.g.gain.setTargetAtTime(att * att * 0.13, t, 0.08);
   if (sirenNode.pan) {
-    sirenNode.pan.pan.setTargetAtTime(cl(Number.isFinite(pan) ? pan : 0, -1, 1), t, 0.08);
+    sirenNode.pan.pan.setTargetAtTime(safePan, t, 0.08);
   }
 }
 
@@ -1014,9 +1141,13 @@ function syncNpcPeugeotAudio() {
   }
 }
 
-/* ---------- Motores procedurales (en BUS_AMB) ---------- */
+/* ---------- Motores (samples reales por categoría con fallback procedural, en BUS_AMB) ---------- */
 function mkEng(type) {
   const p = EPR[type] || EPR.car;
+  if (SAMPLE_BANK.hasEngine(type)) {
+    const sampleLoop = SAMPLE_BANK.createEngineLoop(type, { dest: BUS_AMB || MG });
+    if (sampleLoop) return { p, type, sampleLoop };
+  }
   const mk = (t, f) => { const o = AC.createOscillator(); o.type = t; o.frequency.value = f; return o; };
   if (p.electric) {
     const o1 = mk('sine', p.f0), o2 = mk('triangle', p.f0 * 2), o3 = mk('sine', p.f0 * 0.5), lfo = mk('sine', 6);
@@ -1039,7 +1170,7 @@ function mkEng(type) {
     const dest = BUS_AMB || MG;
     if (pn) { out.connect(pn); pn.connect(dest); } else out.connect(dest);
     [o1, o2, o3, lfo, ns].forEach(o => o.start());
-    return { p, o1, o2, o3, lfo, lp, nf, ng, out, pn, src: [o1, o2, o3, lfo, ns] };
+    return { p, type, o1, o2, o3, lfo, lp, nf, ng, out, pn, src: [o1, o2, o3, lfo, ns] };
   }
   const o1 = mk('sawtooth', 60), o2 = mk('sawtooth', 60), o3 = mk('square', 30), lfo = mk('sine', 10);
   const m1 = AC.createGain(), m2 = AC.createGain(), m3 = AC.createGain();
@@ -1062,11 +1193,24 @@ function mkEng(type) {
   const dest = BUS_AMB || MG;
   if (pn) { out.connect(pn); pn.connect(dest); } else out.connect(dest);
   [o1, o2, o3, lfo, ns].forEach(o => o.start());
-  return { p, o1, o2, o3, lfo, lp, nf, ng, out, pn, src: [o1, o2, o3, lfo, ns] };
+  return { p, type, o1, o2, o3, lfo, lp, nf, ng, out, pn, src: [o1, o2, o3, lfo, ns] };
 }
 
 function setEng(e, sp, thr, vol, pan) {
   const p = e.p;
+  if (e.sampleLoop) {
+    if (p.electric) {
+      const spdNorm = Math.min(1, Math.abs(sp) / p.vm);
+      const idleHum = spdNorm < 0.02 && thr < 0.05 ? 0.25 : (0.45 + 0.45 * spdNorm + 0.22 * thr);
+      e.sampleLoop.update(spdNorm, thr, vol * idleHum * p.g * 1.8, pan, 0.08);
+      return;
+    }
+    const k = Math.min(0.999, Math.abs(sp) / p.vm);
+    const g = Math.floor(k * p.n), w = k * p.n - g;
+    const rpm = Math.min(1, Math.max(0, 0.15 + 0.85 * (g ? 0.4 + 0.6 * w : w) + thr * 0.08));
+    e.sampleLoop.update(rpm, thr, vol * (0.62 + 0.28 * rpm + 0.32 * thr) * p.g * 1.8, pan, 0.08);
+    return;
+  }
   const t = AC.currentTime;
   const S_ = (a, v, c) => a.setTargetAtTime(v, t, c || 0.07);
   if (p.electric) {
@@ -1100,6 +1244,10 @@ function setEng(e, sp, thr, vol, pan) {
 }
 
 function killEng(e) {
+  if (e.sampleLoop) {
+    e.sampleLoop.stop();
+    return;
+  }
   const t = AC.currentTime;
   e.out.gain.setTargetAtTime(0, t, 0.05);
   setTimeout(() => {
@@ -1111,7 +1259,10 @@ function killEng(e) {
 export function engOff() {
   if (!ENG.size || !AC) return;
   const t = AC.currentTime;
-  for (const e of ENG.values()) e.out.gain.setTargetAtTime(0, t, 0.03);
+  for (const e of ENG.values()) {
+    if (e.sampleLoop) e.sampleLoop.update(0, 0, 0, 0, 0.03);
+    else e.out.gain.setTargetAtTime(0, t, 0.03);
+  }
 }
 
 function engTick(dt) {
@@ -1139,7 +1290,7 @@ function engTick(dt) {
   if (v && !v.bike && !SEAT.on) {
     const keys = input.keys;
     const ky = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
-    const engType = (v.type === 'patrol' || v.type === 'lambo' || v.type === 'huracan' || v.type === 'saveiro' || v.type === 'cle53' || v.type === 'sl_r129' || v.type === 'pagani' || v.type === 'bmw_m1' || v.type === 'corvette') ? 'car' : (v.type === 'bentley' || v.type === 'rolls') ? 'yukon' : v.type;
+    const engType = resolveEngineCategory(v.type);
     want.set(v, { type: engType, sp: v.v, thr: v.wl > 0 ? 1 : Math.min(1, Math.max(Math.abs(ky), Math.abs(input.jy), (input.vehGas || input.vehRev) ? 1 : 0)), vol: 0.17, pan: 0 });
   }
   if (G.inside < 0) {
@@ -1163,7 +1314,11 @@ function engTick(dt) {
   for (const [o, e] of ENG) if (!want.has(o)) { killEng(e); ENG.delete(o); }
   for (const [o, w] of want) {
     let e = ENG.get(o);
-    if (!e) { e = mkEng(w.type); ENG.set(o, e); }
+    if (!e || (e.type !== w.type) || (!e.sampleLoop && SAMPLE_BANK.hasEngine(w.type))) {
+      if (e) killEng(e);
+      e = mkEng(w.type);
+      ENG.set(o, e);
+    }
     setEng(e, w.sp, w.thr, w.vol, w.pan);
   }
 }
@@ -1177,6 +1332,14 @@ function playSpatialBackfire(dist, pan = 0) {
   if (dist >= maxD) return;
   const k = Math.pow(Math.max(0, 1 - dist / maxD), 1.0);
   if (k < 0.015) return;
+
+  if (SAMPLE_BANK.play('backfire', {
+    dest: BUS_SFX || MG,
+    gain: k * 1.4,
+    pan: cl(pan, -1, 1),
+    jitter: 0.08,
+    maxDuration: 0.8
+  })) return;
 
   const t = AC.currentTime;
   const pitch = rnd(0.9, 1.15);
@@ -1245,7 +1408,9 @@ function silenceContinuousFx() {
   if (!AC) return;
   const t = AC.currentTime;
   engOff();
+  if (skidLoop) skidLoop.set(0, 1, null, 0.04);
   if (skidNode) skidNode.g.gain.setTargetAtTime(0, t, 0.04);
+  if (sirenLoop) sirenLoop.set(0, 1, null, 0.08);
   if (sirenNode) sirenNode.g.gain.setTargetAtTime(0, t, 0.08);
 }
 
@@ -1300,7 +1465,8 @@ export function initAudio(deps = {}) {
     toggleMute: () => toggleMute(),
     isMuted: () => isMuted(),
     setBusVolumes: (opts) => setBusVolumes(opts),
-    getBusVolumes: () => getBusVolumes()
+    getBusVolumes: () => getBusVolumes(),
+    getSampleBankStatus: () => getSampleBankStatus()
   });
 
   const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -1368,12 +1534,15 @@ export function initAudio(deps = {}) {
   const nd = NBF.getChannelData(0);
   for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
 
+  SAMPLE_BANK.init(AC, { sfx: BUS_SFX, mus: BUS_MUS, amb: BUS_AMB });
+
   const unlock = () => {
     if (AC.state !== 'running') AC.resume();
     if (!unl) {
       unl = 1;
       const h = $('snd');
       if (h) h.remove();
+      SAMPLE_BANK.init(AC, { sfx: BUS_SFX, mus: BUS_MUS, amb: BUS_AMB });
       mp3Sync();
       syncNpcPeugeotAudio();
       ensureDapMp3Loaded();

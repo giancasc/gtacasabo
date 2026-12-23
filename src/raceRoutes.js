@@ -1,0 +1,561 @@
+/* ===== src/raceRoutes.js — Generador de rutas de carrera largas y con pocas curvas ===== */
+
+let _getRoadGraphProvider = null;
+let _snapToRoadGraphProvider = null;
+
+/**
+ * Permite que src/activities.js registre sus helpers reales del grafo vial
+ * sin acoplar este módulo a THREE/WebGL/DOM (para que también funcione en tests Node).
+ */
+export function registerRoadGraphProvider(getRoadGraphFn, snapToRoadGraphFn) {
+  _getRoadGraphProvider = typeof getRoadGraphFn === 'function' ? getRoadGraphFn : null;
+  _snapToRoadGraphProvider = typeof snapToRoadGraphFn === 'function' ? snapToRoadGraphFn : null;
+}
+
+function clamp(v, lo, hi) {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+function isFiniteNum(v) {
+  return typeof v === 'number' && Number.isFinite(v);
+}
+
+/* PRNG determinístico (Mulberry32) */
+function hashSeed(seed) {
+  if (typeof seed === 'number' && Number.isFinite(seed)) {
+    return (seed * 2654435761) >>> 0;
+  }
+  const str = String(seed);
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function createRng(seed) {
+  if (seed === undefined || seed === null) {
+    return () => Math.random();
+  }
+  let a = hashSeed(seed);
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function projectPointOnSegLocal(px, pz, ax, az, bx, bz) {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const len2 = dx * dx + dz * dz;
+  let t = len2 > 1e-8 ? ((px - ax) * dx + (pz - az) * dz) / len2 : 0;
+  if (t < 0) t = 0;
+  else if (t > 1) t = 1;
+  const qx = ax + dx * t;
+  const qz = az + dz * t;
+  const ex = px - qx;
+  const ez = pz - qz;
+  return { t, x: qx, z: qz, d2: ex * ex + ez * ez };
+}
+
+function normalizeGraph(raw) {
+  if (!raw || !Array.isArray(raw.nodes) || !raw.nodes.length) return null;
+  const nodes = raw.nodes;
+  let edges = Array.isArray(raw.edges) ? raw.edges : null;
+  let adj = Array.isArray(raw.adj) ? raw.adj : null;
+
+  if (!adj && edges) {
+    adj = Array.from({ length: nodes.length }, () => []);
+    for (let i = 0; i < edges.length; i++) {
+      const e = edges[i];
+      if (!e) continue;
+      const u = e.u, v = e.v;
+      if (u < 0 || v < 0 || u >= nodes.length || v >= nodes.length || u === v) continue;
+      const nu = nodes[u], nv = nodes[v];
+      if (!nu || !nv || !isFiniteNum(nu.x) || !isFiniteNum(nu.z) || !isFiniteNum(nv.x) || !isFiniteNum(nv.z)) continue;
+      const w = isFiniteNum(e.w) && e.w > 0 ? e.w : Math.hypot(nv.x - nu.x, nv.z - nu.z);
+      if (w < 1e-4) continue;
+      adj[u].push([v, w]);
+      adj[v].push([u, w]);
+    }
+  } else if (adj && !edges) {
+    edges = [];
+    const seen = new Set();
+    for (let u = 0; u < adj.length; u++) {
+      const list = adj[u];
+      if (!Array.isArray(list)) continue;
+      const nu = nodes[u];
+      if (!nu || !isFiniteNum(nu.x) || !isFiniteNum(nu.z)) continue;
+      for (let i = 0; i < list.length; i++) {
+        const entry = list[i];
+        const v = Array.isArray(entry) ? entry[0] : entry?.to;
+        if (v == null || v < 0 || v >= nodes.length || u === v) continue;
+        const lo = u < v ? u : v;
+        const hi = u < v ? v : u;
+        const key = lo + '_' + hi;
+        if (seen.has(key)) continue;
+        const nv = nodes[v];
+        if (!nv || !isFiniteNum(nv.x) || !isFiniteNum(nv.z)) continue;
+        const rawW = Array.isArray(entry) ? entry[1] : entry?.w;
+        const w = isFiniteNum(rawW) && rawW > 0 ? rawW : Math.hypot(nv.x - nu.x, nv.z - nu.z);
+        if (w < 1e-4) continue;
+        seen.add(key);
+        edges.push({ u: lo, v: hi, w });
+      }
+    }
+  }
+
+  if (!edges || !edges.length || !adj || !adj.length) return null;
+  return { nodes, edges, adj };
+}
+
+function snapToRoadGraphLocal(graph, qx, qz) {
+  const { nodes, edges } = graph;
+  let bestD2 = Infinity;
+  let bestIdx = -1;
+  let bestX = qx;
+  let bestZ = qz;
+  for (let i = 0; i < edges.length; i++) {
+    const e = edges[i];
+    if (!e) continue;
+    const nu = nodes[e.u];
+    const nv = nodes[e.v];
+    if (!nu || !nv || !isFiniteNum(nu.x) || !isFiniteNum(nu.z) || !isFiniteNum(nv.x) || !isFiniteNum(nv.z)) continue;
+    const p = projectPointOnSegLocal(qx, qz, nu.x, nu.z, nv.x, nv.z);
+    if (p.d2 < bestD2) {
+      bestD2 = p.d2;
+      bestIdx = i;
+      bestX = p.x;
+      bestZ = p.z;
+    }
+  }
+  if (bestIdx < 0) return null;
+  const e = edges[bestIdx];
+  return {
+    edgeIdx: bestIdx,
+    u: e.u,
+    v: e.v,
+    x: bestX,
+    z: bestZ,
+    dist: Math.sqrt(bestD2)
+  };
+}
+
+function turnPenaltyFromRad(turnRad) {
+  const turnDeg = turnRad * (180 / Math.PI);
+  if (turnDeg <= 12) {
+    /* Curvas muy suaves: penalización mínima */
+    return turnRad * 12;
+  }
+  if (turnDeg <= 35) {
+    /* Curvas moderadas: penalización progresiva */
+    return 2.5 + ((turnDeg - 12) / 23) * 35.5;
+  }
+  if (turnDeg <= 75) {
+    /* Giros marcados (>35°): penalización fuerte */
+    return 38 + ((turnDeg - 35) / 40) * 200;
+  }
+  /* Giros muy cerrados (>75°): penalización muy alta para priorizar avenidas rectas */
+  return 238 + ((turnDeg - 75) / 55) * 360;
+}
+
+function angleBetween(ax, az, bx, bz) {
+  const la = Math.hypot(ax, az);
+  const lb = Math.hypot(bx, bz);
+  if (la < 1e-6 || lb < 1e-6) return 0;
+  const c = clamp((ax * bx + az * bz) / (la * lb), -1, 1);
+  return Math.acos(c);
+}
+
+function hasNodeInChain(state, nodeId) {
+  let cur = state;
+  while (cur) {
+    if (cur.node === nodeId) return true;
+    cur = cur.parent;
+  }
+  return false;
+}
+
+function buildFallbackRoute(startX, startZ, startYaw, dist) {
+  const fwdX = Math.sin(startYaw);
+  const fwdZ = Math.cos(startYaw);
+  const len = Math.max(120, dist);
+  const steps = Math.max(2, Math.min(10, Math.round(len / 120)));
+  const route = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    route.push({
+      x: startX + fwdX * len * t,
+      z: startZ + fwdZ * len * t
+    });
+  }
+  return finalizeRouteResult(route);
+}
+
+function cleanAndTrimPolyline(rawPts, maxDist) {
+  const dedup = [];
+  for (let i = 0; i < rawPts.length; i++) {
+    const p = rawPts[i];
+    if (!p || !isFiniteNum(p.x) || !isFiniteNum(p.z)) continue;
+    if (!dedup.length) {
+      dedup.push({ x: p.x, z: p.z });
+      continue;
+    }
+    const prev = dedup[dedup.length - 1];
+    const d = Math.hypot(p.x - prev.x, p.z - prev.z);
+    if (d < 0.05) continue;
+    if (d < 0.35 && i < rawPts.length - 1) continue;
+    dedup.push({ x: p.x, z: p.z });
+  }
+
+  if (dedup.length < 2) return dedup;
+
+  if (isFiniteNum(maxDist) && maxDist > 10) {
+    let acc = 0;
+    for (let i = 1; i < dedup.length; i++) {
+      const a = dedup[i - 1];
+      const b = dedup[i];
+      const segLen = Math.hypot(b.x - a.x, b.z - a.z);
+      if (acc + segLen > maxDist && segLen > 1e-4) {
+        const rem = maxDist - acc;
+        if (rem >= 0.5) {
+          const t = rem / segLen;
+          const endPt = { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t };
+          return [...dedup.slice(0, i), endPt];
+        }
+        return dedup.slice(0, i);
+      }
+      acc += segLen;
+    }
+  }
+  return dedup;
+}
+
+function finalizeRouteResult(rawPts, maxDist) {
+  const route = cleanAndTrimPolyline(rawPts, maxDist);
+  if (route.length === 0) {
+    return {
+      finish: { x: 0, z: 0 },
+      route: [{ x: 0, z: 0 }],
+      totalDist: 0,
+      turnCount: 0,
+      avgCurvature: 0
+    };
+  }
+
+  let totalDist = 0;
+  for (let i = 1; i < route.length; i++) {
+    totalDist += Math.hypot(route[i].x - route[i - 1].x, route[i].z - route[i - 1].z);
+  }
+
+  let turnCount = 0;
+  let totalAbsRad = 0;
+  const turnThreshRad = 25 * (Math.PI / 180);
+  for (let i = 1; i < route.length - 1; i++) {
+    const a = route[i - 1];
+    const b = route[i];
+    const c = route[i + 1];
+    const ang = angleBetween(b.x - a.x, b.z - a.z, c.x - b.x, c.z - b.z);
+    totalAbsRad += ang;
+    if (ang >= turnThreshRad) turnCount++;
+  }
+
+  const last = route[route.length - 1];
+  return {
+    finish: { x: last.x, z: last.z },
+    route,
+    totalDist,
+    turnCount,
+    avgCurvature: totalDist > 1e-6 ? totalAbsRad / totalDist : 0
+  };
+}
+
+function reconstructNodePoints(state, nodes) {
+  const rev = [];
+  let cur = state;
+  while (cur) {
+    const n = nodes[cur.node];
+    if (n && isFiniteNum(n.x) && isFiniteNum(n.z)) {
+      rev.push({ x: n.x, z: n.z });
+    }
+    cur = cur.parent;
+  }
+  rev.reverse();
+  return rev;
+}
+
+/**
+ * Genera una ruta larga y con pocas curvas alineada con la dirección inicial del jugador.
+ * Forward vector en este juego (verificado en src/physics.js): (Math.sin(yaw), Math.cos(yaw)).
+ *
+ * @param {number} startX
+ * @param {number} startZ
+ * @param {number} startYaw
+ * @param {object} [options]
+ * @returns {{ finish: { x: number, z: number }, route: Array<{ x: number, z: number }>, totalDist: number, turnCount: number, avgCurvature: number }}
+ */
+export function generateRaceRoute(startX, startZ, startYaw = 0, options = {}) {
+  const sx = isFiniteNum(startX) ? startX : 0;
+  const sz = isFiniteNum(startZ) ? startZ : 0;
+  const yaw = isFiniteNum(startYaw) ? startYaw : 0;
+
+  const minDist = isFiniteNum(options.minDist) && options.minDist > 0 ? options.minDist : 650;
+  const maxDist = isFiniteNum(options.maxDist) && options.maxDist >= minDist ? options.maxDist : Math.max(1300, minDist);
+  const targetDist = isFiniteNum(options.targetDist)
+    ? clamp(options.targetDist, minDist, maxDist)
+    : clamp(950, minDist, maxDist);
+  const beamWidth = isFiniteNum(options.beamWidth) ? clamp(Math.floor(options.beamWidth), 12, 200) : 64;
+  const maxSteps = isFiniteNum(options.maxSteps) ? clamp(Math.floor(options.maxSteps), 8, 180) : 90;
+  const maxPerNode = 2;
+  const maxTurnRad = 130 * (Math.PI / 180);
+  const turnCountThreshRad = 25 * (Math.PI / 180);
+
+  const rng = createRng(options.seed);
+  const fwdX = Math.sin(yaw);
+  const fwdZ = Math.cos(yaw);
+
+  const usingCustomGraph = !!options.graph;
+  const rawGraph = usingCustomGraph
+    ? options.graph
+    : (_getRoadGraphProvider ? _getRoadGraphProvider() : null);
+  const graph = normalizeGraph(rawGraph);
+
+  if (!graph) {
+    return buildFallbackRoute(sx, sz, yaw, targetDist);
+  }
+
+  const snapFn = typeof options.snapToRoadGraph === 'function'
+    ? options.snapToRoadGraph
+    : (!usingCustomGraph && _snapToRoadGraphProvider ? _snapToRoadGraphProvider : snapToRoadGraphLocal);
+
+  let startSnap = null;
+  try {
+    startSnap = snapFn(graph, sx, sz);
+  } catch {
+    startSnap = snapToRoadGraphLocal(graph, sx, sz);
+  }
+
+  if (!startSnap || !isFiniteNum(startSnap.x) || !isFiniteNum(startSnap.z)) {
+    return buildFallbackRoute(sx, sz, yaw, targetDist);
+  }
+
+  /* Si el jugador está demasiado lejos de cualquier calle, fallback recto */
+  if (isFiniteNum(startSnap.dist) && startSnap.dist > 140) {
+    return buildFallbackRoute(sx, sz, yaw, targetDist);
+  }
+
+  const { nodes, adj } = graph;
+  const rootAnchor = { x: startSnap.x, z: startSnap.z };
+
+  const makeInitialState = (targetNode, blockNode) => {
+    const nt = nodes[targetNode];
+    if (!nt || !isFiniteNum(nt.x) || !isFiniteNum(nt.z)) return null;
+    let dx = nt.x - rootAnchor.x;
+    let dz = nt.z - rootAnchor.z;
+    let segDist = Math.hypot(dx, dz);
+
+    if (segDist < 1e-3 && blockNode >= 0 && nodes[blockNode]) {
+      /* Si estamos parados casi sobre el nodo target, usamos la dirección desde blockNode */
+      dx = nt.x - nodes[blockNode].x;
+      dz = nt.z - nodes[blockNode].z;
+      const d2 = Math.hypot(dx, dz);
+      if (d2 < 1e-3) return null;
+      dx /= d2;
+      dz /= d2;
+      segDist = 0;
+    } else if (segDist >= 1e-3) {
+      dx /= segDist;
+      dz /= segDist;
+    } else {
+      dx = fwdX;
+      dz = fwdZ;
+      segDist = 0;
+    }
+
+    const alignDot = clamp(dx * fwdX + dz * fwdZ, -1, 1);
+    const alignAng = Math.acos(alignDot);
+    const headingPenalty = turnPenaltyFromRad(alignAng) * 0.45 + (1 - alignDot) * 24;
+
+    return {
+      node: targetNode,
+      blockNode,
+      parent: null,
+      dx,
+      dz,
+      dist: segDist,
+      turnPenalty: 0,
+      headingPenalty,
+      turnCount: 0,
+      totalAbsRad: 0,
+      jitter: rng() * 12,
+      alignDot,
+      depth: 1
+    };
+  };
+
+  let frontier = [];
+  const initU = makeInitialState(startSnap.u, startSnap.v);
+  const initV = makeInitialState(startSnap.v, startSnap.u);
+  if (initU) frontier.push(initU);
+  if (initV) frontier.push(initV);
+
+  if (!frontier.length) {
+    return buildFallbackRoute(sx, sz, yaw, targetDist);
+  }
+
+  /* Si ambas salidas existen, evitar arrancar claramente en reversa si hay opción hacia adelante */
+  if (frontier.length === 2) {
+    const a = frontier[0], b = frontier[1];
+    if (a.alignDot < -0.5 && b.alignDot >= -0.1) frontier = [b];
+    else if (b.alignDot < -0.5 && a.alignDot >= -0.1) frontier = [a];
+  }
+
+  const scoreExplore = (st) => {
+    const n = nodes[st.node];
+    const netDisp = Math.hypot(n.x - rootAnchor.x, n.z - rootAnchor.z);
+    const directRatio = st.dist > 1e-3 ? clamp(netDisp / st.dist, 0, 1) : 1;
+    const directBonus = directRatio * Math.min(st.dist, targetDist) * 0.28;
+    const overPenalty = st.dist > maxDist ? (st.dist - maxDist) * 0.9 : 0;
+    return st.dist - st.turnPenalty - st.headingPenalty + directBonus - overPenalty + st.jitter;
+  };
+
+  const scoreFinal = (st) => {
+    const n = nodes[st.node];
+    const netDisp = Math.hypot(n.x - rootAnchor.x, n.z - rootAnchor.z);
+    const directRatio = st.dist > 1e-3 ? clamp(netDisp / st.dist, 0, 1) : 1;
+    const directBonus = directRatio * Math.min(st.dist, targetDist) * 0.28;
+
+    let distScore = 0;
+    if (st.dist < minDist) {
+      distScore = -(minDist - st.dist) * 0.75;
+    } else if (st.dist <= maxDist) {
+      distScore = 180 - Math.abs(st.dist - targetDist) * 0.2;
+    } else {
+      distScore = -(st.dist - maxDist) * 1.1;
+    }
+
+    const avgRadPerM = st.totalAbsRad / Math.max(1, st.dist);
+    return st.dist - st.turnPenalty - st.headingPenalty + directBonus + distScore - avgRadPerM * 6000 + st.jitter;
+  };
+
+  let bestFinal = null;
+  let bestFinalScore = -Infinity;
+  let bestAny = frontier[0];
+  let bestAnyScore = scoreFinal(frontier[0]);
+
+  const considerCandidate = (st) => {
+    const sc = scoreFinal(st);
+    if (sc > bestAnyScore) {
+      bestAnyScore = sc;
+      bestAny = st;
+    }
+    if (st.dist >= 25 && sc > bestFinalScore) {
+      bestFinalScore = sc;
+      bestFinal = st;
+    }
+  };
+
+  for (let i = 0; i < frontier.length; i++) {
+    considerCandidate(frontier[i]);
+  }
+
+  for (let step = 0; step < maxSteps && frontier.length > 0; step++) {
+    const nextRaw = [];
+    for (let i = 0; i < frontier.length; i++) {
+      const st = frontier[i];
+      if (st.dist >= maxDist * 1.05) continue;
+      const list = adj[st.node];
+      if (!Array.isArray(list) || !list.length) continue;
+      const curNode = nodes[st.node];
+
+      for (let j = 0; j < list.length; j++) {
+        const entry = list[j];
+        const nbId = Array.isArray(entry) ? entry[0] : entry?.to;
+        if (nbId == null || nbId < 0 || nbId >= nodes.length) continue;
+        if (nbId === st.node) continue;
+        /* Prohibir cruzar hacia atrás el segmento inicial en el primer paso */
+        if (st.depth === 1 && nbId === st.blockNode) continue;
+        /* Camino simple: no revisitar nodos (sin loops ni backtracking) */
+        if (hasNodeInChain(st, nbId)) continue;
+
+        const nbNode = nodes[nbId];
+        if (!nbNode || !isFiniteNum(nbNode.x) || !isFiniteNum(nbNode.z)) continue;
+        const rdx = nbNode.x - curNode.x;
+        const rdz = nbNode.z - curNode.z;
+        const segLen = Math.hypot(rdx, rdz);
+        if (segLen < 1e-3) continue;
+
+        const rawW = Array.isArray(entry) ? entry[1] : entry?.w;
+        const w = isFiniteNum(rawW) && rawW > 0 ? rawW : segLen;
+        const newDist = st.dist + w;
+        if (newDist > maxDist * 1.2) continue;
+
+        const ndx = rdx / segLen;
+        const ndz = rdz / segLen;
+        const turnRad = angleBetween(st.dx, st.dz, ndx, ndz);
+        /* Prohibir giros en U / retrocesos bruscos */
+        if (turnRad > maxTurnRad) continue;
+
+        const stepPenalty = turnPenaltyFromRad(turnRad);
+        const child = {
+          node: nbId,
+          blockNode: -1,
+          parent: st,
+          dx: ndx,
+          dz: ndz,
+          dist: newDist,
+          turnPenalty: st.turnPenalty + stepPenalty,
+          headingPenalty: st.headingPenalty,
+          turnCount: st.turnCount + (turnRad >= turnCountThreshRad ? 1 : 0),
+          totalAbsRad: st.totalAbsRad + turnRad,
+          jitter: st.jitter + (rng() - 0.5) * 4,
+          alignDot: st.alignDot,
+          depth: st.depth + 1
+        };
+
+        considerCandidate(child);
+        if (newDist < maxDist * 1.05) {
+          nextRaw.push({ st: child, es: scoreExplore(child) });
+        }
+      }
+    }
+
+    if (!nextRaw.length) break;
+    nextRaw.sort((a, b) => b.es - a.es);
+
+    const nextFrontier = [];
+    const perNodeCount = new Map();
+    for (let i = 0; i < nextRaw.length && nextFrontier.length < beamWidth; i++) {
+      const st = nextRaw[i].st;
+      const c = perNodeCount.get(st.node) || 0;
+      if (c >= maxPerNode) continue;
+      perNodeCount.set(st.node, c + 1);
+      nextFrontier.push(st);
+    }
+    frontier = nextFrontier;
+  }
+
+  const chosen = bestFinal || bestAny;
+  if (!chosen) {
+    return buildFallbackRoute(sx, sz, yaw, targetDist);
+  }
+
+  const nodePts = reconstructNodePoints(chosen, nodes);
+  const rawPts = [];
+  if (Math.hypot(rootAnchor.x - sx, rootAnchor.z - sz) > 0.5) {
+    rawPts.push({ x: sx, z: sz });
+  }
+  rawPts.push({ x: rootAnchor.x, z: rootAnchor.z });
+  for (let i = 0; i < nodePts.length; i++) {
+    rawPts.push(nodePts[i]);
+  }
+
+  const result = finalizeRouteResult(rawPts, maxDist);
+  if (result.route.length < 2 || result.totalDist < 10) {
+    return buildFallbackRoute(sx, sz, yaw, targetDist);
+  }
+  return result;
+}

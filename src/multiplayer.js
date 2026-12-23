@@ -21,9 +21,11 @@ import { looseOfficers } from './entities/police.js';
 import { spawnDirectionalBlood, spawnSparks, spawnTracer } from './entities/fx.js';
 import { dmg as damageLocalPlayer } from './entities/damage.js';
 import {
-  MultiplayerServerCore, PEER_OPTIONS, computeAuthProof, describePeerError,
-  getPeerCtor, sanitizeDisplayText, serverNameToPeerId
+  MAX_RACE_ROUTE_POINTS, MultiplayerServerCore, PEER_OPTIONS, computeAuthProof,
+  describePeerError, getPeerCtor, sanitizeDisplayText, sanitizeRacePoint,
+  sanitizeRaceRoute, serverNameToPeerId
 } from './mp-protocol.js';
+import { generateRaceRoute } from './raceRoutes.js';
 
 const PREFS_KEY = 'gtac_mp_prefs';
 const SEND_INTERVAL_MS = 50; // 20 Hz
@@ -57,6 +59,13 @@ let _sendAcc = 0;
 let _worldSyncAcc = 0;
 let _lastHitNoticeT = 0;
 let _mpStepFrame = 1;
+let _raceProgressAcc = 0;
+let _raceBrakeDurationMs = 2000;
+let _lastCountdownVal = 0;
+const RACE_PROGRESS_INTERVAL_MS = 200; // ~5 Hz
+const RACE_FINISH_RADIUS = 14;
+const RACE_RESULT_DURATION_S = 5.0;
+const RACE_COUNTDOWN_MS = 3000;
 const WORLD_SYNC_MS = 100; // 10 Hz
 const _netNpcs = new Map();     // netId -> { x, y, z, a, st, ph, flags }
 const _netVehs = new Map();     // netId -> { type, x, y, z, a, v, sa, p, r, fl }
@@ -266,6 +275,7 @@ export function initMultiplayer(deps = {}) {
   GameState.hooks.cancelPassengerImmediate = cancelLocalPassengerImmediate;
   GameState.hooks.isWorldAuthority = isWorldAuthority;
   GameState.hooks.notifyLocalVehPark = notifyLocalVehPark;
+  GameState.hooks.cancelActiveRace = cancelActiveRace;
   window.addEventListener('beforeunload', () => {
     if (MP.mode !== 'off') {
       try { disconnectMultiplayer(true); } catch (_) {}
@@ -675,6 +685,12 @@ function handleIncomingEvent(pkt) {
       break;
     }
     case 'leave': {
+      const race = getRaceState();
+      if (race && race.phase !== 'idle' && race.phase !== 'finished' && race.opponentId === pkt.id) {
+        resetRaceState();
+        _deps.say('🏁 Carrera cancelada: el rival se desconectó');
+        emitChange('race', race);
+      }
       MP.players = MP.players.filter(p => p.id !== pkt.id);
       removeRemoteVisual(pkt.id);
       emitChange('players', MP.players);
@@ -795,6 +811,116 @@ function handleIncomingEvent(pkt) {
       if (typeof pkt.pvp === 'boolean') {
         MP.pvp = pkt.pvp;
         emitChange('config', { pvp: MP.pvp });
+      }
+      break;
+    }
+    case 'race_start': {
+      const race = getRaceState();
+      if (!race) break;
+      if (pkt.toId && pkt.toId !== MP.myId) break;
+      if (!pkt.fromId || pkt.fromId === MP.myId) break;
+      if (race.phase !== 'idle') {
+        if (race.raceId !== pkt.raceId) {
+          sendRacePacket({
+            t: 'race_cancel',
+            raceId: pkt.raceId,
+            toId: pkt.fromId,
+            reason: 'Ya está en una carrera'
+          });
+        }
+        break;
+      }
+      if (!P.veh || G.inside >= 0 || P.passenger) {
+        sendRacePacket({
+          t: 'race_cancel',
+          raceId: pkt.raceId,
+          toId: pkt.fromId,
+          reason: 'El rival no está manejando'
+        });
+        break;
+      }
+      const route = sanitizeRaceRoute(pkt.route, MAX_RACE_ROUTE_POINTS);
+      const finish = sanitizeRacePoint(pkt.finish, 1);
+      if (!route || !finish) break;
+
+      const totalDist = Math.max(0, Number(pkt.totalDist) || 0);
+      Object.assign(race, {
+        phase: 'braking',
+        raceId: pkt.raceId | 0,
+        opponentId: pkt.fromId,
+        opponentName: pkt.fromNick || 'Rival',
+        candidateId: null,
+        candidateName: '',
+        canChallenge: false,
+        role: 'opponent',
+        countdown: 0,
+        goFlashT: 0,
+        brakeStartMs: Date.now(),
+        countdownStartMs: 0,
+        raceStartMs: 0,
+        stopTarget: pkt.stopB || null,
+        laneSide: Number(pkt.laneB) >= 0 ? 1 : -1,
+        finish,
+        route,
+        totalDist,
+        distLeft: totalDist,
+        oppDistLeft: totalDist,
+        winnerId: null,
+        winnerName: '',
+        resultText: '',
+        resultT: 0
+      });
+      _raceBrakeDurationMs = Math.max(800, Math.min(4000, Number(pkt.brakeDurationMs) || 2000));
+      _lastCountdownVal = 0;
+      _raceProgressAcc = 0;
+      _deps.say('🏁 ¡' + race.opponentName + ' inició una carrera! Frenando...');
+      emitChange('race', race);
+      break;
+    }
+    case 'race_progress': {
+      const race = getRaceState();
+      if (!race || race.phase !== 'racing') break;
+      if ((pkt.raceId | 0) !== race.raceId || pkt.fromId !== race.opponentId) break;
+      const d = Number(pkt.distLeft);
+      if (Number.isFinite(d)) race.oppDistLeft = Math.max(0, d);
+      break;
+    }
+    case 'race_finish': {
+      const race = getRaceState();
+      if (!race || (race.phase !== 'racing' && race.phase !== 'finished')) break;
+      if ((pkt.raceId | 0) !== race.raceId) break;
+      const iWon = pkt.winnerId === MP.myId;
+      const nextWinnerId = iWon ? 'local' : pkt.winnerId;
+      const nextWinnerName = iWon ? (MP.myNick || 'Vos') : (pkt.winnerNick || race.opponentName || 'Rival');
+      if (race.phase === 'finished' && race.winnerId === nextWinnerId) break;
+      const wasRacing = race.phase === 'racing';
+      Object.assign(race, {
+        phase: 'finished',
+        countdown: 0,
+        goFlashT: 0,
+        stopTarget: null,
+        finish: null,
+        route: null,
+        winnerId: nextWinnerId,
+        winnerName: nextWinnerName,
+        resultText: iWon ? '🏆 ¡GANASTE LA CARRERA!' : ('🏁 Ganó ' + nextWinnerName),
+        resultT: wasRacing ? RACE_RESULT_DURATION_S : Math.max(race.resultT, 2.5)
+      });
+      if (wasRacing) {
+        try { _deps.snd(iWon ? 'cash' : 'notif'); } catch (_) {}
+        _deps.say(race.resultText);
+      }
+      emitChange('race', race);
+      break;
+    }
+    case 'race_cancel': {
+      const race = getRaceState();
+      if (!race || race.phase === 'idle') break;
+      if ((pkt.raceId | 0) === race.raceId || (pkt.fromId && pkt.fromId === race.opponentId)) {
+        const reason = pkt.reason ? (': ' + pkt.reason) : '';
+        resetRaceState();
+        _deps.say('🏁 Carrera cancelada' + reason);
+        emitChange('race', race);
       }
       break;
     }
@@ -1079,6 +1205,19 @@ function startClientTimers() {
 export function disconnectMultiplayer(silent = false) {
   if (_bgTimer) { clearInterval(_bgTimer); _bgTimer = null; }
   if (_pingTimer) { clearInterval(_pingTimer); _pingTimer = null; }
+
+  const activeRace = getRaceState();
+  if (activeRace && activeRace.phase !== 'idle' && activeRace.phase !== 'finished' && activeRace.opponentId) {
+    try {
+      sendRacePacket({
+        t: 'race_cancel',
+        raceId: activeRace.raceId,
+        toId: activeRace.opponentId,
+        reason: 'El rival salió del servidor'
+      });
+    } catch (_) {}
+  }
+  resetRaceState();
 
   if (_serverCore) {
     try { _serverCore.stop(); } catch (_) {}
@@ -2470,6 +2609,10 @@ export function reportHitRemotePlayer(targetId, info) {
 
 export function notifyLocalFaint() {
   if (!isMultiplayerActive()) return;
+  const race = getRaceState();
+  if (race && race.phase !== 'idle' && race.phase !== 'finished') {
+    cancelActiveRace('Te desmayaste');
+  }
   const killerId = (MP.lastAttacker && (Date.now() - MP.lastAttacker.t) < 9000) ? MP.lastAttacker.id : null;
   MP.lastAttacker = null;
   const pkt = { t: 'killed', killerId };
@@ -2528,6 +2671,506 @@ export function getRemotePlayersForMap() {
     });
   }
   return out;
+}
+
+/* ---------- Carrera Paralela Multijugador (Detección, Protocolo y Máquina de Estados) ---------- */
+function getRaceState() {
+  return GameState.race || null;
+}
+
+function resetRaceState() {
+  const race = getRaceState();
+  if (race) {
+    Object.assign(race, {
+      phase: 'idle',
+      raceId: 0,
+      opponentId: null,
+      opponentName: '',
+      candidateId: null,
+      candidateName: '',
+      canChallenge: false,
+      role: null,
+      countdown: 0,
+      goFlashT: 0,
+      brakeStartMs: 0,
+      countdownStartMs: 0,
+      raceStartMs: 0,
+      stopTarget: null,
+      laneSide: 0,
+      finish: null,
+      route: null,
+      totalDist: 0,
+      distLeft: 0,
+      oppDistLeft: 0,
+      winnerId: null,
+      winnerName: '',
+      resultText: '',
+      resultT: 0
+    });
+  }
+  _raceProgressAcc = 0;
+  _raceBrakeDurationMs = 2000;
+  _lastCountdownVal = 0;
+}
+
+function sendRacePacket(pkt) {
+  if (!isMultiplayerActive() || !pkt) return false;
+  if (MP.mode === 'host' && _serverCore) {
+    _serverCore.emitLocalHostEvent(pkt);
+    return true;
+  }
+  if (MP.mode === 'client' && _clientConn && _clientConn.open) {
+    try { _clientConn.send(pkt); return true; } catch (_) {}
+  }
+  return false;
+}
+
+/**
+ * Helper puro para detectar el jugador remoto más cercano circulando "en paralelo".
+ * Convención de Physics: forward = (sin(a), cos(a)), right = (cos(a), -sin(a)).
+ */
+export function computeParallelRaceCandidate(localVeh, remoteEntries, opts = {}) {
+  if (!localVeh || typeof localVeh !== 'object') return null;
+  if (localVeh.inVeh === false || localVeh.isDriver === false) return null;
+  const lx = Number(localVeh.x);
+  const lz = Number(localVeh.z);
+  const la = Number(localVeh.a);
+  if (!Number.isFinite(lx) || !Number.isFinite(lz) || !Number.isFinite(la)) return null;
+  if (!Array.isArray(remoteEntries) || remoteEntries.length === 0) return null;
+
+  const minDist = opts.minDist != null ? opts.minDist : 2.6;
+  const maxDist = opts.maxDist != null ? opts.maxDist : 18.0;
+  const maxAlong = opts.maxAlong != null ? opts.maxAlong : 8.5;
+  const minLateral = opts.minLateral != null ? opts.minLateral : 1.6;
+  const maxLateral = opts.maxLateral != null ? opts.maxLateral : 16.0;
+  const maxHeadingDiff = opts.maxHeadingDiff != null ? opts.maxHeadingDiff : (38 * Math.PI) / 180;
+  const localInside = opts.localInside;
+
+  const fwdX = Math.sin(la);
+  const fwdZ = Math.cos(la);
+  const rightX = Math.cos(la);
+  const rightZ = -Math.sin(la);
+
+  let best = null;
+  let bestDist = Infinity;
+
+  for (let i = 0; i < remoteEntries.length; i++) {
+    const entry = remoteEntries[i];
+    if (!entry || typeof entry !== 'object') continue;
+    if (entry.inVeh === false || entry.veh === null) continue;
+    if (typeof entry.hp === 'number' && entry.hp <= 0) continue;
+    if (typeof localInside === 'number' && typeof entry.inside === 'number' && entry.inside !== localInside) continue;
+
+    const src = (entry.veh && typeof entry.veh === 'object') ? entry.veh : entry;
+    const rx = Number(src.x);
+    const rz = Number(src.z);
+    const ra = Number(src.a);
+    if (!Number.isFinite(rx) || !Number.isFinite(rz) || !Number.isFinite(ra)) continue;
+
+    const dx = rx - lx;
+    const dz = rz - lz;
+    const dist = Math.hypot(dx, dz);
+    if (dist < minDist || dist > maxDist) continue;
+
+    const headingDiff = Math.abs(Math.atan2(Math.sin(ra - la), Math.cos(ra - la)));
+    if (headingDiff > maxHeadingDiff) continue;
+
+    const alongDelta = dx * fwdX + dz * fwdZ;
+    const lateralDelta = dx * rightX + dz * rightZ;
+    const absAlong = Math.abs(alongDelta);
+    const absLat = Math.abs(lateralDelta);
+
+    if (absAlong > maxAlong) continue;
+    if (absLat < minLateral || absLat > maxLateral) continue;
+    if (absAlong > 4.5 && absLat < absAlong * 0.45) continue;
+
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = {
+        peerId: entry.peerId || entry.id || '',
+        name: entry.name || entry.nick || 'Jugador',
+        dist: Math.round(dist * 100) / 100,
+        side: lateralDelta >= 0 ? 1 : -1,
+        headingDiff: Math.round(headingDiff * 1000) / 1000,
+        alongDelta: Math.round(alongDelta * 100) / 100,
+        lateralDelta: Math.round(lateralDelta * 100) / 100
+      };
+    }
+  }
+
+  return best;
+}
+
+function buildFallbackStraightRoute(startX, startZ, yaw, dist = 700) {
+  const fwdX = Math.sin(yaw);
+  const fwdZ = Math.cos(yaw);
+  const steps = 14;
+  const route = [];
+  for (let i = 0; i <= steps; i++) {
+    const d = (dist * i) / steps;
+    route.push({
+      x: Math.round((startX + fwdX * d) * 10) / 10,
+      z: Math.round((startZ + fwdZ * d) * 10) / 10
+    });
+  }
+  return {
+    finish: route[route.length - 1],
+    route,
+    totalDist: dist,
+    turnCount: 0,
+    avgCurvature: 0
+  };
+}
+
+function computeAlignedStopPlan(localVeh, remoteVeh) {
+  const lYaw = Number(localVeh.a) || 0;
+  const rYaw = Number(remoteVeh.a) || lYaw;
+  const sharedYaw = lYaw + angleDiff(rYaw, lYaw) * 0.5;
+  const fwdX = Math.sin(sharedYaw);
+  const fwdZ = Math.cos(sharedYaw);
+  const rightX = Math.cos(sharedYaw);
+  const rightZ = -Math.sin(sharedYaw);
+
+  const midX = (localVeh.x + remoteVeh.x) * 0.5;
+  const midZ = (localVeh.z + remoteVeh.z) * 0.5;
+  const avgSpeed = Math.max(0, (Math.abs(localVeh.v || 0) + Math.abs(remoteVeh.v || 0)) * 0.5);
+  const minStopDist = avgSpeed <= 0.5 ? 0 : Math.min(6, avgSpeed * 1.1);
+  const stopDist = avgSpeed <= 0.5 ? 0 : cl((avgSpeed * avgSpeed) / (2 * 9.5), minStopDist, 28);
+
+  const midStopX = midX + fwdX * stopDist;
+  const midStopZ = midZ + fwdZ * stopDist;
+
+  const rawLat = (remoteVeh.x - localVeh.x) * rightX + (remoteVeh.z - localVeh.z) * rightZ;
+  const oppSide = rawLat >= 0 ? 1 : -1;
+  const laneGap = cl(Math.abs(rawLat), 4.6, 8.5);
+  const halfGap = laneGap * 0.5;
+
+  const r2 = v => Math.round(v * 100) / 100;
+  const r3 = v => Math.round(v * 1000) / 1000;
+
+  return {
+    sharedYaw: r3(sharedYaw),
+    midStopX,
+    midStopZ,
+    laneA: -oppSide,
+    laneB: oppSide,
+    stopA: {
+      x: r2(midStopX - rightX * oppSide * halfGap),
+      z: r2(midStopZ - rightZ * oppSide * halfGap),
+      yaw: r3(sharedYaw)
+    },
+    stopB: {
+      x: r2(midStopX + rightX * oppSide * halfGap),
+      z: r2(midStopZ + rightZ * oppSide * halfGap),
+      yaw: r3(sharedYaw)
+    },
+    brakeDurationMs: Math.round(cl(1200 + avgSpeed * 55, 1400, 2600))
+  };
+}
+
+function getRemoteEntriesForRace() {
+  const entries = [];
+  for (const rp of _remotes.values()) {
+    if (!rp.hasState) continue;
+    const isDriving = !rp.rideTarget && !!(rp.vehTarget && rp.vehTarget.t);
+    const v = rp.vehObj || rp.vehTarget;
+    entries.push({
+      peerId: rp.id,
+      name: rp.nick,
+      inVeh: isDriving,
+      x: v ? v.x : rp.x,
+      z: v ? v.z : rp.z,
+      a: v ? v.a : rp.a,
+      v: v ? (v.v || 0) : 0,
+      inside: rp.inside,
+      hp: rp.hp
+    });
+  }
+  return entries;
+}
+
+export function requestParallelRace() {
+  const race = getRaceState();
+  if (!race || !isMultiplayerActive()) return false;
+  if (race.phase !== 'idle') return false;
+  const { G, P } = GameState;
+  if (G.inside >= 0 || !P.veh || P.passenger) return false;
+
+  const cand = computeParallelRaceCandidate(P.veh, getRemoteEntriesForRace(), { localInside: G.inside });
+  if (!cand || !cand.peerId) {
+    race.canChallenge = false;
+    race.candidateId = null;
+    race.candidateName = '';
+    return false;
+  }
+
+  const oppRp = _remotes.get(cand.peerId);
+  if (!oppRp || !oppRp.vehTarget) return false;
+  const oppVeh = oppRp.vehObj || oppRp.vehTarget;
+  const plan = computeAlignedStopPlan(P.veh, oppVeh);
+
+  const seed = ((Date.now() ^ ((Math.random() * 0x7fffffff) | 0)) >>> 0) || 1;
+  let routeData = null;
+  try {
+    routeData = generateRaceRoute(plan.midStopX, plan.midStopZ, plan.sharedYaw, { seed });
+  } catch (e) {
+    console.warn('[race] generateRaceRoute failed, using straight fallback:', e);
+  }
+  const cleanRoute = routeData && sanitizeRaceRoute(routeData.route, MAX_RACE_ROUTE_POINTS);
+  const cleanFinish = routeData && sanitizeRacePoint(routeData.finish, 1);
+  if (!cleanRoute || !cleanFinish) {
+    routeData = buildFallbackStraightRoute(plan.midStopX, plan.midStopZ, plan.sharedYaw, 700);
+  }
+  const finalRoute = sanitizeRaceRoute(routeData.route, MAX_RACE_ROUTE_POINTS);
+  const finalFinish = sanitizeRacePoint(routeData.finish, 1) || finalRoute[finalRoute.length - 1];
+  let totalDist = Number(routeData.totalDist);
+  if (!Number.isFinite(totalDist) || totalDist <= 0) {
+    totalDist = 0;
+    for (let i = 1; i < finalRoute.length; i++) {
+      totalDist += Math.hypot(finalRoute[i].x - finalRoute[i - 1].x, finalRoute[i].z - finalRoute[i - 1].z);
+    }
+  }
+  totalDist = Math.round(totalDist * 10) / 10;
+
+  const raceId = (((Date.now() & 0x3fffff) << 8) | ((Math.random() * 255) | 0)) || 1;
+  const startTs = Date.now();
+
+  const sent = sendRacePacket({
+    t: 'race_start',
+    raceId,
+    fromId: MP.myId,
+    toId: cand.peerId,
+    stopA: plan.stopA,
+    stopB: plan.stopB,
+    laneA: plan.laneA,
+    laneB: plan.laneB,
+    sharedYaw: plan.sharedYaw,
+    brakeDurationMs: plan.brakeDurationMs,
+    route: finalRoute,
+    finish: finalFinish,
+    totalDist,
+    startTs
+  });
+  if (!sent) return false;
+
+  Object.assign(race, {
+    phase: 'braking',
+    raceId,
+    opponentId: cand.peerId,
+    opponentName: cand.name,
+    candidateId: null,
+    candidateName: '',
+    canChallenge: false,
+    role: 'initiator',
+    countdown: 0,
+    goFlashT: 0,
+    brakeStartMs: startTs,
+    countdownStartMs: 0,
+    raceStartMs: 0,
+    stopTarget: plan.stopA,
+    laneSide: plan.laneA,
+    finish: finalFinish,
+    route: finalRoute,
+    totalDist,
+    distLeft: totalDist,
+    oppDistLeft: totalDist,
+    winnerId: null,
+    winnerName: '',
+    resultText: '',
+    resultT: 0
+  });
+  _raceBrakeDurationMs = plan.brakeDurationMs;
+  _lastCountdownVal = 0;
+  _raceProgressAcc = 0;
+  _deps.say('🏁 ¡Carrera iniciada contra ' + cand.name + '! Frenando...');
+  emitChange('race', race);
+  return true;
+}
+
+export function cancelActiveRace(reason = '') {
+  const race = getRaceState();
+  if (!race) return false;
+  const wasActive = race.phase !== 'idle';
+  if (wasActive && race.phase !== 'finished' && race.opponentId && isMultiplayerActive()) {
+    sendRacePacket({
+      t: 'race_cancel',
+      raceId: race.raceId,
+      toId: race.opponentId,
+      reason: sanitizeDisplayText(reason || 'Carrera cancelada', 64)
+    });
+  }
+  resetRaceState();
+  if (wasActive) emitChange('race', race);
+  return wasActive;
+}
+
+MP.requestParallelRace = requestParallelRace;
+MP.cancelActiveRace = cancelActiveRace;
+
+function updateRaceState(dt) {
+  const race = getRaceState();
+  if (!race) return;
+  const { G, P } = GameState;
+
+  if (race.phase === 'idle') {
+    race.goFlashT = 0;
+    race.resultT = 0;
+    race.countdown = 0;
+    if (G.inside < 0 && P.veh && !P.passenger) {
+      const cand = computeParallelRaceCandidate(P.veh, getRemoteEntriesForRace(), { localInside: G.inside });
+      if (cand) {
+        race.canChallenge = true;
+        race.candidateId = cand.peerId;
+        race.candidateName = cand.name;
+      } else {
+        race.canChallenge = false;
+        race.candidateId = null;
+        race.candidateName = '';
+      }
+    } else {
+      race.canChallenge = false;
+      race.candidateId = null;
+      race.candidateName = '';
+    }
+    return;
+  }
+
+  if (race.phase === 'braking') {
+    race.canChallenge = false;
+    if (!_remotes.has(race.opponentId)) {
+      cancelActiveRace('El rival se desconectó');
+      _deps.say('🏁 Carrera cancelada: el rival se desconectó');
+      return;
+    }
+    if (!P.veh || G.inside >= 0) {
+      cancelActiveRace('Saliste del vehículo');
+      _deps.say('🏁 Carrera cancelada');
+      return;
+    }
+    const elapsed = Date.now() - race.brakeStartMs;
+    const localSpd = Math.abs(P.veh.v || 0);
+    const oppRp = _remotes.get(race.opponentId);
+    const oppSpd = Math.abs((oppRp && oppRp.vehTarget ? oppRp.vehTarget.v : 0) || 0);
+    if ((elapsed >= 450 && localSpd < 0.6 && oppSpd < 0.6) || elapsed >= _raceBrakeDurationMs) {
+      race.phase = 'countdown';
+      race.countdownStartMs = Date.now();
+      race.countdown = 3;
+      race.distLeft = race.totalDist;
+      race.oppDistLeft = race.totalDist;
+      _lastCountdownVal = 3;
+      try { _deps.snd('click'); } catch (_) {}
+      emitChange('race', race);
+    }
+    return;
+  }
+
+  if (race.phase === 'countdown') {
+    race.canChallenge = false;
+    if (!_remotes.has(race.opponentId)) {
+      cancelActiveRace('El rival se desconectó');
+      _deps.say('🏁 Carrera cancelada: el rival se desconectó');
+      return;
+    }
+    if (!P.veh || G.inside >= 0) {
+      cancelActiveRace('Saliste del vehículo');
+      _deps.say('🏁 Carrera cancelada');
+      return;
+    }
+    const elapsed = Date.now() - race.countdownStartMs;
+    if (elapsed < RACE_COUNTDOWN_MS) {
+      const cd = cl(Math.ceil((RACE_COUNTDOWN_MS - elapsed) / 1000), 1, 3);
+      if (cd !== _lastCountdownVal) {
+        _lastCountdownVal = cd;
+        race.countdown = cd;
+        try { _deps.snd('click'); } catch (_) {}
+        emitChange('race', race);
+      }
+    } else {
+      race.phase = 'racing';
+      race.countdown = 0;
+      race.raceStartMs = Date.now();
+      race.goFlashT = 1.2;
+      race.stopTarget = null;
+      _raceProgressAcc = 0;
+      try { _deps.snd('notif'); } catch (_) {}
+      _deps.say('🏁 ¡YA!');
+      emitChange('race', race);
+    }
+    return;
+  }
+
+  if (race.phase === 'racing') {
+    race.canChallenge = false;
+    if (race.goFlashT > 0) {
+      race.goFlashT = Math.max(0, race.goFlashT - dt);
+    }
+    if (!_remotes.has(race.opponentId)) {
+      cancelActiveRace('El rival se desconectó');
+      _deps.say('🏁 Carrera cancelada: el rival se desconectó');
+      return;
+    }
+    if (!P.veh || G.inside >= 0) {
+      cancelActiveRace('Saliste del vehículo');
+      _deps.say('🏁 Carrera cancelada');
+      return;
+    }
+    if (!race.finish) {
+      cancelActiveRace('Sin destino');
+      return;
+    }
+
+    const distLeft = Math.hypot(race.finish.x - P.veh.x, race.finish.z - P.veh.z);
+    race.distLeft = Math.round(distLeft * 10) / 10;
+
+    _raceProgressAcc += dt * 1000;
+    if (_raceProgressAcc >= RACE_PROGRESS_INTERVAL_MS) {
+      _raceProgressAcc = 0;
+      sendRacePacket({
+        t: 'race_progress',
+        raceId: race.raceId,
+        toId: race.opponentId,
+        distLeft: race.distLeft,
+        speed: Math.round(Math.abs(P.veh.v || 0) * 10) / 10
+      });
+    }
+
+    if (distLeft <= RACE_FINISH_RADIUS) {
+      const timeMs = Date.now() - race.raceStartMs;
+      sendRacePacket({
+        t: 'race_finish',
+        raceId: race.raceId,
+        toId: race.opponentId,
+        timeMs
+      });
+      Object.assign(race, {
+        phase: 'finished',
+        countdown: 0,
+        goFlashT: 0,
+        stopTarget: null,
+        finish: null,
+        route: null,
+        winnerId: 'local',
+        winnerName: MP.myNick || 'Vos',
+        resultText: '🏆 ¡GANASTE LA CARRERA!',
+        resultT: RACE_RESULT_DURATION_S
+      });
+      try { _deps.snd('cash'); } catch (_) {}
+      _deps.say(race.resultText);
+      emitChange('race', race);
+    }
+    return;
+  }
+
+  if (race.phase === 'finished') {
+    race.canChallenge = false;
+    race.countdown = 0;
+    race.goFlashT = 0;
+    race.resultT = Math.max(0, race.resultT - dt);
+    if (race.resultT <= 0) {
+      resetRaceState();
+      emitChange('race', race);
+    }
+  }
 }
 
 /* ---------- Loop por frame (interpolación suave, vehículos, armas, animaciones, envío 20Hz) ---------- */
@@ -2612,6 +3255,7 @@ export function updateMultiplayer(dt) {
   if (!isWorldAuthority()) {
     stepSyncedWorld(dt, false);
   }
+  updateRaceState(dt);
 
   /* 2. Paso 1: actualizar vehículos de conductores remotos (si no fueron actualizados ya en physics) */
   const curInside = GameState.G.inside | 0;

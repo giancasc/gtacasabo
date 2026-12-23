@@ -99,6 +99,7 @@ function setClass(el, cls, active) {
 let _mpChatOpen = false;
 let _mpPanelOpen = false;
 let _mpChatFadeT = null;
+let _lastRaceCdKey = '';
 
 function escapeHtmlAttr(str) {
   return String(str ?? '')
@@ -4487,7 +4488,9 @@ export function updateUI(dt) {
   }
 
   if (raceHudAllowed && race.phase === 'racing' && race.finish) {
-    const rawMyDist = Number.isFinite(race.distLeft) && race.distLeft > 0 ? race.distLeft : (race.totalDist || 0);
+    const rawMyDist = (Number.isFinite(race.distLeft) && (race.distLeft > 0 || (race.raceStartMs || 0) > 0))
+      ? race.distLeft
+      : (race.totalDist || 0);
     const myM = Math.max(0, Math.round(rawMyDist));
     const hasOppDist = !!race.opponentName && Number.isFinite(race.oppDistLeft) && race.oppDistLeft >= 0 && (race.totalDist || 0) > 0;
     setDisplay(D.raceWpt, 'block');

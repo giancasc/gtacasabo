@@ -45,6 +45,18 @@ let _camAnchorX = 0;
 let _camAnchorZ = 0;
 let _aimT = 0;
 
+/* Scratch reutilizable para control automático de carrera paralela (sin allocs por frame) */
+const _raceCtrlOut = {
+  phase: 'idle',
+  brakeDecel: 0,
+  hold: false,
+  brakeLights: false,
+  yawStep: 0,
+  glideX: 0,
+  glideZ: 0,
+  microDamp: false
+};
+
 /* Parámetros físicos por tipo de vehículo */
 const VEH_STATS = {
   bike: {
@@ -303,6 +315,11 @@ function resetVehState(v) {
   v._flatPull = 0;
   v._glassBroken = false;
   v._glassHits = 0;
+  v._braking = false;
+  v._raceWasActive = false;
+  v._racePhase = 'idle';
+  v._raceBrakeT = 0;
+  setRaceBrakeLights(v, false);
   if (v.m && v.m.wheels) {
     for (let i = 0; i < v.m.wheels.length; i++) {
       const wh = v.m.wheels[i];
@@ -1307,6 +1324,11 @@ export function exitVehicle() {
   v.wl = 0;
   v.wp = 0;
   v.wpVel = 0;
+  v._braking = false;
+  v._raceWasActive = false;
+  v._racePhase = 'idle';
+  v._raceBrakeT = 0;
+  setRaceBrakeLights(v, false);
   GameState.input.wheelie = 0;
   /* Conserva una fracción de inercia si el jugador se baja en movimiento */
   v.vx *= 0.45;
@@ -1402,6 +1424,11 @@ function ejectFromMoto(v, impX, impY, impZ, dmgAmt, msg) {
   v.wp = 0;
   v.wpVel = 0;
   v.wl = 0;
+  v._braking = false;
+  v._raceWasActive = false;
+  v._racePhase = 'idle';
+  v._raceBrakeT = 0;
+  setRaceBrakeLights(v, false);
   v.steerAngle = 0;
   v._steerInput = 0;
   v.yawVel = (v.yawVel || 0) + (Math.random() < 0.5 ? 1 : -1) * rnd(3.5, 6.5);
@@ -1532,6 +1559,138 @@ function updateWheeliePhysics(v, st, throttle, hb, ix, wheelieInput, vLong, spd2
   }
 
   return false;
+}
+
+/* ---------- Control automático de frenado/largada para carreras paralelas ---------- */
+function setRaceBrakeLights(v, on) {
+  if (!v) return;
+  const b = v._hlMats;
+  if (on) {
+    v._raceBrakeLightsOn = true;
+    if (!b) return;
+    for (let i = 0; i < b.tail.length; i++) {
+      b.tail[i].emissive.setRGB(1.0, 0.05, 0.02);
+    }
+    for (let i = 0; i < b.nb.length; i++) {
+      b.nb[i].emissiveIntensity = 1.6;
+    }
+  } else if (v._raceBrakeLightsOn) {
+    v._raceBrakeLightsOn = false;
+    const amt = v._hlOn ? (v._hlAmt >= 0 ? v._hlAmt : 0) : 0;
+    if (b) {
+      for (let i = 0; i < b.tail.length; i++) {
+        b.tail[i].emissive.setRGB(0.85 * amt, 0, 0);
+      }
+      for (let i = 0; i < b.nb.length; i++) {
+        b.nb[i].emissiveIntensity = 0.85 * amt;
+      }
+    }
+    /* Fuerza resincronización exacta en updateVehicleLights() al siguiente frame */
+    v._hlAmt = -1;
+  }
+}
+
+/* Calcula frenado natural progresivo y alineación suave hacia stopTarget sin snaps ni oscilación */
+function applyRaceControl(v, st, race, vLong, vLat, simDt) {
+  const phase = race ? race.phase : 'idle';
+  if (!race || (phase !== 'braking' && phase !== 'countdown')) {
+    return null;
+  }
+
+  if (v._racePhase !== phase) {
+    v._racePhase = phase;
+    if (phase === 'braking') v._raceBrakeT = 0;
+  }
+  if (phase === 'braking') {
+    v._raceBrakeT = (v._raceBrakeT || 0) + simDt;
+  }
+
+  const out = _raceCtrlOut;
+  out.phase = phase;
+  out.brakeDecel = 0;
+  out.hold = phase === 'countdown';
+  out.brakeLights = true;
+  out.yawStep = 0;
+  out.glideX = 0;
+  out.glideZ = 0;
+  out.microDamp = false;
+
+  const maxBrakeDecel = cl(st.brake * 0.55, 8.5, 19.0);
+  const comfortDecel = cl(st.brake * 0.34, 6.0, 12.0);
+  const pedalRamp = cl(0.28 + ((v._raceBrakeT || 0) / 0.22) * 0.72, 0.28, 1.0);
+  const spd = Math.hypot(vLong, vLat);
+  const stopT = race.stopTarget;
+  const hasTarget = !!(stopT && Number.isFinite(stopT.x) && Number.isFinite(stopT.z));
+  const tgtYaw = (hasTarget && Number.isFinite(stopT.yaw)) ? stopT.yaw : v.a;
+
+  if (phase === 'braking') {
+    if (hasTarget) {
+      const tFwdX = Math.sin(tgtYaw);
+      const tFwdZ = Math.cos(tgtYaw);
+      const dxT = stopT.x - v.x;
+      const dzT = stopT.z - v.z;
+      const alongErr = dxT * tFwdX + dzT * tFwdZ;
+      const distT = Math.hypot(dxT, dzT);
+
+      if (vLong > 0.35 && alongErr > 0.15) {
+        /* Desaceleración cinemática para detenerse suavemente justo en stopTarget */
+        const reqDecel = (vLong * vLong) / (2 * Math.max(alongErr, 0.25));
+        const minRamp = reqDecel > maxBrakeDecel * 0.8 ? 0.65 : 0.28;
+        const ramp = cl(minRamp + ((v._raceBrakeT || 0) / 0.22) * (1 - minRamp), minRamp, 1.0);
+        out.brakeDecel = cl(reqDecel, 2.0, maxBrakeDecel) * ramp;
+      } else if (Math.abs(vLong) > 0.35) {
+        /* Si ya pasó levemente stopTarget o venía en reversa: frenar suave en el lugar sin dar marcha atrás */
+        out.brakeDecel = comfortDecel * pedalRamp;
+      } else {
+        out.microDamp = true;
+        out.brakeDecel = comfortDecel;
+        /* Micro-deslizamiento final suave (< 0.8m) para quedar exactamente parejos sin teleport */
+        if (distT > 0.03 && distT < 0.8) {
+          const gFrac = 1 - Math.exp(-3.5 * simDt);
+          const maxStep = 0.55 * simDt;
+          const stepLen = Math.min(distT * gFrac, maxStep);
+          out.glideX = (dxT / distT) * stepLen;
+          out.glideZ = (dzT / distT) * stepLen;
+        }
+      }
+
+      /* Alineación gradual de orientación hacia stopTarget.yaw */
+      const yawErr = wrapAngle(tgtYaw - v.a);
+      if (Math.abs(yawErr) < 0.96 && Math.abs(yawErr) > 0.002) {
+        const alignRate = spd > 0.35 ? 2.6 : 1.8;
+        out.yawStep = yawErr * (1 - Math.exp(-alignRate * simDt));
+      }
+    } else {
+      if (Math.abs(vLong) > 0.35) {
+        out.brakeDecel = comfortDecel * pedalRamp;
+      } else {
+        out.microDamp = true;
+        out.brakeDecel = comfortDecel;
+      }
+    }
+  } else {
+    /* countdown (3, 2, 1): frenos mantenidos, sin acelerar ni dar reversa */
+    out.brakeDecel = maxBrakeDecel;
+    out.microDamp = spd < 0.6;
+    if (hasTarget) {
+      const dxT = stopT.x - v.x;
+      const dzT = stopT.z - v.z;
+      const distT = Math.hypot(dxT, dzT);
+      if (distT > 0.02 && distT < 0.8 && spd < 0.5) {
+        const gFrac = 1 - Math.exp(-4.0 * simDt);
+        const maxStep = 0.45 * simDt;
+        const stepLen = Math.min(distT * gFrac, maxStep);
+        out.glideX = (dxT / distT) * stepLen;
+        out.glideZ = (dzT / distT) * stepLen;
+      }
+      const yawErr = wrapAngle(tgtYaw - v.a);
+      if (Math.abs(yawErr) < 0.55 && Math.abs(yawErr) > 0.002) {
+        out.yawStep = yawErr * (1 - Math.exp(-2.2 * simDt));
+      }
+    }
+  }
+
+  return out;
 }
 
 /* Salto con coyote time ~100ms */
@@ -1683,19 +1842,49 @@ export function updatePhysics(dt) {
       const prevLong = vLong;
       const prevLat = vLat;
 
+      /* Control automático de carrera paralela (solo durante 'braking' y 'countdown') */
+      const raceCtrl = applyRaceControl(v, st, GameState.race, vLong, vLat, simDt);
+      if (raceCtrl) {
+        v._raceWasActive = true;
+        v._braking = true;
+        setRaceBrakeLights(v, raceCtrl.brakeLights);
+      } else if (v._raceWasActive) {
+        v._raceWasActive = false;
+        v._racePhase = 'idle';
+        v._raceBrakeT = 0;
+        v._braking = false;
+        if ((v._pedal || 0) < 0) v._pedal = 0;
+        setRaceBrakeLights(v, false);
+      }
+
       /* Pedales progresivos: el acelerador y el freno no pasan de 0 a 100 al instante */
-      const rawPedal = -iy;
-      const pedal0 = v._pedal || 0;
-      const pedalRate = Math.abs(rawPedal) > Math.abs(pedal0) && rawPedal * pedal0 >= 0 ? 7.0 : 14.0;
-      v._pedal = pedal0 + cl(rawPedal - pedal0, -pedalRate * simDt, pedalRate * simDt);
-      const throttle = v._pedal; // +1 acelerar, -1 frenar/reversa
-      v._throttle = throttle;
-      const hb = !!(input.handbrake || keys.Space);
-      const shiftHeld = !!(keys.ShiftLeft || keys.ShiftRight || input.run);
-      /* Botón táctil de derrape (solo autos) */
-      const driftBtn = !!input.drift;
-      const shiftDrift = (shiftHeld || driftBtn) && !st.motoLean;
-      const wheelieInput = !!(input.wheelie || shiftHeld);
+      let throttle = 0;
+      let hb = false;
+      let shiftDrift = false;
+      let wheelieInput = false;
+      if (raceCtrl) {
+        /* Bloquear acelerador, reversa, freno de mano y wheelie sin mutar input/keys ni audio/cámara */
+        v._pedal = 0;
+        v._throttle = 0;
+        throttle = 0;
+        hb = false;
+        shiftDrift = false;
+        wheelieInput = false;
+      } else {
+        const rawPedal = -iy;
+        const pedal0 = v._pedal || 0;
+        const pedalRate = Math.abs(rawPedal) > Math.abs(pedal0) && rawPedal * pedal0 >= 0 ? 7.0 : 14.0;
+        v._pedal = pedal0 + cl(rawPedal - pedal0, -pedalRate * simDt, pedalRate * simDt);
+        throttle = v._pedal; // +1 acelerar, -1 frenar/reversa
+        v._throttle = throttle;
+        hb = !!(input.handbrake || keys.Space);
+        const shiftHeld = !!(keys.ShiftLeft || keys.ShiftRight || input.run);
+        /* Botón táctil de derrape (solo autos) */
+        const driftBtn = !!input.drift;
+        shiftDrift = (shiftHeld || driftBtn) && !st.motoLean;
+        wheelieInput = !!(input.wheelie || shiftHeld);
+      }
+      const effIx = raceCtrl ? 0 : ix;
       const spd = Math.hypot(vLong, vLat);
       const isCar4W = !st.motoLean;
       const curAbsRoll = Math.abs(wrapAngle(v.roll || 0));
@@ -1704,7 +1893,7 @@ export function updatePhysics(dt) {
       v.flipped = isFlipped;
 
       /* Desbloqueo de 6ª marcha (overdrive) al límite con Shift (Mayús) o botón 6ª */
-      if (!v.overdrive && vLong >= st.mxs * 0.78 && (keys.ShiftLeft || keys.ShiftRight || input.run || input.gear6)) {
+      if (!raceCtrl && !v.overdrive && vLong >= st.mxs * 0.78 && (keys.ShiftLeft || keys.ShiftRight || input.run || input.gear6)) {
         v.overdrive = true;
       } else if (v.overdrive && vLong < st.mxs * 0.60) {
         v.overdrive = false;
@@ -1719,7 +1908,7 @@ export function updatePhysics(dt) {
       const maxSteer = st.steerMax * speedSteerScale * wheelieSteerScale;
       const flatBias = flatCnt > 0 ? (v._flatPull || 0) * 0.11 * cl(spd / 8, 0, 1) : 0;
 
-      const desiredSteerInput = Math.abs(ix) > 0.05 ? -ix : 0;
+      const desiredSteerInput = Math.abs(effIx) > 0.05 ? -effIx : 0;
       const speedRampMul = 1.18 / (1 + spd * 0.014);
       const steerRampRate = (st.steerRate / 5.0) * 2.0 * speedRampMul;
       const steerReturnRate = st.steerReturn * 0.70;
@@ -1755,31 +1944,49 @@ export function updatePhysics(dt) {
       /* 2. Fuerzas longitudinales (solo si hay contacto con el piso y no está volcado ni destruido) */
       let longForce = 0;
       const effThrottle = v.destroyed ? 0 : throttle;
-      const isBraking = !v.airborne && !isFlipped && ((effThrottle < -0.1 && vLong > 0.6) || (effThrottle > 0.1 && vLong < -0.6));
+      const isBraking = !v.airborne && !isFlipped && (
+        raceCtrl
+          ? Math.abs(vLong) > 0.05
+          : ((effThrottle < -0.1 && vLong > 0.6) || (effThrottle > 0.1 && vLong < -0.6))
+      );
 
       if (!v.airborne && !isFlipped) {
-        if (hb) {
-          const hbBrake = v.bike ? st.brake * 0.9 : st.brake * 0.58;
-          if (Math.abs(vLong) > 0.1) longForce -= Math.sign(vLong) * hbBrake;
-          else vLong = 0;
-        } else if (isBraking) {
-          longForce += effThrottle * Math.min(st.brake * 0.65, 19);
-        } else if (Math.abs(effThrottle) > 0.08) {
-          const maxRef = effThrottle > 0 ? effectiveMxs : Math.abs(st.rev);
-          const accelMul = ((v.overdrive && effThrottle > 0 && flatCnt === 0) ? 1.18 : 1.0) * Math.max(0.55, 1 - flatCnt * 0.14);
-          /* Abajo manda la tracción; arriba, la potencia del motor (empuja menos cuanto más rápido) */
-          const traction = Math.min(st.ac * 0.68, 17) * accelMul;
-          const powerSpeed = Math.abs(maxRef) * 0.5;
-          longForce += effThrottle * traction * Math.min(1, powerSpeed / Math.max(Math.abs(vLong), 0.1));
+        if (raceCtrl) {
+          if (raceCtrl.microDamp) {
+            /* Micro-amortiguación final limpia sin rebote ni velocidad residual */
+            vLong *= Math.exp(-18 * simDt);
+            if (Math.abs(vLong) < 0.08) vLong = 0;
+          } else if (Math.abs(vLong) > 0.05) {
+            const decelStep = Math.min(Math.abs(vLong), raceCtrl.brakeDecel * simDt);
+            vLong -= Math.sign(vLong) * decelStep;
+          } else {
+            vLong = 0;
+          }
+          if (raceCtrl.hold && Math.abs(vLong) < 0.25) vLong = 0;
+        } else {
+          if (hb) {
+            const hbBrake = v.bike ? st.brake * 0.9 : st.brake * 0.58;
+            if (Math.abs(vLong) > 0.1) longForce -= Math.sign(vLong) * hbBrake;
+            else vLong = 0;
+          } else if (isBraking) {
+            longForce += effThrottle * Math.min(st.brake * 0.65, 19);
+          } else if (Math.abs(effThrottle) > 0.08) {
+            const maxRef = effThrottle > 0 ? effectiveMxs : Math.abs(st.rev);
+            const accelMul = ((v.overdrive && effThrottle > 0 && flatCnt === 0) ? 1.18 : 1.0) * Math.max(0.55, 1 - flatCnt * 0.14);
+            /* Abajo manda la tracción; arriba, la potencia del motor (empuja menos cuanto más rápido) */
+            const traction = Math.min(st.ac * 0.68, 17) * accelMul;
+            const powerSpeed = Math.abs(maxRef) * 0.5;
+            longForce += effThrottle * traction * Math.min(1, powerSpeed / Math.max(Math.abs(vLong), 0.1));
+          }
+          const dragK = Math.max(0.0008, (Math.min(st.ac * 0.68, 17) * 0.5 - st.rollRes) / (st.mxs * st.mxs));
+          const aeroDrag = -dragK * vLong * Math.abs(vLong);
+          const flatDrag = flatCnt > 0 && Math.abs(vLong) > 0.1 ? -Math.sign(vLong) * (flatCnt * 1.4) : 0;
+          const rollingDrag = Math.abs(vLong) > 0.05 ? -Math.sign(vLong) * st.rollRes : 0;
+          longForce += aeroDrag + rollingDrag + flatDrag;
+          vLong += longForce * simDt;
+          if (!isBraking && Math.abs(effThrottle) <= 0.08 && Math.abs(vLong) < 0.08) vLong = 0;
+          vLong = cl(vLong, st.rev * flatSpdMul, effectiveMxs);
         }
-        const dragK = Math.max(0.0008, (Math.min(st.ac * 0.68, 17) * 0.5 - st.rollRes) / (st.mxs * st.mxs));
-        const aeroDrag = -dragK * vLong * Math.abs(vLong);
-        const flatDrag = flatCnt > 0 && Math.abs(vLong) > 0.1 ? -Math.sign(vLong) * (flatCnt * 1.4) : 0;
-        const rollingDrag = Math.abs(vLong) > 0.05 ? -Math.sign(vLong) * st.rollRes : 0;
-        longForce += aeroDrag + rollingDrag + flatDrag;
-        vLong += longForce * simDt;
-        if (!isBraking && Math.abs(effThrottle) <= 0.08 && Math.abs(vLong) < 0.08) vLong = 0;
-        vLong = cl(vLong, st.rev * flatSpdMul, effectiveMxs);
       } else if (isFlipped) {
         /* Fricción fuerte raspando el techo contra el piso */
         vLong *= Math.exp(-3.4 * simDt);
@@ -1800,11 +2007,15 @@ export function updatePhysics(dt) {
       const lowSpdBlend = cl(spd / 2.8, 0, 1);
       const slipAngle = spd > 1.2 ? Math.atan2(vLat, Math.abs(vLong) + 0.5) : 0;
       if (v.spinT > 0) v.spinT -= simDt;
-      if (v.spinT > 0 && !v.airborne && !isFlipped) {
+      if (raceCtrl) {
+        v.yawVel *= Math.exp(-14 * simDt);
+        if (Math.abs(v.yawVel) < 0.02) v.yawVel = 0;
+        v.a += raceCtrl.yawStep;
+      } else if (v.spinT > 0 && !v.airborne && !isFlipped) {
         v.yawVel *= Math.exp(-1.3 * simDt);
       } else if (!v.airborne && !isFlipped) {
         const ackermannYaw = (vLong / st.wheelbase) * Math.tan(v.steerAngle) * frontLoad;
-        const powerOversteer = shiftDrift && Math.abs(ix) > 0.08 && spd > 5
+        const powerOversteer = shiftDrift && Math.abs(effIx) > 0.08 && spd > 5
           ? Math.sign(v.steerAngle || -slipAngle) * 0.42 * Math.max(0.45, Math.abs(throttle))
           : 0;
         const hbMultiplier = (shiftDrift && spd > 5) ? st.hbYawBoost * 1.06 : (hb && spd > 5 && !v.bike) ? st.hbYawBoost : 1.0;
@@ -1819,8 +2030,8 @@ export function updatePhysics(dt) {
       } else if (isFlipped) {
         v.yawVel *= Math.exp(-3.8 * simDt);
       } else {
-        if (isCar4W && hb && Math.abs(ix) > 0.08) {
-          v.yawVel = cl(v.yawVel - ix * 3.4 * simDt, -3.2, 3.2);
+        if (isCar4W && hb && Math.abs(effIx) > 0.08) {
+          v.yawVel = cl(v.yawVel - effIx * 3.4 * simDt, -3.2, 3.2);
         }
         v.yawVel *= Math.exp(-1.1 * simDt);
       }
@@ -1838,7 +2049,10 @@ export function updatePhysics(dt) {
 
       /* 6. Fuerza lateral de neumáticos (solo en contacto con el suelo y derecho) */
       const absLat = Math.abs(newLat);
-      if (!v.airborne && !isFlipped) {
+      if (raceCtrl && !v.airborne && !isFlipped) {
+        newLat *= Math.exp(-(raceCtrl.hold || raceCtrl.microDamp ? 18 : 10) * simDt);
+        if (Math.abs(newLat) < 0.06) newLat = 0;
+      } else if (!v.airborne && !isFlipped) {
         const isDrifting = shiftDrift || hb;
         const flatGripMul = (flatCnt > 0 ? Math.max(0.45, 1 - flatCnt * 0.22) : 1.0) * (v.spinT > 0 ? 0.35 : 1.0);
         let baseGrip = (shiftDrift ? st.driftGrip * 0.92 : hb ? st.driftGrip : st.latGrip * cl(rearLoad, 0.80, 1.25)) * flatGripMul;
@@ -1878,12 +2092,12 @@ export function updatePhysics(dt) {
         : ratio < 0.6 ? '3ª'
         : ratio < 0.78 ? '4ª'
         : '5ª';
-      fx.gearReady = !v.overdrive && vLong >= st.mxs * 0.78;
+      fx.gearReady = !raceCtrl && !v.overdrive && vLong >= st.mxs * 0.78;
 
-      /* 7. Derrape: audio + partículas en ambas ruedas traseras */
+      /* 7. Derrape: audio + partículas en ambas ruedas traseras (suprimido en frenado ABS de carrera) */
       const slipRatio = spd2d > 4.0 ? cl(Math.abs(newLat) / 7.5, 0, 1) : 0;
       const hardBrake = (hb && spd2d > 5.0) ? cl(spd2d / 16, 0.4, 1) : 0;
-      const skidIntensity = (v.bike || v.airborne) ? 0 : Math.max(slipRatio, hardBrake);
+      const skidIntensity = (v.bike || v.airborne || raceCtrl) ? 0 : Math.max(slipRatio, hardBrake);
 
       if (skidIntensity > 0.03 || _skidWasOn) {
         hooks.onSkid?.(skidIntensity);
@@ -2041,11 +2255,28 @@ export function updatePhysics(dt) {
         }
       }
 
-      /* 8b. Física realista de wheelie (equilibrio, wobble, loop-out) */
-      const ejectedByWheelie = updateWheeliePhysics(v, st, throttle, hb, ix, wheelieInput, newLong, spd2d, nFwdX, nFwdZ, simDt);
+      /* 8b. Física realista de wheelie (en frenado/cuenta regresiva de carrera la rueda baja suave a 0) */
+      let ejectedByWheelie = false;
+      if (raceCtrl) {
+        if (st.motoLean && (v.wp || 0) > 0) {
+          v.wpVel = (v.wpVel || 0) + (-(v.wp || 0) * 14.0 - (v.wpVel || 0) * 6.5) * simDt;
+          v.wp = (v.wp || 0) + v.wpVel * simDt;
+          if (v.wp <= 0.004) {
+            v.wp = 0;
+            v.wpVel = 0;
+          }
+          v.wl = v.wp > 0.12 ? 1 : 0;
+        }
+      } else {
+        ejectedByWheelie = updateWheeliePhysics(v, st, throttle, hb, ix, wheelieInput, newLong, spd2d, nFwdX, nFwdZ, simDt);
+      }
 
       if (!ejectedByWheelie) {
         /* 9. Integración de posición y colisión contra muros con respuesta realista */
+        if (raceCtrl && (raceCtrl.glideX !== 0 || raceCtrl.glideZ !== 0)) {
+          v.x += raceCtrl.glideX;
+          v.z += raceCtrl.glideZ;
+        }
         collideVehicleWithStreetlights(v, hooks);
         const preVx = v.vx, preVz = v.vz;
         const wall = moveWithWalls(v, simDt, hit);
@@ -2715,6 +2946,13 @@ export function updatePhysics(dt) {
       if (w._mpHiddenBy && w !== v) {
         if (w.m && w.m.visible) w.m.visible = false;
         continue;
+      }
+      if (w._raceBrakeLightsOn && (w !== v || !GameState.race || (GameState.race.phase !== 'braking' && GameState.race.phase !== 'countdown'))) {
+        w._braking = false;
+        w._raceWasActive = false;
+        w._racePhase = 'idle';
+        w._raceBrakeT = 0;
+        setRaceBrakeLights(w, false);
       }
       if (w !== v && !w.npcDriven && !w._npcCallerActive) {
         w.spinT = 0;

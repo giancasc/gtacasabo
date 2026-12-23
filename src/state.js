@@ -215,6 +215,32 @@ export const GameState = {
   home: { assigned: 0, x: 0, z: 0, houseX: 0, houseZ: 0, outA: 0, modelId: 'casa_08', label: 'Mi Casa' },
   debt: { active: 0, item: 'iPhone 19', totalCuotas: 12, cuotaAmount: 7000, paidCuotas: 0, paperGiven: 0 },
   intro: { active: 0, phase: 'idle', t: 0, skipReq: 0 },
+  race: {
+    phase: 'idle',          // 'idle' | 'braking' | 'countdown' | 'racing' | 'finished'
+    raceId: 0,
+    opponentId: null,
+    opponentName: '',
+    candidateId: null,
+    candidateName: '',
+    canChallenge: false,
+    role: null,             // 'initiator' | 'opponent' | null
+    countdown: 0,           // 3 | 2 | 1 | 0
+    goFlashT: 0,            // seconds remaining for '¡YA!' flash
+    brakeStartMs: 0,
+    countdownStartMs: 0,
+    raceStartMs: 0,
+    stopTarget: null,       // { x, z, yaw } aligned stop spot for local car
+    laneSide: 0,            // -1 | +1
+    finish: null,           // { x, z } | null
+    route: null,            // [{ x, z }, ...] | null
+    totalDist: 0,
+    distLeft: 0,
+    oppDistLeft: 0,
+    winnerId: null,         // 'local' | peerId | null
+    winnerName: '',
+    resultText: '',
+    resultT: 0
+  },
   time: {
     T: 9,
     dayN: 0,
@@ -445,6 +471,35 @@ export function resetWorldState() {
   runtime.palancaSmokeT = 0;
   GameState.hooks?.hidePalancaDealer?.();
   GameState.hooks?.onExitZombiePlane?.();
+  GameState.hooks?.cancelActiveRace?.('reset');
+  if (GameState.race) {
+    Object.assign(GameState.race, {
+      phase: 'idle',
+      raceId: 0,
+      opponentId: null,
+      opponentName: '',
+      candidateId: null,
+      candidateName: '',
+      canChallenge: false,
+      role: null,
+      countdown: 0,
+      goFlashT: 0,
+      brakeStartMs: 0,
+      countdownStartMs: 0,
+      raceStartMs: 0,
+      stopTarget: null,
+      laneSide: 0,
+      finish: null,
+      route: null,
+      totalDist: 0,
+      distLeft: 0,
+      oppDistLeft: 0,
+      winnerId: null,
+      winnerName: '',
+      resultText: '',
+      resultT: 0
+    });
+  }
   P.hold = 'fist';
   P.sp = 0;
   P.pc = 0;

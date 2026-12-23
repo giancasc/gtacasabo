@@ -2,6 +2,52 @@
 
 export const MP_PROTOCOL_VERSION = 1;
 export const MP_PEER_PREFIX = 'gtacasabo-v1-';
+export const MAX_RACE_ROUTE_POINTS = 180;
+
+export function sanitizeRacePoint(p, decimals = 1) {
+  if (!p || typeof p !== 'object') return null;
+  const x = Number(p.x);
+  const z = Number(p.z);
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+  if (Math.abs(x) > 50000 || Math.abs(z) > 50000) return null;
+  const f = Math.pow(10, decimals);
+  return { x: Math.round(x * f) / f, z: Math.round(z * f) / f };
+}
+
+export function sanitizeRaceStopTarget(st) {
+  if (!st || typeof st !== 'object') return null;
+  const x = Number(st.x);
+  const z = Number(st.z);
+  const yaw = Number(st.yaw);
+  if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(yaw)) return null;
+  if (Math.abs(x) > 50000 || Math.abs(z) > 50000) return null;
+  return {
+    x: Math.round(x * 100) / 100,
+    z: Math.round(z * 100) / 100,
+    yaw: Math.round(yaw * 1000) / 1000
+  };
+}
+
+export function sanitizeRaceRoute(route, maxPoints = MAX_RACE_ROUTE_POINTS) {
+  if (!Array.isArray(route)) return null;
+  const clean = [];
+  for (let i = 0; i < route.length; i++) {
+    const pt = sanitizeRacePoint(route[i], 1);
+    if (!pt) continue;
+    const prev = clean[clean.length - 1];
+    if (prev && prev.x === pt.x && prev.z === pt.z) continue;
+    clean.push(pt);
+  }
+  if (clean.length < 2) return null;
+  if (clean.length <= maxPoints) return clean;
+  const out = [];
+  const lastIdx = clean.length - 1;
+  for (let i = 0; i < maxPoints; i++) {
+    const idx = i === maxPoints - 1 ? lastIdx : Math.round((i * lastIdx) / (maxPoints - 1));
+    out.push(clean[idx]);
+  }
+  return out;
+}
 
 export const PLAYER_COLORS = [
   '#45a6e5', '#67b357', '#f0c850', '#ff6b6b', '#c084fc',
@@ -164,6 +210,7 @@ export class MultiplayerServerCore {
     /* Map<DataConnection, { nonce, timer, authed, playerId }> */
     this.pending = new Map();
     this.chatHistory = [];
+    this._activeRaces = new Map();
     this.world = { T: 9, dayN: 0, wx: 'sol', uGarageOpen: false };
     this.simOwnerId = this.isDedicated ? null : 'host';
     this.worldSnapshot = null;
@@ -407,6 +454,10 @@ export class MultiplayerServerCore {
     }
     if (msg.t === 'hit') {
       this._handleHitEvent('host', msg);
+      return;
+    }
+    if (msg.t === 'race_start' || msg.t === 'race_progress' || msg.t === 'race_finish' || msg.t === 'race_cancel') {
+      this._handleRaceEvent('host', msg);
       return;
     }
     if (msg.t === 'killed') {
@@ -668,6 +719,13 @@ export class MultiplayerServerCore {
         this._handleHitEvent(player.id, data);
         break;
       }
+      case 'race_start':
+      case 'race_progress':
+      case 'race_finish':
+      case 'race_cancel': {
+        this._handleRaceEvent(player.id, data);
+        break;
+      }
       case 'killed': {
         const killer = data.killerId ? this.players.get(data.killerId) : null;
         const line = killer
@@ -708,6 +766,175 @@ export class MultiplayerServerCore {
     }
   }
 
+  _deliverToPlayer(player, pkt) {
+    if (!player) return;
+    if (player.isHost) {
+      this._onEvent(pkt);
+    } else if (player.conn && player.conn.open) {
+      this._safeSend(player.conn, pkt);
+    }
+  }
+
+  _findActiveRace(raceId, aId, bId = null) {
+    for (const [key, r] of this._activeRaces.entries()) {
+      if (r.raceId !== raceId) continue;
+      if (bId) {
+        if ((r.a === aId && r.b === bId) || (r.a === bId && r.b === aId)) return { key, race: r };
+      } else if (r.a === aId || r.b === aId) {
+        return { key, race: r };
+      }
+    }
+    return null;
+  }
+
+  _isPlayerInActiveRace(playerId) {
+    for (const r of this._activeRaces.values()) {
+      if (r.a === playerId || r.b === playerId) return true;
+    }
+    return false;
+  }
+
+  _handleRaceEvent(fromId, data) {
+    if (!data || typeof data !== 'object') return;
+    const sender = this.players.get(fromId);
+    if (!sender) return;
+
+    const raceId = Number(data.raceId);
+    if (!Number.isInteger(raceId) || raceId <= 0 || raceId > 0x7fffffff) return;
+
+    if (data.t === 'race_start') {
+      const target = this.players.get(data.toId);
+      if (!target || target.id === sender.id) return;
+      if (this._isPlayerInActiveRace(sender.id) || this._isPlayerInActiveRace(target.id)) {
+        this._deliverToPlayer(sender, {
+          t: 'race_cancel',
+          raceId,
+          fromId: target.id,
+          fromNick: target.nick,
+          reason: 'Alguno ya está en una carrera'
+        });
+        return;
+      }
+      const stopA = sanitizeRaceStopTarget(data.stopA);
+      const stopB = sanitizeRaceStopTarget(data.stopB);
+      const finish = sanitizeRacePoint(data.finish, 1);
+      const route = sanitizeRaceRoute(data.route, MAX_RACE_ROUTE_POINTS);
+      const sharedYaw = Number(data.sharedYaw);
+      if (!stopA || !stopB || !finish || !route || !Number.isFinite(sharedYaw)) return;
+
+      const laneA = Number(data.laneA) >= 0 ? 1 : -1;
+      const laneB = Number(data.laneB) >= 0 ? 1 : -1;
+      const brakeDurationMs = Math.max(800, Math.min(4000, Math.round(Number(data.brakeDurationMs) || 2000)));
+      let totalDist = Number(data.totalDist);
+      if (!Number.isFinite(totalDist) || totalDist < 0) {
+        totalDist = 0;
+        for (let i = 1; i < route.length; i++) {
+          totalDist += Math.hypot(route[i].x - route[i - 1].x, route[i].z - route[i - 1].z);
+        }
+      }
+      totalDist = Math.max(0, Math.min(50000, Math.round(totalDist * 10) / 10));
+      const startTs = Number.isFinite(Number(data.startTs)) ? Number(data.startTs) : Date.now();
+
+      const key = sender.id + ':' + raceId;
+      this._activeRaces.set(key, {
+        key,
+        raceId,
+        a: sender.id,
+        b: target.id,
+        winnerId: null
+      });
+
+      const pkt = {
+        t: 'race_start',
+        raceId,
+        fromId: sender.id,
+        fromNick: sender.nick,
+        toId: target.id,
+        toNick: target.nick,
+        stopA,
+        stopB,
+        laneA,
+        laneB,
+        sharedYaw: Math.round(sharedYaw * 1000) / 1000,
+        brakeDurationMs,
+        route,
+        finish,
+        totalDist,
+        startTs
+      };
+      this._deliverToPlayer(target, pkt);
+      this._broadcastSystemChat('🏁 ' + sender.nick + ' vs ' + target.nick + ' — ¡Carrera en paralelo!');
+      this._log('[RACE] ' + sender.nick + ' vs ' + target.nick + ' (' + Math.round(totalDist) + 'm, ' + route.length + ' pts)', 'ok');
+      return;
+    }
+
+    if (data.t === 'race_progress') {
+      const target = this.players.get(data.toId);
+      if (!target || target.id === sender.id) return;
+      const distLeft = Number(data.distLeft);
+      if (!Number.isFinite(distLeft)) return;
+      const speed = Number(data.speed);
+      const pkt = {
+        t: 'race_progress',
+        raceId,
+        fromId: sender.id,
+        distLeft: Math.max(0, Math.min(50000, Math.round(distLeft * 10) / 10)),
+        speed: Number.isFinite(speed) ? Math.max(0, Math.min(200, Math.round(speed * 10) / 10)) : 0
+      };
+      this._deliverToPlayer(target, pkt);
+      return;
+    }
+
+    if (data.t === 'race_finish') {
+      const found = this._findActiveRace(raceId, sender.id, data.toId || null);
+      const target = found
+        ? this.players.get(found.race.a === sender.id ? found.race.b : found.race.a)
+        : this.players.get(data.toId);
+      if (found) {
+        if (found.race.winnerId) return; // Primer ganador es autoritativo
+        found.race.winnerId = sender.id;
+        this._activeRaces.delete(found.key);
+      } else if (!target || target.id === sender.id) {
+        return;
+      }
+
+      const rawTime = Number(data.timeMs);
+      const timeMs = Number.isFinite(rawTime) ? Math.max(0, Math.min(3600000, Math.round(rawTime))) : 0;
+      const pkt = {
+        t: 'race_finish',
+        raceId,
+        winnerId: sender.id,
+        winnerNick: sender.nick,
+        timeMs
+      };
+      this._deliverToPlayer(sender, pkt);
+      if (target && target.id !== sender.id) {
+        this._deliverToPlayer(target, pkt);
+        this._broadcastSystemChat('🏆 ' + sender.nick + ' le ganó la carrera a ' + target.nick);
+      } else {
+        this._broadcastSystemChat('🏆 ' + sender.nick + ' ganó la carrera');
+      }
+      return;
+    }
+
+    if (data.t === 'race_cancel') {
+      const found = this._findActiveRace(raceId, sender.id, data.toId || null);
+      const target = found
+        ? this.players.get(found.race.a === sender.id ? found.race.b : found.race.a)
+        : this.players.get(data.toId);
+      if (found) this._activeRaces.delete(found.key);
+      if (!target || target.id === sender.id) return;
+      const pkt = {
+        t: 'race_cancel',
+        raceId,
+        fromId: sender.id,
+        fromNick: sender.nick,
+        reason: sanitizeDisplayText(data.reason || 'Carrera cancelada', 64)
+      };
+      this._deliverToPlayer(target, pkt);
+    }
+  }
+
   _collectPings() {
     const out = {};
     for (const p of this.players.values()) out[p.id] = p.ping | 0;
@@ -724,6 +951,22 @@ export class MultiplayerServerCore {
     const p = this.players.get(playerId);
     if (!p) return;
     this.players.delete(playerId);
+    for (const [key, r] of Array.from(this._activeRaces.entries())) {
+      if (r.a === playerId || r.b === playerId) {
+        this._activeRaces.delete(key);
+        const oppId = r.a === playerId ? r.b : r.a;
+        const opp = this.players.get(oppId);
+        if (opp) {
+          this._deliverToPlayer(opp, {
+            t: 'race_cancel',
+            raceId: r.raceId,
+            fromId: playerId,
+            fromNick: p.nick,
+            reason: 'El rival se desconectó'
+          });
+        }
+      }
+    }
     if (p.conn) {
       try { p.conn.close(); } catch (_) {}
     }
@@ -794,6 +1037,7 @@ export class MultiplayerServerCore {
       if (p.conn) { try { p.conn.close(); } catch (_) {} }
     }
     this.players.clear();
+    this._activeRaces.clear();
     this.worldSnapshot = null;
     this.simOwnerId = this.isDedicated ? null : 'host';
     if (this.peer) {

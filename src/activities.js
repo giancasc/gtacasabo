@@ -10,6 +10,7 @@ import {
   hit, setVehicleDoor, ensureVehicleDoors, getVehicleSeatSpec, getVehicleSeatWorldPose
 } from './physics.js';
 import { animateHumanoid } from './humanoid.js';
+import { registerRoadGraphProvider } from './raceRoutes.js';
 
 /* Inicialización defensiva del contrato compartido */
 GameState.hooks = GameState.hooks || {};
@@ -22,6 +23,10 @@ let _person = null;
 
 let jm = null;
 let buberBeacon = null;
+let raceBeacon = null;
+let raceBeaconPillar = null;
+let raceBeaconRing = null;
+let raceBeaconT = 0;
 const bagMatTrash = M(0x111111);
 const bagMatCarton = M(0xb08968);
 
@@ -207,7 +212,7 @@ function simplifyPolyline(pts, eps) {
   return out;
 }
 
-function projectPointOnSeg(px, pz, ax, az, bx, bz) {
+export function projectPointOnSeg(px, pz, ax, az, bx, bz) {
   const dx = bx - ax, dz = bz - az;
   const len2 = dx * dx + dz * dz;
   let t = len2 > 1e-8 ? ((px - ax) * dx + (pz - az) * dz) / len2 : 0;
@@ -393,7 +398,7 @@ function buildRoadGraph(mapRoutes) {
   return { nodes, edges, adj };
 }
 
-function getRoadGraph() {
+export function getRoadGraph() {
   const routes = GameState.world && GameState.world.mapRoutes;
   if (!routes || !routes.length) return null;
   if (_roadGraphCache && _roadGraphRoutesRef === routes) return _roadGraphCache;
@@ -402,7 +407,7 @@ function getRoadGraph() {
   return _roadGraphCache;
 }
 
-function snapToRoadGraph(graph, qx, qz) {
+export function snapToRoadGraph(graph, qx, qz) {
   const { nodes, edges } = graph;
   let bestD2 = Infinity, bestIdx = -1, bestX = qx, bestZ = qz;
   for (let i = 0; i < edges.length; i++) {
@@ -427,6 +432,8 @@ function snapToRoadGraph(graph, qx, qz) {
     dist: Math.sqrt(bestD2)
   };
 }
+
+registerRoadGraphProvider(getRoadGraph, snapToRoadGraph);
 
 function compactRoutePoints(pts) {
   const out = [];
@@ -1433,6 +1440,37 @@ export function initActivities(deps) {
   buberBeacon.visible = false;
   W2.add(buberBeacon);
 
+  /* Marcador 3D de carrera (celeste #38d6ff) */
+  raceBeacon = new THREE.Group();
+  raceBeaconPillar = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.95, 0.95, 62, 16, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: 0x38d6ff,
+      transparent: true,
+      opacity: 0.36,
+      depthWrite: false,
+      fog: false,
+      side: THREE.DoubleSide
+    })
+  );
+  raceBeaconPillar.position.y = 31;
+  raceBeaconRing = new THREE.Mesh(
+    new THREE.RingGeometry(2.4, 3.6, 32),
+    new THREE.MeshBasicMaterial({
+      color: 0x38d6ff,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+      fog: false,
+      side: THREE.DoubleSide
+    })
+  );
+  raceBeaconRing.rotation.x = -Math.PI / 2;
+  raceBeaconRing.position.y = 0.16;
+  raceBeacon.add(raceBeaconPillar, raceBeaconRing);
+  raceBeacon.visible = false;
+  W2.add(raceBeacon);
+
   registerResetHandler(() => {
     endJ();
     const b = getBuberState();
@@ -1448,6 +1486,8 @@ export function initActivities(deps) {
     b.ratingSum = 0;
     b.ratingCount = 0;
     setWP(null);
+    if (raceBeacon) raceBeacon.visible = false;
+    raceBeaconT = 0;
     _roadGraphCache = null;
     _roadGraphRoutesRef = null;
   });
@@ -1512,6 +1552,38 @@ export function updateActivities(dt) {
       if (rtT <= 0) { rtT = 0.8; routeUpd(false); }
       activityHudState.wpVisible = G.inside < 0;
       activityHudState.wpText = (WP.buber ? '🚗 Buber · ' : '📍 Destino · ') + (d | 0) + ' m';
+    }
+  }
+
+  /* Marcador 3D de meta de carrera (celeste #38d6ff) */
+  const race = GameState.race;
+  const raceActive = !!(
+    race &&
+    (race.phase === 'braking' || race.phase === 'countdown' || race.phase === 'racing') &&
+    race.finish &&
+    Number.isFinite(race.finish.x) &&
+    Number.isFinite(race.finish.z) &&
+    G.inside < 0
+  );
+  if (raceBeacon) {
+    if (raceActive) {
+      raceBeacon.visible = true;
+      raceBeaconT += dt;
+      const fx = race.finish.x;
+      const fz = race.finish.z;
+      const fy = onSlab(fx, fz);
+      raceBeacon.position.set(fx, 0, fz);
+      if (raceBeaconRing) {
+        raceBeaconRing.position.y = fy + 0.16;
+        const s = 1 + Math.sin(raceBeaconT * 4.2) * 0.14;
+        raceBeaconRing.scale.set(s, s, 1);
+      }
+      if (raceBeaconPillar) {
+        raceBeaconPillar.position.y = fy + 31;
+        raceBeaconPillar.material.opacity = 0.28 + Math.sin(raceBeaconT * 3.4) * 0.08;
+      }
+    } else {
+      raceBeacon.visible = false;
     }
   }
 }

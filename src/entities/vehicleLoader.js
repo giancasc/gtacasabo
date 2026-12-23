@@ -6,7 +6,7 @@ import { attachGlbDetail, optimizeGlbMeshes, rigWheelObjects, splitMeshByPredica
 import {
   BENTLEY_MODEL_URL, BMW_M1_MODEL_URL, CLE53_MODEL_URL, SL_R129_MODEL_URL, CORVETTE_MODEL_URL, DRAGON_MODEL_URL, ELECTRIC_MODEL_URL, GSXR_MODEL_URL, SUPERMOTO_MODEL_URL, HONDA_ACTY_MODEL_URL, HONDA_ACTY_SPEC, HURACAN_MODEL_URL, KAMIKAZE_MODEL_URL, LAMBO_MODEL_URL, PAGANI_MODEL_URL, ROLLS_MODEL_URL, SAVEIRO_MODEL_URL,
   applyBentleyModel, applyBmwM1Model, applyCle53Model, applySlR129Model, applyCorvetteModel, applyDragonModel, applyElectricCarModel, applyGsxrModel, applySupermotoModel, applyHuracanModel, applyKamikazeModel, applyLamboModel, applyPaganiModel, applyRollsModel, applySaveiroModel, bmx,
-  cutcsa, hondaActy, peu, pickup, useBikeModel, useBus, useHondaActy, usePeu, usePickup, useVespa, vespa
+  cutcsa, hondaActy, peu, pickup, setVehGlbTemplate, useBikeModel, useBus, useHondaActy, usePeu, usePickup, useVespa, vespa
 } from './vehicleModels.js';
 
 export function loadVehicleModels() {
@@ -191,8 +191,6 @@ export function loadVehicleModels() {
 
     /* Black SUV (Brabus G 800 Widestar — negro azabache profundo + 4 ruedas independientes) */
     loader.load('assets/models/brabus_g800.glb', gl => {
-      const yk = GameState.runtime.yk;
-      if (!yk) return;
       const root = gl.scene;
       const paint = new Map();
       const DS = THREE.DoubleSide;
@@ -276,7 +274,7 @@ export function loadVehicleModels() {
       rigWheelObjects(w, mercWheels);
       optimizeGlbMeshes(w);
       w._doorClips = gl.animations || [];
-      attachGlbDetail(yk.m, w);
+      setVehGlbTemplate('yukon', w, gl.animations || []);
     }, undefined, e => console.warn('Brabus G 800 GLB load error:', e));
 
     /* Superauto Eléctrico (cargar GLB automáticamente cuando se configure ELECTRIC_MODEL_URL) */

@@ -14,8 +14,8 @@ import { RagdollSystem } from './ragdoll.js';
 import { person } from './entities/builders.js';
 import {
   bentleyCar, bike, bmwM1Car, bus, car, cle53Car, slR129Car, corvetteCar, dragonMoto, electricCar,
-  gsxrMoto, huracanCar, kamikazeMoto, lamboCar, moto, paganiCar, patrol, rollsCar,
-  saveiroCar, spawnVeh, truck
+  gsxrMoto, hondaActyCar, huracanCar, kamikazeMoto, lamboCar, moto, paganiCar, patrol, rollsCar,
+  saveiroCar, spawnVeh, supermotoMoto, truck, yukonCar
 } from './entities/vehicleModels.js';
 import { looseOfficers } from './entities/police.js';
 import { spawnDirectionalBlood, spawnSparks, spawnTracer } from './entities/fx.js';
@@ -382,6 +382,19 @@ function updateNameTag(sprite, nick, color, isHost, hp) {
   sprite.userData._tex.needsUpdate = true;
 }
 
+/* ---------- Clave de red canónica de un vehículo (conserva variante exacta en multijugador) ---------- */
+function getVehicleNetKey(v) {
+  if (!v) return 'car';
+  if (v.isSupermoto) return 'supermoto';
+  if (v.isGsxr) return 'gsxr';
+  if (v.isDragon) return 'dragon';
+  if (v.isKamikaze) return 'kamikaze';
+  if (v.isHondaActy || v.type === 'honda_acty') return 'honda_acty';
+  if (v.bike) return 'bike';
+  if (v.type === 'car' && v.m && v.m.userData && v.m.userData.peuVariant === 'sport') return 'sport_car';
+  return v.type || 'car';
+}
+
 /* ---------- Fábrica de vehículo visual remoto (fuera de world.vehs) ---------- */
 function createRemoteVehicleMesh(vehKey) {
   let g = null;
@@ -390,12 +403,18 @@ function createRemoteVehicleMesh(vehKey) {
   let isKamikaze = false;
   let isDragon = false;
   let isGsxr = false;
+  let isSupermoto = false;
+  let isHondaActy = false;
 
   switch (vehKey) {
     case 'moto': g = moto(); effType = 'moto'; break;
     case 'kamikaze': g = kamikazeMoto(); effType = 'moto'; isKamikaze = true; break;
     case 'dragon': g = dragonMoto(); effType = 'moto'; isDragon = true; break;
     case 'gsxr': g = gsxrMoto(); effType = 'moto'; isGsxr = true; break;
+    case 'supermoto': g = supermotoMoto(); effType = 'moto'; isSupermoto = true; break;
+    case 'honda_acty': g = hondaActyCar(); effType = 'honda_acty'; isHondaActy = true; break;
+    case 'yukon': g = yukonCar(); effType = 'yukon'; break;
+    case 'sport_car': g = car({ sport: true }); effType = 'car'; break;
     case 'bike': g = bike(); effType = 'bike'; isBike = true; break;
     case 'truck': g = truck(); effType = 'truck'; break;
     case 'bus': g = bus(); effType = 'bus'; break;
@@ -416,7 +435,7 @@ function createRemoteVehicleMesh(vehKey) {
 
   if (!g.parent) WORLD_ROOT.add(g);
   g.rotation.order = 'YXZ';
-  return {
+  const obj = {
     key: vehKey,
     m: g,
     type: effType,
@@ -424,11 +443,18 @@ function createRemoteVehicleMesh(vehKey) {
     isKamikaze,
     isDragon,
     isGsxr,
+    isSupermoto,
+    isHondaActy,
     x: 0, z: 0, y: 0, a: 0,
     v: 0, vx: 0, vz: 0, wl: 0, wp: 0, pitch: 0, roll: 0,
     steerAngle: 0, airborne: false,
-    r: isBike ? 0.65 : effType === 'moto' ? 1.05 : effType === 'bus' ? 2.2 : 1.8
+    r: isBike ? 0.65 : effType === 'moto' ? 1.05 : effType === 'bus' ? 2.2 : effType === 'yukon' ? 2.2 : effType === 'honda_acty' ? 1.55 : 1.8
   };
+  if (isHondaActy) {
+    obj.model = 'honda_acty';
+    obj.driverSide = 'right';
+  }
+  return obj;
 }
 
 function disposeVehicleObj(vObj) {
@@ -571,7 +597,7 @@ function buildLocalSnapshot() {
   const v = P.veh;
   let veh = null;
   if (v) {
-    const vehKey = v.isGsxr ? 'gsxr' : v.isDragon ? 'dragon' : v.isKamikaze ? 'kamikaze' : (v.bike ? 'bike' : (v.type || 'car'));
+    const vehKey = getVehicleNetKey(v);
     veh = {
       t: vehKey,
       wid: v._netId || '',
@@ -1454,7 +1480,7 @@ function captureWorldSync() {
     const w = world.vehs[i];
     if (!w || !w._netId) continue;
     if (w._mpHiddenBy) continue;
-    const vType = w.isGsxr ? 'gsxr' : w.isDragon ? 'dragon' : w.isKamikaze ? 'kamikaze' : (w.bike ? 'bike' : (w.type || 'car'));
+    const vType = getVehicleNetKey(w);
     const y = w.y != null ? w.y : onSlab(w.x, w.z);
     const flame = (w._exFlame && w._exFlame.grp && w._exFlame.grp.visible) ? 1 : 0;
     vehs.push([
@@ -1819,7 +1845,9 @@ function stepSyncedWorld(dt, snap = false) {
         }
       }
       if (!w && (wid.startsWith('rv') || wid.startsWith('tm'))) {
-        const created = spawnVeh(nv.type || 'car', nv.x, nv.z, nv.a);
+        const created = nv.type === 'sport_car'
+          ? spawnVeh('car', nv.x, nv.z, nv.a, { sport: true })
+          : spawnVeh(nv.type || 'car', nv.x, nv.z, nv.a);
         if (created) {
           created._netId = wid;
           created._netRandom = true;
@@ -3235,6 +3263,8 @@ function stepRemoteVehicleMesh(rp, dt) {
   v.airborne = v.y > groundY + 0.08;
   v.m.position.set(v.x, drawY, v.z);
   v.m.rotation.set(v.wp > 0.01 ? -v.wp : v.pitch, v.a, v.roll);
+  const distP = Math.hypot(v.x - GameState.P.x, v.z - GameState.P.z);
+  GameState.hooks?.updateVehicleDetail?.(v, distP, false);
   try { updateVehicleWheels(v, dt); } catch (_) {}
   try { updateVehicleDoors(v, dt); } catch (_) {}
   rp._vehStepFrame = _mpStepFrame;

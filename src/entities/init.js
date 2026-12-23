@@ -22,7 +22,7 @@ import {
   bx, optimizeGlbMeshes, person, setVehicleDetail, setVehicleShadowFlag, updateVehicleDetailHook,
   wheel, wrapLowPoly
 } from './builders.js';
-import { bike, moto, spawnVeh } from './vehicleModels.js';
+import { bike, moto, spawnVeh, yukonCar } from './vehicleModels.js';
 import { loadVehicleModels } from './vehicleLoader.js';
 import {
   MAX_RED_FX, MAX_SPARKS, RED_LIFE, RED_POS, SL, SM, SP_LIFE, SP_POS, cash, muzzleSprite, redGeo,
@@ -346,17 +346,7 @@ export function initEntities(deps) {
   }
 
   /* Black SUV (Mercedes-Benz G-Class) exhibida en la Concesionaria Mercedes */
-  const g0 = new THREE.Group();
-  bx(g0, 2.2, 0.9, 5.4, 0x15161a, 0, 0.75, 0, null, true);
-  bx(g0, 1.9, 0.7, 2.8, 0x223344, 0, 1.5, -0.2, GL, false);
-  for (const s of [-1, 1]) {
-    bx(g0, 0.5, 0.25, 0.1, 0, s * 0.7, 0.8, 2.7, hl, false);
-    bx(g0, 0.5, 0.25, 0.1, 0xaa0000, s * 0.7, 0.8, -2.7, null, false);
-    wheel(g0, s * 1.1, 1.8, 0.45);
-    wheel(g0, s * 1.1, -1.8, 0.45);
-  }
-  g0.rotation.order = 'YXZ';
-  wrapLowPoly(g0);
+  const g0 = yukonCar();
   WORLD_ROOT.add(g0);
   const yk = { m: g0, x: VICE_PARKING_SPAWNS.yk.x, z: VICE_PARKING_SPAWNS.yk.z, a: VICE_PARKING_SPAWNS.yk.a, v: 0, vx: 0, vz: 0, roll: 0, pitch: 0, type: 'yukon', r: 2.2, hid: 0 };
   applyParkingPose(yk, VICE_PARKING_SPAWNS.yk);

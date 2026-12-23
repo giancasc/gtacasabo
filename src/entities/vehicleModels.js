@@ -6,6 +6,40 @@ import {
   attachGlbDetail, bx, optimizeGlbMeshes, rigMergedFourWheelGlb, rigWheelObjects, wheel, wrapLowPoly
 } from './builders.js';
 
+/* ---------- Caché genérica de templates GLB para vehículos (permite clonar en multijugador sin caer a low-poly) ---------- */
+const _vehGlbStores = Object.create(null);
+
+function getVehGlbStore(key) {
+  return _vehGlbStores[key] || (_vehGlbStores[key] = { tpl: null, clips: null, list: [] });
+}
+
+function registerVehGlb(key, g) {
+  const st = getVehGlbStore(key);
+  if (st.tpl) {
+    if (!g.userData['glb_' + key]) {
+      g.userData['glb_' + key] = 1;
+      attachGlbDetail(g, st.tpl.clone(), 1.52, 1.8, st.clips);
+    }
+  } else {
+    st.list.push(g);
+  }
+  return g;
+}
+
+export function setVehGlbTemplate(key, w, clips = null) {
+  const st = getVehGlbStore(key);
+  st.tpl = w;
+  st.clips = clips || (w && w._doorClips) || null;
+  for (let i = 0; i < st.list.length; i++) {
+    const g = st.list[i];
+    if (g && !g.userData['glb_' + key]) {
+      g.userData['glb_' + key] = 1;
+      attachGlbDetail(g, w.clone(), 1.52, 1.8, st.clips);
+    }
+  }
+  st.list.length = 0;
+}
+
 /* ---------- Vehículos: PEU64 reservado para deportivos y patrullas + sedanes civiles coloridos (ítem 4.3) ---------- */
 export const peu = { tpl: null, list: [], paintCache: new Map() };
 const SPORT_COLORS = [0xd32f2f, 0xfdd835, 0x1e88e5, 0xff6f00, 0xeeeeee, 0x00acc1];
@@ -104,12 +138,11 @@ export function electricCar() {
     wheel(g, s * 1.04, 1.42, 0.4);
     wheel(g, s * 1.04, -1.42, 0.4);
   }
-  return wrapLowPoly(g);
+  return registerVehGlb('electric', wrapLowPoly(g));
 }
 
 export function applyElectricCarModel(url, targetLength = 4.65) {
-  const ev = GameState.runtime.ev;
-  if (!ev || !url || !THREE.GLTFLoader) return;
+  if (!url || !THREE.GLTFLoader || getVehGlbStore('electric').tpl) return;
   const loader = new THREE.GLTFLoader();
   loader.load(url, gl => {
     const root = gl.scene;
@@ -165,7 +198,7 @@ export function applyElectricCarModel(url, targetLength = 4.65) {
     rigMergedFourWheelGlb(w, 0.355);
     optimizeGlbMeshes(w);
     w._doorClips = gl.animations || [];
-    attachGlbDetail(ev.m, w);
+    setVehGlbTemplate('electric', w, gl.animations || []);
   }, undefined, e => console.warn('Electric GLB load error:', e));
 }
 
@@ -182,12 +215,11 @@ export function lamboCar() {
     wheel(g, s * 0.98, 1.42, 0.38);
     wheel(g, s * 0.98, -1.42, 0.38);
   }
-  return wrapLowPoly(g);
+  return registerVehGlb('lambo', wrapLowPoly(g));
 }
 
 export function applyLamboModel(url, targetLength = 4.80) {
-  const lb = GameState.runtime.lambo;
-  if (!lb || !url || !THREE.GLTFLoader) return;
+  if (!url || !THREE.GLTFLoader || getVehGlbStore('lambo').tpl) return;
   const loader = new THREE.GLTFLoader();
   loader.load(url, gl => {
     const root = gl.scene;
@@ -339,7 +371,7 @@ export function applyLamboModel(url, targetLength = 4.80) {
     else rigMergedFourWheelGlb(w, 0.35);
     optimizeGlbMeshes(w);
     w._doorClips = gl.animations || [];
-    attachGlbDetail(lb.m, w);
+    setVehGlbTemplate('lambo', w, gl.animations || []);
   }, undefined, e => console.warn('Mercedes-AMG CLE 53 GLB load error:', e));
 }
 
@@ -356,12 +388,11 @@ export function bentleyCar() {
     wheel(g, s * 0.98, 1.44, 0.36);
     wheel(g, s * 0.98, -1.41, 0.36);
   }
-  return wrapLowPoly(g);
+  return registerVehGlb('bentley', wrapLowPoly(g));
 }
 
 export function applyBentleyModel(url, targetLength = 4.85) {
-  const bn = GameState.runtime.bentley;
-  if (!bn || !url || !THREE.GLTFLoader) return;
+  if (!url || !THREE.GLTFLoader || getVehGlbStore('bentley').tpl) return;
   const loader = new THREE.GLTFLoader();
   loader.load(url, gl => {
     const root = gl.scene;
@@ -450,7 +481,7 @@ export function applyBentleyModel(url, targetLength = 4.85) {
     if (bentleyWheels.length >= 4) rigWheelObjects(w, bentleyWheels);
     optimizeGlbMeshes(w);
     w._doorClips = gl.animations || [];
-    attachGlbDetail(bn.m, w);
+    setVehGlbTemplate('bentley', w, gl.animations || []);
   }, undefined, e => console.warn('Bentley Continental GT GLB load error:', e));
 }
 
@@ -471,12 +502,11 @@ export function rollsCar() {
     wheel(g, s * 0.96, 1.62, 0.37);
     wheel(g, s * 0.96, -1.62, 0.37);
   }
-  return wrapLowPoly(g);
+  return registerVehGlb('rolls', wrapLowPoly(g));
 }
 
 export function applyRollsModel(url, targetLength = 5.40) {
-  const rr = GameState.runtime.rolls;
-  if (!rr || !url || !THREE.GLTFLoader) return;
+  if (!url || !THREE.GLTFLoader || getVehGlbStore('rolls').tpl) return;
   const loader = new THREE.GLTFLoader();
   loader.load(url, gl => {
     const root = gl.scene;
@@ -574,7 +604,7 @@ export function applyRollsModel(url, targetLength = 5.40) {
     else rigMergedFourWheelGlb(w, 0.36);
     optimizeGlbMeshes(w);
     w._doorClips = gl.animations || [];
-    attachGlbDetail(rr.m, w);
+    setVehGlbTemplate('rolls', w, gl.animations || []);
   }, undefined, e => console.warn('Rolls Royce GLB load error:', e));
 }
 
@@ -595,12 +625,11 @@ export function saveiroCar() {
     wheel(g, s * 0.74, 1.40, 0.31);
     wheel(g, s * 0.74, -1.35, 0.31);
   }
-  return wrapLowPoly(g);
+  return registerVehGlb('saveiro', wrapLowPoly(g));
 }
 
 export function applySaveiroModel(url) {
-  const sv = GameState.runtime.saveiro;
-  if (!sv || !url || !THREE.GLTFLoader) return;
+  if (!url || !THREE.GLTFLoader || getVehGlbStore('saveiro').tpl) return;
   const loader = new THREE.GLTFLoader();
   loader.load(url, gl => {
     const root = gl.scene;
@@ -709,7 +738,7 @@ export function applySaveiroModel(url) {
     }
     if (saveiroWheels.length >= 4) rigWheelObjects(w, saveiroWheels);
     optimizeGlbMeshes(w);
-    attachGlbDetail(sv.m, w);
+    setVehGlbTemplate('saveiro', w, gl.animations || []);
   }, undefined, e => console.warn('Saveiro G5 GLB load error:', e));
 }
 
@@ -728,12 +757,11 @@ export function cle53Car() {
     wheel(g, s * 0.94, 1.57, 0.37);
     wheel(g, s * 0.94, -1.39, 0.37);
   }
-  return wrapLowPoly(g);
+  return registerVehGlb('cle53', wrapLowPoly(g));
 }
 
 export function applyCle53Model(url, targetLength = 4.85) {
-  const carObj = GameState.runtime.cle53;
-  if (!carObj || !url || !THREE.GLTFLoader) return;
+  if (!url || !THREE.GLTFLoader || getVehGlbStore('cle53').tpl) return;
   const loader = new THREE.GLTFLoader();
   loader.load(url, gl => {
     const root = gl.scene;
@@ -876,7 +904,7 @@ export function applyCle53Model(url, targetLength = 4.85) {
     }
     if (cleWheels.length >= 4) rigWheelObjects(w, cleWheels);
     optimizeGlbMeshes(w);
-    attachGlbDetail(carObj.m, w);
+    setVehGlbTemplate('cle53', w, gl.animations || []);
   }, undefined, e => console.warn('CLE 53 Coupe GLB load error:', e));
 }
 
@@ -896,12 +924,11 @@ export function slR129Car() {
     wheel(g, s * 0.82, 1.31, 0.32);
     wheel(g, s * 0.82, -1.20, 0.32);
   }
-  return wrapLowPoly(g);
+  return registerVehGlb('sl_r129', wrapLowPoly(g));
 }
 
 export function applySlR129Model(url, targetLength = 4.52) {
-  const carObj = GameState.runtime.sl_r129;
-  if (!carObj || !url || !THREE.GLTFLoader) return;
+  if (!url || !THREE.GLTFLoader || getVehGlbStore('sl_r129').tpl) return;
   const loader = new THREE.GLTFLoader();
   loader.load(url, gl => {
     const root = gl.scene;
@@ -1055,7 +1082,7 @@ export function applySlR129Model(url, targetLength = 4.52) {
     }
     if (slWheels.length >= 4) rigWheelObjects(w, slWheels);
     optimizeGlbMeshes(w);
-    attachGlbDetail(carObj.m, w);
+    setVehGlbTemplate('sl_r129', w, gl.animations || []);
   }, undefined, e => console.warn('SL R129 GLB load error:', e));
 }
 
@@ -1075,12 +1102,11 @@ export function paganiCar() {
     wheel(g, s * 0.86, 1.35, 0.34);
     wheel(g, s * 0.86, -1.38, 0.36);
   }
-  return wrapLowPoly(g);
+  return registerVehGlb('pagani', wrapLowPoly(g));
 }
 
 export function applyPaganiModel(url, targetLength = 4.54) {
-  const carObj = GameState.runtime.pagani;
-  if (!carObj || !url || !THREE.GLTFLoader) return;
+  if (!url || !THREE.GLTFLoader || getVehGlbStore('pagani').tpl) return;
   const loader = new THREE.GLTFLoader();
   loader.load(url, gl => {
     const root = gl.scene;
@@ -1219,7 +1245,7 @@ export function applyPaganiModel(url, targetLength = 4.54) {
     }
     if (paganiWheels.length >= 4) rigWheelObjects(w, paganiWheels);
     optimizeGlbMeshes(w);
-    attachGlbDetail(carObj.m, w);
+    setVehGlbTemplate('pagani', w, gl.animations || []);
   }, undefined, e => console.warn('Pagani Zonda GLB load error:', e));
 }
 
@@ -1239,12 +1265,11 @@ export function bmwM1Car() {
     wheel(g, s * 0.78, 1.25, 0.315);
     wheel(g, s * 0.77, -1.31, 0.325);
   }
-  return wrapLowPoly(g);
+  return registerVehGlb('bmw_m1', wrapLowPoly(g));
 }
 
 export function applyBmwM1Model(url, targetLength = 4.503) {
-  const carObj = GameState.runtime.bmw_m1;
-  if (!carObj || !url || !THREE.GLTFLoader) return;
+  if (!url || !THREE.GLTFLoader || getVehGlbStore('bmw_m1').tpl) return;
   const loader = new THREE.GLTFLoader();
   loader.load(url, gl => {
     const root = gl.scene;
@@ -1406,7 +1431,7 @@ export function applyBmwM1Model(url, targetLength = 4.503) {
     }
     if (m1Wheels.length >= 4) rigWheelObjects(w, m1Wheels);
     optimizeGlbMeshes(w);
-    attachGlbDetail(carObj.m, w);
+    setVehGlbTemplate('bmw_m1', w, gl.animations || []);
   }, undefined, e => console.warn('BMW M1 GLB load error:', e));
 }
 
@@ -1426,12 +1451,11 @@ export function huracanCar() {
     wheel(g, s * 0.88, 1.335, 0.335);
     wheel(g, s * 0.87, -1.285, 0.350);
   }
-  return wrapLowPoly(g);
+  return registerVehGlb('huracan', wrapLowPoly(g));
 }
 
 export function applyHuracanModel(url, targetLength = 4.504) {
-  const carObj = GameState.runtime.huracan;
-  if (!carObj || !url || !THREE.GLTFLoader) return;
+  if (!url || !THREE.GLTFLoader || getVehGlbStore('huracan').tpl) return;
   const loader = new THREE.GLTFLoader();
   loader.load(url, gl => {
     const root = gl.scene;
@@ -1585,7 +1609,7 @@ export function applyHuracanModel(url, targetLength = 4.504) {
     }
     if (huracanWheels.length >= 4) rigWheelObjects(w, huracanWheels);
     optimizeGlbMeshes(w);
-    attachGlbDetail(carObj.m, w);
+    setVehGlbTemplate('huracan', w, gl.animations || []);
   }, undefined, e => console.warn('Lamborghini Huracán GLB load error:', e));
 }
 
@@ -1604,12 +1628,11 @@ export function corvetteCar() {
     wheel(g, s * 0.80, 1.32, 0.324);
     wheel(g, s * 0.80, -1.33, 0.335);
   }
-  return wrapLowPoly(g);
+  return registerVehGlb('corvette', wrapLowPoly(g));
 }
 
 export function applyCorvetteModel(url, targetLength = 4.635) {
-  const carObj = GameState.runtime.corvette;
-  if (!carObj || !url || !THREE.GLTFLoader) return;
+  if (!url || !THREE.GLTFLoader || getVehGlbStore('corvette').tpl) return;
   const loader = new THREE.GLTFLoader();
   loader.load(url, gl => {
     const root = gl.scene;
@@ -1747,8 +1770,24 @@ export function applyCorvetteModel(url, targetLength = 4.635) {
     }
     if (c5Wheels.length >= 4) rigWheelObjects(w, c5Wheels);
     optimizeGlbMeshes(w);
-    attachGlbDetail(carObj.m, w);
+    setVehGlbTemplate('corvette', w, gl.animations || []);
   }, undefined, e => console.warn('Corvette C5 GLB load error:', e));
+}
+
+/* Black SUV (Brabus G 800 Widestar, tipo 'yukon') */
+export function yukonCar() {
+  const g = new THREE.Group();
+  g.userData.vehicleType = 'yukon';
+  bx(g, 2.2, 0.9, 5.4, 0x15161a, 0, 0.75, 0, null, true);
+  bx(g, 1.9, 0.7, 2.8, 0x223344, 0, 1.5, -0.2, GL, false);
+  for (const s of [-1, 1]) {
+    bx(g, 0.5, 0.25, 0.1, 0, s * 0.7, 0.8, 2.7, hl, false);
+    bx(g, 0.5, 0.25, 0.1, 0xaa0000, s * 0.7, 0.8, -2.7, null, false);
+    wheel(g, s * 1.1, 1.8, 0.45);
+    wheel(g, s * 1.1, -1.8, 0.45);
+  }
+  g.rotation.order = 'YXZ';
+  return registerVehGlb('yukon', wrapLowPoly(g));
 }
 
 export const KAMIKAZE_MODEL_URL = 'assets/models/kamikaze.glb?v=2';

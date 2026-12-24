@@ -14,11 +14,28 @@ let _paperMesh = null;
 let _paperGivenInScene = false;
 let _curSubtitleIdx = -1;
 let _walkPhase = 0;
+let _camPhase = '';
+const _look = { x: 0, y: 0, z: 0 };
+const _basePose = new Map(); /* pose sin retoques, para que no se acumulen entre cuadros */
 
 /* Elementos DOM de cinemática (barras letterbox, subtítulos GTA abajo y botón saltar) */
 let _elRoot = null;
 let _elSub = null;
 let _elSkip = null;
+let _elTicket = null;
+
+const INTRO_CSS = `
+#gta-sub .who{display:block;font-size:.7em;letter-spacing:1px;text-transform:uppercase;color:#f5c542}
+#gta-sub i{font-style:normal;opacity:0;animation:gtaWord .12s forwards}
+@keyframes gtaWord{to{opacity:1}}
+#gta-intro-fade{position:absolute;inset:0;background:#000;opacity:0}
+#gta-intro-overlay.on #gta-intro-fade{animation:gtaFade .9s ease-out}
+@keyframes gtaFade{from{opacity:1}to{opacity:0}}
+#gta-ticket{position:absolute;right:16px;top:18%;width:190px;padding:12px;border-radius:6px;background:#f6f3e8;color:#111;
+  font:600 12px/1.5 sans-serif;text-align:center;box-shadow:0 8px 28px rgba(0,0,0,.55);
+  opacity:0;transform:translateX(30px) rotate(3deg);transition:opacity .3s,transform .4s}
+#gta-ticket.on{opacity:1;transform:rotate(-2deg)}
+#gta-ticket b{display:block;font-size:26px;color:#b91c1c}`;
 
 const ROOM_X = 3200;
 const ROOM_Z = 2000;
@@ -56,6 +73,8 @@ function ensureIntroDOM() {
   const root = document.createElement('div');
   root.id = 'gta-intro-overlay';
   root.innerHTML =
+    '<style>' + INTRO_CSS + '</style><div id="gta-intro-fade"></div>' +
+    '<div id="gta-ticket">BOLETA DE PAGO<br>📱 iPhone 19<b>$7.000</b>Cuota 1 de 12</div>' +
     '<div class="gta-bar top"></div>' +
     '<div class="gta-bar bot"></div>' +
     '<div id="gta-sub-wrap"><div id="gta-sub"></div></div>' +
@@ -64,6 +83,7 @@ function ensureIntroDOM() {
   _elRoot = root;
   _elSub = root.querySelector('#gta-sub');
   _elSkip = root.querySelector('#gta-intro-skip');
+  _elTicket = root.querySelector('#gta-ticket');
   _elSkip.addEventListener('pointerdown', e => {
     e.stopPropagation();
     skipIntro();
@@ -78,9 +98,16 @@ function setSubtitle(idx) {
     _elSub.classList.remove('on');
     _elSub.innerHTML = '';
   } else {
-    _elSub.innerHTML = SUBTITLES[idx].html;
+    _elSub.innerHTML = '<span class="who">Cobrador</span>' + wordByWord(SUBTITLES[idx].html);
     _elSub.classList.add('on');
   }
+}
+
+/* Las palabras aparecen de a una, respetando los colores */
+function wordByWord(html) {
+  let n = 0;
+  return html.replace(/(<[^>]+>)|([^<\s]+)/g, (m, tag, word) =>
+    tag || '<i style="animation-delay:' + (n++ * 0.09).toFixed(2) + 's">' + word + '</i>');
 }
 
 function createPaperTexture() {
@@ -198,8 +225,8 @@ function buildCollectorNPC() {
     torsoGroup.add(tieKnot);
 
     /* Separar levemente los hombros para que los brazos calcen con los dorsales enormes */
-    if (bones.upperArmL) bones.upperArmL.position.x += 0.12;
-    if (bones.upperArmR) bones.upperArmR.position.x -= 0.12;
+    if (bones.upperArmL) bones.upperArmL.position.x -= 0.12;
+    if (bones.upperArmR) bones.upperArmR.position.x += 0.12;
 
     bones.chest.add(torsoGroup);
   }
@@ -255,6 +282,20 @@ function destroyCollector() {
     _collector = null;
   }
   _paperMesh = null;
+  _basePose.clear();
+}
+
+/* Suma una rotación sobre la animación base sin que se acumule */
+function addRot(bone, x, z = 0) {
+  if (!bone) return;
+  if (!_basePose.has(bone)) _basePose.set(bone, bone.quaternion.clone());
+  bone.rotation.x += x;
+  bone.rotation.z += z;
+}
+
+function restorePose() {
+  for (const [bone, q] of _basePose) bone.quaternion.copy(q);
+  _basePose.clear();
 }
 
 function grantPaymentPaper(showToast) {
@@ -264,6 +305,7 @@ function grantPaymentPaper(showToast) {
   if (!P.inv.cuotaPaper) P.inv.cuotaPaper = 1;
   _paperGivenInScene = true;
   if (_paperMesh) _paperMesh.visible = false;
+  if (showToast && _elTicket) _elTicket.classList.add('on');
   if (showToast && _say) {
     _say('📄 Recibiste: Boleta iPhone 19 (Cuota 1/12 · $7.000)');
   }
@@ -311,6 +353,9 @@ export function startNewGameIntro() {
   _paperGivenInScene = false;
   _curSubtitleIdx = -1;
   _walkPhase = 0;
+  _camPhase = '';
+  if (_elTicket) _elTicket.classList.remove('on');
+  if (_elSkip) _elSkip.textContent = document.body.classList.contains('is-touch') ? 'Saltar intro ▸▸' : '[ESPACIO] Saltar intro';
 
   intro.active = 1;
   intro.phase = 'enter';
@@ -368,15 +413,17 @@ export function finishIntro() {
   if (_onEnd) _onEnd();
 }
 
-function setCamSmooth(tx, ty, tz, lx, ly, lz, dt, snap) {
+function setCamSmooth(tx, ty, tz, lx, ly, lz, dt) {
+  const { phase } = GameState.intro;
+  const cut = phase !== _camPhase;
+  _camPhase = phase;
+  const k = cut ? 1 : 1 - Math.exp(-5.5 * dt);
   SCRATCH.camTarget.set(tx, ty, tz);
-  if (snap) {
-    Cam.position.copy(SCRATCH.camTarget);
-  } else {
-    const k = 1 - Math.exp(-5.5 * dt);
-    Cam.position.lerp(SCRATCH.camTarget, k);
-  }
-  SCRATCH.lk.set(lx, ly, lz);
+  Cam.position.lerp(SCRATCH.camTarget, k);
+  _look.x += (lx - _look.x) * k;
+  _look.y += (ly - _look.y) * k;
+  _look.z += (lz - _look.z) * k;
+  SCRATCH.lk.set(_look.x, _look.y, _look.z);
   Cam.lookAt(SCRATCH.lk);
 }
 
@@ -389,7 +436,6 @@ export function updateIntro(dt) {
     return;
   }
 
-  const prevT = intro.t;
   intro.t += dt;
   const t = intro.t;
 
@@ -434,8 +480,7 @@ export function updateIntro(dt) {
         ROOM_X,
         1.32,
         colZ + 0.15,
-        dt,
-        prevT === 0
+        dt
       );
     } else if (t < 6.2) {
       /* Fase 2: Primer diálogo — plano medio sobre el hombro del jugador */
@@ -445,12 +490,11 @@ export function updateIntro(dt) {
       setCamSmooth(
         ROOM_X + 1.25,
         1.42,
-        PLAYER_Z + 0.65,
+        PLAYER_Z + 0.65 - (t - 2.5) * 0.07,
         ROOM_X - 0.05,
         1.42,
         STOP_Z,
-        dt,
-        false
+        dt
       );
     } else if (t < 10.2) {
       /* Fase 3: Habla del iPhone 19 en 12 cuotas — contrapicado destacando dorsales y lentes */
@@ -460,12 +504,11 @@ export function updateIntro(dt) {
       setCamSmooth(
         ROOM_X - 1.15,
         1.28,
-        STOP_Z + 1.55,
+        STOP_Z + 1.55 - (t - 6.2) * 0.06,
         ROOM_X,
         1.48,
         STOP_Z,
-        dt,
-        false
+        dt
       );
     } else if (t < 14.4) {
       /* Fase 4: Extiende el brazo y te entrega el papel de pago de $7.000 */
@@ -488,8 +531,7 @@ export function updateIntro(dt) {
         ROOM_X,
         1.24,
         (STOP_Z + PLAYER_Z) * 0.5,
-        dt,
-        false
+        dt
       );
     } else if (t < 18.2) {
       /* Fase 5: Advertencia final + se acomoda los lentes */
@@ -503,12 +545,11 @@ export function updateIntro(dt) {
       setCamSmooth(
         ROOM_X - 0.95,
         1.22,
-        PLAYER_Z + 0.45,
+        PLAYER_Z + 0.45 - (t - 14.4) * 0.07,
         ROOM_X,
         1.52,
         STOP_Z,
-        dt,
-        false
+        dt
       );
     } else {
       /* Fase 6: Se da vuelta, camina hacia la puerta y sale */
@@ -526,8 +567,7 @@ export function updateIntro(dt) {
         ROOM_X,
         1.35,
         colZ,
-        dt,
-        false
+        dt
       );
     }
 
@@ -536,6 +576,7 @@ export function updateIntro(dt) {
     _collector.position.set(ROOM_X, 0, colZ);
     _collector.rotation.set(0, colRotY, 0);
 
+    restorePose();
     animateHumanoid(
       _collector,
       colSpeed > 0.1 ? 'walk' : 'idle',
@@ -546,27 +587,15 @@ export function updateIntro(dt) {
     /* Poses expresivas encima de la animación base: postura ancha por dorsales + entrega de papel / ajuste de lentes */
     const bones = _collector.rig && _collector.rig.bones;
     if (bones) {
-      /* Brazos levemente abiertos por el volumen de los dorsales (lat flare natural) */
-      if (bones.upperArmL) bones.upperArmL.rotation.z += 0.24;
-      if (bones.upperArmR) bones.upperArmR.rotation.z -= 0.24;
-
-      if (handingPaper > 0.001) {
-        if (bones.upperArmR) {
-          bones.upperArmR.rotation.x -= handingPaper * 1.25;
-          bones.upperArmR.rotation.z += handingPaper * 0.18;
-        }
-        if (bones.forearmR) {
-          bones.forearmR.rotation.x -= handingPaper * 0.35;
-        }
-      } else if (adjustGlasses > 0.001) {
-        if (bones.upperArmL) {
-          bones.upperArmL.rotation.x -= adjustGlasses * 1.45;
-          bones.upperArmL.rotation.z -= adjustGlasses * 0.32;
-        }
-        if (bones.forearmL) {
-          bones.forearmL.rotation.x -= adjustGlasses * 1.35;
-        }
+      addRot(bones.upperArmL, 0, -0.24);
+      addRot(bones.upperArmR, -handingPaper * 1.25, 0.24 - handingPaper * 0.34);
+      addRot(bones.forearmR, -handingPaper * 0.35);
+      if (adjustGlasses > 0.001) {
+        addRot(bones.upperArmL, -adjustGlasses * 1.45, adjustGlasses * 0.56);
+        addRot(bones.forearmL, -adjustGlasses * 1.35);
       }
+      /* Asiente mientras habla */
+      if (subIdx >= 0) addRot(bones.head, Math.sin(t * 7) * 0.05);
     }
   }
 

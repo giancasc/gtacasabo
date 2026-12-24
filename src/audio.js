@@ -17,8 +17,9 @@ export const ST = [
   { n: 'Bad Bunny · Otra Noche en Miami', mp3: 'assets/audio/miami.mp3', dur: 233 }
 ];
 
-/* Reloj global de emisión de la radio (segundos desde que inicia la partida) */
+/* Reloj global de emisión de la radio (segundos reales desde que inicia la partida) */
 let radioClockSec = 0;
+let _radioLastPerf = 0;
 
 export function getRadioClockState() {
   const tracks = [];
@@ -1044,11 +1045,6 @@ function mp3Sync(forceOffset = null) {
   if (!unl || !AC) return;
   const switching = !(activeAudioEl && activeAudioUrl === url);
   if (!switching) {
-    if (forceOffset !== null && Number.isFinite(forceOffset)) {
-      if (activeAudioEl.readyState >= 1 && Math.abs((activeAudioEl.currentTime || 0) - forceOffset) > 1.8) {
-        seekAudioToOffset(activeAudioEl, forceOffset);
-      }
-    }
     if (activeAudioEl.paused && !document.hidden) activeAudioEl.play().catch(() => {});
     return;
   }
@@ -2069,6 +2065,7 @@ export function initAudio(deps = {}) {
 
   registerResetHandler(() => {
     radioClockSec = 0;
+    _radioLastPerf = 0;
     engPV = null;
     engLastVeh = null;
     _lastVehThr = 0;
@@ -2092,6 +2089,7 @@ export function updateAudioAlways(dt) {
   const ld = _loadingVisible();
 
   if (ld) {
+    _radioLastPerf = 0;
     menuMusic.tick(AC, BUS_MUS || MG, { active: false, fadeSec: 0.14 });
     if (mode !== null) setMode(null);
     silenceContinuousFx();
@@ -2100,8 +2098,15 @@ export function updateAudioAlways(dt) {
 
   const menuEl = $('menu');
   const isPauseMenu = !!(mu && menuEl && menuEl.classList.contains('pm'));
+  const nowPerf = performance.now();
   if (!mu || isPauseMenu) {
-    radioClockSec += Math.min(Math.max(0, dt || 0), 0.25);
+    if (_radioLastPerf > 0) {
+      const realDt = (nowPerf - _radioLastPerf) / 1000;
+      if (realDt > 0 && realDt < 30) radioClockSec += realDt;
+    }
+    _radioLastPerf = nowPerf;
+  } else {
+    _radioLastPerf = 0;
   }
   menuMusic.tick(AC, BUS_MUS || MG, { active: mu, paused: isPauseMenu, fadeSec: 0.34 });
 

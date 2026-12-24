@@ -9,6 +9,8 @@ import { loadMapOverrides } from './mapOverrides.js';
 import { initPhysics, invalidateHG, updatePhysics } from './physics.js';
 import { initEntities, person, dmg, updateEntities } from './entities.js';
 import { RagdollSystem } from './ragdoll.js';
+import { cullVehicles, cullScene, restoreVehicles } from './perfCull.js';
+import { updateChanged } from './freeze.js';
 import { initActivities, updateActivities } from './activities.js';
 import { initIntro, startNewGameIntro, skipIntro, updateIntro } from './intro.js';
 import { initAudio, snd, updateAudio, updateAudioAlways, getMusicBus, stopMenuAudioImmediate } from './audio.js';
@@ -148,10 +150,16 @@ function loop(now) {
       }
     }
 
-    if (R.shadowMap.enabled && sun.castShadow && G.inside < 0 && (_shadowFrame++ & 1) === 0) {
+    if (R.shadowMap.enabled && sun.castShadow && G.inside < 0 && (_shadowFrame++ % 3) === 0) {
       R.shadowMap.needsUpdate = true;
     }
+    cullVehicles(GameState.world.vehs, Cam);
+    cullScene(S, GameState.world.vehs, Cam);
+    S.matrixWorldAutoUpdate = false;
+    updateChanged(S);
     R.render(S, Cam);
+    S.matrixWorldAutoUpdate = true;
+    restoreVehicles();
     GraphicsController.needsRedraw = false;
   } else {
     if (isMultiplayerActive()) {

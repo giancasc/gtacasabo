@@ -195,7 +195,7 @@ export const FrustumCull = {
 const PRESETS = [
   { pr: 0.65, sh: 0, far: 150, m: 512,  shRange: 36, t: null },                       // 0: Baja (solo blob-shadows)
   { pr: 1.0,  sh: 1, far: 230, m: 1024, shRange: 40, t: THREE.PCFShadowMap },         // 1: Media (1024 PCF)
-  { pr: Math.min(devicePixelRatio || 1, 1.5), sh: 1, far: 330, m: 2048, shRange: 50, t: THREE.PCFSoftShadowMap }, // 2: Alta (2048 PCFSoft)
+  { pr: 1.0, sh: 1, far: 300, m: 1024, shRange: 40, t: THREE.PCFShadowMap }, // 2: Alta (2048 PCFSoft)
   { pr: Math.min(devicePixelRatio || 1, 2),   sh: 1, far: 420, m: 2048, shRange: 58, t: THREE.PCFSoftShadowMap }  // 3: Ultra (2048 PCFSoft)
 ];
 

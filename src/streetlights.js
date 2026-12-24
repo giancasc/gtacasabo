@@ -14,7 +14,7 @@ const IM_ARM_REACH = 2.02;
 const IM_LAMP_Y = 7.22;
 const PLAZA_LAMP_Y = 4.55;
 
-const REAL_LIGHT_POOL_MAX = 4;
+const REAL_LIGHT_POOL_MAX = 2;
 const REAL_LIGHT_POOL_PERF = 2;
 const MAX_FALLING_POLES = 16;
 

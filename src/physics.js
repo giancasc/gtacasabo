@@ -226,6 +226,7 @@ function getVehStats(v) {
 }
 
 export function getVehicleSeatSpec(v) {
+  v = v || {}; /* evita el error si el vehículo ya no existe */
   const isMoto = v.type === 'moto' || !!v.bike;
   const isSportMoto = !!(v.isKamikaze || v.isDragon || v.isGsxr);
   const isBus = v.type === 'bus';

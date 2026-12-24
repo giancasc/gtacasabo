@@ -2797,35 +2797,37 @@ export function animateHumanoid(g, mode, params, dt = 0.016) {
     const sport = !!p.sport;
     hipY = 0.72;
     if (sport) {
-      lerpR(b.hips, 0.14, 0, 0);
-      lerpR(b.spine, 0.36, 0, 0);
-      lerpR(b.chest, 0.24, 0, 0);
+      hipZ = 0.08;
+      lerpR(b.hips, 0.22, 0, 0);
+      lerpR(b.spine, 0.44, 0, 0);
+      lerpR(b.chest, 0.32, 0, 0);
+      lerpR(b.neck, -0.44, steer * 0.3, 0);
+      lerpR(b.head, -0.38, 0, 0);
+      lerpR(b.thighL, -1.12, 0.16, -0.24);
+      lerpR(b.thighR, -1.12, -0.16, 0.24);
+      lerpR(b.shinL, 1.38, 0, 0);
+      lerpR(b.shinR, 1.38, 0, 0);
+      lerpR(b.footL, 0.12, 0, 0);
+      lerpR(b.footR, 0.12, 0, 0);
+      lerpR(b.upperArmL, -1.80 - steer * 0.25, 0, -0.14);
+      lerpR(b.upperArmR, -1.80 + steer * 0.25, 0, 0.14);
+      lerpR(b.lowerArmL, -0.50, 0, 0);
+      lerpR(b.lowerArmR, -0.50, 0, 0);
+    } else {
+      hipZ = 0.06;
+      lerpR(b.hips, 0.12, 0, 0);
+      lerpR(b.spine, 0.34, 0, 0);
+      lerpR(b.chest, 0.22, 0, 0);
       lerpR(b.neck, -0.34, steer * 0.3, 0);
-      lerpR(b.head, -0.30, 0, 0);
-      lerpR(b.thighL, -1.00, 0.16, -0.24);
-      lerpR(b.thighR, -1.00, -0.16, 0.24);
-      lerpR(b.shinL, 1.28, 0, 0);
-      lerpR(b.shinR, 1.28, 0, 0);
-      lerpR(b.footL, 0.10, 0, 0);
-      lerpR(b.footR, 0.10, 0, 0);
-      lerpR(b.upperArmL, -1.42 - steer * 0.25, 0, -0.14);
-      lerpR(b.upperArmR, -1.42 + steer * 0.25, 0, 0.14);
+      lerpR(b.head, -0.24, 0, 0);
+      lerpR(b.thighL, -1.00, 0.18, -0.24);
+      lerpR(b.thighR, -1.00, -0.18, 0.24);
+      lerpR(b.shinL, 1.24, 0, 0);
+      lerpR(b.shinR, 1.24, 0, 0);
+      lerpR(b.upperArmL, -1.45 - steer * 0.25, 0, -0.12);
+      lerpR(b.upperArmR, -1.45 + steer * 0.25, 0, 0.12);
       lerpR(b.lowerArmL, -0.58, 0, 0);
       lerpR(b.lowerArmR, -0.58, 0, 0);
-    } else {
-      lerpR(b.hips, 0, 0, 0);
-      lerpR(b.spine, 0.24, 0, 0);
-      lerpR(b.chest, 0.14, 0, 0);
-      lerpR(b.neck, -0.24, steer * 0.3, 0);
-      lerpR(b.head, 0, 0, 0);
-      lerpR(b.thighL, -0.88, 0.18, -0.24);
-      lerpR(b.thighR, -0.88, -0.18, 0.24);
-      lerpR(b.shinL, 1.15, 0, 0);
-      lerpR(b.shinR, 1.15, 0, 0);
-      lerpR(b.upperArmL, -1.05 - steer * 0.25, 0, -0.12);
-      lerpR(b.upperArmR, -1.05 + steer * 0.25, 0, 0.12);
-      lerpR(b.lowerArmL, -0.45, 0, 0);
-      lerpR(b.lowerArmR, -0.45, 0, 0);
     }
   } else if (mode === 'sit_stadium') {
     hipY = 0.66;

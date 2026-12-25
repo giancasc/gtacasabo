@@ -3,12 +3,12 @@ import { GameState, cl } from '../state.js';
 import { S, hl, peuGlow, tailMat } from '../graphics.js';
 import { _nightBackMats, _nightFrontMats } from './shared.js';
 
-/* ---------- Sistema simple de luces de faros (pool reducido de 3 SpotLights apagados de día) ---------- */
+/* ---------- Sistema simple de luces de faros (pool fijo de 3 SpotLights siempre visible=true, intensity=0 de día para evitar recompilar shaders) ---------- */
 const CAR_SPOT_POOL = [];
 for (let i = 0; i < 3; i++) {
   const sl = new THREE.SpotLight(0xfff3d4, 0, 56, Math.PI / 4.3, 0.58, 0);
   sl.castShadow = false;
-  sl.visible = false;
+  sl.visible = true;
   S.add(sl, sl.target);
   CAR_SPOT_POOL.push(sl);
 }
@@ -203,13 +203,18 @@ export function updateVehicleLights() {
     tailMat.emissive.setRGB(0, 0, 0);
   }
 
-  /* Ópticas emisivas individuales por vehículo */
+  /* Ópticas emisivas individuales por vehículo (solo clona materiales cuando el vehículo enciende luces; apagado usa compartidos en 0) */
   const syncList = (list, isCop) => {
     for (let i = 0; i < list.length; i++) {
       const w = list[i];
       if (!w || !w.m || w.bike) continue;
       const on = active && isVehicleLightsOn(w, pv, SH, isCop);
       const targetAmt = on ? nightAmt : 0;
+      if (!on && !w._hlMatsInit) {
+        w._hlOn = false;
+        w._hlAmt = 0;
+        continue;
+      }
       const needReinit = !w._hlMatsInit || w._hlChildCount !== w.m.children.length;
       if (needReinit || w._hlOn !== on || Math.abs((w._hlAmt || 0) - targetAmt) > 0.004) {
         applyVehicleLightEmissive(w, targetAmt);
@@ -224,7 +229,6 @@ export function updateVehicleLights() {
   if (!active) {
     for (let i = 0; i < CAR_SPOT_POOL.length; i++) {
       if (CAR_SPOT_POOL[i].intensity !== 0) CAR_SPOT_POOL[i].intensity = 0;
-      if (CAR_SPOT_POOL[i].visible) CAR_SPOT_POOL[i].visible = false;
     }
     return;
   }
@@ -232,10 +236,6 @@ export function updateVehicleLights() {
   const perf = !!GameState.O.perf;
   const maxSpotD2 = perf ? (44 * 44) : (64 * 64);
   const maxSpots = perf ? 2 : CAR_SPOT_POOL.length;
-  for (let i = 0; i < CAR_SPOT_POOL.length; i++) {
-    const wantVis = i < maxSpots;
-    if (CAR_SPOT_POOL[i].visible !== wantVis) CAR_SPOT_POOL[i].visible = wantVis;
-  }
   let used = 0;
 
   if (pv && isVehicleLightsOn(pv, pv, SH, false)) {

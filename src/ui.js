@@ -441,7 +441,7 @@ const MS = 1.2;
 let _mb = { minX: -260, maxX: 260, minZ: -260, maxZ: 260 };
 const mx = x => (x - _mb.minX) * MS;
 const mz = z => (z - _mb.minZ) * MS;
-let HM = null, mapW = 0, mapH = 0, mmFrame = 0;
+let HM = null, mapW = 0, mapH = 0, mmFrame = 0, _mmAcc = 0;
 let _mmW = 216, _mmH = 128, _mmPr = 1;
 let _lastMmX = 1e9, _lastMmZ = 1e9, _lastMmA = 1e9;
 let _uiFrame = 0;
@@ -4413,7 +4413,6 @@ export function updateUI(dt) {
   if (!ownsPortableRadio()) PR.st = 0;
   if (LIGHT.on && ownsFlashlight()) {
     if (G.inside < 0) {
-      plight.visible = true;
       plight.intensity = Math.max(plight.intensity, 1.7 * Math.PI);
     }
   } else LIGHT.on = 0;
@@ -4768,11 +4767,15 @@ export function updateUI(dt) {
     setDisplay(D.buberToast, 'none');
   }
 
-  /* Minimapa cada 3 frames (5 en Modo Rendimiento) o al moverse/girar rápido */
-  const mmInt = GameState.O.perf ? 5 : 3;
-  const poMm = G.inside >= 0 && G.out ? G.out : P;
-  const aMm = P.veh ? P.veh.a : P.a;
-  if (++mmFrame % mmInt === 0 || Math.abs(poMm.x - _lastMmX) > 2 || Math.abs(poMm.z - _lastMmZ) > 2 || Math.abs(aMm - _lastMmA) > 0.2) {
-    drawMM();
+  /* Minimapa limitado por tiempo (~20 Hz, ~12 Hz en Modo Rendimiento) para evitar redibujados excesivos a 120 FPS */
+  const mmMinDt = GameState.O.perf ? 0.085 : 0.05;
+  _mmAcc += dt;
+  if (_mmAcc >= mmMinDt) {
+    const poMm = G.inside >= 0 && G.out ? G.out : P;
+    const aMm = P.veh ? P.veh.a : P.a;
+    if (_mmAcc >= mmMinDt * 3 || Math.abs(poMm.x - _lastMmX) > 1.2 || Math.abs(poMm.z - _lastMmZ) > 1.2 || Math.abs(aMm - _lastMmA) > 0.08) {
+      _mmAcc = 0;
+      drawMM();
+    }
   }
 }

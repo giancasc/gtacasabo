@@ -116,7 +116,7 @@ export const systems = [
 
 /* 5. Game loop único con skip de render en pausa, FPS integrado y autosave cada 90s */
 let autosaveAcc = 0;
-let _shadowFrame = 0;
+let _shadowAcc = 0;
 let prevFrameNow = performance.now();
 
 function loop(now) {
@@ -152,7 +152,10 @@ function loop(now) {
       }
     }
 
-    if (R.shadowMap.enabled && sun.castShadow && G.inside < 0 && (_shadowFrame++ % 3) === 0) {
+    _shadowAcc += dt;
+    const shadowInterval = GameState.O.perf ? 0.075 : 0.052;
+    if (R.shadowMap.enabled && sun.castShadow && G.inside < 0 && _shadowAcc >= shadowInterval) {
+      _shadowAcc = 0;
       R.shadowMap.needsUpdate = true;
     }
     cullVehicles(GameState.world.vehs, Cam);

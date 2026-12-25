@@ -24,7 +24,7 @@ S.background = sk;
 export const hemi = new THREE.HemisphereLight(0xcfe3ff, 0x556644, 0.7 * Math.PI);
 export const sun = new THREE.DirectionalLight(0xfff2d8, 1.1 * Math.PI);
 export const plight = new THREE.PointLight(0xffd9a0, 0, 45, 0);
-plight.visible = false;
+plight.visible = true;
 export const iL = new THREE.PointLight(0xfff0d8, 0, 40, 0);
 
 sun.castShadow = true;
@@ -229,7 +229,7 @@ export const GraphicsController = {
   _lastW: 0,
   _lastH: 0,
   _lastPR: 0,
-  _adapt: { k: 1, ema: 16, accMs: 0, upSec: 0, ceil: 1, ceilSec: 0 },
+  _adapt: { k: 1, ema: 16, accMs: 0, upSec: 0, ceil: 1, ceilSec: 0, bad: 0, coolSec: 0 },
 
   setHills(group) {
     this._hills = group;
@@ -273,6 +273,8 @@ export const GraphicsController = {
     this._adapt.ceil = 1;
     this._adapt.accMs = 0;
     this._adapt.upSec = 0;
+    this._adapt.bad = 0;
+    this._adapt.coolSec = 0;
 
     const targetPR = Math.max(0.45, basePr * G.res * this._adapt.k);
     if (this._lastPR !== targetPR) {
@@ -359,34 +361,47 @@ export const GraphicsController = {
     for (let i = 0; i < _applyListeners.length; i++) _applyListeners[i](pf);
   },
 
-  /* Resolución adaptativa integrada al game loop (sin setInterval) */
+  /* Resolución adaptativa integrada al game loop (con histéresis y cooldown para evitar realocar el framebuffer ante picos breves) */
   tickAdapt(frameMs) {
     if (frameMs <= 0 || frameMs >= 250) return;
     const ad = this._adapt;
-    ad.ema += (frameMs - ad.ema) * 0.08;
+    const sampleMs = Math.min(frameMs, 60);
+    ad.ema += (sampleMs - ad.ema) * 0.06;
     ad.accMs += frameMs;
-    ad.ceilSec += frameMs * 0.001;
+    const sec = frameMs * 0.001;
+    ad.ceilSec += sec;
+    if (ad.coolSec > 0) ad.coolSec = Math.max(0, ad.coolSec - sec);
     if (ad.ceilSec >= 60) {
       ad.ceilSec = 0;
       ad.ceil = Math.min(1, ad.ceil + 0.1);
     }
-    if (ad.accMs < 1500) return;
+    if (ad.accMs < 2500) return;
     ad.accMs = 0;
-    ad.upSec += 1.5;
+    ad.upSec += 2.5;
+    if (ad.coolSec > 0) return;
     const pf = !!GameState.O.perf;
     const tg = 1000 / (GameState.G.fps || 60);
-    const dropFactor = pf ? 1.25 : 1.4;
+    const dropFactor = pf ? 1.30 : 1.45;
     const minK = pf ? 0.50 : 0.55;
-    const upWait = pf ? 10 : 8;
+    const upWait = pf ? 12 : 10;
     if (ad.ema > tg * dropFactor && ad.k > minK) {
-      ad.ceil = ad.k;
-      ad.k = Math.max(minK, ad.k - 0.1);
-      ad.upSec = 0;
-      this._applyAdaptPixelRatio();
-    } else if (ad.ema < tg * 1.12 && ad.k < ad.ceil && ad.upSec > upWait) {
-      ad.k = Math.min(1, ad.k + 0.05);
-      ad.upSec = 0;
-      this._applyAdaptPixelRatio();
+      ad.bad++;
+      if (ad.bad >= 2) {
+        ad.bad = 0;
+        ad.ceil = ad.k;
+        ad.k = Math.max(minK, ad.k - 0.1);
+        ad.upSec = 0;
+        ad.coolSec = 5.0;
+        this._applyAdaptPixelRatio();
+      }
+    } else {
+      ad.bad = 0;
+      if (ad.ema < tg * 1.12 && ad.k < ad.ceil && ad.upSec > upWait) {
+        ad.k = Math.min(1, ad.k + 0.05);
+        ad.upSec = 0;
+        ad.coolSec = 5.0;
+        this._applyAdaptPixelRatio();
+      }
     }
   },
 
@@ -399,7 +414,7 @@ export const GraphicsController = {
     if (this._lastPR !== pr) {
       R.setPixelRatio(pr);
       this._lastPR = pr;
-      R.setSize(innerWidth, innerHeight);
+      R.setSize(innerWidth, innerHeight, false);
       this._lastW = innerWidth;
       this._lastH = innerHeight;
       this.markDirty();

@@ -17,7 +17,8 @@ import {
 } from './mapOverrides.js';
 import {
   makeAsphaltTexture, makeSidewalkCurbTexture, makeSidewalkTileTexture,
-  makeDashedYellowLineTexture, makeWhiteEdgeLineTexture, makeZebraPaintTexture, makeStormDrainTexture
+  makeDashedYellowLineTexture, makeWhiteEdgeLineTexture, makeZebraPaintTexture, makeStormDrainTexture,
+  makeGravelTexture
 } from './roadTextures.js';
 import {
   initStreetlightsSystem, rebuildStreetLampMeshes, buildPlazaAndLandmarkPoles,
@@ -82,6 +83,7 @@ export const worldRefs = {
   dealership: null,
   dealershipStar: null,
   dealershipLights: [],
+  dealershipGravel: null,
   armoryLights: [],
   armory: null,
   terminalLights: [],
@@ -478,8 +480,9 @@ const SUP_X = -46;
 const SUP_Z = -56;
 const MANSION_X = 288;
 const MANSION_Z = 48 + VC_DZ;
-const DEAL_X = -146;
+const DEAL_X = -130;
 const DEAL_Z = -104;
+const DEAL_ROAD_REF_X = -176.8; /* Eje aproximado de Circunvalación SO frente al taller */
 const ARM_X = 50;
 const ARM_Z = -4;
 const LICEO_X_NEW = -6;
@@ -537,6 +540,9 @@ const MANSION_FENCE_R = 17.4;    /* Radio del cerco perimetral intacto de la Man
 const RAMBLA_SOUTH_Z = 173.4 + BEACH_DZ; /* Límite Norte de la vereda de piedritas de la Rambla */
 /* Cota base de la Mansión Privada (para escalinata en onSlab) */
 let _mansionBaseY = 0;
+/* Cota base y datos del camino de pedregullo de Los Diablos Custom */
+let _dealershipBaseY = NaN;
+let _dealershipGravel = null;
 let _uHouseDriveY = NaN;
 let _uHouseBaseY = NaN;
 /* Parámetros del Bowl de Skate (hueco + relieve/rampa curva elevada al Norte) */
@@ -1243,6 +1249,24 @@ export function onSlab(x, z, refY = null) {
           (lx >= 8.8 && lx <= 27.6 && lz >= -9.2 && lz <= 1.6) ||
           (lx >= 13.2 && lx <= 26.4 && lz >= 2.2 && lz <= 10.2)) {
         return _uHouseBaseY + 0.40;
+      }
+    }
+  }
+
+  /* Camino de pedregullo entre la vereda de Circunvalación SO y Los Diablos Custom */
+  if (_dealershipGravel && z >= _dealershipGravel.zMin && z <= _dealershipGravel.zMax && x <= _dealershipGravel.xEast + 0.05) {
+    const gRows = _dealershipGravel.rows;
+    const nR = gRows.length;
+    if (nR >= 2) {
+      const f = ((z - _dealershipGravel.zMin) / (_dealershipGravel.zMax - _dealershipGravel.zMin)) * (nR - 1);
+      const i0 = Math.max(0, Math.min(nR - 2, f | 0));
+      const ft = Math.max(0, Math.min(1, f - i0));
+      const r0 = gRows[i0], r1 = gRows[i0 + 1];
+      const xSw = r0.xSw + (r1.xSw - r0.xSw) * ft;
+      if (x >= xSw - 0.12) {
+        const ySw = r0.ySw + (r1.ySw - r0.ySw) * ft;
+        const u = Math.max(0, Math.min(1, (x - xSw) / Math.max(0.1, _dealershipGravel.xEast - xSw)));
+        return ySw + (_dealershipGravel.yEast - ySw) * u + 0.008;
       }
     }
   }
@@ -2007,15 +2031,16 @@ function makeProcTextures() {
     }
   }, 1, 2);
 
-  /* Texturas procedurales HD estilo Montevideo: cordón, baldosas 4×4 (9 panes), pintura vial, cebras y bocas de tormenta */
+  /* Texturas procedurales HD estilo Montevideo: cordón, baldosas 4×4 (9 panes), pintura vial, cebras, bocas de tormenta y pedregullo */
   const swCurb = makeSidewalkCurbTexture();
   const swTile = makeSidewalkTileTexture();
   const yellowLineTex = makeDashedYellowLineTexture();
   const whiteLineTex = makeWhiteEdgeLineTexture();
   const zebraTex = makeZebraPaintTexture();
   const drainTex = makeStormDrainTexture();
+  const gravel = makeGravelTexture();
 
-  return { gr, as, wl, foliage, bark, swCurb, swTile, yellowLineTex, whiteLineTex, zebraTex, drainTex };
+  return { gr, as, wl, foliage, bark, swCurb, swTile, yellowLineTex, whiteLineTex, zebraTex, drainTex, gravel };
 }
 
 function addRadioProp(x, y, z, st0 = 0) {
@@ -4879,6 +4904,243 @@ export function rebuildConcreteBases() {
   return grp;
 }
 
+function buildLosDiablosGravelPath(gravelTex) {
+  if (worldRefs.dealershipGravel) {
+    disposeObj(worldRefs.dealershipGravel);
+    worldRefs.dealershipGravel = null;
+  }
+  _dealershipGravel = null;
+
+  const ov = getMapOverrides();
+  const objDel = (ov && ov.objects && Array.isArray(ov.objects.deleted)) ? ov.objects.deleted : [];
+  const objMod = (ov && ov.objects && ov.objects.modified) || {};
+  if (objDel.includes('landmark_dealership') || objMod.landmark_dealership) return null;
+  if (!_roadSegments.length || Number.isNaN(_dealershipBaseY)) return null;
+
+  const zMin = DEAL_Z - 18.45;
+  const zMax = DEAL_Z + 18.45;
+  const xEast = DEAL_X - 18.5;
+  const yEast = _dealershipBaseY + 0.20;
+  const gateZ = DEAL_Z - 5.8; /* Eje del portón principal de Los Diablos Custom */
+  const NZ = 24;
+  const NX = 10;
+
+  const sampleRoadEastEdge = targetZ => {
+    let bestErr = Infinity;
+    let best = null;
+    for (let i = 0; i < _roadSegments.length; i++) {
+      const s = _roadSegments[i];
+      if (s.rtName !== 'circunvalacion_so') continue;
+      const sMinZ = Math.min(s.z0, s.z1) - 0.8;
+      const sMaxZ = Math.max(s.z0, s.z1) + 0.8;
+      if (targetZ < sMinZ || targetZ > sMaxZ) continue;
+      const t = Math.abs(s.dz) > 1e-4 ? Math.max(0, Math.min(1, (targetZ - s.z0) / s.dz)) : 0.5;
+      const px = s.x0 + t * s.dx;
+      const pz = s.z0 + t * s.dz;
+      const err = Math.abs(pz - targetZ);
+      if (err < bestErr) {
+        bestErr = err;
+        let nx = s.uz;
+        let nz = -s.ux;
+        if (nx < 0) { nx = -nx; nz = -nz; }
+        const swOff = s.hw + (s.hasSidewalk ? SIDEWALK_TOTAL_W : 0);
+        const edgeX = px + nx * swOff;
+        const edgeZ = pz + nz * swOff;
+        /* Proyectar levemente sobre el eje Z deseado para un empate recto al corte */
+        const projX = Math.abs(s.uz) > 0.15 ? edgeX + ((targetZ - edgeZ) * s.ux) / s.uz : edgeX;
+        const ry = s.y0 + t * s.dy;
+        const ySw = ry + (s.hasSidewalk ? 0.30 : 0.14);
+        best = { z: targetZ, xSw: projX, ySw };
+      }
+    }
+    return best;
+  };
+
+  const rows = [];
+  for (let iz = 0; iz <= NZ; iz++) {
+    const z = zMin + (zMax - zMin) * (iz / NZ);
+    const hit = sampleRoadEastEdge(z);
+    if (!hit || xEast - hit.xSw < 1.2) return null;
+    rows.push(hit);
+  }
+  _dealershipGravel = { zMin, zMax, xEast, yEast, rows };
+
+  const grp = new THREE.Group();
+  grp.name = 'losDiablosGravelPath';
+
+  /* 1. Superficie principal de pedregullo (curva al Oeste siguiendo la vereda, recta al Este contra la terraza) */
+  const gPos = [];
+  const gUv = [];
+  const gCol = [];
+  const gIdx = [];
+  const tileM = 2.8;
+
+  for (let iz = 0; iz <= NZ; iz++) {
+    const r = rows[iz];
+    const xW = r.xSw - 0.10; /* Solape mínimo bajo el borde exterior de la vereda */
+    const xE = xEast + 0.12; /* Solape limpio contra el borde de la terraza */
+    const distEdgeZ = Math.min(r.z - zMin, zMax - r.z);
+    const borderDark = distEdgeZ < 1.4 ? 0.84 + 0.16 * (distEdgeZ / 1.4) : 1.0;
+
+    for (let ix = 0; ix <= NX; ix++) {
+      const u = ix / NX;
+      const x = xW + (xE - xW) * u;
+      const y = r.ySw + (yEast - r.ySw) * u + 0.008;
+      gPos.push(x, y, r.z);
+      gUv.push(x / tileM, r.z / tileM);
+
+      /* Sombreado sutil: bordes más oscuros y huellas de neumáticos alineadas con el portón */
+      const trackD1 = Math.abs(r.z - (gateZ - 1.05));
+      const trackD2 = Math.abs(r.z - (gateZ + 1.05));
+      const trackD = Math.min(trackD1, trackD2);
+      const trackWear = trackD < 0.75 ? Math.exp(-(trackD * trackD) / 0.18) * 0.09 : 0;
+      const eastShade = u > 0.90 ? 1.0 - ((u - 0.90) / 0.10) * 0.08 : 1.0;
+      const shade = Math.max(0.76, (0.98 - trackWear) * borderDark * eastShade);
+      gCol.push(shade, shade * 0.99, shade * 0.96);
+    }
+  }
+
+  const stride = NX + 1;
+  for (let iz = 0; iz < NZ; iz++) {
+    for (let ix = 0; ix < NX; ix++) {
+      const a = iz * stride + ix;
+      const b = a + 1;
+      const c = a + stride;
+      const d = c + 1;
+      gIdx.push(a, c, b, b, c, d);
+    }
+  }
+
+  const gGeo = new THREE.BufferGeometry();
+  gGeo.setAttribute('position', new THREE.Float32BufferAttribute(gPos, 3));
+  gGeo.setAttribute('uv', new THREE.Float32BufferAttribute(gUv, 2));
+  gGeo.setAttribute('color', new THREE.Float32BufferAttribute(gCol, 3));
+  gGeo.setIndex(gIdx);
+  gGeo.computeVertexNormals();
+  gGeo.computeBoundingSphere();
+
+  const gMat = new THREE.MeshLambertMaterial({
+    color: 0xffffff,
+    map: gravelTex || null,
+    vertexColors: true,
+    side: THREE.FrontSide
+  });
+  const gMesh = new THREE.Mesh(gGeo, gMat);
+  gMesh.receiveShadow = true;
+  gMesh.castShadow = false;
+  grp.add(gMesh);
+
+  /* 2. Faldones laterales enterrados (-1.4 m) + cordones bajos decorativos en bordes Norte y Sur */
+  const skPos = [];
+  const skIdx = [];
+  const curbPos = [];
+  const curbIdx = [];
+  const pushQuad = (pos, idx, ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz) => {
+    const base = pos.length / 3;
+    pos.push(ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz);
+    idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  };
+
+  for (const side of [-1, 1]) {
+    const r = side < 0 ? rows[0] : rows[NZ];
+    const xW = r.xSw - 0.08;
+    const xE = xEast + 0.10;
+    const yW = r.ySw + 0.008;
+    const yE = yEast + 0.008;
+    const zIn = r.z;
+    const zOut = r.z + side * 0.28;
+    const yBot = Math.min(yW, yE) - 1.45;
+    const hCurb = 0.075;
+
+    /* Faldón exterior que entierra el terraplén de pedregullo sin dejar huecos */
+    if (side < 0) {
+      pushQuad(skPos, skIdx, xW, yW + hCurb, zOut, xE, yE + hCurb, zOut, xE, yBot, zOut, xW, yBot, zOut);
+    } else {
+      pushQuad(skPos, skIdx, xE, yE + hCurb, zOut, xW, yW + hCurb, zOut, xW, yBot, zOut, xE, yBot, zOut);
+    }
+
+    /* Cordón bajo de contención (cara superior y cara interior hacia el pedregullo) */
+    if (side < 0) {
+      pushQuad(curbPos, curbIdx, xW, yW + hCurb, zOut, xW, yW + hCurb, zIn, xE, yE + hCurb, zIn, xE, yE + hCurb, zOut);
+      pushQuad(curbPos, curbIdx, xW, yW + hCurb, zIn, xW, yW - 0.05, zIn, xE, yE - 0.05, zIn, xE, yE + hCurb, zIn);
+    } else {
+      pushQuad(curbPos, curbIdx, xW, yW + hCurb, zIn, xW, yW + hCurb, zOut, xE, yE + hCurb, zOut, xE, yE + hCurb, zIn);
+      pushQuad(curbPos, curbIdx, xE, yE + hCurb, zIn, xE, yE - 0.05, zIn, xW, yW - 0.05, zIn, xW, yW + hCurb, zIn);
+    }
+  }
+
+  /* Tira umbral de hormigón al encuentro entre el pedregullo y el asfalto del taller */
+  pushQuad(
+    curbPos, curbIdx,
+    xEast - 0.24, yEast + 0.012, zMin - 0.28,
+    xEast - 0.24, yEast + 0.012, zMax + 0.28,
+    xEast + 0.06, yEast + 0.012, zMax + 0.28,
+    xEast + 0.06, yEast + 0.012, zMin - 0.28
+  );
+
+  const skGeo = new THREE.BufferGeometry();
+  skGeo.setAttribute('position', new THREE.Float32BufferAttribute(skPos, 3));
+  skGeo.setIndex(skIdx);
+  skGeo.computeVertexNormals();
+  const skMesh = new THREE.Mesh(skGeo, new THREE.MeshLambertMaterial({ color: 0x5c5b55 }));
+  skMesh.receiveShadow = true;
+  grp.add(skMesh);
+
+  const cGeo = new THREE.BufferGeometry();
+  cGeo.setAttribute('position', new THREE.Float32BufferAttribute(curbPos, 3));
+  cGeo.setIndex(curbIdx);
+  cGeo.computeVertexNormals();
+  const cMesh = new THREE.Mesh(cGeo, new THREE.MeshLambertMaterial({ color: 0x777670 }));
+  cMesh.receiveShadow = true;
+  grp.add(cMesh);
+
+  /* 3. Piedras sueltas decorativas de canto a lo largo de los bordes Norte y Sur (1 solo InstancedMesh) */
+  const stoneRng = createSeededRng(77412);
+  const stoneGeo = new THREE.DodecahedronGeometry(0.18, 0);
+  const stoneMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  const stones = [];
+  for (const side of [-1, 1]) {
+    const r = side < 0 ? rows[0] : rows[NZ];
+    const xW = r.xSw + 0.6;
+    const xE = xEast - 0.8;
+    for (let k = 0; k < 12; k++) {
+      const u = (k + 0.2 + stoneRng.next() * 0.6) / 12;
+      const sx = xW + (xE - xW) * u;
+      const sz = r.z - side * (0.28 + stoneRng.next() * 0.55);
+      const sy = r.ySw + (yEast - r.ySw) * u + 0.015;
+      stones.push({
+        x: sx, y: sy, z: sz,
+        rx: 0.7 + stoneRng.next() * 0.9,
+        ry: 0.32 + stoneRng.next() * 0.26,
+        rz: 0.65 + stoneRng.next() * 0.8,
+        rot: stoneRng.next() * Math.PI * 2,
+        tone: 0.42 + stoneRng.next() * 0.28
+      });
+    }
+  }
+  const stoneInst = new THREE.InstancedMesh(stoneGeo, stoneMat, stones.length);
+  stoneInst.receiveShadow = true;
+  const dummy = new THREE.Object3D();
+  const sCol = new THREE.Color();
+  for (let i = 0; i < stones.length; i++) {
+    const st = stones[i];
+    dummy.position.set(st.x, st.y, st.z);
+    dummy.rotation.set(0, st.rot, 0);
+    dummy.scale.set(st.rx, st.ry, st.rz);
+    dummy.updateMatrix();
+    stoneInst.setMatrixAt(i, dummy.matrix);
+    sCol.setRGB(st.tone, st.tone * 0.98, st.tone * 0.94);
+    stoneInst.setColorAt(i, sCol);
+  }
+  stoneInst.instanceMatrix.needsUpdate = true;
+  if (stoneInst.instanceColor) stoneInst.instanceColor.needsUpdate = true;
+  grp.add(stoneInst);
+
+  WORLD_ROOT.add(grp);
+  worldRefs.dealershipGravel = grp;
+  return grp;
+}
+
 export function rebuildRoadsAndTerrain() {
   if (!_cachedRoadTex) return null;
   syncConcreteBasePads();
@@ -4888,6 +5150,7 @@ export function rebuildRoadsAndTerrain() {
     _cachedRoadTex.swCurb,
     _cachedRoadTex.swTile
   );
+  buildLosDiablosGravelPath(_cachedRoadTex.gravel);
   const ov = getMapOverrides();
   const objMod = (ov && ov.objects && ov.objects.modified) || {};
   const objDel = new Set((ov && ov.objects && ov.objects.deleted) || []);
@@ -5363,8 +5626,8 @@ export function initWorld(deps) {
 
   const { world } = GameState;
   const { colliders, LM, shops, sp, DOORS, R_, GT, sl, hb, hr, tr, cr, pl, lp, wn, dw, ex } = world;
-  const { gr, as, wl, foliage, bark, swCurb, swTile, yellowLineTex, whiteLineTex, zebraTex, drainTex } = makeProcTextures();
-  _cachedRoadTex = { gr, as, wl, foliage, bark, swCurb, swTile, yellowLineTex, whiteLineTex, zebraTex, drainTex };
+  const { gr, as, wl, foliage, bark, swCurb, swTile, yellowLineTex, whiteLineTex, zebraTex, drainTex, gravel } = makeProcTextures();
+  _cachedRoadTex = { gr, as, wl, foliage, bark, swCurb, swTile, yellowLineTex, whiteLineTex, zebraTex, drainTex, gravel };
 
   const _ov = getMapOverrides();
   const _objModMap = (_ov && _ov.objects && _ov.objects.modified) || {};
@@ -5430,11 +5693,17 @@ export function initWorld(deps) {
   const BALCON_Y = Math.max(16.5, rawTerrainHeight(BALCON_X, BALCON_Z) + 1.5);
   addLmPad('landmark_balcon', BALCON_X, BALCON_Z, 18, 18, (x, z) => Math.max(16.5, rawTerrainHeight(x, z) + 1.5), 16, true);
 
-  /* Mansión Privada (Villa del Cerro, frente al Norte -Z) y Garage Los Diablos Custom (NO, frente al Oeste -X) */
+  /* Mansión Privada (Villa del Cerro, frente al Norte -Z) y Garage Los Diablos Custom (NO, frente al Oeste -X, al nivel de la vereda y retrasado) */
   _mansionBaseY = rawTerrainHeight(MANSION_X, MANSION_Z);
-  const DEALERSHIP_Y = Math.min(11.0, rawTerrainHeight(DEAL_X, DEAL_Z));
+  /* Cota base para que la superficie superior del taller (DEALERSHIP_Y + 0.20) quede exactamente a la altura de la vereda (roadY + 0.30) */
+  const DEALERSHIP_Y = +(rawTerrainHeight(DEAL_ROAD_REF_X, DEAL_Z) + 0.10).toFixed(3);
+  _dealershipBaseY = DEALERSHIP_Y;
   addLmPad('landmark_mansion', MANSION_X, MANSION_Z, 18.5, 18.5, (x, z) => rawTerrainHeight(x, z), 12, false);
-  addLmPad('landmark_dealership', DEAL_X, DEAL_Z, 19.0, 19.0, (x, z) => Math.min(11.0, rawTerrainHeight(x, z)), 14, false);
+  addLmPad('landmark_dealership', DEAL_X, DEAL_Z, 19.0, 19.0, DEALERSHIP_Y, 10, false);
+  /* Terreno nivelado bajo el camino de pedregullo entre la vereda de Circunvalación SO y Los Diablos Custom */
+  if (!_objDelSet.has('landmark_dealership') && !_objModMap.landmark_dealership) {
+    addPad(DEAL_X - 27.5, DEAL_Z, 10.5, 19.0, DEALERSHIP_Y - 0.04, 8, false);
+  }
 
   /* Publicar nuevas posiciones para entities.js y physics.js */
   world.mansionPos = {
@@ -5530,6 +5799,7 @@ export function initWorld(deps) {
   /* ===== 2. CONSTRUIR TERRENO 3D Y RED VIAL SINUOSA + FAROLES MONTEVIDEO + BASES DE CEMENTO ===== */
   initStreetlightsSystem({ getTerrainHeight, onSlab, registerEditableObject });
   const sampledRoutes = buildCurvedRoadsAndTerrain(as, gr, swCurb, swTile);
+  buildLosDiablosGravelPath(gravel);
   rebuildStreetLampMeshes(sampledRoutes.streetLampSites || [], _objModMap, _objDelSet);
   rebuildConcreteBases();
 

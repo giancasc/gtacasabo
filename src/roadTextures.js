@@ -406,3 +406,92 @@ export function makeConcretePoleTexture() {
     }
   }, 1, 1);
 }
+
+/* 9. Textura procedural HD de pedregullo (grava granítica gris-ocre uruguaya, 512×512 tileable) */
+export function makeGravelTexture() {
+  const rn = makeSeededRng(202629);
+  return makeCanvasTex(512, 512, (g, w, h) => {
+    /* Lecho base de polvo y arena compactada gris-beige */
+    g.fillStyle = '#8b877d';
+    g.fillRect(0, 0, w, h);
+
+    /* Variaciones orgánicas suaves de compactación y humedad (tileables) */
+    for (let i = 0; i < 70; i++) {
+      const cx = rn() * w;
+      const cy = rn() * h;
+      const r = 22 + rn() * 52;
+      const light = rn() < 0.5;
+      const col = light ? 'rgba(210,204,188,0.09)' : 'rgba(62,58,52,0.10)';
+      for (const ox of [-w, 0, w]) {
+        for (const oy of [-h, 0, h]) {
+          if (cx + ox + r < 0 || cx + ox - r > w || cy + oy + r < 0 || cy + oy - r > h) continue;
+          g.fillStyle = col;
+          g.beginPath();
+          g.arc(cx + ox, cy + oy, r, 0, Math.PI * 2);
+          g.fill();
+        }
+      }
+    }
+
+    /* Grano fino de piedrilla y polvo */
+    for (let i = 0; i < 20000; i++) {
+      const x = rn() * w;
+      const y = rn() * h;
+      const r = rn();
+      if (r < 0.42) g.fillStyle = 'rgba(42,39,35,0.22)';
+      else if (r < 0.78) g.fillStyle = 'rgba(222,216,202,0.20)';
+      else g.fillStyle = 'rgba(138,128,110,0.20)';
+      const sz = 1 + rn() * 2.0;
+      g.fillRect(x, y, sz, sz);
+    }
+
+    /* Paleta realista de pedregullo partido (basalto oscuro, granito gris, cuarzo claro, ocre suave) */
+    const palette = [
+      '#5d5b56', '#6c6962', '#7d7971', '#908b81',
+      '#a49f94', '#b8b2a6', '#9b9180', '#706a5f',
+      '#4f4d49', '#c4beb2'
+    ];
+
+    const drawPebble = (cx, cy, rx, ry, ang, col) => {
+      for (const ox of [-w, 0, w]) {
+        for (const oy of [-h, 0, h]) {
+          const px = cx + ox;
+          const py = cy + oy;
+          if (px + rx + 4 < 0 || px - rx - 4 > w || py + ry + 4 < 0 || py - ry - 4 > h) continue;
+          g.save();
+          g.translate(px, py);
+          g.rotate(ang);
+          /* Sombra sutil abajo-derecha */
+          g.fillStyle = 'rgba(24,22,19,0.28)';
+          g.beginPath();
+          g.ellipse(0.9, 1.1, rx, ry, 0, 0, Math.PI * 2);
+          g.fill();
+          /* Cuerpo de la piedrita */
+          g.fillStyle = col;
+          g.beginPath();
+          g.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+          g.fill();
+          /* Brillo facetado suave arriba-izquierda */
+          g.fillStyle = 'rgba(255,252,244,0.16)';
+          g.beginPath();
+          g.ellipse(-rx * 0.24, -ry * 0.24, rx * 0.52, ry * 0.44, 0, 0, Math.PI * 2);
+          g.fill();
+          g.restore();
+        }
+      }
+    };
+
+    /* Capa media de grava */
+    for (let i = 0; i < 4200; i++) {
+      const rx = 2.0 + rn() * 3.0;
+      const ry = rx * (0.55 + rn() * 0.40);
+      drawPebble(rn() * w, rn() * h, rx, ry, rn() * Math.PI, palette[(rn() * palette.length) | 0]);
+    }
+    /* Piedras sueltas más grandes (pedregullo grueso típico de acceso vehicular) */
+    for (let i = 0; i < 650; i++) {
+      const rx = 4.2 + rn() * 3.8;
+      const ry = rx * (0.58 + rn() * 0.36);
+      drawPebble(rn() * w, rn() * h, rx, ry, rn() * Math.PI, palette[(rn() * palette.length) | 0]);
+    }
+  }, 1, 1);
+}

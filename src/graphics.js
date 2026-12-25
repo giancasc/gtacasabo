@@ -24,7 +24,7 @@ S.background = sk;
 export const hemi = new THREE.HemisphereLight(0xcfe3ff, 0x556644, 0.7 * Math.PI);
 export const sun = new THREE.DirectionalLight(0xfff2d8, 1.1 * Math.PI);
 export const plight = new THREE.PointLight(0xffd9a0, 0, 45, 0);
-plight.visible = true;
+plight.visible = false;
 export const iL = new THREE.PointLight(0xfff0d8, 0, 40, 0);
 
 sun.castShadow = true;

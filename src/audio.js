@@ -62,6 +62,10 @@ export const MENU_TRACK = {
 const menuMusic = createMenuMusicController();
 const SAMPLE_BANK = createSampleBank();
 
+const IS_MOBILE_AUDIO = typeof navigator !== 'undefined' && (
+  (navigator.maxTouchPoints || 0) > 0 || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')
+);
+
 /* Contexto, sub-buses y compresor maestro */
 let AC = null, MG = null, COMP = null;
 let BUS_SFX = null, BUS_MUS = null, BUS_MUS_DUCK = null, BUS_AMB = null;
@@ -441,7 +445,7 @@ function ensureRoadWindNode() {
 function updateRoadWind(speed, inVeh, outdoors) {
   if (!AC || !unl) return;
   const { G } = GameState;
-  if (G.paused || _menuVisible() || !outdoors) {
+  if (G.paused || _menuVisible() || !outdoors || !inVeh) {
     if (_roadWindNode) {
       _roadWindNode.gRoad.gain.setTargetAtTime(0, AC.currentTime, 0.12);
       _roadWindNode.gWind.gain.setTargetAtTime(0, AC.currentTime, 0.12);
@@ -452,21 +456,13 @@ function updateRoadWind(speed, inVeh, outdoors) {
   if (!_roadWindNode) return;
   const t = AC.currentTime;
   const sp = Math.abs(speed || 0);
-  if (inVeh) {
-    const k = cl(sp / 44, 0, 1);
-    const roadGain = k * 0.13;
-    const windGain = k * k * 0.16;
-    _roadWindNode.fRoad.frequency.setTargetAtTime(220 + k * 420, t, 0.1);
-    _roadWindNode.gRoad.gain.setTargetAtTime(roadGain, t, 0.1);
-    _roadWindNode.fWind.frequency.setTargetAtTime(340 + k * 1150, t, 0.1);
-    _roadWindNode.gWind.gain.setTargetAtTime(windGain, t, 0.1);
-  } else {
-    /* Susurro muy suave de viento exterior / ciudad a pie */
-    _roadWindNode.fRoad.frequency.setTargetAtTime(160, t, 0.2);
-    _roadWindNode.gRoad.gain.setTargetAtTime(0.018, t, 0.25);
-    _roadWindNode.fWind.frequency.setTargetAtTime(520, t, 0.2);
-    _roadWindNode.gWind.gain.setTargetAtTime(0.012, t, 0.25);
-  }
+  const k = cl(sp / 44, 0, 1);
+  const roadGain = k * 0.13;
+  const windGain = k * k * 0.16;
+  _roadWindNode.fRoad.frequency.setTargetAtTime(220 + k * 420, t, 0.1);
+  _roadWindNode.gRoad.gain.setTargetAtTime(roadGain, t, 0.1);
+  _roadWindNode.fWind.frequency.setTargetAtTime(340 + k * 1150, t, 0.1);
+  _roadWindNode.gWind.gain.setTargetAtTime(windGain, t, 0.1);
 }
 
 /* ---------- Helper para intentar reproducir un sample real antes del fallback procedural ---------- */
@@ -1285,7 +1281,7 @@ function ensureNpcPeugeotAudio(tracks) {
 
   const sat = AC.createWaveShaper();
   sat.curve = CAR_SAT_CURVE;
-  sat.oversample = '2x';
+  sat.oversample = 'none';
 
   const satTrim = AC.createGain();
   satTrim.gain.value = 0.48;
@@ -1350,15 +1346,23 @@ function syncNpcPeugeotAudio() {
     if (npcPeuAudio && npcPeuAudio.el && !npcPeuAudio.el.paused) npcPeuAudio.el.pause();
     return;
   }
-  const aud = ensureNpcPeugeotAudio(tracks);
-  if (!aud) return;
   const pausedOrMenu = G.paused || _menuVisible() || document.hidden;
-  if (pausedOrMenu) {
-    if (!aud.el.paused) aud.el.pause();
-    if (aud.src) aud.g.gain.setTargetAtTime(0, AC.currentTime, 0.05);
-    else aud.el.volume = 0;
+  const maxDist = 96;
+  const dx = rv.x - P.x, dz = rv.z - P.z;
+  const d = Math.hypot(dx, dz) || 1;
+  const outOfRange = G.inside >= 0 || d >= (npcPeuAudio && !npcPeuAudio.el.paused ? maxDist + 8 : maxDist);
+
+  if (pausedOrMenu || outOfRange) {
+    if (npcPeuAudio) {
+      if (npcPeuAudio.src) npcPeuAudio.g.gain.setTargetAtTime(0, AC.currentTime, 0.06);
+      else npcPeuAudio.el.volume = 0;
+      if (!npcPeuAudio.el.paused) npcPeuAudio.el.pause();
+    }
     return;
   }
+
+  const aud = ensureNpcPeugeotAudio(tracks);
+  if (!aud) return;
   if (aud.el.ended && aud.list && aud.list.length > 1) {
     nextNpcPeugeotTrack(aud, aud.list);
   } else if (aud.el.paused) {
@@ -1366,19 +1370,11 @@ function syncNpcPeugeotAudio() {
   }
 
   const t = AC.currentTime;
-  let vol = 0, pan = 0, cut = 200;
-  if (G.inside < 0) {
-    const dx = rv.x - P.x, dz = rv.z - P.z;
-    const d = Math.hypot(dx, dz) || 1;
-    const maxDist = 96;
-    if (d < maxDist) {
-      const k = Math.max(0, 1 - d / maxDist);
-      vol = Math.pow(k, 1.35) * 0.62;
-      /* De lejos (80-96m) solo retumba el bajo (~200-350 Hz); al acercarse entra la cabina cerrada (~2150 Hz) */
-      cut = 190 + Math.pow(k, 1.75) * 1960;
-      pan = cl((dx * -Math.cos(input.camYaw) + dz * Math.sin(input.camYaw)) / d, -1, 1) * Math.min(1, d / 5);
-    }
-  }
+  const k = Math.max(0, 1 - d / maxDist);
+  const vol = Math.pow(k, 1.35) * 0.62;
+  /* De lejos (80-96m) solo retumba el bajo (~200-350 Hz); al acercarse entra la cabina cerrada (~2150 Hz) */
+  const cut = 190 + Math.pow(k, 1.75) * 1960;
+  const pan = cl((dx * -Math.cos(input.camYaw) + dz * Math.sin(input.camYaw)) / d, -1, 1) * Math.min(1, d / 5);
   if (aud.src) {
     aud.g.gain.setTargetAtTime(vol, t, 0.08);
     aud.f.frequency.setTargetAtTime(cut, t, 0.08);
@@ -1439,8 +1435,9 @@ function syncLosDiablosAudio() {
 
   const pausedOrMenu = G.paused || _menuVisible() || document.hidden;
   const maxDist = 52;
-  const cx = spot.x + 12; /* Centro aproximado del interior del taller */
-  const cz = spot.z;
+  const bay = world && world.tuningBay;
+  const cx = bay ? (bay.hx + 12 * Math.cos(bay.rotY || 0)) : (spot.x + 12); /* Centro aproximado del interior del taller */
+  const cz = bay ? (bay.hz - 12 * Math.sin(bay.rotY || 0)) : spot.z;
   const dx = cx - P.x, dz = cz - P.z;
   const d = Math.hypot(dx, dz) || 1;
 
@@ -1522,18 +1519,21 @@ function mkEng(type) {
     [o1, o2, o3, lfo, ns].forEach(o => o.start());
     return { p, type, o1, o2, o3, lfo, lp, nf, ng, out, pn, src: [o1, o2, o3, lfo, ns] };
   }
-  const o1 = mk('sawtooth', 60), o2 = mk('sawtooth', 60), o3 = mk('square', 30), lfo = mk('sine', 10);
-  const m1 = AC.createGain(), m2 = AC.createGain(), m3 = AC.createGain();
+  const o1 = mk('sawtooth', 60), o2 = IS_MOBILE_AUDIO ? null : mk('sawtooth', 60), o3 = mk('square', 30), lfo = mk('sine', 10);
+  const m1 = AC.createGain(), m2 = o2 ? AC.createGain() : null, m3 = AC.createGain();
   const ws = AC.createWaveShaper(), lp = AC.createBiquadFilter();
   const am = AC.createGain(), ld = AC.createGain(), out = AC.createGain();
   const ns = AC.createBufferSource(), nf = AC.createBiquadFilter(), ng = AC.createGain();
   const pn = AC.createStereoPanner ? AC.createStereoPanner() : null;
-  m1.gain.value = 0.5; m2.gain.value = 0.35; m3.gain.value = p.sub * 0.5;
-  ws.curve = WSC; ws.oversample = '2x';
+  m1.gain.value = o2 ? 0.5 : 0.72;
+  if (m2) m2.gain.value = 0.35;
+  m3.gain.value = p.sub * 0.5;
+  ws.curve = WSC; ws.oversample = 'none';
   lp.type = 'lowpass'; lp.Q.value = 1.2;
   am.gain.value = 0.78; ld.gain.value = 0.22; out.gain.value = 0;
-  o1.connect(m1); o2.connect(m2); o3.connect(m3);
-  m1.connect(ws); m2.connect(ws); m3.connect(ws);
+  o1.connect(m1); m1.connect(ws);
+  if (o2 && m2) { o2.connect(m2); m2.connect(ws); }
+  o3.connect(m3); m3.connect(ws);
   ws.connect(lp); lp.connect(am);
   lfo.connect(ld); ld.connect(am.gain);
   ns.buffer = NBF; ns.loop = true;
@@ -1542,8 +1542,9 @@ function mkEng(type) {
   am.connect(out);
   const dest = BUS_AMB || MG;
   if (pn) { out.connect(pn); pn.connect(dest); } else out.connect(dest);
-  [o1, o2, o3, lfo, ns].forEach(o => o.start());
-  return { p, type, o1, o2, o3, lfo, lp, nf, ng, out, pn, src: [o1, o2, o3, lfo, ns] };
+  const srcs = o2 ? [o1, o2, o3, lfo, ns] : [o1, o3, lfo, ns];
+  srcs.forEach(o => o.start());
+  return { p, type, o1, o2, o3, lfo, lp, nf, ng, out, pn, src: srcs };
 }
 
 function setEng(e, sp, thr, vol, pan, doppler = 1) {
@@ -1594,7 +1595,7 @@ function setEng(e, sp, thr, vol, pan, doppler = 1) {
     : 0;
   const f = (p.f0 + (p.f1 - p.f0) * rpm) * (1 + lope) * dop;
   S_(e.o1.frequency, f);
-  S_(e.o2.frequency, f * (1.008 + idleAmt * 0.01));
+  if (e.o2) S_(e.o2.frequency, f * (1.008 + idleAmt * 0.01));
   S_(e.o3.frequency, f * 0.5);
   S_(e.lfo.frequency, p.lf0 + (p.lf1 - p.lf0) * rpm + lope * 14);
   const idleCutBoost = idleAmt * 180;
@@ -1638,7 +1639,8 @@ function engTick(dt) {
   if (_popCooldown > 0) _popCooldown -= dt;
   if (_bovCooldown > 0) _bovCooldown -= dt;
   engAcc += dt;
-  if (engAcc < 0.05) return;
+  const engStep = (IS_MOBILE_AUDIO || GameState.O.perf) ? 0.075 : 0.05;
+  if (engAcc < engStep) return;
   const stepDt = engAcc;
   engAcc = 0;
   if (!unl || !AC) return;
@@ -1709,7 +1711,7 @@ function engTick(dt) {
       if (!o || o === v || o.bike || o.destroyed) return;
       const dx = o.x - P.x, dz = o.z - P.z, d = Math.hypot(dx, dz);
       const isIdle = sp < 0.8;
-      const maxD = isIdle ? 40 : 98;
+      const maxD = isIdle ? (IS_MOBILE_AUDIO ? 22 : 40) : (IS_MOBILE_AUDIO ? 58 : 98);
       if (d >= maxD) return;
       const att = Math.pow(1 - d / maxD, 1.85);
       const vol = (isIdle ? volMul * 0.72 : volMul) * att;
@@ -1759,7 +1761,7 @@ function engTick(dt) {
       if (!seenNpc.has(key)) _npcPrevPos.delete(key);
     }
     npcCandidates.sort((a, b) => a.d - b.d);
-    const maxNpc = Math.min(5, npcCandidates.length);
+    const maxNpc = Math.min((IS_MOBILE_AUDIO || GameState.O.perf) ? 2 : 4, npcCandidates.length);
     for (let i = 0; i < maxNpc; i++) {
       const it = npcCandidates[i];
       if (!want.has(it.o)) want.set(it.o, it.cfg);
@@ -1932,7 +1934,11 @@ export function initAudio(deps = {}) {
 
   const Ctx = window.AudioContext || window.webkitAudioContext;
   if (!Ctx) return;
-  AC = new Ctx();
+  try {
+    AC = new Ctx({ latencyHint: IS_MOBILE_AUDIO ? 'playback' : 'interactive' });
+  } catch (_) {
+    AC = new Ctx();
+  }
 
   /* 3 sub-buses -> DynamicsCompressorNode -> MG -> destination */
   MG = AC.createGain();
@@ -1968,7 +1974,7 @@ export function initAudio(deps = {}) {
   sfxPres.gain.value = 3.5;
   const sfxDrive = AC.createWaveShaper();
   sfxDrive.curve = SFX_CLIP_CURVE;
-  sfxDrive.oversample = '2x';
+  sfxDrive.oversample = 'none';
   BUS_SFX.connect(sfxBass);
   sfxBass.connect(sfxPres);
   sfxPres.connect(sfxDrive);
@@ -1992,8 +1998,23 @@ export function initAudio(deps = {}) {
   ambBass.connect(ambPres);
   ambPres.connect(COMP);
 
-  /* Eco urbano / reverb por convolución generado en memoria (sin archivos extra) */
-  if (AC.createConvolver) {
+  /* Eco urbano: en móvil usa DelayNode liviano (evita FFT convolución estéreo continua que satura el hilo de audio Android) */
+  if (IS_MOBILE_AUDIO && AC.createDelay) {
+    REV_SEND = AC.createGain();
+    REV_SEND.gain.value = 1.0;
+    const revDelay = AC.createDelay(0.3);
+    revDelay.delayTime.value = 0.085;
+    const revLP = AC.createBiquadFilter();
+    revLP.type = 'lowpass';
+    revLP.frequency.value = 1600;
+    REV_OUT = AC.createGain();
+    REV_OUT.gain.value = 0.28;
+    REV_SEND.connect(revDelay);
+    revDelay.connect(revLP);
+    revLP.connect(REV_OUT);
+    REV_OUT.connect(COMP);
+    REV_NODE = revDelay;
+  } else if (AC.createConvolver) {
     REV_SEND = AC.createGain();
     REV_SEND.gain.value = 1.0;
     REV_NODE = AC.createConvolver();

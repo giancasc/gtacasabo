@@ -4413,6 +4413,7 @@ export function updateUI(dt) {
   if (!ownsPortableRadio()) PR.st = 0;
   if (LIGHT.on && ownsFlashlight()) {
     if (G.inside < 0) {
+      plight.visible = true;
       plight.intensity = Math.max(plight.intensity, 1.7 * Math.PI);
     }
   } else LIGHT.on = 0;

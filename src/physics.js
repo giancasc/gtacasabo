@@ -20,6 +20,11 @@ if (GameState.fx.reticle == null) GameState.fx.reticle = false;
 if (GameState.fx.reticleLock == null) GameState.fx.reticleLock = false;
 if (GameState.fx.speedKmh == null) GameState.fx.speedKmh = 0;
 
+const IS_MOBILE_PHYS = typeof navigator !== 'undefined' && (
+  (navigator.maxTouchPoints || 0) > 0 || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')
+);
+let _physFrame = 0;
+
 let HG = null;
 let HGn = -1;
 let _hs = 0;
@@ -444,7 +449,9 @@ export function updateVehicleWheels(w, dt, isNear = true, isPlayer = false) {
   const landBump = w._landSuspBump || 0;
   if (landBump > 0) w._landSuspBump = 0;
 
-  const doTerrain = isNear && !airborne && !flipped;
+  /* Suspensión por terreno solo en el vehículo del jugador (y cada 2 frames en móvil) para ahorrar 4×N onSlab/frame */
+  const doTerrain = isPlayer && isNear && !airborne && !flipped;
+  const sampleWheelsNow = doTerrain && (!IS_MOBILE_PHYS || ((_physFrame & 1) === 0));
   const sinA = doTerrain ? Math.sin(w.a || 0) : 0;
   const cosA = doTerrain ? Math.cos(w.a || 0) : 1;
   const baseGroundY = doTerrain ? (w._vy != null ? w._vy : onSlab(w.x, w.z, w.y)) : 0;
@@ -495,11 +502,14 @@ export function updateVehicleWheels(w, dt, isNear = true, isPlayer = false) {
     if (airborne || flipped) {
       targetSuspY = droopY;
     } else if (doTerrain) {
-      const wx = w.x + wh.baseX * cosA + wh.baseZ * sinA;
-      const wz = w.z - wh.baseX * sinA + wh.baseZ * cosA;
-      const wheelGroundY = onSlab(wx, wz, baseGroundY);
-      const chassisDeltaY = -wh.baseZ * Math.sin(pitchTotal) + wh.baseX * Math.sin(rollTotal) + (w.squat || 0);
-      targetSuspY = cl((wheelGroundY - baseGroundY) - chassisDeltaY, -maxTravel, maxTravel);
+      if (sampleWheelsNow || wh._cachedSuspY == null) {
+        const wx = w.x + wh.baseX * cosA + wh.baseZ * sinA;
+        const wz = w.z - wh.baseX * sinA + wh.baseZ * cosA;
+        const wheelGroundY = onSlab(wx, wz, baseGroundY);
+        const chassisDeltaY = -wh.baseZ * Math.sin(pitchTotal) + wh.baseX * Math.sin(rollTotal) + (w.squat || 0);
+        wh._cachedSuspY = cl((wheelGroundY - baseGroundY) - chassisDeltaY, -maxTravel, maxTravel);
+      }
+      targetSuspY = wh._cachedSuspY;
     }
 
     if (landBump > 0) {
@@ -1717,6 +1727,7 @@ export function jump() {
 }
 
 export function updatePhysics(dt) {
+  _physFrame++;
   const { G, P, SH, SEAT, input, world, runtime, time } = GameState;
   const hooks = GameState.hooks || (GameState.hooks = {});
   const fx = GameState.fx || (GameState.fx = {});
@@ -3056,22 +3067,34 @@ export function updatePhysics(dt) {
 
       /* Inclinación natural del vehículo siguiendo la pendiente del terreno (pitch/roll) */
       const isTwoWheel = (w.type === 'moto' || !!w.bike);
-      const halfL = w.type === 'bus' ? 3.6 : w.type === 'truck' ? 1.8 : isTwoWheel ? 0.85 : 1.45;
-      const halfW = w.type === 'bus' ? 1.05 : isTwoWheel ? 0.35 : 0.9;
-      const sf = Math.sin(w.a), cf = Math.cos(w.a);
-      const yF = onSlab(w.x + sf * halfL, w.z + cf * halfL, vy);
-      const yB = onSlab(w.x - sf * halfL, w.z - cf * halfL, vy);
-      const yR = onSlab(w.x + cf * halfW, w.z - sf * halfW, vy);
-      const yL = onSlab(w.x - cf * halfW, w.z + sf * halfW, vy);
       const freeAirOrFlip = !isTwoWheel && (w.airborne || wIsFlipped);
-      const tgtSlopeP = freeAirOrFlip
-        ? 0
-        : w.airborne
-          ? cl(-(w.vy || 0) * 0.022, -0.35, 0.35)
-          : cl(-Math.atan2(yF - yB, 2 * halfL), -0.38, 0.38);
-      const tgtSlopeR = (w.airborne || freeAirOrFlip)
-        ? 0
-        : cl(Math.atan2(yR - yL, 2 * halfW), -0.28, 0.28);
+      let tgtSlopeP = w._tgtSlopeP || 0;
+      let tgtSlopeR = w._tgtSlopeR || 0;
+      const needSlopeSample = !freeAirOrFlip && !w.airborne && (
+        w === v || (vVis && dist < 55 && (((_physFrame + i) % 3) === 0 || w._tgtSlopeP == null))
+      );
+      if (freeAirOrFlip) {
+        tgtSlopeP = 0;
+        tgtSlopeR = 0;
+      } else if (w.airborne) {
+        tgtSlopeP = cl(-(w.vy || 0) * 0.022, -0.35, 0.35);
+        tgtSlopeR = 0;
+      } else if (needSlopeSample) {
+        const halfL = w.type === 'bus' ? 3.6 : w.type === 'truck' ? 1.8 : isTwoWheel ? 0.85 : 1.45;
+        const halfW = w.type === 'bus' ? 1.05 : isTwoWheel ? 0.35 : 0.9;
+        const sf = Math.sin(w.a), cf = Math.cos(w.a);
+        const yF = onSlab(w.x + sf * halfL, w.z + cf * halfL, vy);
+        const yB = onSlab(w.x - sf * halfL, w.z - cf * halfL, vy);
+        const yR = onSlab(w.x + cf * halfW, w.z - sf * halfW, vy);
+        const yL = onSlab(w.x - cf * halfW, w.z + sf * halfW, vy);
+        tgtSlopeP = cl(-Math.atan2(yF - yB, 2 * halfL), -0.38, 0.38);
+        tgtSlopeR = cl(Math.atan2(yR - yL, 2 * halfW), -0.28, 0.28);
+        w._tgtSlopeP = tgtSlopeP;
+        w._tgtSlopeR = tgtSlopeR;
+      } else if (w !== v && (!vVis || dist >= 55)) {
+        tgtSlopeP = 0;
+        tgtSlopeR = 0;
+      }
       const slK = 1 - Math.exp(-(w.airborne ? 5 : 12) * dt);
       w._slopeP = (w._slopeP || 0) + (tgtSlopeP - (w._slopeP || 0)) * slK;
       w._slopeR = (w._slopeR || 0) + (tgtSlopeR - (w._slopeR || 0)) * slK;
@@ -3317,7 +3340,7 @@ export function updatePhysics(dt) {
       const dC = rayWall(camAnchorX, camAnchorZ, backX, backZ, baseDist + 0.6, 0.5);
       const sideX = Math.cos(input.camYaw) * 0.35;
       const sideZ = -Math.sin(input.camYaw) * 0.35;
-      const lite = !!GameState.O.perf;
+      const lite = !!GameState.O.perf || IS_MOBILE_PHYS;
       const dL = lite ? dC : rayWall(camAnchorX + sideX, camAnchorZ + sideZ, backX, backZ, baseDist + 0.4, 0.75);
       const dR = lite ? dC : rayWall(camAnchorX - sideX, camAnchorZ - sideZ, backX, backZ, baseDist + 0.4, 0.75);
       const minW = Math.min(dC, dL, dR);
@@ -3418,7 +3441,7 @@ export function updatePhysics(dt) {
   const targetFov = baseFov - 24 * e + (P.fx > 0 ? Math.sin(time.last / 600) * 2.5 : 0);
   _curFov += (targetFov - _curFov) * (1 - Math.exp(-8 * dt));
   const targetNear = (input.fp && !camVeh && !SH.open && SH.t <= 0 && P.cur === 'ak' && _aimT > 0.05) ? 0.045 : 0.1;
-  if (Math.abs(_curFov - Cam.fov) > 1e-3 || Math.abs(targetNear - Cam.near) > 1e-4) {
+  if (Math.abs(_curFov - Cam.fov) > 0.03 || Math.abs(targetNear - Cam.near) > 1e-4) {
     Cam.fov = _curFov;
     Cam.near = targetNear;
     Cam.updateProjectionMatrix();

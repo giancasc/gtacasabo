@@ -107,11 +107,24 @@ function cerrar() {
 
 export function updateTuning(dt) {
   const { P, world } = GameState;
-  const lm = world && world.LM && world.LM.find(l => l && l.n === 'Los Diablos Custom');
-  if (!lm) return;
-  const hx = lm.x + 6, hz = lm.z, v = P.veh;
-  const enPorton = !!v && v.x > hx - 0.5 && v.x < hx + 18 && Math.abs(v.z - hz) < 2.8;
-  if (!v || Math.hypot(v.x - (hx + 12), v.z - hz) > 16) armado = true;
+  const bay = world && world.tuningBay;
+  const lm = !bay && world && world.LM && world.LM.find(l => l && l.n === 'Los Diablos Custom');
+  if (!bay && !lm) return;
+  const hx = bay ? bay.hx : lm.x + 6;
+  const hz = bay ? bay.hz : lm.z;
+  const rotY = bay ? (bay.rotY || 0) : 0;
+  const cos = Math.cos(rotY), sin = Math.sin(rotY);
+  const elevX = hx + 12 * cos;
+  const elevZ = hz - 12 * sin;
+  const v = P.veh;
+  let enPorton = false;
+  if (v) {
+    const dx = v.x - hx, dz = v.z - hz;
+    const lx = dx * cos - dz * sin;
+    const lz = dx * sin + dz * cos;
+    enPorton = lx > -0.5 && lx < 18 && Math.abs(lz) < 2.8;
+  }
+  if (!v || Math.hypot(v.x - elevX, v.z - elevZ) > 16) armado = true;
   if (auto && auto !== v) cerrar();
   if (!auto && enPorton && armado) {
     auto = v; armado = false; paso = 0;
@@ -123,9 +136,15 @@ export function updateTuning(dt) {
   paso = Math.min(1, paso + dt / DURA);
   const e = paso * paso * (3 - 2 * paso);
   const centrar = Math.min(1, e * 2.5); /* primero se alinea, después llega */
-  const giro = Math.atan2(Math.sin(RUMBO - desde.a), Math.cos(RUMBO - desde.a));
-  v.x = desde.x + (hx + 12 - desde.x) * e;
-  v.z = desde.z + (hz - desde.z) * centrar;
+  const rumbo = RUMBO + rotY;
+  const giro = Math.atan2(Math.sin(rumbo - desde.a), Math.cos(rumbo - desde.a));
+  const d0x = desde.x - hx, d0z = desde.z - hz;
+  const l0x = d0x * cos - d0z * sin;
+  const l0z = d0x * sin + d0z * cos;
+  const curLx = l0x + (12 - l0x) * e;
+  const curLz = l0z * (1 - centrar);
+  v.x = hx + curLx * cos + curLz * sin;
+  v.z = hz - curLx * sin + curLz * cos;
   v.a = desde.a + giro * centrar;
   v.v = v.vx = v.vz = v.roll = v.pitch = 0;
   v.m.position.x = v.x; v.m.position.z = v.z;
@@ -135,7 +154,11 @@ export function updateTuning(dt) {
 
   /* La cámara sigue al auto y lo deja centrado en la mitad derecha */
   const y = v.m.position.y;
-  Cam.position.set(hx + 12 + CAM.x, y + CAM.y, hz + CAM.z);
+  Cam.position.set(
+    elevX + CAM.x * cos + CAM.z * sin,
+    y + CAM.y,
+    elevZ - CAM.x * sin + CAM.z * cos
+  );
   Cam.lookAt(v.x + MIRA.x, y + MIRA.y, v.z + MIRA.z);
   Cam.setViewOffset(innerWidth, innerHeight, -innerWidth * 0.25 * e, 0, innerWidth, innerHeight);
 }

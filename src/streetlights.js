@@ -266,7 +266,7 @@ function ensurePointPool() {
     /* En Three.js r187 decay=1.0 + intensity ~14-18 ilumina con realismo a 7-8m de altura sin quemar toneMapping */
     const pl = new THREE.PointLight(COL_LED_POINT, 0, 29, 1.0);
     pl.castShadow = false;
-    pl.visible = true;
+    pl.visible = false;
     WORLD_ROOT.add(pl);
     _pointPool.push(pl);
   }
@@ -1195,10 +1195,17 @@ export function updateStreetlights(dt, isEditorMode = false) {
     _lastFocusX = Infinity;
     _lastFocusZ = Infinity;
     for (let i = 0; i < _pointPool.length; i++) {
+      if (_pointPool[i].visible) _pointPool[i].visible = false;
       if (_pointPool[i].intensity !== 0) _pointPool[i].intensity = 0;
     }
     _lightUpdateFrame++;
     return;
+  }
+
+  /* Mantener fijos en visible=true todos los slots nocturnos (sin alternar 0<->1<->2 mientras se maneja de noche) */
+  for (let i = 0; i < _pointPool.length; i++) {
+    const wantVis = i < maxPool;
+    if (_pointPool[i].visible !== wantVis) _pointPool[i].visible = wantVis;
   }
 
   if (!doSpatialUpdate) {

@@ -209,6 +209,13 @@ export function updateEntities(dt) {
     if (!isAuth) break;
     const n = npcs[i];
     if (runtime.dap?.npc === n || runtime.companion === n || isNpcOnCall(n)) continue;
+    if (n.raceRival) {
+      if (n.raceActive || (n.raceWon && !n.m.visible)) {
+        if (n.m.visible) n.m.visible = false;
+        if (n.lb && n.lb.visible) n.lb.visible = false;
+        continue;
+      }
+    }
     if ((n._gianNpc || n._alexandroNpc || n._deiongressNpc || n._portugalNpc) && (n._inInterior != null ? n._inInterior : -1) !== G.inside) {
       if (n.m.visible) n.m.visible = false;
       if (n.lb && n.lb.visible) n.lb.visible = false;
@@ -231,8 +238,13 @@ export function updateEntities(dt) {
           n.x = pPos.x;
           n.z = pPos.z;
         } else {
-          n.x = cl(pPos.x, -188, 188);
-          n.z = cl(pPos.z, -188, 188);
+          const wb = world.worldBounds;
+          const minX = wb ? wb.minX + 6 : -188;
+          const maxX = wb ? wb.maxX - 6 : 188;
+          const minZ = wb ? wb.minZ + 6 : -188;
+          const maxZ = wb ? wb.maxZ - 6 : 188;
+          n.x = cl(pPos.x, minX, maxX);
+          n.z = cl(pPos.z, minZ, maxZ);
         }
       }
       if ((n._mansionBoss && n.dead && n.lb) || ((n._gianNpc || n._alexandroNpc || n._deiongressNpc || n._portugalNpc) && n.lb)) n.lb.visible = false;
@@ -353,6 +365,36 @@ export function updateEntities(dt) {
           _idleParams.noArm = false; _idleParams.lockArmR = false; _idleParams.onPuff = null;
           animateHumanoid(n.m, 'idle', _idleParams, dt * step);
         }
+      }
+    } else if (n.raceRival) {
+      n.m.rotation.x = 0;
+      if (!n.raceWon && !n.raceActive) {
+        const hx = n.raceHomeX != null ? n.raceHomeX : n.x;
+        const hz = n.raceHomeZ != null ? n.raceHomeZ : n.z;
+        n.x = hx;
+        n.z = hz;
+        const targetA = dSq < 100
+          ? Math.atan2(P.x - n.x, P.z - n.z)
+          : (n.raceHomeA != null ? n.raceHomeA : (n.m.rotation.y || 0));
+        const curA = n.m.rotation.y || 0;
+        const da = Math.atan2(Math.sin(targetA - curA), Math.cos(targetA - curA));
+        n.m.rotation.y = curA + da * (1 - Math.exp(-6 * dt));
+        if (n._raceSayCd > 0) n._raceSayCd = Math.max(0, n._raceSayCd - dt);
+        const playerSlowOrFoot = !v || Math.hypot(v.vx || 0, v.vz || 0) < 4.5;
+        if (out2 && playerSlowOrFoot && !n.dead && n.hp > 0 && !SH.open && !G.busy && !runtime.mOpen && !runtime.dap && dSq < 56.25 && !(n._raceSayCd > 0)) {
+          n._raceSayCd = 12;
+          entCtx._say('💬 Eu, si me ganás en esta carrera te regalo mi ' + (n.raceCarLabel || 'auto') + ' (acercate y dale DAP)');
+        }
+      }
+      const rBg = onSlab(n.x, n.z);
+      n.m.position.set(n.x, rBg, n.z);
+      if (n.lb) {
+        n.lb.position.set(n.x, rBg + 2.4 * PERSON_SCALE, n.z);
+        n.lb.visible = nVis && dSq < 2500;
+      }
+      if (step) {
+        _idleParams.noArm = false; _idleParams.lockArmR = false; _idleParams.onPuff = null;
+        animateHumanoid(n.m, 'idle', _idleParams, dt * step);
       }
     } else if (n._ejectedDriver && (n.fleeT || 0) > 0) {
       stepEjectedDriver(n, dt);
@@ -581,9 +623,13 @@ export function updateEntities(dt) {
             P.enteringVeh = null;
             GameState.hooks?.cancelPassengerImmediate?.(false);
             if (P.veh) {
-              P.veh.v = 0;
-              P.veh.wl = 0;
-              P.veh = null;
+              if (GameState.hooks?.forceDetachPlayerVehicle) {
+                GameState.hooks.forceDetachPlayerVehicle();
+              } else {
+                P.veh.v = 0;
+                P.veh.wl = 0;
+                P.veh = null;
+              }
               if (runtime.pm) runtime.pm.visible = true;
             }
             P.hold = 'fist';
@@ -616,30 +662,16 @@ export function updateEntities(dt) {
     }
     if (!inDap && !inCarjack) punchAnim(dt);
   }
-  updateCarjack(dt);
-  /* Alinear al jugador dentro de la cabina en vehículos con seatLocalX/Y/Z explícito (ej. Honda Acty RHD) */
-  if (pm && P.veh && !SH.open && !input.fp && (P.veh.seatLocalX != null || P.veh.seatLocalY != null || P.veh.seatLocalZ != null)) {
-    const pv = P.veh;
-    const effP = (pv.pitch || 0) + (pv._slopeP || 0);
-    const effR = (pv.roll || 0) + (pv._slopeR || 0);
-    const effY = pv.a || 0;
-    const baseY = pv.airborne ? (pv.y != null ? pv.y : onSlab(pv.x, pv.z, pv.y)) : (onSlab(pv.x, pv.z, pv.y) + (pv._liftY || 0) + (pv.squat || 0));
-    /* traffic.js expone driverScale como multiplicador sobre PERSON_SCALE y seatLocalY como el tope del asiento */
-    const drvScale = (pv.driverScale != null ? pv.driverScale : 1.0) * PERSON_SCALE;
-    const lx = pv.seatLocalX || 0;
-    const ly = pv.seatBaseYOff != null
-      ? pv.seatBaseYOff
-      : (pv.seatLocalY != null ? pv.seatLocalY - 0.58 * drvScale : 0);
-    const lz = pv.seatLocalZ || 0;
-    const eul = SCRATCH._seatEul || (SCRATCH._seatEul = new THREE.Euler(0, 0, 0, 'YXZ'));
-    const q = SCRATCH._seatQ || (SCRATCH._seatQ = new THREE.Quaternion());
-    eul.set(effP, effY, effR, 'YXZ');
-    q.setFromEuler(eul);
-    SCRATCH.v1.set(lx, ly, lz).applyQuaternion(q);
-    pm.position.set(pv.x + SCRATCH.v1.x, baseY + SCRATCH.v1.y, pv.z + SCRATCH.v1.z);
-    pm.rotation.set(effP, effY, effR);
-    pm.scale.setScalar(drvScale);
+  if (P.enteringVeh && P.enteringVeh.v && P.enteringVeh.v._raceLocked) {
+    const lv = P.enteringVeh.v;
+    P.enteringVeh = null;
+    const nowT = time.elapsed || 0;
+    if (!lv._raceLockSayT || nowT - lv._raceLockSayT > 1.8) {
+      lv._raceLockSayT = nowT;
+      entCtx._say('🏁 Ganale la carrera al dueño para quedarte con su ' + (lv._raceCarLabel || 'auto'));
+    }
   }
+  updateCarjack(dt);
   stepDap(dt);
   stepCompanion(dt);
   stepNpcCalls(dt);

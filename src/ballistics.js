@@ -164,6 +164,32 @@ export const BALLISTICS_SPEC = {
     casingType: null,
     silenced: false,
     vehDmg: 7
+  },
+  vendor_esc: {
+    name: 'Escopeta Armería',
+    speed: 118,
+    gravity: 11.2,
+    maxRange: 30,
+    pellets: 1,
+    baseDmg: 6,
+    falloffStart: 9,
+    headKill: false,
+    bossHeadMul: 1.4,
+    spreadBase: 0.055,
+    spreadAdsMul: 1.0,
+    bloomPerShot: 0,
+    bloomMax: 0.08,
+    bloomDecay: 4.0,
+    recoilPitch: 0,
+    recoilYaw: 0,
+    impulse: 6.5,
+    tracerLen: 1.1,
+    tracerRad: 0.022,
+    tracerColor: 0xffc14d,
+    tracerOpacity: 0.85,
+    casingType: null,
+    silenced: false,
+    vehDmg: 5.5
   }
 };
 
@@ -827,13 +853,15 @@ const _VEH_HIT_SPECS = {
   pagani:   { hw: 1.04, hLow: 0.16, hBody: 0.74, hTop: 1.16, hl: 2.27, cabZ0: -0.84, cabZ1: 0.92, engZ: -1.35, maxHp: 125 },
   bmw_m1:   { hw: 0.96, hLow: 0.15, hBody: 0.76, hTop: 1.24, hl: 2.25, cabZ0: -0.82, cabZ1: 0.84, engZ: -1.30, maxHp: 120 },
   corvette: { hw: 1.04, hLow: 0.14, hBody: 0.84, hTop: 1.23, hl: 2.32, cabZ0: -1.05, cabZ1: 0.72, engZ: 1.45,  maxHp: 120 },
-  huracan:  { hw: 1.06, hLow: 0.12, hBody: 0.76, hTop: 1.17, hl: 2.25, cabZ0: -0.82, cabZ1: 0.90, engZ: -1.35, maxHp: 120 },
-  moto:     { hw: 0.44, hLow: 0.22, hBody: 0.98, hTop: 1.08, hl: 1.05, cabZ0: 0,     cabZ1: 0,    engZ: 0.1,  maxHp: 55  },
-  default:  { hw: 0.95, hLow: 0.26, hBody: 0.96, hTop: 1.50, hl: 2.25, cabZ0: -1.15, cabZ1: 0.75, engZ: 1.45, maxHp: 105 }
+  huracan:    { hw: 1.06, hLow: 0.12, hBody: 0.76, hTop: 1.17, hl: 2.25, cabZ0: -0.82, cabZ1: 0.90, engZ: -1.35, maxHp: 120 },
+  honda_acty: { hw: 0.72, hLow: 0.20, hBody: 0.96, hTop: 1.72, hl: 1.68, cabZ0:  0.36, cabZ1: 1.56, engZ: -0.55, maxHp: 95  },
+  moto:       { hw: 0.44, hLow: 0.22, hBody: 0.98, hTop: 1.08, hl: 1.05, cabZ0: 0,     cabZ1: 0,    engZ: 0.1,   maxHp: 55  },
+  default:    { hw: 0.95, hLow: 0.26, hBody: 0.96, hTop: 1.50, hl: 2.25, cabZ0: -1.15, cabZ1: 0.75, engZ: 1.45,  maxHp: 105 }
 };
 function getVehHitSpec(v) {
   const t = v.type;
   if (t && _VEH_HIT_SPECS[t]) return _VEH_HIT_SPECS[t];
+  if (v.isHondaActy || v.model === 'honda_acty') return _VEH_HIT_SPECS.honda_acty;
   if (v.bike) return _VEH_HIT_SPECS.moto;
   return _VEH_HIT_SPECS.default;
 }
@@ -1913,8 +1941,8 @@ export function fireEnemyBullet(originPos, targetPos, shooterRef, weaponKey = 'c
   proj.weaponKey = weaponKey;
   proj.fromPlayer = false;
   proj.shooterRef = shooterRef;
-  proj.baseDmg = GameState.P.want >= 3 ? 10 : 7;
-  proj.falloffStart = 0;
+  proj.baseDmg = weaponKey === 'cop_pist' ? (GameState.P.want >= 3 ? 10 : 7) : (spec.baseDmg || 7);
+  proj.falloffStart = spec.falloffStart || 0;
   proj.headKill = false;
   proj.bossHeadMul = 1.5;
   proj.impulse = spec.impulse;

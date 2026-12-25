@@ -190,7 +190,7 @@ export function getVehicleDisplayName(v) {
 
 export function canCarjackVehicle(v) {
   const { G, P, SH, SEAT, runtime } = GameState;
-  if (!v || !v.npcDriven || v._mpHiddenBy || v.destroyed || v._hijackActive) return false;
+  if (!v || !v.npcDriven || v._raceLocked || v._mpHiddenBy || v.destroyed || v._hijackActive) return false;
   if (G.paused || G.busy || G.inside >= 0 || SH.open || SEAT.on || runtime.dap) return false;
   if (P.veh || P.passenger || P.carjack || P.enteringVeh || P.exitingVeh) return false;
   if (P.ragdollT > 0 || (runtime.pm && RagdollSystem.isActive(runtime.pm))) return false;
@@ -208,7 +208,7 @@ export function npcVehNear(maxDist = MAX_CARJACK_DIST) {
   let bestD = maxDist;
   for (let i = 0; i < vehs.length; i++) {
     const v = vehs[i];
-    if (!v || !v.npcDriven || v._mpHiddenBy || v.destroyed || isFlipped(v)) continue;
+    if (!v || !v.npcDriven || v._raceLocked || v._mpHiddenBy || v.destroyed || isFlipped(v)) continue;
     if (Math.hypot(v.vx || 0, v.vz || 0) > MAX_CARJACK_SPEED) continue;
     const d = Math.hypot(v.x - P.x, v.z - P.z);
     const reach = v.type === 'bus' ? Math.max(maxDist, 6.8) : maxDist;
@@ -392,6 +392,10 @@ function registerEjectedDriver(npc, x, z, vx, vz, dn) {
 
 /* Inicia la secuencia completa de carjacking */
 export function tryStartCarjack(v) {
+  if (v && v._raceLocked) {
+    entCtx._say('🏁 Ganale la carrera al dueño para quedarte con su ' + (v._raceCarLabel || 'auto'));
+    return false;
+  }
   if (_carjackCooldown > 0) return false;
   if (!canCarjackVehicle(v)) return false;
 
@@ -898,7 +902,12 @@ export function updateCarjack(dt) {
 
 /* Fuga en pánico de conductores NPC expulsados tras levantarse del ragdoll */
 export function stepEjectedDriver(n, dt) {
-  const { P } = GameState;
+  const { P, world } = GameState;
+  const wb = world && world.worldBounds;
+  const minX = wb ? wb.minX + 6 : -188;
+  const maxX = wb ? wb.maxX - 6 : 188;
+  const minZ = wb ? wb.minZ + 6 : -188;
+  const maxZ = wb ? wb.maxZ - 6 : 188;
   n.fleeT = Math.max(0, (n.fleeT || 0) - dt);
   let dx = n.x - P.x;
   let dz = n.z - P.z;
@@ -906,8 +915,8 @@ export function stepEjectedDriver(n, dt) {
   dx /= d;
   dz /= d;
   const spd = 6.2;
-  n.x = cl(n.x + dx * spd * dt, -188, 188);
-  n.z = cl(n.z + dz * spd * dt, -188, 188);
+  n.x = cl(n.x + dx * spd * dt, minX, maxX);
+  n.z = cl(n.z + dz * spd * dt, minZ, maxZ);
   hit(n, 0.5);
   n.ph = (n.ph || 0) + dt * 10.5;
   n.m.rotation.x = 0;

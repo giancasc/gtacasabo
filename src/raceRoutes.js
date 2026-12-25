@@ -403,7 +403,7 @@ export function generateRaceRoute(startX, startZ, startYaw = 0, options = {}) {
     ? clamp(options.targetDist, minDist, maxDist)
     : clamp(950, minDist, maxDist);
   const beamWidth = isFiniteNum(options.beamWidth) ? clamp(Math.floor(options.beamWidth), 12, 200) : 64;
-  const maxSteps = isFiniteNum(options.maxSteps) ? clamp(Math.floor(options.maxSteps), 8, 180) : 90;
+  const maxSteps = isFiniteNum(options.maxSteps) ? clamp(Math.floor(options.maxSteps), 8, 260) : 90;
   const maxPerNode = 2;
   const maxTurnRad = 130 * (Math.PI / 180);
   const turnCountThreshRad = 25 * (Math.PI / 180);
@@ -646,3 +646,161 @@ export function generateRaceRoute(startX, startZ, startYaw = 0, options = {}) {
   }
   return result;
 }
+
+/* ---------- Contrarreloj / Carreras Callejeras en Solitario ---------- */
+export const SOLO_RACE_TIERS = {
+  short: {
+    id: 'short',
+    name: 'Casabó Sprint',
+    approxDist: 600,
+    minDist: 480,
+    targetDist: 620,
+    maxDist: 780,
+    checkpointSpacing: 155,
+    checkpointRadius: 18,
+    maxCheckpoints: 5,
+    startMargin: 55,
+    finishMargin: 65,
+    beamWidth: 64,
+    maxSteps: 100,
+    goldSpeed: 28,
+    silverSpeed: 22,
+    bronzeSpeed: 16,
+    rewards: { gold: 900, silver: 550, bronze: 320, finish: 150 }
+  },
+  medium: {
+    id: 'medium',
+    name: 'Circuito Cerro',
+    approxDist: 1100,
+    minDist: 900,
+    targetDist: 1120,
+    maxDist: 1360,
+    checkpointSpacing: 195,
+    checkpointRadius: 19,
+    maxCheckpoints: 7,
+    startMargin: 65,
+    finishMargin: 75,
+    beamWidth: 72,
+    maxSteps: 145,
+    goldSpeed: 29,
+    silverSpeed: 22.5,
+    bronzeSpeed: 16.5,
+    rewards: { gold: 1650, silver: 1050, bronze: 620, finish: 280 }
+  },
+  long: {
+    id: 'long',
+    name: 'Gran Premio Rambla',
+    approxDist: 1800,
+    minDist: 1500,
+    targetDist: 1820,
+    maxDist: 2150,
+    checkpointSpacing: 220,
+    checkpointRadius: 20,
+    maxCheckpoints: 10,
+    startMargin: 75,
+    finishMargin: 85,
+    beamWidth: 84,
+    maxSteps: 210,
+    goldSpeed: 30,
+    silverSpeed: 23.5,
+    bronzeSpeed: 17,
+    rewards: { gold: 2800, silver: 1800, bronze: 1050, finish: 450 }
+  }
+};
+
+export function getSoloRaceTierConfig(tierKey) {
+  const k = typeof tierKey === 'string' ? tierKey.toLowerCase() : 'short';
+  return SOLO_RACE_TIERS[k] || SOLO_RACE_TIERS.short;
+}
+
+/**
+ * Calcula tiempos objetivo (Oro / Plata / Bronce) en segundos a partir de la distancia real
+ * y la cantidad de curvas de la ruta generada.
+ */
+export function computeSoloRaceParTimes(totalDist, tierOrKey, turnCount = 0) {
+  const cfg = (tierOrKey && typeof tierOrKey === 'object')
+    ? tierOrKey
+    : getSoloRaceTierConfig(tierOrKey);
+  const d = Math.max(150, isFiniteNum(totalDist) ? totalDist : cfg.targetDist);
+  const turns = Math.max(0, isFiniteNum(turnCount) ? turnCount : 0);
+  const turnSlack = Math.min(18, turns * 0.85);
+  const launchSlack = 2.6;
+
+  const gold = Math.round((d / cfg.goldSpeed + launchSlack + turnSlack * 0.65) * 10) / 10;
+  const silver = Math.round(Math.max(gold + 4.5, d / cfg.silverSpeed + launchSlack + turnSlack * 0.95) * 10) / 10;
+  const bronze = Math.round(Math.max(silver + 6.0, d / cfg.bronzeSpeed + launchSlack + turnSlack * 1.25) * 10) / 10;
+  return { gold, silver, bronze };
+}
+
+/**
+ * Genera la mejor ruta contrarreloj para un tier desde la posición/orientación actual.
+ * Si la dirección frontal termina demasiado corta (callejón o borde costero), prueba también
+ * en sentido opuesto y elige la más cercana a targetDist.
+ */
+export function generateSoloRaceRoute(startX, startZ, startYaw = 0, tierKey = 'short', extraOpts = {}) {
+  const cfg = getSoloRaceTierConfig(tierKey);
+  const opts = {
+    minDist: cfg.minDist,
+    targetDist: cfg.targetDist,
+    maxDist: cfg.maxDist,
+    checkpointSpacing: cfg.checkpointSpacing,
+    checkpointRadius: cfg.checkpointRadius,
+    maxCheckpoints: cfg.maxCheckpoints,
+    startMargin: cfg.startMargin,
+    finishMargin: cfg.finishMargin,
+    beamWidth: cfg.beamWidth,
+    maxSteps: cfg.maxSteps,
+    ...extraOpts
+  };
+  let best = generateRaceRoute(startX, startZ, startYaw, opts);
+  if (best.totalDist < cfg.minDist * 0.78) {
+    const alt = generateRaceRoute(startX, startZ, startYaw + Math.PI, opts);
+    if (alt.totalDist > best.totalDist) {
+      best = alt;
+    }
+  }
+  return best;
+}
+
+/* ---------- Rutas para Carreras Callejeras 1v1 (5 Tiers) ---------- */
+export const STREET_RACE_ROUTE_TIERS = {
+  1: { minDist: 700,  targetDist: 825,  maxDist: 950,  checkpointSpacing: 165, checkpointRadius: 19, maxCheckpoints: 6,  startMargin: 60, finishMargin: 70, beamWidth: 72, maxSteps: 130 },
+  2: { minDist: 900,  targetDist: 1025, maxDist: 1150, checkpointSpacing: 185, checkpointRadius: 19, maxCheckpoints: 7,  startMargin: 65, finishMargin: 75, beamWidth: 76, maxSteps: 155 },
+  3: { minDist: 1100, targetDist: 1225, maxDist: 1350, checkpointSpacing: 205, checkpointRadius: 20, maxCheckpoints: 8,  startMargin: 70, finishMargin: 80, beamWidth: 80, maxSteps: 175 },
+  4: { minDist: 1300, targetDist: 1450, maxDist: 1600, checkpointSpacing: 220, checkpointRadius: 20, maxCheckpoints: 9,  startMargin: 75, finishMargin: 85, beamWidth: 84, maxSteps: 200 },
+  5: { minDist: 1500, targetDist: 1700, maxDist: 1900, checkpointSpacing: 235, checkpointRadius: 21, maxCheckpoints: 10, startMargin: 80, finishMargin: 90, beamWidth: 92, maxSteps: 230 }
+};
+
+/**
+ * Genera una ruta rápida y limpia para una carrera callejera 1v1 desde el tramo del rival.
+ * Prueba primero en la dirección de la calle y, si queda demasiado corta, prueba en sentido opuesto.
+ */
+export function generateLongRaceRoute(startX, startZ, startYaw = 0, tierOrOpts = 1, extraOpts = {}) {
+  const tierCfg = typeof tierOrOpts === 'number'
+    ? (STREET_RACE_ROUTE_TIERS[clamp(Math.round(tierOrOpts), 1, 5)] || STREET_RACE_ROUTE_TIERS[1])
+    : (tierOrOpts && typeof tierOrOpts === 'object' ? tierOrOpts : STREET_RACE_ROUTE_TIERS[1]);
+  const opts = {
+    minDist: 750,
+    targetDist: 950,
+    maxDist: 1200,
+    checkpointSpacing: 190,
+    checkpointRadius: 19,
+    maxCheckpoints: 8,
+    startMargin: 65,
+    finishMargin: 75,
+    beamWidth: 76,
+    maxSteps: 170,
+    ...tierCfg,
+    ...extraOpts
+  };
+  let best = generateRaceRoute(startX, startZ, startYaw, opts);
+  if (best.totalDist < opts.minDist * 0.82) {
+    const alt = generateRaceRoute(startX, startZ, startYaw + Math.PI, opts);
+    if (alt.totalDist > best.totalDist) {
+      best = alt;
+    }
+  }
+  return best;
+}
+
+export const generateStreetRaceRoute = generateLongRaceRoute;

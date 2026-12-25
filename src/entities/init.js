@@ -394,15 +394,12 @@ export function initEntities(deps) {
     return b;
   });
 
-  /* 3 Ómnibus Cutcsa 561 estacionados en las dársenas de Terminal Playa del Cerro (manejables) */
-  if (world.mapTerminalPlaya && world.mapTerminalPlaya.bays) {
-    for (let bi = 0; bi < world.mapTerminalPlaya.bays.length; bi++) {
-      const bay = world.mapTerminalPlaya.bays[bi];
-      const pose = { x: bay.x, z: bay.z, a: bay.a };
-      const b = spawnVeh('bus', pose.x, pose.z, pose.a);
-      b._spawnPose = pose;
-      runtime.buses.push(b);
-    }
+  /* 1 Ómnibus Cutcsa 561 en la calle de Playa del Cerro (reemplaza los 3 de la terminal eliminada) */
+  {
+    const pose = { x: 141.89, z: 442.28, a: -1.8326 };
+    const b = spawnVeh('bus', pose.x, pose.z, pose.a);
+    b._spawnPose = pose;
+    runtime.buses.push(b);
   }
 
   /* Ómnibus de la Terminal del Cerro vieja desactivados (reemplazados por maqueta 2D en el piso) */
@@ -677,37 +674,6 @@ export function initEntities(deps) {
     };
     world.npcs.push(portugalNpc);
     runtime.portugalNpc = portugalNpc;
-  }
-
-  /* Pasajeros esperando en el andén de Terminal Playa del Cerro */
-  if (world.mapTerminalPlaya) {
-    const tp = world.mapTerminalPlaya;
-    const waiterSpots = [
-      { ox: -19.2, oz: -5.4, face: 0.15, pace: 0.0 },
-      { ox: -15.4, oz: -4.8, face: -0.1, pace: 1.8 },
-      { ox: -2.2,  oz: -5.2, face: 0.2,  pace: 0.0 },
-      { ox: 3.4,   oz: -4.9, face: -0.15, pace: 2.2 },
-      { ox: 12.0,  oz: -5.5, face: 0.05, pace: 0.0 },
-      { ox: 17.8,  oz: -4.8, face: -0.25, pace: 1.6 }
-    ];
-    for (let wi = 0; wi < waiterSpots.length; wi++) {
-      const ws = waiterSpots[wi];
-      const wx = tp.x + ws.ox;
-      const wz = tp.z + ws.oz;
-      const wm = person(
-        pick([0x1e88e5, 0xe53935, 0x43a047, 0xff7043, 0x8e24aa, 0xfdd835, 0xeeeeee, 0x37474f]),
-        pick([0x263238, 0x1a237e, 0x3e2723, 0x333333]),
-        pick([0xf1c27d, 0xc68642, 0x8d5524, 0xffdbac]),
-        WORLD_ROOT,
-        { style: wi % 2 === 0 ? 'jacket' : 'casual', varyBuild: true }
-      );
-      wm.position.set(wx, onSlab(wx, wz), wz);
-      wm.rotation.y = ws.face;
-      world.npcs.push({
-        m: wm, x: wx, z: wz, hx: wx, hz: wz, face: ws.face, pace: ws.pace,
-        ax: 0, dir: 1, ph: rnd(0, 6), dn: 0, vx: 0, vz: 0, _terminalWaiter: 1, _netId: 'tw' + wi
-      });
-    }
   }
 
   /* Cajas empujables */

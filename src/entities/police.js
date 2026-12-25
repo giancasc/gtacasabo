@@ -3,6 +3,7 @@ import { GameState, O, P_, cl, pick, rnd } from '../state.js';
 import { FrustumCull, R, WORLD_ROOT } from '../graphics.js';
 import { onSlab } from '../world.js';
 import { hit, rayWall, updateVehicleWheels } from '../physics.js';
+import { getRoadGraph, snapToRoadGraph } from '../activities.js';
 import { resetHumanoidPose, setShirtColor } from '../humanoid.js';
 import { RagdollSystem } from '../ragdoll.js';
 import { _policeCtrl, entCtx } from './shared.js';
@@ -48,16 +49,95 @@ export function releaseOfficer(g) {
 /* Oficiales a pie que quedaron sin patrulla (p. ej. al robarles el móvil) */
 export const looseOfficers = [];
 let _copNetSeq = 0;
+const _copProbe = { x: 0, z: 0 };
+
+function getWorldBounds(margin = 6) {
+  const wb = GameState.world && GameState.world.worldBounds;
+  if (wb) {
+    return {
+      minX: wb.minX + margin,
+      maxX: wb.maxX - margin,
+      minZ: wb.minZ + margin,
+      maxZ: wb.maxZ - margin
+    };
+  }
+  const lim = Math.max(186, (GameState.G.lim || 190) - margin);
+  return { minX: -186, maxX: lim, minZ: -186, maxZ: 186 };
+}
+
+function findRoadSpawnNear(px, pz) {
+  const { P, world } = GameState;
+  const graph = getRoadGraph();
+  if (!graph || !graph.edges.length) return null;
+  const wb = getWorldBounds(8);
+  const nodes = graph.nodes;
+  const edges = graph.edges;
+
+  const tryPoint = (qx, qz) => {
+    const snap = snapToRoadGraph(graph, qx, qz);
+    if (!snap) return null;
+    const e = edges[snap.edgeIdx];
+    const nu = nodes[e.u], nv = nodes[e.v];
+    const edx = nv.x - nu.x, edz = nv.z - nu.z;
+    const elen = Math.hypot(edx, edz);
+    if (elen < 1e-3) return null;
+    let tx = edx / elen, tz = edz / elen;
+    /* Orientar la patrulla hacia el jugador o dirección natural de carril */
+    const toPx = P.x - snap.x, toPz = P.z - snap.z;
+    if (P.want > 0) {
+      if (tx * toPx + tz * toPz < 0) { tx = -tx; tz = -tz; }
+    } else if (Math.random() < 0.5) {
+      tx = -tx; tz = -tz;
+    }
+    const rightX = -tz, rightZ = tx;
+    const sx = cl(snap.x + rightX * 2.2, wb.minX, wb.maxX);
+    const sz = cl(snap.z + rightZ * 2.2, wb.minZ, wb.maxZ);
+    if (onSlab(sx, sz) < 0.42) return null;
+    if (Math.hypot(sx - P.x, sz - P.z) < 34) return null;
+    _copProbe.x = sx;
+    _copProbe.z = sz;
+    if (hit(_copProbe, 1.95)) return null;
+    for (let i = 0; i < world.cops.length; i++) {
+      if (Math.hypot(world.cops[i].x - sx, world.cops[i].z - sz) < 10) return null;
+    }
+    for (let i = 0; i < world.vehs.length; i++) {
+      const w = world.vehs[i];
+      if (!w._mpHiddenBy && Math.hypot(w.x - sx, w.z - sz) < 6.5) return null;
+    }
+    return { x: sx, z: sz, a: Math.atan2(tx, tz) };
+  };
+
+  const direct = tryPoint(px, pz);
+  if (direct) return direct;
+
+  /* Si el punto inicial cayó fuera de ruta o bloqueado, probar alrededor del jugador sobre la red vial */
+  for (let tries = 0; tries < 10; tries++) {
+    const ang = rnd(0, Math.PI * 2);
+    const dist = rnd(58, 125);
+    const cand = tryPoint(P.x + Math.cos(ang) * dist, P.z + Math.sin(ang) * dist);
+    if (cand) return cand;
+  }
+  return null;
+}
 
 export function spawnCop(px, pz) {
-  const ax = Math.random() < 0.5;
-  const dir = pick([-1, 1]);
-  const laneOff = ax ? (dir > 0 ? 3.0 : -3.0) : (dir > 0 ? -3.0 : 3.0);
-  const w = O + cl(Math.round(((ax ? pz : px) - O) / P_), 1, 6) * P_ + laneOff;
-  const p = cl(ax ? px : pz, -170, 170);
-  const x = ax ? p : w, z = ax ? w : p;
-  if (x > 95 && z > 95) return null;
-  const initA = ax ? (dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (dir > 0 ? 0 : Math.PI);
+  let x, z, initA;
+  const roadPose = findRoadSpawnNear(px, pz);
+  if (roadPose) {
+    x = roadPose.x;
+    z = roadPose.z;
+    initA = roadPose.a;
+  } else {
+    const ax = Math.random() < 0.5;
+    const dir = pick([-1, 1]);
+    const laneOff = ax ? (dir > 0 ? 3.0 : -3.0) : (dir > 0 ? -3.0 : 3.0);
+    const w = O + cl(Math.round(((ax ? pz : px) - O) / P_), 1, 6) * P_ + laneOff;
+    const p = cl(ax ? px : pz, -170, 170);
+    x = ax ? p : w;
+    z = ax ? w : p;
+    if (x > 95 && z > 95) return null;
+    initA = ax ? (dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (dir > 0 ? 0 : Math.PI);
+  }
   const m = acquirePatrol(WORLD_ROOT);
   m.position.set(x, onSlab(x, z), z);
   m.rotation.set(0, initA, 0);
@@ -119,7 +199,8 @@ export function reportCrime(minStars, points = 1, reason = '') {
   next = cl(next, 0, 3);
   const increased = next > (P.want || 0);
   P.want = next;
-  P.wantTimer = next === 1 ? 22 : next === 2 ? 26 : 30;
+  P.wantTimer = next === 1 ? 18 : next === 2 ? 22 : 26;
+  if (GameState.fx) GameState.fx.wantedEvading = false;
   if (increased) {
     entCtx._say('★'.repeat(P.want) + ' ¡La policía te busca!' + (reason ? ' · ' + reason : ''));
   }
@@ -131,6 +212,7 @@ export function clearWanted(silent = false) {
   P.want = 0;
   P.wantTimer = 0;
   entCtx._crimeScore = 0;
+  if (GameState.fx) GameState.fx.wantedEvading = false;
   for (let i = 0; i < world.cops.length; i++) {
     const c = world.cops[i];
     if (c.mode === 3 || c.mode === 4) {
@@ -148,7 +230,10 @@ export function clearWanted(silent = false) {
       looseOfficers.splice(i, 1);
     }
   }
-  if (!silent) entCtx._say('✅ Perdiste a la policía');
+  if (!silent) {
+    entCtx._snd('notif');
+    entCtx._say('✅ Perdiste a la policía');
+  }
 }
 
 export function callCops(n) {
@@ -176,6 +261,27 @@ export function callCops(n) {
 
 /* ---------- Conducción realista de patrullas (modelo bicicleta, deriva, suspensión, evasión y anti-atasco) ---------- */
 function pickPatrolDest(fromX, fromZ) {
+  const routes = GameState.world && GameState.world.mapRoutes;
+  if (routes && routes.length) {
+    const wb = getWorldBounds(8);
+    let fallback = null;
+    for (let tries = 0; tries < 24; tries++) {
+      const rt = routes[(Math.random() * routes.length) | 0];
+      if (!rt || !rt.pts || rt.pts.length < 2 || rt.name === 'subida_cima_fortaleza') continue;
+      const maxSeg = rt.closed ? rt.pts.length : rt.pts.length - 1;
+      const idx = (Math.random() * maxSeg) | 0;
+      const p0 = rt.pts[idx];
+      const p1 = rt.pts[(idx + 1) % rt.pts.length];
+      const u = rnd(0.15, 0.85);
+      const tx = cl(p0[0] + (p1[0] - p0[0]) * u, wb.minX, wb.maxX);
+      const tz = cl(p0[1] + (p1[1] - p0[1]) * u, wb.minZ, wb.maxZ);
+      if (onSlab(tx, tz) < 0.42) continue;
+      const d = Math.hypot(tx - fromX, tz - fromZ);
+      if (d > 55 && d < 320) return { x: tx, z: tz };
+      if (!fallback && d > 35) fallback = { x: tx, z: tz };
+    }
+    if (fallback) return fallback;
+  }
   for (let tries = 0; tries < 12; tries++) {
     const gx = 1 + ((Math.random() * 6) | 0);
     const gz = 1 + ((Math.random() * 6) | 0);
@@ -311,9 +417,11 @@ function stepPoliceVehiclePhysics(c, targetSteer, throttle, brake, maxV, accelRa
     c.v = c.vx * nFwdX + c.vz * nFwdZ;
   }
 
-  /* Límites del mapa */
-  const maxCopX = Math.max(186, (GameState.G.lim || 190) - 4); if (c.x < -186 || c.x > maxCopX) { c.x = cl(c.x, -186, maxCopX); c.vx *= -0.2; hitWall = true; }
-  if (Math.abs(c.z) > 186) { c.z = cl(c.z, -186, 186); c.vz *= -0.2; hitWall = true; }
+  /* Límites globales del mapa */
+  const wbC = getWorldBounds(6);
+  const wbV = getWorldBounds(4);
+  if (c.x < wbC.minX || c.x > wbC.maxX) { c.x = cl(c.x, wbC.minX, wbC.maxX); c.vx *= -0.2; hitWall = true; }
+  if (c.z < wbC.minZ || c.z > wbC.maxZ) { c.z = cl(c.z, wbC.minZ, wbC.maxZ); c.vz *= -0.2; hitWall = true; }
 
   /* Separación física contra vehículos estacionados (excluyendo P.veh que tiene su choque dedicado) */
   const vehs = world.vehs;
@@ -327,8 +435,8 @@ function stepPoliceVehiclePhysics(c, targetSteer, throttle, brake, maxV, accelRa
       const overlap = minR - d;
       c.x -= nx * overlap * 0.55;
       c.z -= nz * overlap * 0.55;
-      w.x = cl(w.x + nx * overlap * 0.45, -190, 190);
-      w.z = cl(w.z + nz * overlap * 0.45, -190, 190);
+      w.x = cl(w.x + nx * overlap * 0.45, wbV.minX, wbV.maxX);
+      w.z = cl(w.z + nz * overlap * 0.45, wbV.minZ, wbV.maxZ);
       hit(w, w.r);
       const relVn = (c.vx - (w.vx || 0)) * nx + (c.vz - (w.vz || 0)) * nz;
       if (relVn > 0) {
@@ -496,6 +604,10 @@ function copTick(c, dt) {
   let steer = 0, throttle = 0, brake = 0;
   let maxV = 12.0, accelRate = 15.5;
 
+  const wbG = getWorldBounds(10);
+  const wbC = getWorldBounds(6);
+  const wbV = getWorldBounds(4);
+
   if (c.mode === 2 || c.mode === 4) {
     /* Oficial desplegado: frenar suavemente y quedarse estacionado */
     brake = 1.0;
@@ -503,31 +615,56 @@ function copTick(c, dt) {
   } else if ((c.mode === 1 || c.mode === 3) && t) {
     /* Persecución activa (ladrón o jugador buscado) */
     const isPlayerChase = c.mode === 3;
-    maxV = isPlayerChase ? (P.want >= 3 ? 31 : P.want === 2 ? 26 : 21) : 19;
-    accelRate = isPlayerChase ? (P.want >= 3 ? 23 : 19.5) : 18.0;
+    maxV = isPlayerChase ? (P.want >= 3 ? 33 : P.want === 2 ? 27.5 : 21.5) : 19;
+    accelRate = isPlayerChase ? (P.want >= 3 ? 25 : P.want === 2 ? 21 : 18.5) : 18.0;
 
     const dxT = t.x - c.x, dzT = t.z - c.z;
     const distT = Math.hypot(dxT, dzT);
-    const hasLOS = distT < 42 && rayWall(c.x, c.z, dxT / (distT || 1), dzT / (distT || 1), distT, 1.5) >= distT - 1.5;
+    const hasLOS = distT < 48 && rayWall(c.x, c.z, dxT / (distT || 1), dzT / (distT || 1), distT, 1.5) >= distT - 1.5;
 
     let goalX = t.x, goalZ = t.z;
     if (hasLOS) {
-      /* Intercepción directa anticipando la velocidad del objetivo */
+      /* Intercepción táctica / maniobra PIT a 2-3★ */
       const tvx = isPlayerChase && P.veh ? (P.veh.vx || 0) : (t.vx || 0);
       const tvz = isPlayerChase && P.veh ? (P.veh.vz || 0) : (t.vz || 0);
-      const leadT = cl(distT / 26, 0, 0.85);
-      goalX = cl(t.x + tvx * leadT, -182, 182);
-      goalZ = cl(t.z + tvz * leadT, -182, 182);
+      const tSpd = Math.hypot(tvx, tvz);
+      const copIdx = Math.max(0, GameState.world.cops.indexOf(c));
+      if (isPlayerChase && P.veh && P.want >= 2 && tSpd > 6.5) {
+        const pFwdX = tvx / tSpd, pFwdZ = tvz / tSpd;
+        const pRightX = pFwdZ, pRightZ = -pFwdX;
+        const role = copIdx % 3;
+        if (role === 0 && distT < 26) {
+          /* Maniobra PIT: apuntar al cuarto trasero lateral del auto del jugador para desestabilizarlo */
+          const relSide = ((c.x - t.x) * pRightX + (c.z - t.z) * pRightZ) >= 0 ? 1 : -1;
+          const pitLead = cl(distT / 30, 0.12, 0.48);
+          goalX = cl(t.x + tvx * pitLead - pFwdX * 1.4 + pRightX * relSide * 1.15, wbG.minX, wbG.maxX);
+          goalZ = cl(t.z + tvz * pitLead - pFwdZ * 1.4 + pRightZ * relSide * 1.15, wbG.minZ, wbG.maxZ);
+          maxV += P.want >= 3 ? 3.5 : 2.0;
+        } else if (role === 1) {
+          /* Interceptor de corte: anticipar más adelante la trayectoria para encerrar al jugador */
+          const cutLead = cl(distT / 19, 0.25, 1.25);
+          goalX = cl(t.x + tvx * cutLead, wbG.minX, wbG.maxX);
+          goalZ = cl(t.z + tvz * cutLead, wbG.minZ, wbG.maxZ);
+        } else {
+          const leadT = cl(distT / 25, 0, 0.85);
+          goalX = cl(t.x + tvx * leadT, wbG.minX, wbG.maxX);
+          goalZ = cl(t.z + tvz * leadT, wbG.minZ, wbG.maxZ);
+        }
+      } else {
+        const leadT = cl(distT / 26, 0, 0.85);
+        goalX = cl(t.x + tvx * leadT, wbG.minX, wbG.maxX);
+        goalZ = cl(t.z + tvz * leadT, wbG.minZ, wbG.maxZ);
+      }
     } else {
-      /* Navegación por calles usando buildStreetRoute con refresco periódico */
+      /* Navegación vial por toda la ciudad usando calcRoadRoute (buildStreetRoute) con refresco periódico */
       if (!c.route || !c.route.length || c.routeT <= 0) {
         c.route = buildStreetRoute(c.x, c.z, t.x, t.z);
         c.routeIdx = 0;
-        c.routeT = 0.7;
+        c.routeT = distT > 120 ? 1.25 : 0.75;
       }
       while (c.routeIdx < c.route.length - 1) {
         const wp = c.route[c.routeIdx];
-        if (Math.hypot(wp.x - c.x, wp.z - c.z) < 7.5) c.routeIdx++;
+        if (Math.hypot(wp.x - c.x, wp.z - c.z) < 8.5) c.routeIdx++;
         else break;
       }
       const wp = c.route[c.routeIdx] || { x: t.x, z: t.z };
@@ -537,9 +674,9 @@ function copTick(c, dt) {
     const ctrl = computePoliceSteerAndThrottle(c, goalX, goalZ, maxV, false, isPlayerChase, dt);
     steer = ctrl.steer; throttle = ctrl.throttle; brake = ctrl.brake;
   } else {
-    /* Modo 0: Patrullaje natural por las calles de Casabó */
-    maxV = 11.5;
-    accelRate = 14.0;
+    /* Modo 0: Patrullaje natural por toda la red vial de la ciudad */
+    maxV = 12.0;
+    accelRate = 14.5;
     if (!c.route || !c.route.length || c.routeIdx >= c.route.length) {
       const dest = pickPatrolDest(c.x, c.z);
       c.route = buildStreetRoute(c.x, c.z, dest.x, dest.z);
@@ -547,7 +684,7 @@ function copTick(c, dt) {
     }
     const wp = c.route[c.routeIdx];
     const dWp = Math.hypot(wp.x - c.x, wp.z - c.z);
-    if (dWp < 6.5) {
+    if (dWp < 7.5) {
       c.routeIdx++;
       if (c.routeIdx >= c.route.length) {
         const dest = pickPatrolDest(c.x, c.z);
@@ -565,8 +702,8 @@ function copTick(c, dt) {
   /* Desplegar oficial a pie contra ladrón o contra jugador buscado */
   if (c.mode === 1 && t && Math.hypot(t.x - c.x, t.z - c.z) < 24 && Math.abs(c.v) < 10) {
     c.mode = 2;
-    const sx = cl(c.x + Math.cos(c.a) * 2.4, -186, 186);
-    const sz = cl(c.z - Math.sin(c.a) * 2.4, -186, 186);
+    const sx = cl(c.x + Math.cos(c.a) * 2.4, wbC.minX, wbC.maxX);
+    const sz = cl(c.z - Math.sin(c.a) * 2.4, wbC.minZ, wbC.maxZ);
     c.of = { m: acquireOfficer(), x: sx, z: sz, tgt: t, car: c, t: 0, dn: 0, vx: 0, vz: 0 };
   } else if (c.mode === 3 && P.want > 0 && G.inside < 0) {
     const dp = Math.hypot(P.x - c.x, P.z - c.z);
@@ -574,8 +711,8 @@ function copTick(c, dt) {
     const deployDist = playerFast ? 14 : (P.veh ? 20 : 25);
     if (dp < deployDist && !c.of && (!playerFast || Math.abs(c.v) < 8)) {
       c.mode = 4;
-      const sx = cl(c.x + Math.cos(c.a) * 2.4, -186, 186);
-      const sz = cl(c.z - Math.sin(c.a) * 2.4, -186, 186);
+      const sx = cl(c.x + Math.cos(c.a) * 2.4, wbC.minX, wbC.maxX);
+      const sz = cl(c.z - Math.sin(c.a) * 2.4, wbC.minZ, wbC.maxZ);
       c.of = { m: acquireOfficer(), x: sx, z: sz, tgt: P, car: c, t: 0, dn: 0, vx: 0, vz: 0, chasePlayer: true, hitCd: 0.4, shotCd: 0.8, arrestT: 0 };
     }
   } else if (c.mode === 4 && c.of && Math.hypot(P.x - c.x, P.z - c.z) > 46) {
@@ -596,10 +733,10 @@ function copTick(c, dt) {
       if (d < minR && d > 0.01) {
         const nx = dx / d, nz = dz / d;
         const overlap = minR - d;
-        v.x = cl(v.x + nx * overlap * 0.55, -190, 190);
-        v.z = cl(v.z + nz * overlap * 0.55, -190, 190);
-        c.x = cl(c.x - nx * overlap * 0.45, -186, 186);
-        c.z = cl(c.z - nz * overlap * 0.45, -186, 186);
+        v.x = cl(v.x + nx * overlap * 0.55, wbV.minX, wbV.maxX);
+        v.z = cl(v.z + nz * overlap * 0.55, wbV.minZ, wbV.maxZ);
+        c.x = cl(c.x - nx * overlap * 0.45, wbC.minX, wbC.maxX);
+        c.z = cl(c.z - nz * overlap * 0.45, wbC.minZ, wbC.maxZ);
         hit(v, v.r);
         hit(c, cr);
         P.x = v.x; P.z = v.z;
@@ -610,6 +747,15 @@ function copTick(c, dt) {
           v.vz = (v.vz || 0) + nz * imp * 0.72;
           v.vx *= 0.86; v.vz *= 0.86;
           v.v = v.vx * Math.sin(v.a) + v.vz * Math.cos(v.a);
+          /* Efecto PIT: giro sutil cuando una patrulla en 2-3★ impacta el flanco trasero del auto */
+          if (c.mode === 3 && P.want >= 2 && imp > 4.5 && !v.bike) {
+            const vfX = Math.sin(v.a), vfZ = Math.cos(v.a);
+            const relAlong = ((c.x - v.x) * vfX + (c.z - v.z) * vfZ);
+            if (relAlong < 0.2) {
+              const cross = vfX * nz - vfZ * nx;
+              v.yawVel = cl((v.yawVel || 0) + cross * cl(imp * 0.14, 0.35, 1.85), -3.2, 3.2);
+            }
+          }
           c.vx = (c.vx || 0) - nx * imp * 0.65;
           c.vz = (c.vz || 0) - nz * imp * 0.65;
           c.v = c.vx * Math.sin(c.a) + c.vz * Math.cos(c.a);
@@ -626,8 +772,8 @@ function copTick(c, dt) {
       const d = Math.hypot(dx, dz), minR = cr + 0.55;
       if (d < minR && d > 0.01) {
         const nx = dx / d, nz = dz / d;
-        P.x = cl(c.x + nx * minR, -190, 190);
-        P.z = cl(c.z + nz * minR, -190, 190);
+        P.x = cl(c.x + nx * minR, wbV.minX, wbV.maxX);
+        P.z = cl(c.z + nz * minR, wbV.minZ, wbV.maxZ);
         const impSpd = Math.hypot(c.vx || 0, c.vz || 0);
         if (impSpd > 4.2 && !(c._hitPlayerCd > 0)) {
           c._hitPlayerCd = 0.9;
@@ -708,9 +854,10 @@ export function stealPoliceCar(target) {
       c.of = null;
     } else {
       /* Sacar al policía conductor del patrullero hacia la calle */
+      const wbE = getWorldBounds(6);
       const sideX = Math.cos(c.a), sideZ = -Math.sin(c.a);
-      const ex = cl(c.x - sideX * 2.3, -186, 186);
-      const ez = cl(c.z - sideZ * 2.3, -186, 186);
+      const ex = cl(c.x - sideX * 2.3, wbE.minX, wbE.maxX);
+      const ez = cl(c.z - sideZ * 2.3, wbE.minZ, wbE.maxZ);
       const om = acquireOfficer();
       om.position.set(ex, onSlab(ex, ez), ez);
       om.rotation.y = Math.atan2(P.x - ex, P.z - ez);
@@ -798,7 +945,7 @@ export function crime(dt) {
     }
   }
 
-  /* Cooldown de Wanted fuera de línea de visión (20–30s) y refuerzos (ítem 3.1) */
+  /* Cooldown de Wanted estrella por estrella fuera de línea de visión + señal wantedEvading */
   if (P.want > 0) {
     let seen = false;
     if (G.inside < 0) {
@@ -806,7 +953,7 @@ export function crime(dt) {
       for (let i = 0; i < world.cops.length; i++) {
         const c = world.cops[i];
         const dc = Math.hypot(c.x - P.x, c.z - P.z);
-        if (dc < 44) {
+        if (dc < 46) {
           const los = rayWall(c.x, c.z, (P.x - c.x) / (dc || 1), (P.z - c.z) / (dc || 1), dc, 1.5) >= dc - 1.5;
           if (los) { seen = true; break; }
         }
@@ -831,16 +978,41 @@ export function crime(dt) {
       }
     }
     if (seen) {
-      const targetCd = P.want === 1 ? 20 : P.want === 2 ? 25 : 30;
+      const targetCd = P.want === 1 ? 18 : P.want === 2 ? 22 : 26;
       P.wantTimer = Math.max(P.wantTimer || 0, targetCd);
+      if (GameState.fx) GameState.fx.wantedEvading = false;
     } else {
-      P.wantTimer = (P.wantTimer || 22) - dt;
+      if (GameState.fx) GameState.fx.wantedEvading = true;
+      P.wantTimer = (P.wantTimer || 18) - dt;
       if (P.wantTimer <= 0) {
-        clearWanted(false);
+        if (P.want > 1) {
+          P.want -= 1;
+          entCtx._crimeScore = P.want === 2 ? 3 : 1;
+          P.wantTimer = P.want === 2 ? 17 : 13;
+          /* Liberar patrullas sobrantes a patrullaje al bajar una estrella */
+          let keepChasing = P.want;
+          for (let i = 0; i < world.cops.length; i++) {
+            const c = world.cops[i];
+            if (c.mode === 3 || c.mode === 4) {
+              if (keepChasing > 0) keepChasing--;
+              else {
+                c.mode = 0;
+                c.tgt = null;
+                c.route = null;
+                if (c.of) { releaseOfficer(c.of.m); c.of = null; }
+              }
+            }
+          }
+          entCtx._snd('click');
+          entCtx._say('★'.repeat(P.want) + ' Bajó tu búsqueda · seguí fuera de vista');
+        } else {
+          clearWanted(false);
+        }
       }
     }
   } else {
     P.wantTimer = 0;
+    if (GameState.fx && GameState.fx.wantedEvading) GameState.fx.wantedEvading = false;
   }
 
   const cops = world.cops;
@@ -850,12 +1022,16 @@ export function crime(dt) {
   for (let i = cops.length - 1; i >= 0; i--) {
     const c = cops[i];
     copTick(c, dt);
-    if (c.mode > 0) {
-      const d = Math.hypot(c.x - P.x, c.z - P.z);
-      if (d < nearestSirenDist) { nearestSirenDist = d; nearestSiren = c; }
+    const distToP = Math.hypot(c.x - P.x, c.z - P.z);
+    if (c.mode > 0 && distToP < nearestSirenDist) {
+      nearestSirenDist = distToP;
+      nearestSiren = c;
     }
     c.life -= dt;
-    if (c.life < 0 && c.mode === 0 && Math.hypot(c.x - P.x, c.z - P.z) > 110) {
+    /* Reciclar patrullas lejanas (tanto en patrullaje como en persecución rezagada en el mapa expandido) */
+    const farPatrol = c.life < 0 && c.mode === 0 && distToP > 130;
+    const farStraggler = (c.mode === 3 || c.mode === 4) && distToP > 235 && !!(GameState.fx && GameState.fx.wantedEvading);
+    if (farPatrol || farStraggler) {
       if (c.of) { releaseOfficer(c.of.m); c.of = null; }
       releasePatrol(c.m);
       cops.splice(i, 1);

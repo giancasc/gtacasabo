@@ -5,13 +5,13 @@ const HALF = {
   moto: [0.44, 1.02], truck: [1.08, 2.68], bus: [1.15, 5.1], yukon: [1.12, 2.48],
   electric: [1.02, 2.32], lambo: [1.12, 2.44], bentley: [1.01, 2.42], rolls: [0.99, 2.70],
   saveiro: [0.90, 2.38], cle53: [0.98, 2.43], sl_r129: [0.98, 2.26], pagani: [1.04, 2.27], bmw_m1: [0.96, 2.25],
-  corvette: [1.04, 2.32], huracan: [1.06, 2.25]
+  corvette: [1.04, 2.32], huracan: [1.06, 2.25], honda_acty: [0.72, 1.67]
 };
 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 export function getShape(v) {
-  const [hx, hz] = v.bike ? [0.34, 0.92] : (HALF[v.type] || [0.96, 2.15]);
+  const [hx, hz] = v.bike ? [0.34, 0.92] : (v.isHondaActy ? HALF.honda_acty : (HALF[v.type] || [0.96, 2.15]));
   const radius = hx * 0.95;
   return { radius, half: Math.max(0, hz - radius), inertia: (hx * hx + hz * hz) / 3 };
 }

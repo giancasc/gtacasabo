@@ -19,7 +19,7 @@ import {
 export function shoot() {
   const { G, P, input, runtime } = GameState;
   const g = GUN[P.cur];
-  if (!g || runtime.dap || runtime.gcd > 0 || P.ragdollT > 0 || RagdollSystem.isActive(runtime.pm)) return false;
+  if (!g || runtime.dap || runtime.gcd > 0 || P.ragdollT > 0 || RagdollSystem.isActive(runtime.pm) || GameState.hooks?.isTuningOpen?.()) return false;
 
   const infiniteAmmo = G.inside === 10;
   if (!infiniteAmmo && P.ammo < 1) {
@@ -86,7 +86,7 @@ export function shoot() {
 
   /* Audio diferenciado por arma */
   if (GameState.hooks?.onShoot) GameState.hooks.onShoot(P.cur);
-  else entCtx._snd(P.cur === 'esc' ? 'boom' : P.cur === 'ak' ? 'ak' : P.cur === 'smg' ? 'smg' : 'shot');
+  else entCtx._snd(P.cur === 'esc' ? 'shotgun' : P.cur === 'ak' ? 'ak' : P.cur === 'smg' ? 'smg' : 'shot');
 
   /* Disparar en vía pública sube nivel de búsqueda (las armas silenciadas alertan si hay testigos o impactos) */
   if (G.inside < 0) {
@@ -441,7 +441,7 @@ export function stepEnemyFistHit(stateObj, mesh, u, side, force, vy, dur, dmgAmt
 
 export function punch() {
   const { G, P, SH, input, runtime } = GameState;
-  if (G.paused || G.busy || runtime.mOpen || runtime.dap || P.veh || P.passenger || SH.open) return;
+  if (G.paused || G.busy || runtime.mOpen || runtime.dap || P.veh || P.passenger || SH.open || GameState.hooks?.isTuningOpen?.()) return;
   if (P.ragdollT > 0 || RagdollSystem.isActive(runtime.pm)) return;
   if (P.hold === 'palanca') {
     if (!(P.inv.palanca > 0)) { P.hold = 'fist'; return; }

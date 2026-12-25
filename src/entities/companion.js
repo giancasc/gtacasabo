@@ -12,6 +12,7 @@ import { spawnSparks } from './fx.js';
 import { hitOfficer, hurt, turHit } from './damage.js';
 import { looseOfficers } from './police.js';
 import { resetNpcCalls } from './npcCall.js';
+import { hurtZombie } from './zombies.js';
 
 const _handA = new THREE.Vector3();
 const _handB = new THREE.Vector3();
@@ -121,10 +122,19 @@ function getCompPassengerGeo(v, backSeat) {
     seatYOffExtra = v.bike ? 0.08 : 0.06;
   } else {
     const backShift = backSeat ? (v.type === 'bus' ? -1.0 : -0.82) : 0;
-    seatLx = -spec.lx;
-    seatLz = spec.lz + backShift;
-    doorLx = -spec.doorLx;
-    doorLz = spec.doorLz + backShift;
+    const isRhd = !!(v.driverSide === 'right' || v.doorSideKey === 'fr' || v.isHondaActy || v.isActy || v.type === 'honda_acty' || spec.lx < -0.05);
+    let drvLx = v.seatLocalX != null ? v.seatLocalX : spec.lx;
+    let drvLz = v.seatLocalZ != null ? v.seatLocalZ : spec.lz;
+    let drvDoorLx = v.doorLocalX != null ? v.doorLocalX : spec.doorLx;
+    let drvDoorLz = v.doorLocalZ != null ? v.doorLocalZ : spec.doorLz;
+    if (isRhd) {
+      drvLx = -Math.abs(drvLx || 0.34);
+      drvDoorLx = -Math.abs(drvDoorLx || 1.25);
+    }
+    seatLx = -drvLx;
+    seatLz = drvLz + backShift;
+    doorLx = -drvDoorLx;
+    doorLz = drvDoorLz + backShift;
     seatYOffExtra = 0;
   }
   const doorSide = doorLx >= 0 ? 'fl' : 'fr';
@@ -209,14 +219,15 @@ export function releaseCompanion(n, keepHome = false) {
 
 export function dapActionNear() {
   const { G, P, SH, SEAT, runtime, world } = GameState;
-  if (P.veh || P.passenger || P.enteringVeh || P.exitingVeh || runtime.dap || SH.open || G.busy || runtime.mOpen || SEAT.on) return null;
+  if (P.veh || P.passenger || P.carjack || P.enteringVeh || P.exitingVeh || runtime.dap || SH.open || G.busy || runtime.mOpen || SEAT.on) return null;
   if (P.ragdollT > 0 || (runtime.pm && RagdollSystem.isActive(runtime.pm))) return null;
 
   let best = null;
   let bestD = DAP_RANGE;
   for (let i = 0; i < world.npcs.length; i++) {
     const n = world.npcs[i];
-    if (!isUniqueDapNpc(n)) continue;
+    const isRaceRival = !!(n && n.raceRival && !n.raceWon && !n.raceActive && !n.dead && n.hp > 0);
+    if (!isUniqueDapNpc(n) && !isRaceRival) continue;
     if (n.dn > 0 || RagdollSystem.isActive(n.m)) continue;
     const isComp = runtime.companion === n;
     if (!isComp && getNpcInside(n) !== G.inside) continue;
@@ -229,6 +240,13 @@ export function dapActionNear() {
     }
   }
   if (!best) return null;
+  if (best.raceRival) {
+    return {
+      type: 'dap',
+      label: '🫱 DAP · Correr por ' + (best.raceCarLabel || 'su auto'),
+      run: () => startDap(best)
+    };
+  }
   const name = getNpcDisplayName(best).toUpperCase();
   const isComp = runtime.companion === best;
   return {
@@ -241,9 +259,18 @@ export function dapActionNear() {
 export function startDap(n) {
   const { G, P, SH, SEAT, input, runtime } = GameState;
   const pm = runtime.pm;
-  if (!n || !pm || runtime.dap || P.veh || P.passenger || P.enteringVeh || P.exitingVeh || SH.open || G.busy || runtime.mOpen || SEAT.on) return false;
+  if (!n || !pm || runtime.dap || P.veh || P.passenger || P.carjack || P.enteringVeh || P.exitingVeh || SH.open || G.busy || runtime.mOpen || SEAT.on) return false;
   if (P.ragdollT > 0 || RagdollSystem.isActive(pm)) return false;
   if (n.dn > 0 || RagdollSystem.isActive(n.m)) return false;
+
+  if (n.raceRival) {
+    if (n.raceWon || n.raceActive || n.dead || !(n.hp > 0)) return false;
+    const chk = GameState.hooks.canStartStreetRace?.(n.raceId);
+    if (chk && !chk.ok) {
+      entCtx._say(chk.reason || '🚗 Traé un auto o moto cerca para correr');
+      return false;
+    }
+  }
 
   /* Limpiar estados conflictivos del jugador y NPC */
   P.doorAction = null;
@@ -295,7 +322,7 @@ export function startDap(n) {
     t: 0,
     dur: DAP_DURATION,
     slapped: false,
-    mode: runtime.companion === n ? 'release' : 'follow',
+    mode: n.raceRival ? 'race' : (runtime.companion === n ? 'release' : 'follow'),
     pStartX: P.x,
     pStartZ: P.z,
     pStartA: P.a,
@@ -329,7 +356,7 @@ export function stepDap(dt) {
   if (!d) return;
   const pm = runtime.pm;
   const n = d.npc;
-  if (!pm || !n || !n.m || G.paused || G.busy || SH.open || P.veh || P.ragdollT > 0 || RagdollSystem.isActive(pm) || n.dn > 0 || RagdollSystem.isActive(n.m)) {
+  if (!pm || !n || !n.m || G.paused || G.busy || SH.open || P.veh || P.carjack || P.ragdollT > 0 || RagdollSystem.isActive(pm) || n.dn > 0 || RagdollSystem.isActive(n.m)) {
     runtime.dap = null;
     return;
   }
@@ -386,15 +413,23 @@ export function stepDap(dt) {
     n.m.bt = 4.0;
     setF(pm, 1);
 
-    const name = getNpcDisplayName(n);
-    if (d.mode === 'follow') {
-      entCtx._say('🤝 Dap con ' + name + ' · ¡te sigue!');
-    } else {
-      entCtx._say('🤝 Dap con ' + name + ' · se queda acá');
+    if (!n.raceRival) {
+      const name = getNpcDisplayName(n);
+      if (d.mode === 'follow') {
+        entCtx._say('🤝 Dap con ' + name + ' · ¡te sigue!');
+      } else {
+        entCtx._say('🤝 Dap con ' + name + ' · se queda acá');
+      }
     }
   }
 
   if (u >= 1) {
+    if (n.raceRival) {
+      runtime.dap = null;
+      entCtx._say('🤝 ¡Trato hecho! Acomodando los autos en la calle...');
+      GameState.hooks.onStreetRaceDapComplete?.(n.raceId);
+      return;
+    }
     const name = getNpcDisplayName(n);
     if (d.mode === 'follow') {
       const prev = runtime.companion;
@@ -427,8 +462,14 @@ function getTargetPos(kind, ref) {
 }
 
 function isCombatTargetValid(kind, ref, trRef) {
-  const { G, P } = GameState;
+  const { G, P, runtime } = GameState;
   if (!ref) return false;
+  if (kind === 'zombie') {
+    const zp = runtime.zombiePlane;
+    if (G.inside !== 10 || !zp || !zp.active) return false;
+    if (ref.dead || ref.dn > 0 || !ref.m || RagdollSystem.isActive(ref.m)) return false;
+    return Math.hypot(ref.x - P.x, ref.z - P.z) < COMP_FIGHT_DROP_R;
+  }
   if (kind === 'turro') {
     if (G.inside >= 0 || !trRef || trRef.ang <= 0) return false;
     if (ref.dn > 0 || RagdollSystem.isActive(ref)) return false;
@@ -450,7 +491,20 @@ function isCombatTargetValid(kind, ref, trRef) {
 }
 
 function findThreatNearPlayer() {
-  const { G, P, world } = GameState;
+  const { G, P, runtime, world } = GameState;
+  if (G.inside === 10) {
+    const zp = runtime.zombiePlane;
+    if (!zp || !zp.active || !Array.isArray(zp.zombies)) return null;
+    let bestZ = null;
+    let bestD = COMP_FIGHT_SCAN_R;
+    for (let i = 0; i < zp.zombies.length; i++) {
+      const z = zp.zombies[i];
+      if (!z || z.dead || z.dn > 0 || !z.m || RagdollSystem.isActive(z.m)) continue;
+      const d = Math.hypot(z.x - P.x, z.z - P.z);
+      if (d < bestD) { bestD = d; bestZ = z; }
+    }
+    return bestZ ? { kind: 'zombie', ref: bestZ, trRef: null } : null;
+  }
   if (G.inside >= 0) return null;
 
   let bestKind = '';
@@ -507,6 +561,8 @@ function applyCompanionPunchHit(n, c, tgtPos) {
   const opts = { hitZone: 'chest', pointX: tgtPos.x, pointY: py, pointZ: tgtPos.z };
   if (c.targetKind === 'turro') {
     turHit(c.trRef, c.target, fx * 9.5, fz * 9.5, opts);
+  } else if (c.targetKind === 'zombie') {
+    hurtZombie(c.target, fx * 9.5, fz * 9.5, 34, opts);
   } else if (c.targetKind === 'boss') {
     hurt(c.target, fx * 6.0, fz * 6.0, false, 22, opts);
   } else if (c.targetKind === 'thief') {
@@ -896,6 +952,10 @@ export function stepCompanion(dt) {
       n.x += (dx / dist) * stepD;
       n.z += (dz / dist) * stepD;
       hit(n, 0.45);
+      if (G.inside === 10) {
+        n.x = cl(n.x, 3562.2, 3637.8);
+        n.z = cl(n.z, 1962.2, 2037.8);
+      }
       n.ph = (n.ph || 0) + dt * 10.6;
       setNpcGroundPose(n, n.x, getGroundY(n.x, n.z), n.z, yaw, 1);
       _runParams.ph = n.ph; _runParams.speed = spd; _runParams.lockArmR = false;

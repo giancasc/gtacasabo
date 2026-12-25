@@ -8,18 +8,38 @@ import { hit, rayWall } from '../physics.js';
 import { animateHumanoid, applyWeaponAim, bubble, resetShirtColor, resetShoulderPositions, setF, stepWeaponRecoil, triggerWeaponRecoil } from '../humanoid.js';
 import { RagdollSystem } from '../ragdoll.js';
 import { fireEnemyBullet } from '../ballistics.js';
+import { calcRoadRoute } from '../activities.js';
 import { _idleParams, _punchParams, _runParams, _walkParams, animStep, entCtx } from './shared.js';
 import { NPC_CRASH_SPARK_COL, burst, releaseFirework, spawnSparks } from './fx.js';
 import { callCops, clearWanted, releaseOfficer } from './police.js';
 import { hitOfficer, turHit } from './damage.js';
 import { idle, stepEnemyFistHit } from './weapons.js';
 
+/* ---------- Límites globales del mapa (compatibles con Casabó + Villa del Cerro + Explanada + Fortaleza) ---------- */
+function getWorldBounds(margin = 6) {
+  const wb = GameState.world && GameState.world.worldBounds;
+  if (wb) {
+    return {
+      minX: wb.minX + margin,
+      maxX: wb.maxX - margin,
+      minZ: wb.minZ + margin,
+      maxZ: wb.maxZ - margin
+    };
+  }
+  const lim = Math.max(186, (GameState.G.lim || 190) - margin);
+  return { minX: -186, maxX: lim, minZ: -186, maxZ: 186 };
+}
+
 /* ---------- AI Subsystems ---------- */
 function endTh(n) {
+  const wb = getWorldBounds(6);
   n.th = 0;
   resetShirtColor(n.m);
-  n.z = cl(O + Math.round((n.z - O) / P_) * P_ + pick([-7.2, 7.2]), -185, 185);
-  n.x = cl(n.x, -185, 185);
+  if (n.x >= -185 && n.x <= 185 && n.z >= -185 && n.z <= 185) {
+    n.z = cl(O + Math.round((n.z - O) / P_) * P_ + pick([-7.2, 7.2]), wb.minZ, wb.maxZ);
+  }
+  n.x = cl(n.x, wb.minX, wb.maxX);
+  n.z = cl(n.z, wb.minZ, wb.maxZ);
   n.ax = 0;
 }
 
@@ -62,11 +82,12 @@ export function thief(n, dt) {
   }
   const l = Math.hypot(tx, tz) || 1;
   const sp_ = n.th === 1 ? 5.2 : 6.4;
+  const wb = getWorldBounds(5);
   n.x += (tx / l) * sp_ * dt;
   n.z += (tz / l) * sp_ * dt;
   hit(n, 0.5);
-  n.x = cl(n.x, -188, 188);
-  n.z = cl(n.z, -188, 188);
+  n.x = cl(n.x, wb.minX, wb.maxX);
+  n.z = cl(n.z, wb.minZ, wb.maxZ);
   n.m.rotation.y = Math.atan2(tx, tz);
   animateHumanoid(n.m, 'run', { ph: n.ph, speed: sp_ }, dt);
   n.m.position.set(n.x, onSlab(n.x, n.z), n.z);
@@ -81,9 +102,10 @@ export function offTick(o, dt) {
   if (o.dn > 0 || RagdollSystem.isActive(o.m)) {
     o.dn = Math.max(0, o.dn - dt);
     if (RagdollSystem.isActive(o.m)) {
+      const wbR = getWorldBounds(5);
       const pPos = RagdollSystem.getPelvisPos(o.m);
-      o.x = cl(pPos.x, -188, 188);
-      o.z = cl(pPos.z, -188, 188);
+      o.x = cl(pPos.x, wbR.minX, wbR.maxX);
+      o.z = cl(pPos.z, wbR.minZ, wbR.maxZ);
     }
     return;
   }
@@ -112,18 +134,38 @@ export function offTick(o, dt) {
     o.shotCd = Math.max(0, (o.shotCd || 0) - dt);
     if (o.punchT > 0) o.punchT = Math.max(0, o.punchT - dt);
 
-    const stopRange = P.want >= 2 ? 12 : 0.96;
+    const stopRange = P.want >= 2 ? 11.5 : 0.96;
     const copArmed = P.want >= 2;
-    const copMoving = l > stopRange && !(o.punchT > 0);
-    if (copMoving) {
+    const wbO = getWorldBounds(5);
+    const shouldStrafe = copArmed && !P.veh && l <= stopRange && l > 3.5 && !(o.punchT > 0);
+    const copMoving = (l > stopRange && !(o.punchT > 0)) || shouldStrafe;
+    if (l > stopRange && !(o.punchT > 0)) {
       const spd = P.want >= 3 ? 6.9 : 6.1;
       o.x += (dx / l) * spd * dt;
       o.z += (dz / l) * spd * dt;
       hit(o, 0.5);
-      o.x = cl(o.x, -188, 188);
-      o.z = cl(o.z, -188, 188);
+      o.x = cl(o.x, wbO.minX, wbO.maxX);
+      o.z = cl(o.z, wbO.minZ, wbO.maxZ);
       o.ph = (o.ph || 0) + dt * 10.5;
       animateHumanoid(o.m, 'run', { ph: o.ph, speed: spd, lockArmL: copArmed, lockArmR: copArmed }, dt);
+    } else if (shouldStrafe) {
+      /* Desplazamiento táctico lateral a 2-3★ para no quedar estático en tiroteos a pie */
+      o._strafeT = (o._strafeT || 0) - dt;
+      if (o._strafeT <= 0) {
+        o._strafeDir = (o._strafeDir || 1) * -1;
+        o._strafeT = rnd(1.1, 2.2);
+      }
+      const strafeSpd = P.want >= 3 ? 2.5 : 1.9;
+      const sx = (-dz / l) * (o._strafeDir || 1);
+      const sz = (dx / l) * (o._strafeDir || 1);
+      const backPush = l < 6.5 ? -0.45 : 0;
+      o.x += (sx + (dx / l) * backPush) * strafeSpd * dt;
+      o.z += (sz + (dz / l) * backPush) * strafeSpd * dt;
+      hit(o, 0.5);
+      o.x = cl(o.x, wbO.minX, wbO.maxX);
+      o.z = cl(o.z, wbO.minZ, wbO.maxZ);
+      o.ph = (o.ph || 0) + dt * 5.8;
+      animateHumanoid(o.m, 'walk', { ph: o.ph, speed: strafeSpd, lockArmL: copArmed, lockArmR: copArmed }, dt);
     } else if (o.punchT > 0) {
       animateHumanoid(o.m, 'punch', { u: 1 - o.punchT / 0.42, side: o.punchSide || 0 }, dt);
     } else {
@@ -240,8 +282,27 @@ function clampGridIdx(v) {
   return cl(Math.round((v - O) / P_), 1, 6);
 }
 
-/* Ruta ortogonal por el centro de las calles de Casabó (evita cruzar manzanas/casas) */
+/* Ruta vial real usando calcRoadRoute (mapRoutes de toda la ciudad) con fallback a cuadrícula heredada */
 export function buildStreetRoute(sx, sz, tx, tz, forcedDestAxis = null) {
+  const routes = GameState.world && GameState.world.mapRoutes;
+  if (routes && routes.length) {
+    const raw = calcRoadRoute(sx, sz, tx, tz);
+    if (raw && raw.length) {
+      const pts = [];
+      for (let i = 0; i < raw.length; i++) {
+        const p = raw[i];
+        if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.z)) continue;
+        if (i === 0 && Math.hypot(p.x - sx, p.z - sz) < 2.2) continue;
+        const prev = pts.length ? pts[pts.length - 1] : { x: sx, z: sz };
+        if (Math.hypot(p.x - prev.x, p.z - prev.z) > 1.8 || i === raw.length - 1) {
+          pts.push({ x: p.x, z: p.z });
+        }
+      }
+      if (pts.length) return pts;
+    }
+    return [{ x: tx, z: tz }];
+  }
+
   const kx0 = clampGridIdx(sx), kz0 = clampGridIdx(sz);
   const stX0 = O + kx0 * P_, stZ0 = O + kz0 * P_;
   const startAxis = Math.abs(sx - stX0) <= Math.abs(sz - stZ0) ? 'x' : 'z';
@@ -396,9 +457,10 @@ export function catTick(dt) {
     else if (c.md) { sp = 1.1; if (c.tm <= 0) { c.md = 0; c.tm = rnd(2, 6); } }
     else if (c.tm <= 0) { c.md = 1; c.tm = rnd(2, 5); c.a = rnd(0, 6.28); }
     if (d < 3 && c.mw <= 0) { entCtx._snd('meow'); c.mw = 8; }
+    const wbC = getWorldBounds(6);
     c.x += Math.sin(c.a) * sp * dt; c.z += Math.cos(c.a) * sp * dt;
     hit(c, 0.3);
-    c.x = cl(c.x, -185, 185); c.z = cl(c.z, -185, 185);
+    c.x = cl(c.x, wbC.minX, wbC.maxX); c.z = cl(c.z, wbC.minZ, wbC.maxZ);
     c.g.position.set(c.x, onSlab(c.x, c.z), c.z);
     c.g.rotation.y = c.a;
     if (vis) c.g.tail.rotation.y = Math.sin(time.last / 300 + c.a) * 0.5;

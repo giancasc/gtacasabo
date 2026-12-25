@@ -4,15 +4,17 @@ import { GameState, $ } from './state.js';
 /* ---------- Configuración general (fácil de ajustar) ---------- */
 export const LOADING_CONFIG = {
   /** Duración base por foto en segundos */
-  slideDuration: 7.8,
+  slideDuration: 7.2,
+  /** Tiempo mínimo cinematográfico antes de habilitar el salto rápido (segundos) */
+  minReadyGraceSec: 1.8,
   /** Duración de los fundidos a negro (ms) */
-  fadeInMs: 650,
-  crossfadeMs: 600,
-  fadeOutMs: 750,
-  revealMs: 650,
+  fadeInMs: 550,
+  crossfadeMs: 550,
+  fadeOutMs: 520,
+  revealMs: 520,
   /**
    * Cantidad máxima de escenas a mostrar por carga en orden secuencial.
-   * null o 0 = muestra todas las escenas de LOADING_SLIDES en orden (Foto 1 → Foto 2 → ...).
+   * null o 0 = muestra todas las escenas de LOADING_SLIDES mientras sigan cargando assets.
    */
   maxSlidesPerLoad: null,
   /**
@@ -21,8 +23,76 @@ export const LOADING_CONFIG = {
    */
   musicUrl: null,
   /** Tiempo máximo extra esperando modelos 3D pendientes antes de entrar igual (segundos) */
-  assetWaitTimeout: 10
+  assetWaitTimeout: 8
 };
+
+const LOADING_TIPS = [
+  'Pasá por Los Diablos Custom para tunear motor, turbo, neón, alerón y reparar tu vehículo.',
+  'Abrí el celular (P) para activar Buber, depositar en MyMoney o correr Contrarreloj callejero.',
+  'Cambiá el clima desde Opciones o dejalo en Auto para ver lluvia, niebla y tormentas en el Cerro.',
+  'Subí a la azotea del Vice Parking para probar la rampa de Stunt Jump hacia el oeste.',
+  'Los faroles de hormigón y sodio iluminan la rambla y Casabó al caer el sol.'
+];
+
+const LOADING_EXTRA_CSS = `
+#gta-loading .ls-tip-wrap{
+  position:absolute;
+  left:calc(env(safe-area-inset-left,0px) + clamp(20px,3.2vw,48px));
+  bottom:calc(env(safe-area-inset-bottom,0px) + clamp(18px,3.6vh,40px));
+  z-index:8;
+  max-width:min(520px,58vw);
+  padding:8px 14px;
+  border-radius:3px;
+  background:rgba(8,10,14,.68);
+  border-left:3px solid #f0c850;
+  color:#e8edf5;
+  font:600 clamp(12px,1.1vw,14px)/1.4 'Segoe UI',system-ui,-apple-system,sans-serif !important;
+  text-shadow:0 1px 2px #000;
+  pointer-events:none;
+  opacity:0;
+  transition:opacity .45s ease;
+}
+#gta-loading .ls-tip-wrap b{
+  color:#f0c850;
+  font-weight:800;
+  letter-spacing:.05em;
+  text-transform:uppercase;
+  margin-right:6px;
+}
+#gta-loading .ls-ready-btn{
+  display:none;
+  align-items:center;
+  gap:8px;
+  padding:7px 14px;
+  border-radius:3px;
+  border:1px solid rgba(240,200,80,.78);
+  background:rgba(12,16,22,.84);
+  color:#fff6d6;
+  font:700 clamp(12px,1.15vw,14px)/1 'Segoe UI',system-ui,-apple-system,sans-serif !important;
+  letter-spacing:.04em;
+  text-transform:uppercase;
+  cursor:pointer;
+  pointer-events:auto;
+  box-shadow:0 4px 16px rgba(0,0,0,.7);
+  transition:background .12s,color .12s,transform .08s;
+}
+#gta-loading .ls-ready-btn:hover,
+#gta-loading .ls-ready-btn:active{
+  background:#f0c850;
+  color:#0a0c10;
+  transform:scale(.98);
+}
+#gta-loading .ls-ready-btn.on{display:inline-flex}
+#gta-loading .ls-ready-btn kbd{
+  padding:2px 6px;
+  border-radius:2px;
+  background:rgba(255,255,255,.16);
+  font:800 11px monospace !important;
+}
+@media (max-width:640px){
+  #gta-loading .ls-tip-wrap{display:none}
+}
+`;
 
 /* ---------- Lista secuencial de escenas (para agregar más fotos, sumá objetos acá) ---------- */
 export const LOADING_SLIDES = [
@@ -368,6 +438,10 @@ let _stage = null;
 let _layersHost = null;
 let _curtain = null;
 let _indicator = null;
+let _indText = null;
+let _indSpinner = null;
+let _readyBtn = null;
+let _tipEl = null;
 
 let _active = false;
 let _rafId = 0;
@@ -375,20 +449,103 @@ let _runToken = 0;
 let _activeLayers = []; // [{ el, cfg }]
 let _slideQueue = [];
 let _slideIdx = 0;
+let _loadStartMs = 0;
 let _slideStartMs = 0;
-let _slideDurMs = 7800;
+let _slideDurMs = 7200;
+let _readyToEnter = false;
+let _tipIdx = 0;
 let _state = 'idle'; // 'idle' | 'playing' | 'crossfade' | 'waiting_assets' | 'finishing' | 'revealing'
 let _waitStartMs = 0;
 let _onComplete = null;
+let _skipBound = false;
 
 function ensureDOM() {
   if (_root) return;
   _root = $('gta-loading');
   if (!_root) return;
+  if (!document.getElementById('gta-loading-extra-css')) {
+    const st = document.createElement('style');
+    st.id = 'gta-loading-extra-css';
+    st.textContent = LOADING_EXTRA_CSS;
+    document.head.appendChild(st);
+  }
   _stage = _root.querySelector('.ls-stage');
   _layersHost = _root.querySelector('.ls-layers');
   _curtain = _root.querySelector('.ls-curtain');
   _indicator = _root.querySelector('.ls-indicator');
+  _indText = _root.querySelector('.ls-text');
+  _indSpinner = _root.querySelector('.ls-spinner');
+
+  if (_indicator && !_readyBtn) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ls-ready-btn';
+    btn.innerHTML = '<kbd>ESPACIO</kbd><span>Continuar</span>';
+    btn.addEventListener('pointerdown', e => {
+      e.stopPropagation();
+      e.preventDefault();
+      tryFastEnter();
+    });
+    _indicator.appendChild(btn);
+    _readyBtn = btn;
+  }
+
+  if (!_tipEl) {
+    const tip = document.createElement('div');
+    tip.className = 'ls-tip-wrap';
+    _root.appendChild(tip);
+    _tipEl = tip;
+  }
+
+  if (!_skipBound) {
+    _skipBound = true;
+    window.addEventListener('keydown', e => {
+      if (!_active || !_readyToEnter || e.repeat) return;
+      if (e.code === 'Space' || e.code === 'Enter') {
+        e.preventDefault();
+        tryFastEnter();
+      }
+    }, true);
+    _root.addEventListener('pointerdown', () => {
+      if (_active && _readyToEnter) tryFastEnter();
+    });
+  }
+}
+
+function setTipText(idx) {
+  if (!_tipEl || !LOADING_TIPS.length) return;
+  const text = LOADING_TIPS[((idx % LOADING_TIPS.length) + LOADING_TIPS.length) % LOADING_TIPS.length];
+  _tipEl.innerHTML = '<b>CONSEJO</b>' + text;
+}
+
+function syncLoadingIndicator(now) {
+  const totalSec = (now - _loadStartMs) * 0.001;
+  const readyNow = totalSec >= (LOADING_CONFIG.minReadyGraceSec || 1.8) && areWorldAssetsReady(Math.max(0, totalSec - 2));
+  if (readyNow && !_readyToEnter) {
+    _readyToEnter = true;
+    if (_readyBtn) {
+      const isTouch = document.body && document.body.classList.contains('is-touch');
+      _readyBtn.innerHTML = isTouch ? '<span>Tocar para entrar ▸</span>' : '<kbd>ESPACIO / CLIC</kbd><span>Continuar</span>';
+      _readyBtn.classList.add('on');
+    }
+    if (_indText) _indText.style.display = 'none';
+    if (_indSpinner) _indSpinner.style.display = 'none';
+  } else if (!_readyToEnter && _indText) {
+    const tot = _assetState.total | 0;
+    const ld = _assetState.loaded | 0;
+    if (tot > 0 && ld < tot) {
+      const pct = Math.min(99, Math.round((ld / tot) * 100));
+      _indText.textContent = 'Cargando ' + pct + '%';
+    } else {
+      _indText.textContent = 'Cargando';
+    }
+  }
+}
+
+function tryFastEnter() {
+  if (!_active || !_readyToEnter) return;
+  if (_state === 'finishing' || _state === 'revealing') return;
+  beginFinishSequence(_runToken);
 }
 
 function layoutStage() {
@@ -474,8 +631,9 @@ function transitionToNextSlide(token) {
     preloadPromise.then(() => {
       if (!_active || token !== _runToken) return;
       _slideIdx = nextIdx;
-      _slideDurMs = ((nextSlide.duration || LOADING_CONFIG.slideDuration || 7.8) * 1000);
+      _slideDurMs = ((nextSlide.duration || LOADING_CONFIG.slideDuration || 7.2) * 1000);
       mountSlide(nextSlide);
+      setTipText(_tipIdx + nextIdx);
       _slideStartMs = performance.now();
       _state = 'playing';
       /* Precargar la escena siguiente si existe */
@@ -499,6 +657,10 @@ function beginFinishSequence(token) {
   if (_indicator) {
     _indicator.style.transition = `opacity ${Math.round(fadeOutMs * 0.7)}ms ease`;
     _indicator.style.opacity = '0';
+  }
+  if (_tipEl) {
+    _tipEl.style.transition = `opacity ${Math.round(fadeOutMs * 0.7)}ms ease`;
+    _tipEl.style.opacity = '0';
   }
   setCurtain(1, fadeOutMs);
 
@@ -546,6 +708,7 @@ function beginFinishSequence(token) {
 
 function cleanupLoadingScreen() {
   _active = false;
+  _readyToEnter = false;
   _state = 'idle';
   if (_rafId) {
     cancelAnimationFrame(_rafId);
@@ -573,8 +736,14 @@ function tickLoading(now) {
   const elapsedMs = Math.max(0, now - _slideStartMs);
   const p = _slideDurMs > 0 ? elapsedMs / _slideDurMs : 1;
   applySlideProgress(p);
+  syncLoadingIndicator(now);
 
   if (_state === 'playing' && elapsedMs >= _slideDurMs) {
+    /* Si los assets 3D ya terminaron de cargar, entrar automáticamente al cierre de la foto actual (sin forzar 24s) */
+    if (_readyToEnter) {
+      beginFinishSequence(_runToken);
+      return;
+    }
     if (_slideIdx + 1 < _slideQueue.length) {
       transitionToNextSlide(_runToken);
     } else {
@@ -633,6 +802,9 @@ export function startLoadingScreen(onComplete) {
   _slideIdx = 0;
   _onComplete = onComplete || null;
   _active = true;
+  _readyToEnter = false;
+  _loadStartMs = performance.now();
+  _tipIdx = (Math.random() * LOADING_TIPS.length) | 0;
   _state = 'playing';
 
   if (GameState.runtime) GameState.runtime.loading = 1;
@@ -657,17 +829,26 @@ export function startLoadingScreen(onComplete) {
     _indicator.style.transition = 'none';
     _indicator.style.opacity = '0';
   }
+  if (_indText) { _indText.style.display = ''; _indText.textContent = 'Cargando'; }
+  if (_indSpinner) _indSpinner.style.display = '';
+  if (_readyBtn) _readyBtn.classList.remove('on');
+  if (_tipEl) {
+    setTipText(_tipIdx);
+    _tipEl.style.transition = 'none';
+    _tipEl.style.opacity = '0';
+  }
 
   startLoadingMusic();
 
   const firstSlide = _slideQueue[0];
-  _slideDurMs = (firstSlide.duration || LOADING_CONFIG.slideDuration || 7.8) * 1000;
+  _slideDurMs = (firstSlide.duration || LOADING_CONFIG.slideDuration || 7.2) * 1000;
 
   preloadSlide(firstSlide).then(() => {
     if (!_active || token !== _runToken) return;
     mountSlide(firstSlide);
     layoutStage();
     _slideStartMs = performance.now();
+    _loadStartMs = _slideStartMs;
 
     /* Precargar la foto 2 si ya existe */
     if (_slideQueue[1]) preloadSlide(_slideQueue[1]);
@@ -677,11 +858,15 @@ export function startLoadingScreen(onComplete) {
     /* Fundido cinematográfico desde negro hacia la escena + aparición de "Cargando" */
     requestAnimationFrame(() => {
       if (!_active || token !== _runToken) return;
-      const fadeInMs = LOADING_CONFIG.fadeInMs || 650;
+      const fadeInMs = LOADING_CONFIG.fadeInMs || 550;
       setCurtain(0, fadeInMs);
       if (_indicator) {
         _indicator.style.transition = `opacity ${fadeInMs}ms ease`;
         _indicator.style.opacity = '1';
+      }
+      if (_tipEl) {
+        _tipEl.style.transition = `opacity ${fadeInMs}ms ease`;
+        _tipEl.style.opacity = '1';
       }
     });
   });

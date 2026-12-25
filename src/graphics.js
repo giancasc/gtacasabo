@@ -195,7 +195,7 @@ export const FrustumCull = {
 const PRESETS = [
   { pr: 0.65, sh: 0, far: 150, m: 512,  shRange: 36, t: null },                       // 0: Baja (solo blob-shadows)
   { pr: 1.0,  sh: 1, far: 230, m: 1024, shRange: 40, t: THREE.PCFShadowMap },         // 1: Media (1024 PCF)
-  { pr: 1.0, sh: 1, far: 300, m: 1024, shRange: 40, t: THREE.PCFShadowMap }, // 2: Alta (2048 PCFSoft)
+  { pr: 1.0,  sh: 1, far: 300, m: 2048, shRange: 55, t: THREE.PCFSoftShadowMap },     // 2: Alta (2048 PCFSoft)
   { pr: Math.min(devicePixelRatio || 1, 2),   sh: 1, far: 420, m: 2048, shRange: 58, t: THREE.PCFSoftShadowMap }  // 3: Ultra (2048 PCFSoft)
 ];
 
@@ -259,6 +259,15 @@ export const GraphicsController = {
     this.markDirty();
   },
 
+  updateExposure(nightAmt = 0, sunsetAmt = 0, indoor = false) {
+    const target = indoor
+      ? 1.12
+      : cl(1.14 + sunsetAmt * 0.07 + nightAmt * 0.14, 1.08, 1.32);
+    if (Math.abs(R.toneMappingExposure - target) > 0.004) {
+      R.toneMappingExposure = target;
+    }
+  },
+
   apply() {
     const { G, O: Opt, time } = GameState;
     const pf = Opt.perf ? 1 : 0;
@@ -277,7 +286,8 @@ export const GraphicsController = {
     this._adapt.coolSec = 0;
 
     const targetPR = Math.max(0.45, basePr * G.res * this._adapt.k);
-    if (this._lastPR !== targetPR) {
+    const prChanged = this._lastPR !== targetPR;
+    if (prChanged) {
       R.setPixelRatio(targetPR);
       this._lastPR = targetPR;
     }
@@ -349,7 +359,7 @@ export const GraphicsController = {
     if (this._hills) this._hills.visible = !pf;
     this.applyBrightnessOnly();
     time.FI = G.fps ? 1000 / G.fps : 0;
-    if (this._lastW !== innerWidth || this._lastH !== innerHeight || this._lastPR !== targetPR) {
+    if (this._lastW !== innerWidth || this._lastH !== innerHeight || prChanged) {
       R.setSize(innerWidth, innerHeight);
       this._lastW = innerWidth;
       this._lastH = innerHeight;

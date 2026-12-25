@@ -53,6 +53,7 @@ let _resetHooked = false;
 let _lastNightActive = false;
 let _lastLightLevel = -1;
 let _lastHaloOp = -1;
+let _lastPoolOp = -1;
 let _lastFocusX = Infinity;
 let _lastFocusZ = Infinity;
 let _lightUpdateFrame = 0;
@@ -214,10 +215,11 @@ function ensureAssets() {
 
   const plazaLensGeo = markShared(new THREE.CylinderGeometry(0.22, 0.15, 0.48, 6).translate(0, PLAZA_LAMP_Y, 0));
 
-  /* 5. Halo estrella liviano en el foco (2 planos cruzados) */
+  /* 5. Halo estrella liviano en el foco (2 planos cruzados) + charco de luz en el suelo */
   const h1 = new THREE.PlaneGeometry(1, 1);
   const h2 = new THREE.PlaneGeometry(1, 1).rotateY(Math.PI / 2);
   const haloGeo = markShared(mergeGeometries([h1, h2]));
+  const poolGeo = markShared(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2));
 
   /* Materiales compartidos */
   const concreteTex = makeConcretePoleTexture();
@@ -226,6 +228,7 @@ function ensureAssets() {
   const metalSodiumMat = markShared(new THREE.MeshLambertMaterial({ color: 0x9aa0a4 }));
   const plazaIronMat = markShared(new THREE.MeshLambertMaterial({ color: 0x263038 }));
   const lensMat = markShared(new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  const brokenLensMat = markShared(new THREE.MeshLambertMaterial({ color: 0x30343a }));
 
   const haloTex = makeSoftGlowTexture(0.95, 0.34, 0.36);
   const haloMat = markShared(new THREE.MeshBasicMaterial({
@@ -238,6 +241,19 @@ function ensureAssets() {
     side: THREE.DoubleSide
   }));
 
+  const poolTex = makeSoftGlowTexture(0.58, 0.24, 0.48);
+  const poolMat = markShared(new THREE.MeshBasicMaterial({
+    map: poolTex,
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.32,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2
+  }));
+
   _assets = {
     imConcreteGeo,
     imMetalLedGeo,
@@ -246,12 +262,15 @@ function ensureAssets() {
     plazaPoleGeo,
     plazaLensGeo,
     haloGeo,
+    poolGeo,
     concreteMat,
     metalLedMat,
     metalSodiumMat,
     plazaIronMat,
     lensMat,
-    haloMat
+    brokenLensMat,
+    haloMat,
+    poolMat
   };
   return _assets;
 }
@@ -291,6 +310,8 @@ function computePoleTipAndGround(pole) {
   pole.tipX = pole.x + sinY * reach;
   pole.tipZ = pole.z + cosY * reach;
   pole.tipY = pole.y + lampLocalY;
+  const surfY = _onSlab ? _onSlab(pole.tipX, pole.tipZ) : _getTerrainHeight(pole.tipX, pole.tipZ);
+  pole.groundY = (Number.isFinite(surfY) ? surfY : pole.y) + 0.08;
 }
 
 function makePoleRecord(spec, idx, sourceKind) {
@@ -374,6 +395,17 @@ function updatePoleInstanceTransforms(pole, hidden = false) {
     refs.haloMesh.setMatrixAt(refs.haloIdx, _tmpMat);
     refs.haloMesh.instanceMatrix.needsUpdate = true;
   }
+
+  /* Charco cálido/LED de luz proyectada en el piso nocturno */
+  if (refs.poolMesh) {
+    const pSize = hide ? 0 : (pole.style === 'plaza' ? 7.8 : 13.8) * sc;
+    _tmpPos.set(pole.tipX, pole.groundY, pole.tipZ);
+    _tmpQuat.identity();
+    _tmpScale.set(pSize, 1, pSize);
+    _tmpMat.compose(_tmpPos, _tmpQuat, _tmpScale);
+    refs.poolMesh.setMatrixAt(refs.poolIdx, _tmpMat);
+    refs.poolMesh.instanceMatrix.needsUpdate = true;
+  }
 }
 
 function buildInstancedChunksForList(poleList, targetGroup) {
@@ -444,13 +476,17 @@ function buildInstancedChunksForList(poleList, targetGroup) {
     haloMesh.renderOrder = 4;
     haloMesh.visible = false;
 
+    const poolMesh = makeIM(assets.poolGeo, assets.poolMat, total, false, false);
+    poolMesh.renderOrder = 2;
+    poolMesh.visible = false;
+
     if (imConcreteMesh) meshes.push(imConcreteMesh);
     if (imLedMetalMesh) meshes.push(imLedMetalMesh);
     if (imSodMetalMesh) meshes.push(imSodMetalMesh);
     if (imLensMesh) meshes.push(imLensMesh);
     if (plazaBodyMesh) meshes.push(plazaBodyMesh);
     if (plazaLensMesh) meshes.push(plazaLensMesh);
-    nightMeshes.push(haloMesh);
+    nightMeshes.push(haloMesh, poolMesh);
 
     const imIdxMap = new Map();
     for (let i = 0; i < imItems.length; i++) imIdxMap.set(imItems[i], i);
@@ -469,7 +505,8 @@ function buildInstancedChunksForList(poleList, targetGroup) {
           bodyMesh: plazaBodyMesh, bodyIdx: pi,
           metalMesh: null, metalIdx: -1,
           lensMesh: plazaLensMesh, lensIdx: pi,
-          haloMesh, haloIdx: i
+          haloMesh, haloIdx: i,
+          poolMesh, poolIdx: i
         };
       } else {
         const ii = imIdxMap.get(p);
@@ -479,7 +516,8 @@ function buildInstancedChunksForList(poleList, targetGroup) {
           metalMesh: isSod ? imSodMetalMesh : imLedMetalMesh,
           metalIdx: isSod ? imSodIdxMap.get(p) : imLedIdxMap.get(p),
           lensMesh: imLensMesh, lensIdx: ii,
-          haloMesh, haloIdx: i
+          haloMesh, haloIdx: i,
+          poolMesh, poolIdx: i
         };
       }
       updatePoleInstanceTransforms(p, false);
@@ -487,11 +525,13 @@ function buildInstancedChunksForList(poleList, targetGroup) {
       p._refs.lensMesh.setColorAt(p._refs.lensIdx, offC);
       const haloC = p.tone === 'sodium' ? COL_SOD_HALO : COL_LED_HALO;
       haloMesh.setColorAt(i, haloC);
+      poolMesh.setColorAt(i, haloC);
     }
 
     if (imLensMesh && imLensMesh.instanceColor) imLensMesh.instanceColor.needsUpdate = true;
     if (plazaLensMesh && plazaLensMesh.instanceColor) plazaLensMesh.instanceColor.needsUpdate = true;
     if (haloMesh.instanceColor) haloMesh.instanceColor.needsUpdate = true;
+    if (poolMesh.instanceColor) poolMesh.instanceColor.needsUpdate = true;
 
     const cx = (minX + maxX) * 0.5;
     const cy = (minY + maxY) * 0.5;
@@ -853,7 +893,7 @@ function spawnFallingPoleVisual(pole, vx, vz, hitSpd) {
 
   if (pole.style === 'plaza') {
     const b = new THREE.Mesh(assets.plazaPoleGeo, assets.plazaIronMat);
-    const l = new THREE.Mesh(assets.plazaLensGeo, markShared(new THREE.MeshLambertMaterial({ color: 0x35393e })));
+    const l = new THREE.Mesh(assets.plazaLensGeo, assets.brokenLensMat);
     grp.add(b, l);
   } else {
     const c = new THREE.Mesh(assets.imConcreteGeo, assets.concreteMat);
@@ -861,7 +901,7 @@ function spawnFallingPoleVisual(pole, vx, vz, hitSpd) {
       pole.tone === 'sodium' ? assets.imMetalSodiumGeo : assets.imMetalLedGeo,
       pole.tone === 'sodium' ? assets.metalSodiumMat : assets.metalLedMat
     );
-    const l = new THREE.Mesh(assets.imLensGeo, markShared(new THREE.MeshLambertMaterial({ color: 0x30343a })));
+    const l = new THREE.Mesh(assets.imLensGeo, assets.brokenLensMat);
     grp.add(c, m, l);
   }
   grp.scale.set(sc, sy, sc);
@@ -1077,11 +1117,17 @@ export function updateStreetlights(dt, isEditorMode = false) {
     updateFallingPoles(dt, P.x, P.z);
   }
 
-  /* Opacidad limpia de halo en la luminaria (sin boost de lluvia ni reflejos en el piso) */
-  const targetHaloOp = nightActive ? cl(baseLevel * 0.62, 0, 0.62) : 0;
+  /* Opacidad de halo en la luminaria y charco de luz en la calzada (con ligero reflejo extra con lluvia) */
+  const rainBoost = (GameState.W && GameState.W.rn > 0.05) ? cl(GameState.W.rn * 0.14, 0, 0.14) : 0;
+  const targetHaloOp = nightActive ? cl(baseLevel * (0.62 + rainBoost * 0.6), 0, 0.72) : 0;
   if (Math.abs(targetHaloOp - _lastHaloOp) > 0.005) {
     _lastHaloOp = targetHaloOp;
     _assets.haloMat.opacity = targetHaloOp;
+  }
+  const targetPoolOp = nightActive ? cl(baseLevel * (0.30 + rainBoost), 0, 0.44) : 0;
+  if (Math.abs(targetPoolOp - _lastPoolOp) > 0.005) {
+    _lastPoolOp = targetPoolOp;
+    _assets.poolMat.opacity = targetPoolOp;
   }
 
   /* Actualizar colores individuales de lentes y halos en crepúsculo o faroles titilantes */
@@ -1126,10 +1172,11 @@ export function updateStreetlights(dt, isEditorMode = false) {
         refs.lensMesh.setColorAt(refs.lensIdx, _tmpCol);
         lensDirty = true;
 
-        /* Intensidad del halo en la luminaria */
+        /* Intensidad del halo en la luminaria y del charco en la calle */
         const baseHalo = p.tone === 'sodium' ? COL_SOD_HALO : COL_LED_HALO;
         _tmpCol.copy(baseHalo).multiplyScalar(lit);
         refs.haloMesh.setColorAt(refs.haloIdx, _tmpCol);
+        if (refs.poolMesh) refs.poolMesh.setColorAt(refs.poolIdx, _tmpCol);
         haloDirty = true;
       }
 

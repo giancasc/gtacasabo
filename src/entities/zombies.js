@@ -1,6 +1,6 @@
 /* ===== src/entities/zombies.js — Llave de la mansión, dealer Palanca, plano zombi y jefe de la mansión ===== */
 import { GameState, PERSON_SCALE, cl, pick, rnd } from '../state.js';
-import { INTERIORS_ROOT, M, UNIT_BOX, WORLD_ROOT, disposeObj } from '../graphics.js';
+import { INTERIORS_ROOT, M, UNIT_BOX, WORLD_ROOT, disposeObj, markShared } from '../graphics.js';
 import { label, onSlab } from '../world.js';
 import { animateHumanoid, resetHumanoidPose, setF } from '../humanoid.js';
 import { RagdollSystem } from '../ragdoll.js';
@@ -48,7 +48,7 @@ export function dropMansionDoorKey(x, z) {
 export function mansionDoorKeyNear() {
   const { P, G, runtime, mansion } = GameState;
   const kd = runtime.mansionKeyDrop;
-  if (G.inside || P.veh || mansion.hasDoorKey || !kd || !kd.active || !kd.landed || kd.pickupCd > 0) return null;
+  if (G.inside >= 0 || P.veh || mansion.hasDoorKey || !kd || !kd.active || !kd.landed || kd.pickupCd > 0) return null;
   return Math.hypot(kd.x - P.x, kd.z - P.z) < 2.8 ? kd : null;
 }
 
@@ -146,7 +146,53 @@ export function updatePalancaDealer(dt) {
 const ZOMBIE_PLANE_CX = 3600;
 const ZOMBIE_PLANE_CZ = 2000;
 const ZOMBIE_PLANE_HALF = 38.2;
+const ZOMBIE_BEST_KEY = 'gtac_zbest';
 let _zombiePlaneRoot = null;
+
+/* Geometrías y materiales compartidos para pickups brillantes en Otro Plano (cero fugas GPU) */
+const ZDROP_HALO_GEO = markShared(new THREE.TorusGeometry(0.46, 0.045, 8, 22));
+const ZDROP_CORE_MATS = {
+  med:      markShared(new THREE.MeshBasicMaterial({ color: 0xf5fff5 })),
+  medCross: markShared(new THREE.MeshBasicMaterial({ color: 0x00e676 })),
+  armor:    markShared(new THREE.MeshBasicMaterial({ color: 0x29b6f6 })),
+  armorRim: markShared(new THREE.MeshBasicMaterial({ color: 0x81d4fa })),
+  ammo:     markShared(new THREE.MeshBasicMaterial({ color: 0xffb300 })),
+  ammoBand: markShared(new THREE.MeshBasicMaterial({ color: 0xffe082 })),
+  cash:     markShared(new THREE.MeshBasicMaterial({ color: 0x4caf50 })),
+  cashBand: markShared(new THREE.MeshBasicMaterial({ color: 0xc8e6c9 })),
+  eliteEye: markShared(new THREE.MeshBasicMaterial({ color: 0xff1744 }))
+};
+const ZDROP_HALO_MATS = {
+  med:   markShared(new THREE.MeshBasicMaterial({ color: 0x00e676, transparent: true, opacity: 0.82 })),
+  armor: markShared(new THREE.MeshBasicMaterial({ color: 0x29b6f6, transparent: true, opacity: 0.85 })),
+  ammo:  markShared(new THREE.MeshBasicMaterial({ color: 0xffca28, transparent: true, opacity: 0.85 })),
+  cash:  markShared(new THREE.MeshBasicMaterial({ color: 0x69f0ae, transparent: true, opacity: 0.82 }))
+};
+
+function loadZombieBestWave() {
+  try {
+    const v = parseInt(localStorage.getItem(ZOMBIE_BEST_KEY) || '0', 10);
+    return Number.isFinite(v) && v > 0 ? v : 0;
+  } catch (_) {
+    return 0;
+  }
+}
+
+function saveZombieBestWave(wave) {
+  try {
+    localStorage.setItem(ZOMBIE_BEST_KEY, String(Math.max(0, wave | 0)));
+  } catch (_) {}
+}
+
+function calcZombieWaveBonus(wave) {
+  const w = Math.max(1, wave | 0);
+  return Math.round(75 * w + 25 * w * w);
+}
+
+function calcElitesForWave(wave) {
+  if (wave < 2) return 0;
+  return Math.min(6, Math.max(1, Math.floor(wave * 0.75)));
+}
 
 function getZombiePlaneRoot() {
   if (!_zombiePlaneRoot) {
@@ -186,6 +232,7 @@ export function exitZombiePlane() {
   zp.wave = 0;
   zp.kills = 0;
   zp.toSpawn = 0;
+  zp.elitesToSpawn = 0;
   zp.spawnT = 0;
   zp.intermissionT = 0;
 }
@@ -208,35 +255,88 @@ export function enterZombiePlane() {
   zp.wave = 1;
   zp.kills = 0;
   zp.toSpawn = 5;
+  zp.elitesToSpawn = 0;
   zp.spawnT = 0.8;
   zp.intermissionT = 0;
-  entCtx._say('🧟 Oleada 1 · AK-47 Silenciada (balas infinitas)');
+  zp.bestWave = loadZombieBestWave();
+  const bestTxt = zp.bestWave > 0 ? (' · 🏆 Récord: Oleada ' + zp.bestWave) : '';
+  entCtx._say('🧟 OLEADA 1 · AK-47 Silenciada (balas infinitas)' + bestTxt);
 }
 
-function spawnZombieDrop(x, z) {
+function spawnZombieDrop(x, z, forcedType = null) {
   const zp = GameState.runtime.zombiePlane;
-  if (!zp || zp.drops.length >= 16) return;
-  const isMed = Math.random() < 0.5;
-  const g = new THREE.Group();
-  if (isMed) {
-    const box = new THREE.Mesh(UNIT_BOX, M(0xffffff));
-    box.scale.set(0.46, 0.24, 0.36);
-    const crossH = new THREE.Mesh(UNIT_BOX, M(0x2e7d32));
-    crossH.scale.set(0.24, 0.26, 0.09);
-    const crossV = new THREE.Mesh(UNIT_BOX, M(0x2e7d32));
-    crossV.scale.set(0.09, 0.26, 0.24);
-    g.add(box, crossH, crossV);
-  } else {
-    const bill = new THREE.Mesh(UNIT_BOX, M(0x43a047));
-    bill.scale.set(0.48, 0.14, 0.28);
-    g.add(bill);
+  if (!zp || zp.drops.length >= 20) return;
+  let type = forcedType;
+  if (!type) {
+    const r = Math.random();
+    if (r < 0.34) type = 'med';
+    else if (r < 0.62) type = 'armor';
+    else if (r < 0.84) type = 'ammo';
+    else type = 'cash';
   }
-  g.position.set(x, 0.35, z);
+
+  const dx = cl(x, ZOMBIE_PLANE_CX - ZOMBIE_PLANE_HALF + 2, ZOMBIE_PLANE_CX + ZOMBIE_PLANE_HALF - 2);
+  const dz = cl(z, ZOMBIE_PLANE_CZ - ZOMBIE_PLANE_HALF + 2, ZOMBIE_PLANE_CZ + ZOMBIE_PLANE_HALF - 2);
+
+  const g = new THREE.Group();
+  const itemGrp = new THREE.Group();
+
+  if (type === 'med') {
+    const box = new THREE.Mesh(UNIT_BOX, ZDROP_CORE_MATS.med);
+    box.scale.set(0.46, 0.24, 0.36);
+    const crossH = new THREE.Mesh(UNIT_BOX, ZDROP_CORE_MATS.medCross);
+    crossH.scale.set(0.26, 0.27, 0.09);
+    const crossV = new THREE.Mesh(UNIT_BOX, ZDROP_CORE_MATS.medCross);
+    crossV.scale.set(0.09, 0.27, 0.26);
+    itemGrp.add(box, crossH, crossV);
+  } else if (type === 'armor') {
+    const plate = new THREE.Mesh(UNIT_BOX, ZDROP_CORE_MATS.armor);
+    plate.scale.set(0.42, 0.44, 0.22);
+    const trim = new THREE.Mesh(UNIT_BOX, ZDROP_CORE_MATS.armorRim);
+    trim.scale.set(0.46, 0.12, 0.26);
+    trim.position.y = 0.06;
+    itemGrp.add(plate, trim);
+  } else if (type === 'ammo') {
+    const crate = new THREE.Mesh(UNIT_BOX, ZDROP_CORE_MATS.ammo);
+    crate.scale.set(0.48, 0.28, 0.34);
+    const band = new THREE.Mesh(UNIT_BOX, ZDROP_CORE_MATS.ammoBand);
+    band.scale.set(0.50, 0.08, 0.36);
+    band.position.y = 0.03;
+    itemGrp.add(crate, band);
+  } else {
+    const bill = new THREE.Mesh(UNIT_BOX, ZDROP_CORE_MATS.cash);
+    bill.scale.set(0.48, 0.16, 0.28);
+    const band = new THREE.Mesh(UNIT_BOX, ZDROP_CORE_MATS.cashBand);
+    band.scale.set(0.14, 0.18, 0.30);
+    itemGrp.add(bill, band);
+  }
+  itemGrp.position.y = 0.42;
+
+  const halo = new THREE.Mesh(ZDROP_HALO_GEO, ZDROP_HALO_MATS[type] || ZDROP_HALO_MATS.cash);
+  halo.rotation.x = Math.PI * 0.5;
+  halo.position.y = 0.08;
+
+  g.add(itemGrp, halo);
+  g.position.set(dx, 0, dz);
   getZombiePlaneRoot().add(g);
-  zp.drops.push({ m: g, x, z, type: isMed ? 'med' : 'cash', spin: rnd(0, 6) });
+  zp.drops.push({ m: g, itemGrp, halo, x: dx, z: dz, type, spin: rnd(0, 6.28), life: 45 });
 }
 
-function spawnEdgeZombie(wave) {
+function spawnWaveSupplyDrops() {
+  const { P } = GameState;
+  const needMed = P.hp < 75;
+  const needArm = (P.arm || 0) < 60;
+  const firstType = needMed ? 'med' : (needArm ? 'armor' : 'med');
+  const secondType = needArm && firstType !== 'armor' ? 'armor' : 'ammo';
+  const a1 = rnd(0, Math.PI * 2);
+  const a2 = a1 + Math.PI + rnd(-0.4, 0.4);
+  const r1 = rnd(4.5, 7.5);
+  const r2 = rnd(4.5, 7.5);
+  spawnZombieDrop(P.x + Math.cos(a1) * r1, P.z + Math.sin(a1) * r1, firstType);
+  spawnZombieDrop(P.x + Math.cos(a2) * r2, P.z + Math.sin(a2) * r2, secondType);
+}
+
+function spawnEdgeZombie(wave, isElite = false) {
   const { P, runtime } = GameState;
   const zp = runtime.zombiePlane;
   if (!zp) return;
@@ -263,12 +363,25 @@ function spawnEdgeZombie(wave) {
   }
 
   const m = person(
-    pick([0xe53935, 0x43a047, 0xfdd835, 0x8e24aa, 0xff7043, 0xeeeeee, 0x1e88e5]),
-    pick([0x333333, 0x1a237e, 0x4e342e, 0x263238]),
-    pick([0x7fa074, 0x8ea885, 0x9eb092, 0x6f8f68]),
+    isElite ? pick([0x7b1fa2, 0xb71c1c, 0x1a1a2e]) : pick([0xe53935, 0x43a047, 0xfdd835, 0x8e24aa, 0xff7043, 0xeeeeee, 0x1e88e5]),
+    isElite ? 0x111116 : pick([0x333333, 0x1a237e, 0x4e342e, 0x263238]),
+    isElite ? 0x5c7a58 : pick([0x7fa074, 0x8ea885, 0x9eb092, 0x6f8f68]),
     getZombiePlaneRoot(),
-    { style: Math.random() < 0.35 ? 'jacket' : 'casual', varyBuild: true }
+    { style: isElite ? 'jacket' : (Math.random() < 0.35 ? 'jacket' : 'casual'), varyBuild: !isElite }
   );
+  if (isElite) {
+    m.scale.setScalar(PERSON_SCALE * 1.18);
+    if (m.rig) m.rig.baseScale = PERSON_SCALE * 1.18;
+    const crown = new THREE.Mesh(UNIT_BOX, ZDROP_CORE_MATS.eliteEye);
+    crown.scale.set(0.32, 0.08, 0.32);
+    crown.position.set(0, 1.92, 0);
+    if (m.rig && m.rig.bones && m.rig.bones.head) {
+      crown.position.set(0, 0.34, 0);
+      m.rig.bones.head.add(crown);
+    } else {
+      m.add(crown);
+    }
+  }
   setF(m, pick([3, 5]));
   m.position.set(x, 0, z);
   m.rotation.y = Math.atan2(P.x - x, P.z - z);
@@ -278,9 +391,11 @@ function spawnEdgeZombie(wave) {
     x,
     z,
     ph: rnd(0, 6),
-    hp: 55 + Math.min(65, (wave - 1) * 8),
-    speed: rnd(2.35, 3.25) + Math.min(1.75, (wave - 1) * 0.16),
+    hp: isElite ? (120 + Math.min(140, (wave - 1) * 20)) : (55 + Math.min(75, (wave - 1) * 9)),
+    speed: isElite ? (rnd(2.85, 3.65) + Math.min(1.6, (wave - 1) * 0.14)) : (rnd(2.35, 3.25) + Math.min(1.75, (wave - 1) * 0.16)),
     atkCd: 0.4,
+    atkDmg: isElite ? 18 : 12,
+    elite: isElite ? 1 : 0,
     dead: 0,
     dn: 0
   });
@@ -306,7 +421,8 @@ export function hurtZombie(z, vx, vz, dmgAmt, hitOpts = null) {
   const spX = o.pointX != null ? o.pointX : z.x;
   const spY = o.pointY != null ? o.pointY : (1.1 * PERSON_SCALE);
   const spZ = o.pointZ != null ? o.pointZ : z.z;
-  z.hp = Math.max(0, z.hp - dmgAmt);
+  const appliedDmg = z.elite && dmgAmt >= 900 ? Math.max(95, z.hp * 0.65) : dmgAmt;
+  z.hp = Math.max(0, z.hp - appliedDmg);
   spawnDirectionalBlood(spX, spY, spZ, z.hp <= 0 ? 18 : 10, vx / spd, 0.25, vz / spd);
 
   if (z.hp > 0) {
@@ -319,7 +435,8 @@ export function hurtZombie(z, vx, vz, dmgAmt, hitOpts = null) {
   z.dead = 1;
   z.dn = 2.6;
   zp.kills++;
-  P.money += 25;
+  const killPay = z.elite ? 75 : 25;
+  P.money += killPay;
   setF(z.m, 4);
   RagdollSystem.trigger(z.m, {
     vx,
@@ -333,7 +450,12 @@ export function hurtZombie(z, vx, vz, dmgAmt, hitOpts = null) {
     duration: 99,
     stayDown: true
   });
-  if (Math.random() < 0.28) {
+  if (z.elite) {
+    spawnSparks(z.x, 1.15, z.z, 20, 0xff5252);
+    entCtx._snd('cash');
+    entCtx._say('💀 ¡Zombi Élite eliminado! +$' + killPay + ' · soltó suministros');
+    spawnZombieDrop(z.x, z.z, pick(['armor', 'med', 'ammo']));
+  } else if (Math.random() < 0.30) {
     spawnZombieDrop(z.x, z.z);
   }
 }
@@ -352,24 +474,46 @@ export function updateZombiePlane(dt) {
   if (zp.toSpawn > 0) {
     zp.spawnT -= dt;
     if (zp.spawnT <= 0 && livingCount < 16) {
-      spawnEdgeZombie(zp.wave);
+      const spawnElite = (zp.elitesToSpawn || 0) > 0 && (zp.toSpawn <= zp.elitesToSpawn || Math.random() < 0.32);
+      if (spawnElite) zp.elitesToSpawn--;
+      spawnEdgeZombie(zp.wave, spawnElite);
       zp.toSpawn--;
       livingCount++;
-      zp.spawnT = Math.max(0.32, 0.85 - zp.wave * 0.04);
+      zp.spawnT = Math.max(0.30, 0.85 - zp.wave * 0.04);
     }
   } else if (livingCount === 0) {
     if (zp.intermissionT <= 0) {
-      zp.intermissionT = 3.0;
-      const bonus = 50 * zp.wave;
+      zp.intermissionT = 3.4;
+      const bonus = calcZombieWaveBonus(zp.wave);
       P.money += bonus;
-      entCtx._say('🧟 ¡Oleada ' + zp.wave + ' superada! +$' + bonus);
+      const prevBest = zp.bestWave || loadZombieBestWave();
+      const isNewBest = zp.wave > prevBest;
+      if (isNewBest) {
+        zp.bestWave = zp.wave;
+        saveZombieBestWave(zp.wave);
+      } else {
+        zp.bestWave = prevBest;
+      }
+      spawnWaveSupplyDrops();
+      spawnSparks(P.x, 1.25, P.z, 20, isNewBest ? 0xffd54f : 0x69f0ae);
+      entCtx._snd('cash');
+      entCtx._snd(isNewBest ? 'keyPickup' : 'notif');
+      const recTag = isNewBest
+        ? ' · 🏆 ¡NUEVO RÉCORD!'
+        : (' · Récord: Oleada ' + zp.bestWave);
+      entCtx._say('🔥 ¡OLEADA ' + zp.wave + ' SUPERADA! +$' + bonus + recTag + ' · 📦 Suministros en la arena');
     } else {
       zp.intermissionT -= dt;
       if (zp.intermissionT <= 0) {
         zp.wave++;
         zp.toSpawn = 5 + (zp.wave - 1) * 3;
+        zp.elitesToSpawn = calcElitesForWave(zp.wave);
         zp.spawnT = 0.4;
-        entCtx._say('🧟 ¡Oleada ' + zp.wave + '!');
+        entCtx._snd('roar');
+        const eliteMsg = zp.elitesToSpawn > 0
+          ? (' · ' + zp.elitesToSpawn + (zp.elitesToSpawn === 1 ? ' Élite' : ' Élites'))
+          : '';
+        entCtx._say('🧟 ¡OLEADA ' + zp.wave + '! (' + zp.toSpawn + ' zombis' + eliteMsg + ')');
       }
     }
   }
@@ -426,9 +570,9 @@ export function updateZombiePlane(dt) {
     }
 
     if (z.atkCd > 0) z.atkCd -= dt;
-    if (dist < 1.35 && z.atkCd <= 0 && P.hp > 0) {
-      z.atkCd = 1.05;
-      dmg(12);
+    if (dist < (z.elite ? 1.55 : 1.35) && z.atkCd <= 0 && P.hp > 0) {
+      z.atkCd = z.elite ? 0.95 : 1.05;
+      dmg(z.atkDmg || 12);
       entCtx._snd('punch');
       entCtx._snd('ouch');
     }
@@ -437,22 +581,63 @@ export function updateZombiePlane(dt) {
   const drops = zp.drops;
   for (let i = drops.length - 1; i >= 0; i--) {
     const d = drops[i];
-    d.spin += dt * 2.6;
-    d.m.rotation.y = d.spin;
-    d.m.position.y = 0.35 + Math.sin(d.spin * 1.5) * 0.08;
-    if (Math.hypot(d.x - P.x, d.z - P.z) < 1.35) {
+    d.spin += dt * 2.8;
+    d.life = (d.life != null ? d.life : 45) - dt;
+    if (d.life <= 0) {
+      disposeObj(d.m);
+      drops.splice(i, 1);
+      continue;
+    }
+    if (d.itemGrp) {
+      d.itemGrp.rotation.y = d.spin;
+      d.itemGrp.position.y = 0.44 + Math.sin(d.spin * 1.6) * 0.11;
+    } else {
+      d.m.rotation.y = d.spin;
+      d.m.position.y = 0.35 + Math.sin(d.spin * 1.5) * 0.08;
+    }
+    if (d.halo) {
+      const pulse = 1 + Math.sin(d.spin * 2.2) * 0.12;
+      d.halo.scale.set(pulse, pulse, 1);
+    }
+    if (Math.hypot(d.x - P.x, d.z - P.z) < 1.55) {
       if (d.type === 'med') {
         if (P.hp < 100) {
-          P.hp = Math.min(100, P.hp + 25);
-          entCtx._say('🩹 +25 vida');
+          P.hp = Math.min(100, P.hp + 35);
+          entCtx._snd('keyPickup');
+          spawnSparks(d.x, 0.7, d.z, 12, 0x00e676);
+          entCtx._say('🩹 Botiquín · +35 vida');
         } else {
-          P.money += 15;
-          entCtx._say('🩹 Vida llena · +$15');
+          P.money += 40;
+          entCtx._snd('cash');
+          spawnSparks(d.x, 0.7, d.z, 10, 0x00e676);
+          entCtx._say('🩹 Vida llena · +$40');
         }
+      } else if (d.type === 'armor') {
+        if ((P.arm || 0) < 100) {
+          P.arm = Math.min(100, (P.arm || 0) + 35);
+          entCtx._snd('keyPickup');
+          spawnSparks(d.x, 0.7, d.z, 12, 0x29b6f6);
+          entCtx._say('🦺 Blindaje · +35 armadura');
+        } else {
+          P.money += 45;
+          entCtx._snd('cash');
+          spawnSparks(d.x, 0.7, d.z, 10, 0x29b6f6);
+          entCtx._say('🦺 Armadura llena · +$45');
+        }
+      } else if (d.type === 'ammo') {
+        const extraBullets = 45;
+        P.ammo = (P.ammo || 0) + extraBullets;
+        if (zp.savedLoadout) zp.savedLoadout.ammo = (zp.savedLoadout.ammo || 0) + extraBullets;
+        P.sp = Math.max(P.sp || 0, 8);
+        entCtx._snd('click');
+        spawnSparks(d.x, 0.7, d.z, 14, 0xffca28);
+        entCtx._say('📦 +' + extraBullets + ' balas de reserva · ⚡ Adrenalina 8s');
       } else {
-        P.money += 35;
+        const cashAmt = 40 + (zp.wave || 1) * 15;
+        P.money += cashAmt;
         entCtx._snd('cash');
-        entCtx._say('💵 +$35');
+        spawnSparks(d.x, 0.7, d.z, 10, 0x69f0ae);
+        entCtx._say('💵 +$' + cashAmt);
       }
       disposeObj(d.m);
       drops.splice(i, 1);

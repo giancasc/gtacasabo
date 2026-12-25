@@ -30,6 +30,7 @@ import {
 import {
   buildViceParking, viceParkingSurfaceY, updateViceParkingNightGlow, VICE_PARKING_CONFIG
 } from './viceParking.js';
+import { initWeather, updateWeather, getWeatherState } from './weather.js';
 
 let _editorMode = false;
 let _inLandmarkGroup = false;
@@ -61,6 +62,12 @@ let _personFn = null;
 const _topDay = new THREE.Color(0x1a56b8);
 const _topNight = new THREE.Color(0x020512);
 const _topSunset = new THREE.Color(0x282756);
+const _wxOvercastDay = new THREE.Color(0x7c8a98);
+const _wxOvercastNight = new THREE.Color(0x090f1d);
+const _wxFogDay = new THREE.Color(0xb6c6d4);
+const _wxFogNight = new THREE.Color(0x111a28);
+const _wxFlashCol = new THREE.Color(0xdcebff);
+const _wxTarget = new THREE.Color();
 const _skyTop = new THREE.Color();
 const _zombiePlaneBg = new THREE.Color(0x0a0d12);
 
@@ -75,6 +82,7 @@ export const worldRefs = {
   st: null,
   skyDome: null,
   skyUniforms: null,
+  seaWaterUniforms: null,
   lintLight: null,
   stadiumLights: [],
   feriaRads: [],
@@ -500,9 +508,6 @@ const RAMBLA_Y = 7.2;
 const PARK_Y = 1.6;
 const WATER_Y = 0.28;
 const BEACH_STAIRS_X = [298, 360, 422];
-const TERM_X = 162;
-const TERM_Z = 455;
-const TERM_Y = 11.2;
 const TERM_CERRO_X = 472;
 const TERM_CERRO_Z = -226;
 const TERM_CERRO_Y = 2.6;
@@ -1193,26 +1198,6 @@ export function onSlab(x, z, refY = null) {
   if (mdx <= 4.2 && mlz >= 0 && mlz <= 3.6) return _mansionBaseY + 0.75;
   if (mdx <= 2.8 && mlz >= 3.525 && mlz <= 4.275) return _mansionBaseY + 0.56;
   if (mdx <= 3.1 && mlz >= 4.175 && mlz <= 4.925) return _mansionBaseY + 0.38;
-
-  /* Plataforma elevada del andén de Terminal Playa del Cerro (y = TERM_Y + 0.46) */
-  if (x >= TERM_X - 24.1 && x <= TERM_X + 24.1 && z >= TERM_Z - 11.6 && z <= TERM_Z - 3.4) {
-    return TERM_Y + 0.46;
-  }
-  /* Rampas laterales de acceso al andén de Terminal Playa del Cerro */
-  if (z >= TERM_Z - 7.4 && z <= TERM_Z - 3.8) {
-    if (x >= TERM_X - 26.2 && x < TERM_X - 24.1) {
-      const t = (x - (TERM_X - 26.2)) / 2.1;
-      return TERM_Y + 0.14 + 0.32 * t;
-    }
-    if (x > TERM_X + 24.1 && x <= TERM_X + 26.2) {
-      const t = ((TERM_X + 26.2) - x) / 2.1;
-      return TERM_Y + 0.14 + 0.32 * t;
-    }
-  }
-  /* Explanada asfaltada de dársenas de Terminal Playa del Cerro */
-  if (x >= TERM_X - 33.0 && x <= TERM_X + 33.0 && z >= TERM_Z - 3.5 && z <= TERM_Z + 16.5) {
-    return TERM_Y + 0.14;
-  }
 
   /* Quinta Calle en U (entrada de cemento + rampa de cordón + piso garage + patio + pileta) */
   if (!Number.isNaN(_uHouseBaseY)) {
@@ -1905,9 +1890,10 @@ export function fSet(on) {
   if (on) _say('🛍 ¡Abrió la feria en la plaza!');
 }
 
-/* Ciclo solar / emisivos / domo celeste */
+/* Ciclo solar / emisivos / domo celeste / clima */
 export function skyU() {
   const { G, P, time } = GameState;
+  const wx = getWeatherState();
   const a = (time.T - 6) / 12 * Math.PI;
   const s = Math.sin(a);
   const d = Math.max(0, s);
@@ -1915,7 +1901,21 @@ export function skyU() {
   const n = 1 - k;
   const sunset = d > 0.01 && d < 0.38 ? (1 - Math.abs(d - 0.17) / 0.21) : 0;
   sk.copy(cN).lerp(cD, k);
-  if (d > 0.02 && d < 0.35) sk.lerp(cS, 0.55 * (1 - Math.abs(d - 0.17) / 0.18));
+  if (d > 0.02 && d < 0.35) sk.lerp(cS, 0.55 * (1 - Math.abs(d - 0.17) / 0.18) * (1 - wx.skyDesat * 0.65));
+
+  /* Tinte atmosférico del clima (nublado, lluvia, tormenta, neblina y relámpagos) */
+  if (wx.skyDesat > 0.005) {
+    _wxTarget.copy(_wxOvercastNight).lerp(_wxOvercastDay, k);
+    sk.lerp(_wxTarget, wx.skyDesat * 0.78);
+  }
+  if (wx.fog > 0.15) {
+    _wxTarget.copy(_wxFogNight).lerp(_wxFogDay, k);
+    sk.lerp(_wxTarget, wx.fog * 0.52);
+  }
+  if (wx.flash > 0.005) {
+    sk.lerp(_wxFlashCol, Math.min(0.62, wx.flash * 0.55));
+  }
+
   const isZombiePlane = G.inside === 10;
   S.background = isZombiePlane ? _zombiePlaneBg : sk;
   S.fog.color.copy(isZombiePlane ? _zombiePlaneBg : sk);
@@ -1923,8 +1923,9 @@ export function skyU() {
     S.fog.near = 12;
     S.fog.far = 58;
   } else {
-    S.fog.near = Math.max(2, Cam.far * 0.18);
-    S.fog.far = Cam.far * 0.78;
+    const fScale = wx.fogScale || 1.0;
+    S.fog.near = Math.max(2, Cam.far * 0.18 * fScale);
+    S.fog.far = Math.max(46, Cam.far * 0.78 * fScale);
   }
   if (worldRefs.skyDome) {
     worldRefs.skyDome.visible = !GameState.O.perf && !isZombiePlane;
@@ -1934,18 +1935,27 @@ export function skyU() {
     const u = worldRefs.skyUniforms;
     _skyTop.copy(_topNight).lerp(_topDay, k);
     if (sunset > 0) _skyTop.lerp(_topSunset, sunset * 0.65);
+    if (wx.skyDesat > 0.005) {
+      _wxTarget.copy(_wxOvercastNight).lerp(_wxOvercastDay, k * 0.82);
+      _skyTop.lerp(_wxTarget, wx.skyDesat * 0.82);
+    }
+    if (wx.flash > 0.005) {
+      _skyTop.lerp(_wxFlashCol, Math.min(0.70, wx.flash * 0.62));
+    }
     u.uTopColor.value.copy(_skyTop);
     u.uHorizonColor.value.copy(sk);
     u.uGroundColor.value.copy(sk).multiplyScalar(0.42);
     u.uSunDir.value.set(Math.cos(a) * 90, s * 100, 35).normalize();
-    u.uSunGlow.value = sunset * 0.65;
+    u.uSunGlow.value = sunset * 0.65 * (1 - wx.sunDim * 0.85);
   }
 
   time.night = n;
   if (Cam && sun) {
     const ind = G.inside >= 0;
-    hemi.intensity = ind ? 0 : (0.18 + 0.6 * k) * Math.PI;
-    sun.intensity = ind ? 0 : Math.min(1.25, d * 2.2) * Math.PI;
+    const sunMul = Math.max(0.18, 1 - wx.sunDim * 0.82);
+    const hemiBase = (0.18 + 0.6 * k) * (1 - wx.rain * 0.18) + wx.flash * 0.95;
+    hemi.intensity = ind ? 0 : hemiBase * Math.PI;
+    sun.intensity = ind ? 0 : (Math.min(1.25, d * 2.2) * sunMul + wx.flash * 0.55) * Math.PI;
     const sx = Math.round(P.x * 0.5) * 2;
     const sz = Math.round(P.z * 0.5) * 2;
     const sy = Math.max(0, Math.round(P.y * 0.5) * 2);
@@ -1953,6 +1963,7 @@ export function skyU() {
     sun.target.position.set(sx, sy, sz);
     plight.intensity = 0;
     GraphicsController.syncSunShadowActive(!ind && sun.intensity > 0.02);
+    GraphicsController.updateExposure(n, sunset * (1 - wx.sunDim * 0.6), ind);
   }
   const slOn = getStreetlightActivation();
   winMat.emissive.setRGB(n, n * 0.78, n * 0.4);
@@ -2295,23 +2306,6 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       pts: [
         [-162, 108], [-166, 168], [-156, 236], [-126, 304],
         [-72, 368], [-4, 422], [74, 468], [148, 498], [216, RAMBLA_ROAD_Z]
-      ]
-    },
-
-    /* Ruta 3C: Acceso en lazo de Terminal Playa del Cerro (sube suavemente desde la Rambla en z≈485..504 hasta la dársena en z=468) */
-    {
-      name: 'acceso_terminal_playa',
-      width: 9.6,
-      closed: false,
-      segs: 8,
-      guardrails: false,
-      pts: [
-        [114, ramblaCurveZ(114)],
-        [128, 474],
-        [146, TERM_Z + 13],
-        [178, TERM_Z + 13],
-        [196, 480],
-        [208, RAMBLA_ROAD_Z]
       ]
     },
 
@@ -2907,17 +2901,112 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
   outerPlane.receiveShadow = true;
   rtGroup.add(outerPlane);
 
+  const seaWaterUniforms = {
+    uTime:     { value: 0 },
+    uSkyColor: { value: new THREE.Color(0x8ec5ff) },
+    uSunDir:   { value: new THREE.Vector3(0.4, 0.7, 0.3).normalize() },
+    uSunColor: { value: new THREE.Color(0xfff1d0) },
+    uNight:    { value: 0 },
+    uWind:     { value: 0.2 },
+    uStorm:    { value: 0 },
+    uFogColor: { value: new THREE.Color(0x8ec5ff) },
+    uFogNear:  { value: 50 },
+    uFogFar:   { value: 250 }
+  };
+  const seaWaterMat = markShared(new THREE.ShaderMaterial({
+    uniforms: seaWaterUniforms,
+    transparent: true,
+    depthWrite: false,
+    vertexShader: `
+      varying vec3 vWorldPos;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform vec3 uSkyColor;
+      uniform vec3 uSunDir;
+      uniform vec3 uSunColor;
+      uniform float uNight;
+      uniform float uWind;
+      uniform float uStorm;
+      uniform vec3 uFogColor;
+      uniform float uFogNear;
+      uniform float uFogFar;
+      varying vec3 vWorldPos;
+
+      void main() {
+        vec2 p = vWorldPos.xz;
+        float t = uTime * (0.85 + uWind * 1.15);
+
+        /* Multi-onda liviana estilo Río de la Plata */
+        float w1 = sin(p.x * 0.17 + p.y * 0.11 + t * 1.65);
+        float w2 = cos(p.x * 0.09 - p.y * 0.21 + t * 1.25);
+        float w3 = sin((p.x - p.y) * 0.31 - t * 2.15) * 0.55;
+        float w4 = cos((p.x * 0.42 + p.y * 0.36) + t * 2.7) * 0.35;
+
+        float amp = 0.045 + uWind * 0.055;
+        vec3 nrm = normalize(vec3(
+          (w1 * 0.6 + w3 * 0.7 + w4 * 0.4) * amp,
+          1.0,
+          (w2 * 0.65 - w3 * 0.55 + w4 * 0.45) * amp
+        ));
+
+        vec3 viewDir = normalize(cameraPosition - vWorldPos);
+        float ndv = max(dot(nrm, viewDir), 0.0);
+        float fresnel = pow(1.0 - ndv, 3.2);
+
+        /* Paleta Río de la Plata: teal-ocre costero que oscurece de noche y en tormenta */
+        vec3 deepDay = vec3(0.11, 0.27, 0.34);
+        vec3 shallowDay = vec3(0.22, 0.44, 0.50);
+        vec3 deepNight = vec3(0.02, 0.05, 0.11);
+        vec3 stormCol = vec3(0.10, 0.15, 0.20);
+
+        float crest = clamp((w1 + w2) * 0.25 + 0.5, 0.0, 1.0);
+        vec3 waterCol = mix(deepDay, shallowDay, crest * 0.65);
+        waterCol = mix(waterCol, stormCol, uStorm * 0.62);
+        waterCol = mix(waterCol, deepNight, uNight * 0.86);
+
+        vec3 reflCol = mix(waterCol, uSkyColor * (0.92 - uStorm * 0.22), clamp(0.16 + fresnel * 0.68, 0.0, 0.85));
+
+        /* Brillo especular solar / lunar en crestas de olas */
+        vec3 lightDir = normalize(uSunDir);
+        vec3 halfV = normalize(lightDir + viewDir);
+        float specPow = mix(72.0, 36.0, uWind);
+        float spec = pow(max(dot(nrm, halfV), 0.0), specPow);
+        float specStrength = mix(1.15, 0.42, uNight) * (1.0 - uStorm * 0.75);
+        vec3 col = reflCol + uSunColor * spec * specStrength;
+
+        /* Espuma costera suave cerca de Playa del Cerro (z ~ 545..585) */
+        float shoreBand = exp(-pow((p.y - 558.0) / 16.0, 2.0)) * smoothstep(-140.0, -40.0, p.x) * (1.0 - smoothstep(420.0, 520.0, p.x));
+        float foamWave = smoothstep(0.45, 0.92, sin(p.y * 0.38 - t * 2.2 + w1 * 1.4) * 0.5 + 0.5);
+        float foam = shoreBand * foamWave * (0.38 + uWind * 0.28) * (1.0 - uNight * 0.45);
+        col = mix(col, vec3(0.86, 0.93, 0.96), clamp(foam, 0.0, 0.55));
+
+        /* Niebla lineal idéntica a S.fog */
+        float dist = length(cameraPosition - vWorldPos);
+        float fogF = smoothstep(uFogNear, uFogFar, dist);
+        col = mix(col, uFogColor, fogF);
+
+        float alpha = clamp(0.84 + fresnel * 0.13 + foam * 0.12, 0.82, 0.97);
+        gl_FragColor = vec4(col, alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `
+  }));
+  worldRefs.seaWaterUniforms = seaWaterUniforms;
+
   const seaWaterMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(3000, 3000),
-    markShared(new THREE.MeshLambertMaterial({
-      color: 0x3b7c96,
-      transparent: true,
-      opacity: 0.86
-    }))
+    seaWaterMat
   );
   seaWaterMesh.rotation.x = -Math.PI / 2;
   seaWaterMesh.position.set(185, WATER_Y, 165);
-  seaWaterMesh.receiveShadow = true;
+  seaWaterMesh.renderOrder = 0;
   rtGroup.add(seaWaterMesh);
 
   /* 4. Mallas 3D de calles curvas (3 vértices de ancho = borde-centro-borde, 100% pegadas a onSlab) */
@@ -4736,14 +4825,6 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       { x: 326, z: 244 + BEACH_DZ, w: 16, d: 8, rot: 0 }
     ]
   };
-  GameState.world.mapTerminalPlaya = {
-    x: TERM_X, z: TERM_Z, w: 64, d: 28,
-    bays: [
-      { x: TERM_X - 17, z: TERM_Z + 5.5, a: 0.52 },
-      { x: TERM_X,      z: TERM_Z + 5.5, a: 0.52 },
-      { x: TERM_X + 17, z: TERM_Z + 5.5, a: 0.52 }
-    ]
-  };
   GameState.world.mapTerminalCerro = {
     x: TERM_CERRO_X, z: TERM_CERRO_Z, y: TERM_CERRO_Y,
     /* 8 Cutcsa 561 manejables calibrados (6 en hilera diagonal Norte + 2 en andenes bajo cubierta azul) */
@@ -5783,9 +5864,6 @@ export function initWorld(deps) {
     doorX: U_HOUSE_X - 10.2, doorZ: U_HOUSE_Z - 5.42,
     saveiroX: U_HOUSE_X - 8.5, saveiroZ: U_HOUSE_Z - 10.8, saveiroA: 0
   };
-
-  /* Terraza compacta de Terminal Playa del Cerro (asentada en ladera media-baja a 11.2m sin cortar el Cerro) */
-  addLmPad('landmark_term_playa', TERM_X, TERM_Z + 2, 32, 13.5, TERM_Y, 10, false);
 
   /* Terraza nivelada de Terminal del Cerro calibrada + playa diagonal + lote reservado del Banco BROU */
   addLmPad('landmark_term_cerro', 504, -228, 98, 62, TERM_CERRO_Y, 14, false);
@@ -7854,6 +7932,9 @@ export function initWorld(deps) {
   }, { height: 4 });
 
   /* Manzanas cuadriculadas 5x14 de Villa del Cerro (encajadas exactamente en sus 4 veredas perimetrales) */
+  const HOUSE_DENSITY = 0.60; /* 40% menos densidad de casas */
+  const shouldKeepHouse = (idx) => (((Math.imul(idx + 1, 2654435761) >>> 0) % 100) < Math.round(HOUSE_DENSITY * 100));
+  let _densitySlot = 0;
   const vcKiosks = new Set(['0,2', '1,3', '2,1', '1,5', '3,4', '4,2', '4,5', '1,7', '3,8', '4,9', '1,11', '3,12']);
   const vcSmallPool = ['casa_01', 'casa_02'];
   const vcMedPool = ['casa_03', 'casa_04', 'casa_05', 'casa_06'];
@@ -7879,6 +7960,10 @@ export function initWorld(deps) {
 
       /* Asegurar que ninguna casa ni kiosco sobresalga sobre las veredas en avenidas anchas */
       const placeVcHouse = (modelId, hx, hz, ax, sg) => {
+        if (!shouldKeepHouse(_densitySlot++)) {
+          _houseSeq++;
+          return;
+        }
         const def = HOUSE_BY_ID[modelId] || HOUSE_DEFS[0];
         const halfW = (ax ? def.depth : def.width) * 0.5 + 0.12;
         const halfD = (ax ? def.width : def.depth) * 0.5 + 0.12;
@@ -9467,7 +9552,6 @@ export function initWorld(deps) {
         const [tx, tz, kind, sc] = vazTreePlan[i];
         const rqT = queryRoad(tx, tz);
         if (rqT.dist < rqT.halfW + 4.0) continue;
-        if (Math.abs(tx - TERM_X) < 35 && Math.abs(tz - TERM_Z) < 20) continue;
         if (kind === 'pine') uPine(tx, tz, sc);
         else if (kind === 'jacaranda') uJacaranda(tx, tz, sc, false);
         else if (kind === 'pink') uJacaranda(tx, tz, sc, true);
@@ -9565,208 +9649,6 @@ export function initWorld(deps) {
       };
       buildBeachVolleyball(56, swBeachParams(56).sandStart + 18, 0.42);
       buildBeachVolleyball(326, 244 + BEACH_DZ, 0);
-
-      /* 4. TERMINAL PLAYA DEL CERRO (modelo Blender 3.6 .glb + dársenas pintadas + cartel + iluminación) */
-      buildMovableLandmark('landmark_term_playa', 'Terminal Playa del Cerro', TERM_X, TERM_Z, TERM_Y, 34, () => {
-        const tx = TERM_X, tz = TERM_Z, ty = TERM_Y;
-
-        /* Explanada asfaltada con dársenas diagonales pintadas conectada a Rambla José Gurvich */
-        const apCv = document.createElement('canvas');
-        apCv.width = 1024; apCv.height = 512;
-        const ag = apCv.getContext('2d');
-        ag.fillStyle = '#363a40';
-        ag.fillRect(0, 0, 1024, 512);
-        const rnA = Math.random;
-        for (let i = 0; i < 3200; i++) {
-          ag.fillStyle = rnA() < 0.5 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.05)';
-          ag.fillRect(rnA() * 1024, rnA() * 512, 3, 3);
-        }
-        /* Línea amarilla de borde de andén al norte */
-        ag.fillStyle = '#f2c037';
-        ag.fillRect(40, 24, 944, 14);
-        /* 3 dársenas diagonales blancas para ómnibus Cutcsa */
-        ag.strokeStyle = '#e8ecf0';
-        ag.lineWidth = 7;
-        for (const bayX of [240, 512, 784]) {
-          ag.save();
-          ag.translate(bayX, 220);
-          ag.rotate(-0.52);
-          ag.strokeRect(-72, -138, 144, 276);
-          ag.fillStyle = 'rgba(242,192,55,0.85)';
-          ag.font = 'bold 34px sans-serif';
-          ag.textAlign = 'center';
-          ag.fillText('BUS', 0, 12);
-          ag.restore();
-        }
-        /* Franja de circulación y flechas de salida hacia Rambla */
-        ag.strokeStyle = 'rgba(242,192,55,0.8)';
-        ag.setLineDash([28, 22]);
-        ag.lineWidth = 6;
-        ag.beginPath();
-        ag.moveTo(40, 425); ag.lineTo(984, 425);
-        ag.stroke();
-        ag.setLineDash([]);
-        const apronTex = markShared(new THREE.CanvasTexture(apCv));
-        apronTex.colorSpace = THREE.SRGBColorSpace;
-        apronTex.anisotropy = 4;
-
-        const apronW = 66, apronD = 20.8;
-        const apronMesh = new THREE.Mesh(
-          UNIT_BOX,
-          markShared(new THREE.MeshLambertMaterial({ map: apronTex }))
-        );
-        apronMesh.scale.set(apronW, 0.24, apronD);
-        apronMesh.position.set(tx, ty + 0.035, tz + 6.4);
-        apronMesh.receiveShadow = true;
-        WORLD_ROOT.add(apronMesh);
-
-        /* Cimiento de hormigón bajo la plataforma de la terminal para anclar al terreno */
-        foundation(tx, tz - 7.5, 50.0, 9.2, ty + 0.14, 3.6, 0x7b7870);
-
-        /* Colliders de boletería/kiosco, muro trasero y paneles de vidrio (andenes y dársenas libres) */
-        colliders.push([tx - 15.6, tz - 10.6, tx - 5.4, tz - 6.0]);   /* Kiosco / boletería STM */
-        colliders.push([tx - 24.4, tz - 12.2, tx + 24.4, tz - 11.1]); /* Muro trasero de contención */
-        colliders.push([tx - 4.0,  tz - 10.0, tx + 21.0, tz - 9.5]);  /* Mamparas de vidrio traseras */
-        for (const cxCol of [-21, 0, 7, 14, 21]) {
-          colliders.push([tx + cxCol - 0.3, tz - 7.5, tx + cxCol + 0.3, tz - 6.9]);
-        }
-
-        /* Contenedor 3D del modelo Blender 3.6 (assets/models/terminal_playa_cerro.glb) */
-        const tHolder = new THREE.Group();
-        tHolder.position.set(tx, ty + 0.14, tz - 2.0);
-        WORLD_ROOT.add(tHolder);
-        worldRefs.terminal = tHolder;
-
-        const loadTerminalGlb = (tries = 0) => {
-          if (typeof THREE.GLTFLoader === 'undefined') {
-            if (tries < 60) setTimeout(() => loadTerminalGlb(tries + 1), 150);
-            else console.warn('GLTFLoader no disponible para assets/models/terminal_playa_cerro.glb');
-            return;
-          }
-          const loader = new THREE.GLTFLoader();
-          loader.load(
-            'assets/models/terminal_playa_cerro.glb',
-            gl => {
-              const root = gl.scene;
-              root.updateMatrixWorld(true);
-              const identityMat = new THREE.Matrix4();
-              const opaqueItems = [];
-              const glassItems = [];
-              const emissiveItems = [];
-              const origMats = new Set();
-
-              root.traverse(o => {
-                if (!o.isMesh || !o.geometry) return;
-                const sm = Array.isArray(o.material) ? o.material[0] : o.material;
-                if (Array.isArray(o.material)) {
-                  for (let k = 0; k < o.material.length; k++) if (o.material[k]) origMats.add(o.material[k]);
-                } else if (sm) {
-                  origMats.add(sm);
-                }
-                const geom = o.geometry.clone();
-                if (!o.matrixWorld.equals(identityMat)) geom.applyMatrix4(o.matrixWorld);
-                o.geometry.dispose();
-
-                const isGlass = !!(sm && (sm.transparent || (sm.opacity != null && sm.opacity < 0.95) || /glass/i.test(sm.name || '')));
-                const hasEmissive = !!(sm && sm.emissive && (sm.emissive.r + sm.emissive.g + sm.emissive.b > 0.05));
-                if (hasEmissive) {
-                  emissiveItems.push({ geom, color: sm.emissive.clone() });
-                } else if (isGlass) {
-                  glassItems.push({ geom, color: sm && sm.color ? sm.color.clone() : new THREE.Color(0x9ec8eb) });
-                } else {
-                  opaqueItems.push({ geom, color: sm && sm.color ? sm.color.clone() : new THREE.Color(0xffffff) });
-                }
-              });
-              for (const om of origMats) om.dispose();
-
-              if (opaqueItems.length) {
-                const g = markShared(mergeColoredGeometries(opaqueItems));
-                const mat = markShared(new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: THREE.FrontSide }));
-                const m = new THREE.Mesh(g, mat);
-                m.castShadow = true;
-                m.receiveShadow = true;
-                tHolder.add(m);
-                attachAsyncLandmarkMesh('landmark_term_playa', m, true);
-              }
-              if (glassItems.length) {
-                const g = markShared(mergeColoredGeometries(glassItems));
-                const mat = markShared(new THREE.MeshLambertMaterial({
-                  color: 0xffffff, vertexColors: true, transparent: true, opacity: 0.30, depthWrite: false, side: THREE.DoubleSide
-                }));
-                const m = new THREE.Mesh(g, mat);
-                m.castShadow = false;
-                m.receiveShadow = true;
-                tHolder.add(m);
-                attachAsyncLandmarkMesh('landmark_term_playa', m, false);
-              }
-              if (emissiveItems.length) {
-                const g = markShared(mergeColoredGeometries(emissiveItems));
-                const mat = markShared(new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true }));
-                const m = new THREE.Mesh(g, mat);
-                m.castShadow = false;
-                m.receiveShadow = false;
-                tHolder.add(m);
-                attachAsyncLandmarkMesh('landmark_term_playa', m, false);
-              }
-              updateWorldChunks(GameState.P.x, GameState.P.z, !!GameState.O.perf, true);
-              GraphicsController.markDirty();
-            },
-            undefined,
-            err => console.warn('Error cargando assets/models/terminal_playa_cerro.glb:', err)
-          );
-        };
-        loadTerminalGlb();
-
-        /* Cartel frontal nítido "TERMINAL PLAYA DEL CERRO" montado sobre el letrero del techo */
-        {
-          const scv = document.createElement('canvas');
-          scv.width = 1024; scv.height = 128;
-          const sg = scv.getContext('2d');
-          sg.fillStyle = '#0f569c';
-          sg.fillRect(0, 0, 1024, 128);
-          sg.fillStyle = '#2094dc';
-          sg.fillRect(0, 106, 1024, 22);
-          /* Ícono simple de ómnibus a la izquierda */
-          sg.fillStyle = '#ffffff';
-          sg.fillRect(36, 22, 68, 66);
-          sg.fillStyle = '#0f569c';
-          sg.fillRect(44, 30, 52, 26);
-          sg.fillStyle = '#f2c037';
-          sg.fillRect(44, 68, 12, 10);
-          sg.fillRect(84, 68, 12, 10);
-          /* Texto principal */
-          sg.fillStyle = '#ffffff';
-          sg.font = 'bold 52px Impact, "Arial Black", sans-serif';
-          sg.textAlign = 'center';
-          sg.textBaseline = 'middle';
-          sg.fillText('TERMINAL PLAYA DEL CERRO', 555, 58);
-          const sTex = markShared(new THREE.CanvasTexture(scv));
-          sTex.colorSpace = THREE.SRGBColorSpace;
-          const signPlane = new THREE.Mesh(
-            new THREE.PlaneGeometry(16.6, 0.96),
-            markShared(new THREE.MeshBasicMaterial({ map: sTex }))
-          );
-          signPlane.position.set(tx, ty + 6.22, tz + 0.11);
-          WORLD_ROOT.add(signPlane);
-        }
-
-        /* Iluminación cálida bajo el techo de la terminal (pool compartido de landmarks por cercanía) */
-        for (const [lx, ly, lz] of [
-          [tx - 14, ty + 4.3, tz - 5.2],
-          [tx + 2,  ty + 4.3, tz - 5.2],
-          [tx + 16, ty + 4.3, tz - 5.2]
-        ]) {
-          addLandmarkPointSource(lx, ly, lz, 0xfff1d2, 1.15, 26, 1.5, 76);
-        }
-
-        /* Faroles de acceso IM en los extremos de la dársena de la terminal */
-        for (const fx of [tx - 30, tx + 30]) {
-          pl.push({ x: fx, y: ty + 0.14, z: tz + 14.5, sx: 0.22, sy: 6.2, sz: 0.22, c: 0x37474f, style: 'im', tone: 'led', yaw: Math.PI });
-          lp.push({ x: fx, y: ty + 6.55, z: tz + 14.5, sx: 0.44, sy: 0.44, sz: 0.44, c: 0xfff3c0 });
-        }
-
-        LM.push({ n: 'Terminal Playa del Cerro', x: tx, z: tz });
-      }, { fixedY: TERM_Y, height: 10 });
 
       /* 5. TERMINAL DEL CERRO CALIBRADA (rotada 90° izq., alineada geográficamente sobre Av. Carlos María Ramírez, Turquía, Pedro Castellino y Ramón Tabárez + lote BROU) */
       buildMovableLandmark('landmark_term_cerro', 'Terminal del Cerro', TERM_CERRO_X, TERM_CERRO_Z, TERM_CERRO_Y, 52, () => {
@@ -10372,8 +10254,10 @@ export function initWorld(deps) {
           placedLots.push({ x: hx, z: hz, hw, hd });
           if (wRand() < 0.13) {
             tree(hx, hz);
-          } else {
+          } else if (shouldKeepHouse(_densitySlot++)) {
             placeHouse(id, hx, hz, ax, sg);
+          } else {
+            _houseSeq++;
           }
           break;
         }
@@ -10394,8 +10278,10 @@ export function initWorld(deps) {
       placedLots.push({ x: hx, z: hz, hw: fit.hw, hd: fit.hd });
       if (wRand() < 0.24) {
         tree(hx, hz, null, 'quinta');
-      } else {
+      } else if (shouldKeepHouse(_densitySlot++)) {
         placeHouse(fit.id, hx, hz, ax, sg);
+      } else {
+        _houseSeq++;
       }
     }
   }
@@ -10487,7 +10373,6 @@ export function initWorld(deps) {
   for (let i = 0; i < 24; i++) {
     const tx = wRnd(-135, 196);
     const tz = wRnd(190, 468);
-    if (Math.abs(tx - TERM_X) < 38 && Math.abs(tz - TERM_Z) < 24) continue;
     const rq = queryRoad(tx, tz);
     if (rq.dist < rq.halfW + 4.2) continue;
     const ty = getTerrainHeight(tx, tz);
@@ -10502,7 +10387,6 @@ export function initWorld(deps) {
     for (let i = 0; i < 42; i++) {
       const rx = wRnd(68, 200);
       const rz = wRnd(314, 480);
-      if (Math.abs(rx - TERM_X) < 38 && Math.abs(rz - TERM_Z) < 24) continue;
       const rq = queryRoad(rx, rz);
       if (rq.dist < rq.halfW + 3.5) continue;
       const ry = getTerrainHeight(rx, rz);
@@ -11982,10 +11866,11 @@ export function initWorld(deps) {
   for (const q of world.radQueue) addRadioProp(q.x, q.y, q.z, 0);
   addRadioProp(-16, FERIA_Y + 0.9, -67, 0);
 
-  /* Graffitis, Feria, Cielo y Lomas lejanas */
+  /* Graffitis, Feria, Cielo, Clima y Lomas lejanas */
   buildGraffitis();
   buildFeria(FERIA_Y);
   buildSkyAndHills();
+  initWeather({ worldRefs, onSkyDirty: () => skyU() });
   _labelsTrack = false;
   skyU();
 
@@ -12077,6 +11962,33 @@ export function updateWorld(dt) {
         if (pl_.decay !== src.decay) pl_.decay = src.decay;
         if (pl_.intensity !== src.intensity) pl_.intensity = src.intensity;
       }
+    }
+  }
+
+  /* Clima dinámico (nubes instanciadas, lluvia y relámpagos) */
+  updateWeather(dt, Cam, isOut, perfOn);
+  const wx = getWeatherState();
+
+  /* Uniforms del agua animada del Río de la Plata */
+  if (worldRefs.seaWaterUniforms && isOut) {
+    const wu = worldRefs.seaWaterUniforms;
+    wu.uTime.value = time.elapsed || (performance.now() * 0.001);
+    wu.uSkyColor.value.copy(sk);
+    const useMoon = s < 0.05;
+    wu.uSunDir.value.set(
+      (useMoon ? -Math.cos(a) : Math.cos(a)) * 90,
+      Math.max(12, Math.abs(s) * 100),
+      useMoon ? -35 : 35
+    ).normalize();
+    if (useMoon) wu.uSunColor.value.setHex(0xb8d4ff);
+    else wu.uSunColor.value.setHex(d < 0.35 ? 0xffb878 : 0xfff3d6);
+    wu.uNight.value = 1 - k;
+    wu.uWind.value = wx.wind;
+    wu.uStorm.value = Math.min(1, wx.rain * 0.85 + wx.skyDesat * 0.25);
+    if (S.fog) {
+      wu.uFogColor.value.copy(S.fog.color);
+      wu.uFogNear.value = S.fog.near;
+      wu.uFogFar.value = S.fog.far;
     }
   }
 

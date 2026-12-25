@@ -1,6 +1,7 @@
 <!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>GTA Cerro</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230b0d12'/%3E%3Crect x='3' y='3' width='58' height='58' rx='10' fill='none' stroke='%2367b357' stroke-width='4'/%3E%3Ctext x='32' y='44' text-anchor='middle' font-family='Impact,Arial Black,sans-serif' font-size='34' fill='%2367b357'%3EGC%3C/text%3E%3C/svg%3E">
 <style>
 @font-face{
   font-family:'Pricedown';
@@ -68,6 +69,29 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font:600 14px var
 #want span{color:rgba(255,255,255,.22)}
 #want span.on{color:#fff;text-shadow:0 0 8px rgba(255,255,255,.75),0 2px 2px #000;animation:wantFlash .85s ease-in-out infinite}
 @keyframes wantFlash{0%,100%{color:#fff;text-shadow:0 0 8px #45a6e5,0 2px 2px #000}50%{color:#ff5252;text-shadow:0 0 10px #e04848,0 2px 2px #000}}
+#want.evading span.on{animation:wantEvade .9s ease-in-out infinite}
+@keyframes wantEvade{
+  0%,100%{color:#fff;opacity:1;text-shadow:0 0 8px rgba(255,255,255,.85),0 2px 2px #000}
+  25%{color:#5ec8ff;opacity:.45;text-shadow:0 0 10px #2979ff,0 2px 2px #000}
+  50%{color:#fff;opacity:.95;text-shadow:0 0 8px rgba(255,255,255,.8),0 2px 2px #000}
+  75%{color:#ff6b6b;opacity:.45;text-shadow:0 0 10px #e04848,0 2px 2px #000}
+}
+#money-wrap{position:relative;display:inline-flex;align-items:baseline;justify-content:flex-end}
+#money-deltas{position:absolute;right:calc(100% + 10px);top:2px;pointer-events:none;display:flex;flex-direction:column;align-items:flex-end;gap:2px;overflow:visible}
+.money-delta{
+  font-family:var(--gta-font);font-size:21px;line-height:1;letter-spacing:.6px;white-space:nowrap;
+  -webkit-text-stroke:1px #000;paint-order:stroke fill;
+  text-shadow:1px 2px 0 #000,0 3px 8px rgba(0,0,0,.82);
+  animation:moneyFloat 1.25s cubic-bezier(.16,.85,.3,1) forwards;
+}
+.money-delta.pos{color:#5ee87a}
+.money-delta.neg{color:#ff6363}
+@keyframes moneyFloat{
+  0%{opacity:0;transform:translateY(8px) scale(.84)}
+  18%{opacity:1;transform:translateY(0) scale(1.06)}
+  34%{opacity:1;transform:translateY(-4px) scale(1)}
+  100%{opacity:0;transform:translateY(-30px) scale(.96)}
+}
 #money{
   font-family:var(--gta-font);
   font-size:32px;line-height:.95;letter-spacing:1px;font-weight:normal;
@@ -76,7 +100,6 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font:600 14px var
   text-shadow:2px 2px 0 #000,0 3px 8px rgba(0,0,0,.75);
 }
 #clk{font:700 12.5px var(--ui-font);color:#f5f7fa;text-shadow:0 1px 3px #000;letter-spacing:.3px}
-#zone{font:700 12.5px var(--ui-font);color:var(--gta-gold);text-shadow:0 1px 3px #000;letter-spacing:.2px}
 #inv{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;margin-top:3px;align-items:center}
 #slots{align-self:center;font:700 11.5px var(--ui-font);margin-right:2px;color:rgba(255,255,255,.82);background:var(--gta-bg);border:1px solid var(--gta-border);border-radius:3px;padding:2px 6px}
 #inv b{display:inline-flex;align-items:center;gap:3px;background:var(--gta-bg);border:1px solid var(--gta-border);border-radius:3px;padding:3px 7px;font-size:12px;cursor:pointer;transition:transform .1s,border-color .15s,background .15s}
@@ -326,15 +349,23 @@ body.is-touch:not(.touch-hide) #race-prompt{
   padding:6px 12px;
 }
 
-/* ===== Velocímetro vehicular (esquina inferior derecha estilo GTA 5) ===== */
-#spd{position:fixed;right:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 206px);z-index:10;display:none;flex-direction:column;align-items:flex-end;gap:1px;background:var(--gta-bg);border:1px solid var(--gta-border);border-right:3px solid var(--gta-green);border-radius:3px;padding:6px 12px;box-shadow:0 3px 12px rgba(0,0,0,.65);pointer-events:none}
-#spd-row{display:flex;align-items:baseline;gap:5px}
-#gear{font:800 34px var(--ui-font);line-height:1;letter-spacing:.6px;color:var(--gta-gold);text-shadow:0 1px 3px #000}
-#gear.od{color:#45e5ff}
-#gear.ready{color:#fff;animation:bl .6s infinite}
-#spd strong{font-family:var(--gta-font);font-size:30px;line-height:.95;font-weight:normal;color:#fff;min-width:34px;text-align:right;-webkit-text-stroke:1px #000;paint-order:stroke fill}
-#spd small{font:700 11px var(--ui-font);color:var(--gta-green);text-transform:uppercase;letter-spacing:.6px}
-body.is-desktop #spd{bottom:44px}
+/* ===== Insignia en vivo de Stunt / Drift Combo ===== */
+#stunt-badge{
+  position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 114px);
+  transform:translateX(-50%);z-index:24;display:none;flex-direction:column;align-items:center;gap:2px;
+  padding:6px 16px 7px;border-radius:4px;pointer-events:none;
+  background:rgba(8,12,18,.84);border:1.5px solid rgba(240,200,80,.68);
+  box-shadow:0 6px 20px rgba(0,0,0,.78),0 0 16px rgba(240,200,80,.26);
+  text-align:center;min-width:146px;max-width:min(360px,84vw);
+}
+#stunt-badge.is-active{border-color:#38d6ff;box-shadow:0 6px 20px rgba(0,0,0,.78),0 0 18px rgba(56,214,255,.32)}
+#stunt-badge.is-finish{border-color:#67b357;background:rgba(10,24,14,.9);box-shadow:0 6px 22px rgba(0,0,0,.82),0 0 20px rgba(103,179,87,.42);animation:racePop .28s cubic-bezier(.18,1.25,.35,1) both}
+#stunt-top{display:flex;align-items:baseline;justify-content:center;gap:8px}
+#stunt-label{font-family:var(--gta-font);font-size:23px;line-height:1;letter-spacing:.8px;color:#fff;-webkit-text-stroke:1px #000;paint-order:stroke fill;text-shadow:0 2px 6px rgba(0,0,0,.9)}
+#stunt-badge.is-finish #stunt-label{color:#86efac}
+#stunt-combo{display:none;font:800 13px/1 var(--ui-font);padding:2px 6px;border-radius:3px;background:#f0c850;color:#0b0d12;letter-spacing:.4px}
+#stunt-sub{font:700 12px/1.15 var(--ui-font);color:#dbe7f5;letter-spacing:.35px;text-transform:uppercase}
+body.is-touch:not(.touch-hide) #stunt-badge{bottom:calc(env(safe-area-inset-bottom,0px) + 236px)}
 
 /* ===== Controles táctiles ===== */
 #js{position:fixed;left:18px;bottom:calc(env(safe-area-inset-bottom,0px) + 22px);width:128px;height:128px;border-radius:50%;background:rgba(255,255,255,.14);border:2px solid rgba(255,255,255,.32);z-index:11}
@@ -349,7 +380,7 @@ body.touch-hide #js,body.touch-hide #bt,body.touch-hide #drv-left,body.touch-hid
 body.touch-show #js{display:block}
 body.touch-show #bt{display:grid}
 
-/* ===== Controles táctiles de conducción (botones de dirección + pedales + 6ª marcha) ===== */
+/* ===== Controles táctiles de conducción (botones de dirección + pedales) ===== */
 #drv-left,#drv-right{display:none;position:fixed;bottom:calc(env(safe-area-inset-bottom,0px) + 20px);z-index:12;pointer-events:none}
 #drv-left{left:calc(env(safe-area-inset-left,0px) + 16px);flex-direction:row;align-items:flex-end;gap:12px}
 #drv-right{right:calc(env(safe-area-inset-right,0px) + 14px);flex-direction:column;align-items:flex-end;gap:10px}
@@ -366,10 +397,7 @@ body.touch-show #bt{display:grid}
 #bRev{width:68px;height:74px;border-radius:14px;font-size:20px!important}
 #bGas{width:78px;height:96px;border-radius:16px;font-size:22px!important;border-color:rgba(103,179,87,.85)!important}
 #bRev span,#bGas span{font-size:10.5px;letter-spacing:.6px;margin-top:2px;font-weight:800}
-#bG6,#bHb,#bHn,#bEx{height:44px;min-width:44px;padding:0 9px;border-radius:22px;font-size:12px!important}
-#bG6{min-width:52px;font-weight:900!important;letter-spacing:.4px}
-#bG6.ready{border-color:#45e5ff!important;color:#45e5ff!important;animation:bl .6s infinite}
-#bG6.od{background:rgba(69,229,255,.32)!important;border-color:#45e5ff!important;color:#e6fbff!important;box-shadow:0 0 12px rgba(69,229,255,.55)!important}
+#bHb,#bHn,#bEx{height:44px;min-width:44px;padding:0 9px;border-radius:22px;font-size:12px!important}
 #drv-left b.pressed,#drv-right b.pressed,#drv-left b:active,#drv-right b:active{transform:scale(.94)}
 
 /* En vehículo + modo táctil: ocultar joystick/botones de caminar y mostrar controles de conducción */
@@ -402,10 +430,6 @@ body.is-touch:not(.touch-hide) #right-btns b{
 }
 body.is-touch:not(.touch-hide) #center-stack{
   top:calc(env(safe-area-inset-top,0px) + 48px);
-}
-body.is-touch:not(.touch-hide).in-veh #spd{
-  bottom:calc(env(safe-area-inset-bottom,0px) + 182px);
-  right:calc(env(safe-area-inset-right,0px) + 14px);
 }
 @media (max-width:560px){
   body.is-touch:not(.touch-hide) #right-btns{
@@ -463,7 +487,7 @@ body.is-touch:not(.touch-hide) #mm{width:160px;height:94px}
 #faint-banner small{margin-top:10px;font:600 15px var(--ui-font);color:#e6eaf0;background:var(--gta-bg-solid);border:1px solid var(--gta-border);padding:6px 16px;border-radius:3px}
 
 /* ===== Ocultar HUD en tienda ===== */
-body.shopping #bt,body.shopping #js,body.shopping #drv-left,body.shopping #drv-right,body.shopping #inv,body.shopping #mm,body.shopping #radar-wrap,body.shopping #hud-bottom-left,body.shopping #hud-top-right,body.shopping #pz,body.shopping #bMute,body.shopping #top-ctrl,body.shopping #bW,body.shopping #bP,body.shopping #job,body.shopping #ph,body.shopping #bWl,body.shopping #bRd,body.shopping #bFp,body.shopping #msg,body.shopping #bMap,body.shopping #center-stack,body.shopping #spd,body.shopping #reticle,body.shopping #race-prompt,body.shopping #race-countdown,body.shopping #race-result{display:none !important}
+body.shopping #bt,body.shopping #js,body.shopping #drv-left,body.shopping #drv-right,body.shopping #inv,body.shopping #mm,body.shopping #radar-wrap,body.shopping #hud-bottom-left,body.shopping #hud-top-right,body.shopping #pz,body.shopping #bMute,body.shopping #top-ctrl,body.shopping #bW,body.shopping #bP,body.shopping #job,body.shopping #ph,body.shopping #bWl,body.shopping #bRd,body.shopping #bFp,body.shopping #msg,body.shopping #bMap,body.shopping #center-stack,body.shopping #stunt-badge,body.shopping #reticle,body.shopping #race-prompt,body.shopping #race-countdown,body.shopping #race-result{display:none !important}
 
 /* ===== Mapa HD + leyenda HTML ===== */
 #fm{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:60;display:none;border:2px solid rgba(255,255,255,.35);box-shadow:0 0 0 1px #000,0 16px 40px rgba(0,0,0,.88);background:#000;cursor:crosshair}
@@ -532,8 +556,19 @@ body.android-fs #menu-fs-btn{display:inline-flex}
 .rw b{display:flex;justify-content:space-between;align-items:center;font:700 13px var(--ui-font);text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px;color:#e6eaf0}
 .rw b span{font:700 12px monospace;color:var(--gta-green)}
 .sg{display:flex;gap:4px}
+.sg.sg-grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
 .sg i{flex:1;padding:6px 2px;text-align:center;border:1px solid rgba(255,255,255,.16);border-radius:2px;font-style:normal;font-weight:700;font-size:12.5px;background:rgba(255,255,255,.06);color:#cfd8dc;cursor:pointer}
 .sg i.on{background:var(--gta-green);border-color:var(--gta-green);color:#081206}
+.pause-guide{
+  background:rgba(12,16,22,.82);border:1px solid rgba(255,255,255,.14);border-left:3px solid var(--gta-gold);
+  border-radius:2px;padding:9px 11px;margin-top:4px;color:#dce4f0;
+  font:500 11.5px/1.45 var(--ui-font);display:flex;flex-direction:column;gap:4px;
+}
+.pause-guide-title{font:800 11.5px/1.2 var(--ui-font);text-transform:uppercase;letter-spacing:.6px;color:var(--gta-gold);margin-bottom:2px}
+.pause-guide b{color:#fff;font-weight:700}
+.pause-guide kbd{display:inline-block;padding:1px 5px;border-radius:3px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.24);color:#fff;font:700 10.5px/1.2 monospace}
+.ph-sec-hdr{font:800 10.5px/1.2 var(--ui-font);letter-spacing:.6px;text-transform:uppercase;color:#94a3b8;padding:4px 2px 1px;display:flex;align-items:center;justify-content:space-between}
+.ph-sec-hdr.race{color:#38d6ff}
 @keyframes sl{from{opacity:0;transform:translateX(-24px)}}
 @keyframes pop{from{transform:scale(.88);opacity:0}}
 
@@ -740,15 +775,19 @@ body.is-touch:not(.touch-hide) #ph{bottom:calc(env(safe-area-inset-bottom,0px) +
 body.intro-active #hud-bottom-left,
 body.intro-active #hud-top-right,
 body.intro-active #top-ctrl,
+body.intro-active #center-stack,
 body.intro-active #inv,
-body.intro-active #ctx-prompt,
+body.intro-active #ctx-hint,
+body.intro-active #stunt-badge,
 body.intro-active #race-prompt,
 body.intro-active #race-countdown,
 body.intro-active #race-result,
 body.intro-active #race-wpt,
 body.intro-active #msg,
 body.intro-active #js,
-body.intro-active #bt{opacity:0!important;pointer-events:none!important}
+body.intro-active #bt,
+body.intro-active #drv-left,
+body.intro-active #drv-right{opacity:0!important;pointer-events:none!important}
 
 /* ===== Pantalla de carga cinematográfica estilo GTA 5 ===== */
 #gta-loading{
@@ -826,7 +865,7 @@ body.loading-active #js,
 body.loading-active #bt,
 body.loading-active #drv-left,
 body.loading-active #drv-right,
-body.loading-active #spd,
+body.loading-active #stunt-badge,
 body.loading-active #reticle,
 body.loading-active #race-prompt,
 body.loading-active #race-countdown,
@@ -906,7 +945,6 @@ body.perf-mode *{box-shadow:none!important}
   #money{font-size:22px}
   #pz,#bMute,#bW,#bP,#bWl,#bRd,#bFp,#bMap{padding:4px 8px;font-size:11.5px}
   #ph{right:10px;bottom:calc(env(safe-area-inset-bottom,0px) + 10px);max-height:calc(100dvh - 20px)}
-  #spd{bottom:calc(env(safe-area-inset-bottom,0px) + 14px);right:156px}
   #js{width:108px;height:108px;bottom:calc(env(safe-area-inset-bottom,0px) + 12px)}
   #kn{width:44px;height:44px;margin:-22px}
   #bt{grid-template-columns:62px 62px;gap:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 12px)}
@@ -988,7 +1026,7 @@ body.perf-mode *{box-shadow:none!important}
   #hud{gap:1px}
   #money{font-size:22px;line-height:1}
   #want{font-size:14px}
-  #clk,#zone{font-size:10.5px;line-height:1.15}
+  #clk{font-size:10.5px;line-height:1.15}
   #inv{
     flex-wrap:nowrap;
     overflow-x:auto;
@@ -1021,7 +1059,7 @@ body.perf-mode *{box-shadow:none!important}
   }
   #kn{width:44px;height:44px;margin:-22px}
 
-  /* Abajo derecha: Botones de acción táctiles 2x2 y velocímetro a su izquierda */
+  /* Abajo derecha: Botones de acción táctiles 2x2 */
   #bt{
     right:calc(env(safe-area-inset-right,0px) + 12px);
     bottom:calc(env(safe-area-inset-bottom,0px) + 12px);
@@ -1030,11 +1068,6 @@ body.perf-mode *{box-shadow:none!important}
     z-index:12;
   }
   #bt b{height:62px;font-size:10.5px;line-height:1.1;touch-action:manipulation}
-  #spd{
-    right:calc(env(safe-area-inset-right,0px) + 154px);
-    bottom:calc(env(safe-area-inset-bottom,0px) + 14px);
-    padding:4px 8px;
-  }
   body.is-touch:not(.touch-hide).in-veh #drv-left{
     left:calc(env(safe-area-inset-left,0px) + 12px);
     bottom:calc(env(safe-area-inset-bottom,0px) + 12px);
@@ -1053,22 +1086,16 @@ body.perf-mode *{box-shadow:none!important}
   body.is-touch:not(.touch-hide).in-veh #drv-pedals{
     gap:6px;
   }
-  body.is-touch:not(.touch-hide).in-veh #bG6,
   body.is-touch:not(.touch-hide).in-veh #bHb,
   body.is-touch:not(.touch-hide).in-veh #bHn,
   body.is-touch:not(.touch-hide).in-veh #bEx{
     height:38px;min-width:40px;padding:0 8px;font-size:11px!important;
   }
-  body.is-touch:not(.touch-hide).in-veh #bG6{min-width:48px}
   body.is-touch:not(.touch-hide).in-veh #bRev{
     width:62px;height:66px;border-radius:12px;font-size:18px!important;
   }
   body.is-touch:not(.touch-hide).in-veh #bGas{
     width:70px;height:82px;border-radius:14px;font-size:20px!important;
-  }
-  body.is-touch:not(.touch-hide).in-veh #spd{
-    right:calc(env(safe-area-inset-right,0px) + 12px);
-    bottom:calc(env(safe-area-inset-bottom,0px) + 144px);
   }
   body.is-touch:not(.touch-hide).in-veh #msg{
     max-width:min(360px,calc(100vw - 340px));
@@ -1077,7 +1104,6 @@ body.perf-mode *{box-shadow:none!important}
     bottom:calc(env(safe-area-inset-bottom,0px) + 56px);
     max-width:min(360px,calc(100vw - 330px));
   }
-  #gear,#spd strong{font-size:22px}
 
   /* Celular del juego (#ph): centrado en horizontal, 100% visible y táctil */
   body.is-touch:not(.touch-hide) #ph,
@@ -1259,8 +1285,7 @@ body.loading-active #mp-chat,body.loading-active #mp-pill,body.loading-active #b
 #drv-right #bGas{width:86px;height:112px}
 #drv-right #bRev{width:72px;height:88px}
 #drv-right #bHb{width:62px;height:62px;border-radius:50%;padding:0;font-size:22px!important;border-color:#ff8a80}
-#drv-right #bG6,#drv-right #bHn,#drv-right #bEx{height:42px}
-body.is-touch:not(.touch-hide).in-veh #spd{bottom:calc(env(safe-area-inset-bottom,0px) + 196px)}
+#drv-right #bHn,#drv-right #bEx{height:42px}
 #drv-left #bDr{order:-1;width:72px;height:52px;border-radius:26px;font-size:12px!important;border-color:#45e5ff}
 #drv-left #bDr.on{background:rgba(69,229,255,.45);color:#fff}
 @media (max-width:560px){
@@ -1303,10 +1328,9 @@ body.is-touch:not(.touch-hide).in-veh #spd{bottom:calc(env(safe-area-inset-botto
   <div id="hud" class="t">
     <div id="hud-top">
       <div id="want" aria-label="Búsqueda"><span>★</span><span>★</span><span>★</span></div>
-      <div id="money">$0</div>
+      <div id="money-wrap"><div id="money">$0</div><div id="money-deltas" aria-hidden="true"></div></div>
     </div>
     <div id="clk"></div>
-    <div id="zone"></div>
     <div id="inv"><span id="slots">🎒 0/5</span></div>
   </div>
   <div id="right-btns">
@@ -1344,7 +1368,10 @@ body.is-touch:not(.touch-hide).in-veh #spd{bottom:calc(env(safe-area-inset-botto
   </div>
 </div>
 
-<div id="spd"><div id="gear">N</div><div id="spd-row"><strong id="spd-v">0</strong><small>km/h</small></div></div>
+<div id="stunt-badge" aria-live="polite">
+  <div id="stunt-top"><span id="stunt-label"></span><span id="stunt-combo"></span></div>
+  <div id="stunt-sub"></div>
+</div>
 <div id="buber-toast" role="alert">
   <div class="bt-head"><span>🚗 BUBER · NUEVO VIAJE</span><span class="bt-pay" id="bt-pay">~$0</span></div>
   <div class="bt-body"><b id="bt-pass">Pasajero</b> necesita viaje<div class="bt-meta" id="bt-route"></div></div>
@@ -1379,7 +1406,6 @@ body.is-touch:not(.touch-hide).in-veh #spd{bottom:calc(env(safe-area-inset-botto
 </div>
 <div id="drv-right" aria-label="Conducción">
   <div id="drv-top">
-    <b id="bG6" aria-label="Sexta marcha">6ª</b>
     <b id="bHn" aria-label="Bocina">📯</b>
     <b id="bEx" aria-label="Salir del vehículo">SALIR</b>
   </div>
@@ -1404,7 +1430,7 @@ body.is-touch:not(.touch-hide).in-veh #spd{bottom:calc(env(safe-area-inset-botto
 <div id="mp-panel" role="dialog" aria-label="Panel Multijugador"></div>
 <canvas id="fm"></canvas>
 <div id="mapx">✕ Cerrar (M)</div>
-<div id="map-legend">Clic: marcar/quitar destino · <span style="color:#22d3ee">●</span> NPC único · <span style="color:#ffd54a">●</span> El Reja · <span class="lg-o">◆</span> Objetivo · <b>M</b> cerrar</div>
+<div id="map-legend">Clic: marcar/quitar destino · <span style="color:#f0c850">🏁</span> Carrera 1v1 · <span style="color:#22d3ee">●</span> NPC único · <span style="color:#ffd54a">●</span> El Reja · <span class="lg-o">◆</span> Objetivo · <b>M</b> cerrar</div>
 <div id="menu"><canvas id="sk"></canvas><button id="menu-fs-btn" type="button" aria-label="Pantalla completa" aria-pressed="false" title="Pantalla completa"><svg class="fs-ico-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg><svg class="fs-ico-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14h6v6"/><path d="M20 10h-6V4"/><path d="M14 10l7-7"/><path d="M3 21l7-7"/></svg><span id="menu-fs-lbl">Pantalla completa</span></button><div id="tt"></div><div id="mb"></div></div>
 <div id="gta-loading" aria-label="Cargando">
   <div class="ls-stage"><div class="ls-layers"></div></div>

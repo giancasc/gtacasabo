@@ -12,7 +12,7 @@ import { initEntities, person, dmg, updateEntities } from './entities.js';
 import { RagdollSystem } from './ragdoll.js';
 import { cullVehicles, cullScene, restoreVehicles } from './perfCull.js';
 import { updateChanged } from './freeze.js';
-import { initActivities, updateActivities } from './activities.js';
+import { initActivities, updateActivities, initStreetRaces } from './activities.js';
 import { initIntro, startNewGameIntro, skipIntro, updateIntro } from './intro.js';
 import { initAudio, snd, updateAudio, updateAudioAlways, getMusicBus, stopMenuAudioImmediate } from './audio.js';
 import { installAssetLoadingTracker, initLoading, isLoadingActive, startLoadingScreen } from './loading.js';
@@ -33,12 +33,16 @@ function handlePlayerFaint() {
   P.money = Math.floor(P.money / 2);
   P.enteringVeh = null;
   GameState.hooks?.cancelPassengerImmediate?.(false);
-  if (P.veh) {
+  if (GameState.hooks?.forceDetachPlayerVehicle) {
+    GameState.hooks.forceDetachPlayerVehicle({ stopVehicle: true, showPlayer: true });
+  } else if (P.veh) {
     P.veh.v = 0;
+    P.veh.vx = 0;
+    P.veh.vz = 0;
     P.veh.wl = 0;
     P.veh = null;
-    if (runtime.pm) runtime.pm.visible = true;
   }
+  if (runtime.pm) runtime.pm.visible = true;
   P.x = O + 4 * P_ + 6;
   P.z = O + 3 * P_ + 10;
   P.y = 0.2;
@@ -56,11 +60,12 @@ await loadMapOverrides();
 installAssetLoadingTracker();
 initAudio({ isMenuVisible, isLoadingVisible: isLoadingActive });
 initLoading({ getMusicBus });
-initPhysics({ dmg, say });
+initPhysics({ dmg, say, snd });
 initWorld({ person, say, sms, fade, invalidateHG });
 initEntities({ say, snd, sms, onPlayerFaint: handlePlayerFaint });
 initMultiplayer({ say, snd });
 initActivities({ person, say, snd, sms, fade });
+initStreetRaces();
 initIntro({ person, say, sms, snd });
 GameState.hooks = GameState.hooks || {};
 GameState.hooks.startNewGameIntro = startNewGameIntro;

@@ -76,6 +76,8 @@ let unl = 0;
 let _duckUntil = 0, _duckActive = false;
 let _lastVehThr = 0, _lastVehSp = 0, _popCooldown = 0, _bovCooldown = 0;
 let _roadWindNode = null;
+let _envAmbNode = null;
+let _cricketTimer = 1.6;
 const _npcPrevPos = new Map();
 
 let mode = null, step = 0, nextT = 0;
@@ -360,8 +362,8 @@ function duckMusic(amount = 0.45, holdMs = 240) {
   if (!AC || !BUS_MUS_DUCK || !unl) return;
   const target = cl(1 - amount, 0.18, 1);
   const now = AC.currentTime;
-  const curTarget = _duckActive ? target : target;
-  BUS_MUS_DUCK.gain.setTargetAtTime(Math.min(curTarget, BUS_MUS_DUCK.gain.value), now, 0.014);
+  const nextVal = _duckActive ? Math.min(target, BUS_MUS_DUCK.gain.value) : target;
+  BUS_MUS_DUCK.gain.setTargetAtTime(nextVal, now, 0.014);
   _duckUntil = Math.max(_duckUntil, performance.now() + holdMs);
   _duckActive = true;
 }
@@ -416,6 +418,153 @@ function playExhaustPop(intensity = 0.7) {
   tn(180 * p, 0.06, 'triangle', 0.34 * k, 0, 42);
   sendUrbanEcho(0.32 * k, 0.2, 1100 * p);
   duckMusic(0.18 * k, 140);
+}
+
+/* ---------- Trueno procedural (clima tormenta) ---------- */
+function playThunder(intensity = 0.85) {
+  if (!AC || !unl || !NBF) return;
+  const { G } = GameState;
+  if (G.paused || _menuVisible()) return;
+  const k = cl(Number.isFinite(intensity) ? intensity : 0.85, 0.3, 1.1) * (G.inside >= 0 ? 0.32 : 1.0);
+  duckMusic(0.32 * k, 650);
+  sendUrbanEcho(0.55 * k, 0.65, 380);
+  const t = AC.currentTime;
+
+  /* 1. Quebrado lejano de descarga eléctrica */
+  nzSweep(0.45, 0.30 * k, 1350, 260, 'bandpass', 0.9, 0);
+  /* 2. Retumbo sub-grave rodante de 2.4s */
+  const s = AC.createBufferSource();
+  const lp = AC.createBiquadFilter();
+  const g = AC.createGain();
+  s.buffer = NBF;
+  s.loop = true;
+  lp.type = 'lowpass';
+  lp.Q.value = 1.4;
+  lp.frequency.setValueAtTime(190, t);
+  lp.frequency.exponentialRampToValueAtTime(68, t + 2.3);
+  g.gain.setValueAtTime(0.001, t);
+  g.gain.linearRampToValueAtTime(0.62 * k, t + 0.14);
+  g.gain.linearRampToValueAtTime(0.36 * k, t + 0.72);
+  g.gain.linearRampToValueAtTime(0.46 * k, t + 1.05);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 2.55);
+  s.connect(lp);
+  lp.connect(g);
+  g.connect(BUS_AMB || MG);
+  s.start(t);
+  s.stop(t + 2.62);
+}
+
+/* ---------- Ambiente vivo (costa Río de la Plata, brisa del Cerro, lluvia y grillos nocturnos) ---------- */
+function ensureEnvAmbNode() {
+  if (_envAmbNode || !AC || !NBF) return;
+  const dest = BUS_AMB || MG;
+
+  const sSurf = AC.createBufferSource();
+  const fSurf = AC.createBiquadFilter();
+  const gSurf = AC.createGain();
+  sSurf.buffer = NBF; sSurf.loop = true;
+  fSurf.type = 'lowpass'; fSurf.frequency.value = 380; fSurf.Q.value = 0.7;
+  gSurf.gain.value = 0;
+  sSurf.connect(fSurf); fSurf.connect(gSurf); gSurf.connect(dest);
+
+  const sBreeze = AC.createBufferSource();
+  const fBreeze = AC.createBiquadFilter();
+  const gBreeze = AC.createGain();
+  sBreeze.buffer = NBF; sBreeze.loop = true;
+  fBreeze.type = 'bandpass'; fBreeze.frequency.value = 440; fBreeze.Q.value = 0.75;
+  gBreeze.gain.value = 0;
+  sBreeze.connect(fBreeze); fBreeze.connect(gBreeze); gBreeze.connect(dest);
+
+  const sRain = AC.createBufferSource();
+  const fRain = AC.createBiquadFilter();
+  const gRain = AC.createGain();
+  sRain.buffer = NBF; sRain.loop = true;
+  fRain.type = 'bandpass'; fRain.frequency.value = 2400; fRain.Q.value = 0.55;
+  gRain.gain.value = 0;
+  sRain.connect(fRain); fRain.connect(gRain); gRain.connect(dest);
+
+  sSurf.start();
+  sBreeze.start();
+  sRain.start();
+  _envAmbNode = { sSurf, fSurf, gSurf, sBreeze, fBreeze, gBreeze, sRain, fRain, gRain };
+}
+
+function playCricketChirp() {
+  if (!AC || !unl) return;
+  const dest = BUS_AMB || MG;
+  const baseF = rnd(4050, 4450);
+  const t0 = AC.currentTime;
+  const pulses = Math.random() < 0.5 ? 2 : 3;
+  for (let i = 0; i < pulses; i++) {
+    const t = t0 + i * 0.068;
+    const o = AC.createOscillator();
+    const g = AC.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(baseF, t);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.013, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.044);
+    o.connect(g);
+    g.connect(dest);
+    o.start(t);
+    o.stop(t + 0.05);
+  }
+}
+
+function updateEnvironmentAmbience(dt) {
+  if (!AC || !unl) return;
+  const { G, P, W, time } = GameState;
+  const outdoors = G.inside < 0;
+  if (G.paused || _menuVisible() || !outdoors) {
+    if (_envAmbNode) {
+      const t = AC.currentTime;
+      _envAmbNode.gSurf.gain.setTargetAtTime(0, t, 0.14);
+      _envAmbNode.gBreeze.gain.setTargetAtTime(0, t, 0.14);
+      _envAmbNode.gRain.gain.setTargetAtTime(0, t, 0.14);
+    }
+    return;
+  }
+  ensureEnvAmbNode();
+  if (!_envAmbNode) return;
+
+  const t = AC.currentTime;
+  const inClosedCar = !!(P.veh && !P.veh.bike && P.veh.type !== 'moto');
+  const carAtt = inClosedCar ? 0.36 : 1.0;
+
+  /* 1. Oleaje costero de Playa del Cerro (z > 390) y bordes costeros del mapa */
+  const beachProx = cl((P.z - 390) / 145, 0, 1);
+  const westCoast = cl((-155 - P.x) / 90, 0, 1);
+  const eastCoast = cl((P.x - 535) / 110, 0, 1);
+  const northCoast = cl((-255 - P.z) / 85, 0, 1);
+  const coastK = Math.max(beachProx, westCoast * 0.65, eastCoast * 0.72, northCoast * 0.55);
+  const swell = 0.58 + 0.42 * Math.sin(t * 0.78) * Math.sin(t * 0.31 + 0.9);
+  const windK = cl((W && Number.isFinite(W.w)) ? W.w : 0.16, 0, 1);
+  const surfGain = coastK * swell * (0.095 + windK * 0.055) * carAtt;
+  _envAmbNode.fSurf.frequency.setTargetAtTime(240 + swell * 340 + windK * 140, t, 0.16);
+  _envAmbNode.gSurf.gain.setTargetAtTime(surfGain, t, 0.16);
+
+  /* 2. Brisa del Cerro y aire urbano sutil (más presente en la cima del Cerro y con viento) */
+  const altK = cl((P.y || 0) / 48, 0, 1);
+  const breezeGain = (0.016 + altK * 0.032 + windK * 0.044) * (inClosedCar ? 0.25 : 1.0);
+  _envAmbNode.fBreeze.frequency.setTargetAtTime(340 + windK * 480 + altK * 240, t, 0.18);
+  _envAmbNode.gBreeze.gain.setTargetAtTime(breezeGain, t, 0.18);
+
+  /* 3. Lluvia continua (amortiguada dentro de autos cerrados) */
+  const rn = cl((W && Number.isFinite(W.rn)) ? W.rn : 0, 0, 1);
+  const rainGain = rn > 0.02 ? (0.03 + rn * 0.145) * (inClosedCar ? 0.48 : 1.0) : 0;
+  _envAmbNode.fRain.frequency.setTargetAtTime(inClosedCar ? 920 : (1900 + rn * 1200), t, 0.14);
+  _envAmbNode.gRain.gain.setTargetAtTime(rainGain, t, 0.14);
+
+  /* 4. Grillos nocturnos de barrio cuando hay calma */
+  const night = (time && Number.isFinite(time.night)) ? time.night : 0;
+  const spd = P.veh ? Math.abs(P.veh.v || 0) : 0;
+  if (night > 0.38 && rn < 0.22 && !inClosedCar && spd < 12) {
+    _cricketTimer -= dt;
+    if (_cricketTimer <= 0) {
+      _cricketTimer = rnd(0.95, 2.25);
+      playCricketChirp();
+    }
+  }
 }
 
 /* ---------- Ambiente continuo: rodadura + viento al manejar, aire suave a pie ---------- */
@@ -853,45 +1002,13 @@ export const SFX = {
   dap: () => {
     if (!AC || !unl) return;
     if (playSample('dap', { gain: 0.95, jitter: 0.04 })) return;
-    if (_dapMp3.status === 'ready' && _dapMp3.buffer) {
-      const src = AC.createBufferSource();
-      const g = AC.createGain();
-      src.buffer = _dapMp3.buffer;
-      g.gain.value = 0.95;
-      src.connect(g);
-      g.connect(OUT || BUS_SFX || MG);
-      src.start();
-      return;
-    }
-    ensureDapMp3Loaded();
-    /* Palmada seca procedural (fallback mientras no exista assets/audio/dap.mp3) */
+    /* Palmada seca procedural (sin fetch externo que provoque 404) */
     nz(0.048, 0.52, 1850, 0, 'bandpass', 1.45);
     nz(0.024, 0.34, 3600, 0, 'highpass');
     tn(275, 0.075, 'triangle', 0.28, 0, 92);
     nz(0.06, 0.16, 980, 0.012, 'bandpass', 2.0);
   }
 };
-
-/* Carga única opcional de assets/audio/dap.mp3 (si no existe, usa la palmada procedural) */
-const DAP_MP3_URL = 'assets/audio/dap.mp3';
-const _dapMp3 = { status: 'idle', buffer: null };
-function ensureDapMp3Loaded() {
-  if (_dapMp3.status !== 'idle' || !AC || typeof fetch !== 'function') return;
-  _dapMp3.status = 'loading';
-  fetch(DAP_MP3_URL)
-    .then(res => {
-      if (!res.ok) throw new Error('missing');
-      return res.arrayBuffer();
-    })
-    .then(buf => AC.decodeAudioData(buf))
-    .then(decoded => {
-      _dapMp3.buffer = decoded;
-      _dapMp3.status = 'ready';
-    })
-    .catch(() => {
-      _dapMp3.status = 'missing';
-    });
-}
 
 export function snd(n) {
   if (unl && SFX[n]) SFX[n]();
@@ -1055,6 +1172,18 @@ function mp3Sync(forceOffset = null) {
       if (Number.isFinite(el.duration) && el.duration > 1) {
         const stItem = ST.find(s => s && s.mp3 === url);
         if (stItem) stItem.dur = el.duration;
+      }
+    });
+    el.addEventListener('ended', () => {
+      if (activeAudioEl !== el || !mode || mode.mp3 !== url) return;
+      const cur = getRadioClockState();
+      if (cur && cur.track && cur.track.mp3 === url) {
+        const rem = Math.max(0.05, (cur.dur || 0) - (cur.offset || 0));
+        radioClockSec += rem + 0.05;
+        const nextLive = getRadioClockState();
+        if (nextLive && nextLive.track) {
+          setMode(nextLive.track, nextLive.offset);
+        }
       }
     });
     if (!mpG) {
@@ -1875,6 +2004,11 @@ function silenceContinuousFx() {
     _roadWindNode.gRoad.gain.setTargetAtTime(0, t, 0.06);
     _roadWindNode.gWind.gain.setTargetAtTime(0, t, 0.06);
   }
+  if (_envAmbNode) {
+    _envAmbNode.gSurf.gain.setTargetAtTime(0, t, 0.06);
+    _envAmbNode.gBreeze.gain.setTargetAtTime(0, t, 0.06);
+    _envAmbNode.gRain.gain.setTargetAtTime(0, t, 0.06);
+  }
 }
 
 /* ---------- Inicialización y registro de hooks ---------- */
@@ -1925,6 +2059,8 @@ export function initAudio(deps = {}) {
       updateSpatialSiren(dist, pan, active);
     },
     onBackfire: (dist, pan) => playSpatialBackfire(dist, pan),
+    onThunder: (intensity) => playThunder(intensity),
+    playSfx: (name) => snd(name),
     toggleMute: () => toggleMute(),
     isMuted: () => isMuted(),
     setBusVolumes: (opts) => setBusVolumes(opts),
@@ -2079,7 +2215,6 @@ export function initAudio(deps = {}) {
       SAMPLE_BANK.init(AC, { sfx: BUS_SFX, mus: BUS_MUS, amb: BUS_AMB });
       mp3Sync();
       syncNpcPeugeotAudio();
-      ensureDapMp3Loaded();
     }
   };
   ['pointerdown', 'keydown', 'touchstart'].forEach(e => addEventListener(e, unlock, { passive: true }));
@@ -2193,6 +2328,7 @@ export function updateAudio(dt) {
   const out2 = G.inside < 0;
 
   engTick(dt);
+  updateEnvironmentAmbience(dt);
 
   /* Sirena policial espacial automática si no está siendo conducida por hook externo */
   if (extSirenT > 0) {

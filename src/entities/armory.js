@@ -1,9 +1,17 @@
 /* ===== src/entities/armory.js — Armería: mostrador, robo, vendedor y acciones ===== */
-import { GameState } from '../state.js';
+import { GameState, PERSON_SCALE, SCRATCH } from '../state.js';
 import { onSlab, worldRefs } from '../world.js';
+import { rayWall } from '../physics.js';
+import { fireEnemyBullet } from '../ballistics.js';
 import { entCtx } from './shared.js';
 import { reportCrime } from './police.js';
-import { dmg } from './damage.js';
+
+const STARTER_AMMO = {
+  pist: 30,
+  esc: 16,
+  smg: 45,
+  ak: 60
+};
 
 /* ===== ARMERÍA FÍSICA: EXHIBIDORES, CARRITO, MOSTRADOR, ROBO Y VENDEDOR CON ESCOPETA ===== */
 function clearArmoryCounterVisuals(arm) {
@@ -43,8 +51,9 @@ function grantArmoryItem(it) {
   const { P } = GameState;
   if (it.kind === 'weapon' && it.gunKey) {
     P.guns[it.gunKey] = 1;
-    if (it.gunKey === 'pist') P.ammo = (P.ammo || 0) + 30;
+    P.ammo = (P.ammo || 0) + (STARTER_AMMO[it.gunKey] || 30);
     P.cur = it.gunKey;
+    P.hold = it.gunKey;
     if (GameState.hooks?.syncWeaponVisuals) GameState.hooks.syncWeaponVisuals();
   } else if (it.kind === 'ammo') {
     P.ammo = (P.ammo || 0) + (it.ammoAmt || 30);
@@ -68,7 +77,7 @@ function triggerArmoryTheft(arm) {
   }
   arm.cart.length = 0;
   entCtx._snd('alarm');
-  entCtx._snd('gunshot');
+  entCtx._snd('shotgun');
   entCtx._say('🚨 ¡Te fuiste sin pagar ' + stolenCount + (stolenCount === 1 ? ' ítem' : ' ítems') + '! El vendedor sacó la escopeta (2★)');
   reportCrime(2, 2, 'Robo en la Armería');
 
@@ -96,7 +105,11 @@ export function handleBulletHitArmoryVendor(v, dmgAmt, isHead, px, py, pz) {
       v.m.rotation.x = -Math.PI * 0.48;
       v.m.position.y = v.baseY + 0.15;
     }
-    entCtx._say('💀 Abatiste al vendedor de la Armería');
+    if (arm && arm.cart.length > 0) {
+      for (const it of arm.cart) grantArmoryItem(it);
+      arm.cart.length = 0;
+    }
+    entCtx._say('💀 Abatiste al vendedor · podés saquear las armas de la pared');
     reportCrime(2, 2, 'Ataque en la Armería');
     return;
   }
@@ -117,46 +130,66 @@ export function armoryActionNear() {
   const { P, G } = GameState;
   if (G.inside >= 0 || P.veh) return null;
   const arm = worldRefs.armory;
-  if (!arm || !arm.vendor || arm.vendor.dead) return null;
+  if (!arm || !arm.vendor) return null;
+
+  const vendorDead = !!arm.vendor.dead;
 
   /* 1. Cercanía al mostrador */
   const cDist = Math.hypot(P.x - arm.counter.x, P.z - arm.counter.z);
   if (cDist < arm.counter.r) {
-    if (arm.cart.length > 0) {
-      const totalCart = arm.cart.reduce((s, it) => s + it.price, 0);
-      const count = arm.cart.length;
-      return {
-        type: 'armoryPlace',
-        label: 'APOYAR EN MOSTRADOR (' + count + ' · $' + totalCart + ')',
-        run: () => {
-          for (const it of arm.cart) arm.onCounter.push(it);
-          arm.cart.length = 0;
-          rebuildArmoryCounterVisuals(arm);
-          const totalAll = arm.onCounter.reduce((s, it) => s + it.price, 0);
-          entCtx._say('💰 Vendedor: "Son $' + totalAll + '. Apretá E de nuevo para pagar."');
-          entCtx._snd('click');
-        }
-      };
-    }
-    if (arm.onCounter.length > 0) {
-      const totalAll = arm.onCounter.reduce((s, it) => s + it.price, 0);
-      return {
-        type: 'armoryPay',
-        label: 'PAGAR $' + totalAll,
-        run: () => {
-          if (P.money < totalAll) {
-            entCtx._say('No te alcanza la plata (necesitás $' + totalAll + '). Los ítems quedan en el mostrador.');
-            return;
+    if (vendorDead) {
+      if (arm.onCounter.length > 0) {
+        const count = arm.onCounter.length;
+        return {
+          type: 'armoryLootCounter',
+          label: 'SAQUEAR MOSTRADOR (' + count + (count === 1 ? ' ítem)' : ' ítems)'),
+          run: () => {
+            for (const it of arm.onCounter) grantArmoryItem(it);
+            arm.onCounter.length = 0;
+            clearArmoryCounterVisuals(arm);
+            entCtx._snd('click');
+            entCtx._say('🔫 ¡Saqueaste ' + count + (count === 1 ? ' ítem' : ' ítems') + ' del mostrador!');
+            reportCrime(2, 1, 'Saqueo en la Armería');
           }
-          P.money -= totalAll;
-          for (const it of arm.onCounter) grantArmoryItem(it);
-          const n = arm.onCounter.length;
-          arm.onCounter.length = 0;
-          clearArmoryCounterVisuals(arm);
-          entCtx._snd('buy');
-          entCtx._say('✅ Compraste ' + n + (n === 1 ? ' ítem' : ' ítems') + ' por -$' + totalAll);
-        }
-      };
+        };
+      }
+    } else {
+      if (arm.cart.length > 0) {
+        const totalCart = arm.cart.reduce((s, it) => s + it.price, 0);
+        const count = arm.cart.length;
+        return {
+          type: 'armoryPlace',
+          label: 'APOYAR EN MOSTRADOR (' + count + ' · $' + totalCart + ')',
+          run: () => {
+            for (const it of arm.cart) arm.onCounter.push(it);
+            arm.cart.length = 0;
+            rebuildArmoryCounterVisuals(arm);
+            const totalAll = arm.onCounter.reduce((s, it) => s + it.price, 0);
+            entCtx._say('💰 Vendedor: "Son $' + totalAll + '. Apretá E de nuevo para pagar."');
+            entCtx._snd('click');
+          }
+        };
+      }
+      if (arm.onCounter.length > 0) {
+        const totalAll = arm.onCounter.reduce((s, it) => s + it.price, 0);
+        return {
+          type: 'armoryPay',
+          label: 'PAGAR $' + totalAll,
+          run: () => {
+            if (P.money < totalAll) {
+              entCtx._say('No te alcanza la plata (necesitás $' + totalAll + '). Los ítems quedan en el mostrador.');
+              return;
+            }
+            P.money -= totalAll;
+            for (const it of arm.onCounter) grantArmoryItem(it);
+            const n = arm.onCounter.length;
+            arm.onCounter.length = 0;
+            clearArmoryCounterVisuals(arm);
+            entCtx._snd('cash');
+            entCtx._say('✅ Compraste ' + n + (n === 1 ? ' ítem' : ' ítems') + ' por -$' + totalAll);
+          }
+        };
+      }
     }
   }
 
@@ -172,6 +205,42 @@ export function armoryActionNear() {
     }
   }
   if (best) {
+    if (vendorDead) {
+      return {
+        type: 'armoryLoot',
+        label: 'SAQUEAR ' + best.name,
+        run: () => {
+          if (best.kind === 'weapon' && P.guns[best.gunKey]) {
+            const extraAmmo = STARTER_AMMO[best.gunKey] || 30;
+            P.ammo = (P.ammo || 0) + extraAmmo;
+            best.available = false;
+            best.restockT = 75;
+            if (best.modelSlot) best.modelSlot.visible = false;
+            entCtx._snd('click');
+            entCtx._say('📦 Ya tenías la ' + best.name + ' · saqueaste +' + extraAmmo + ' balas');
+            reportCrime(2, 1, 'Saqueo en la Armería');
+            return;
+          }
+          best.available = false;
+          best.restockT = 75;
+          if (best.modelSlot) best.modelSlot.visible = false;
+          grantArmoryItem({
+            id: best.id,
+            kind: best.kind,
+            itemKey: best.itemKey,
+            gunKey: best.gunKey,
+            name: best.name,
+            price: 0,
+            ammoAmt: best.ammoAmt || 30,
+            counterScale: best.counterScale
+          });
+          entCtx._snd(best.kind === 'weapon' ? 'keyPickup' : 'click');
+          const ammoBonus = best.kind === 'weapon' ? (' (+' + (STARTER_AMMO[best.gunKey] || 30) + ' balas)') : (' (+' + (best.ammoAmt || 30) + ' balas)');
+          entCtx._say('🔫 ¡Saqueaste ' + best.name + ammoBonus + '!');
+          reportCrime(2, 1, 'Saqueo en la Armería');
+        }
+      };
+    }
     return {
       type: 'armoryGrab',
       label: 'AGARRAR ' + best.name + ' ($' + best.price + ')',
@@ -197,7 +266,7 @@ export function armoryActionNear() {
           ammoAmt: best.ammoAmt || 30,
           counterScale: best.counterScale
         });
-        entCtx._snd('pickup');
+        entCtx._snd('click');
         const tot = arm.cart.reduce((s, it) => s + it.price, 0);
         entCtx._say('Llevás ' + arm.cart.length + (arm.cart.length === 1 ? ' ítem' : ' ítems') + ' ($' + tot + ') · apoyalo en el mostrador para pagar');
       }
@@ -324,25 +393,26 @@ export function updateArmory(dt) {
 
     v.shootCd -= dt;
     if (v.shootCd <= 0 && distP < 26 && !v.leavingCounter) {
-      v.shootCd = 1.25;
-      entCtx._snd('gunshot');
-      const sy = v.baseY + 1.35;
-      const py = (P.y || onSlab(P.x, P.z)) + 1.1;
-      const dy = py - sy;
-      const len = Math.hypot(dxP, dy, dzP) || 1;
-      /* Perdigonada de escopeta */
-      if (typeof fireNpcBullet === 'function') {
-        for (let k = -1; k <= 1; k++) {
-          const spAngle = k * 0.05;
-          const bx = (dxP / len) * Math.cos(spAngle) - (dzP / len) * Math.sin(spAngle);
-          const bz = (dxP / len) * Math.sin(spAngle) + (dzP / len) * Math.cos(spAngle);
-          fireNpcBullet(v.x, sy, v.z, bx, dy / len, bz, 8, 52);
+      const invD = 1 / (distP || 1);
+      const hasLos = rayWall(v.x, v.z, dxP * invD, dzP * invD, distP, 1.2) >= distP - 1.2;
+      if (hasLos) {
+        v.shootCd = 1.35;
+        entCtx._snd('shotgun');
+        const muzzleOrigin = SCRATCH.v1.set(
+          v.x + Math.sin(v.yaw) * 0.72,
+          v.baseY + 1.32 * PERSON_SCALE,
+          v.z + Math.cos(v.yaw) * 0.72
+        );
+        const tgtY = P.veh ? (P.y + 0.95) : ((P.y || onSlab(P.x, P.z)) + 1.18 * PERSON_SCALE);
+        const tgtPos = SCRATCH.v2.set(P.x, tgtY, P.z);
+        /* Perdigonada física 3D de escopeta: respeta muros, autos y cobertura */
+        for (let k = 0; k < 5; k++) {
+          fireEnemyBullet(muzzleOrigin, tgtPos, v, 'vendor_esc', k === 0 ? 0.018 : 0.068);
         }
+        GameState.fx.shake = Math.min(1, (GameState.fx.shake || 0) + 0.14);
       } else {
-        const hitChance = Math.max(0.25, 1 - distP / 30);
-        if (Math.random() < hitChance) dmg(12 + Math.floor(Math.random() * 7));
+        v.shootCd = 0.25;
       }
-      GameState.fx.shake = Math.min(1, (GameState.fx.shake || 0) + 0.14);
     }
   }
 }

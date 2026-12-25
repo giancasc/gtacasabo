@@ -123,14 +123,21 @@ export function setMapOverrides(nextData) {
   return MapOverrides.data;
 }
 
-export async function loadMapOverrides() {
-  const tryUrls = ['/api/map-overrides', './map_overrides.json'];
+export async function loadMapOverrides(opts = {}) {
+  const isVisorPage = !!(
+    opts.preferApi ||
+    (typeof location !== 'undefined' && /visor/i.test(location.pathname || ''))
+  );
+  const tryUrls = isVisorPage
+    ? ['/api/map-overrides', './map_overrides.json']
+    : ['./map_overrides.json'];
   for (let i = 0; i < tryUrls.length; i++) {
+    const url = tryUrls[i];
     try {
-      const resp = await fetch(tryUrls[i], { cache: 'no-store' });
+      const resp = await fetch(url, { cache: 'no-store' });
       if (!resp.ok) continue;
       const json = await resp.json();
-      if (i === 0) MapOverrides.serverReady = true;
+      if (url === '/api/map-overrides') MapOverrides.serverReady = true;
       if (json && json.exists === false) {
         MapOverrides.data = createEmptyOverrides();
         MapOverrides.loaded = true;

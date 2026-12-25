@@ -147,12 +147,12 @@ export const BONE_DEFS = [
 export const BONE_INDEX = {};
 for (let i = 0; i < BONE_DEFS.length; i++) BONE_INDEX[BONE_DEFS[i].name] = i;
 
-/* ---------- Cache de materiales con skinning: true (obligatorio en Three.js r128) ---------- */
+/* ---------- Cache de materiales para mallas esqueléticas (Three.js r150+ detecta skinning automáticamente) ---------- */
 const skinnedMats = {};
 export function getSkinnedMat(hex) {
   let m = skinnedMats[hex];
   if (!m) {
-    m = markShared(new THREE.MeshLambertMaterial({ color: hex, skinning: true }));
+    m = markShared(new THREE.MeshLambertMaterial({ color: hex }));
     skinnedMats[hex] = m;
   }
   return m;
@@ -353,9 +353,6 @@ function convertGigaGlbMaterial(sm, hasMorphs, hasMorphNormals, cache) {
     color: map ? 0xffffff : (sm && sm.color ? sm.color.getHex() : 0x80848c),
     specular: 0x585e68,
     shininess: 32,
-    skinning: true,
-    morphTargets: !!hasMorphs,
-    morphNormals: !!hasMorphNormals,
     side: sm && sm.side != null ? sm.side : THREE.FrontSide
   };
 
@@ -554,9 +551,6 @@ function convertClassicGlbMaterial(sm, hasMorphs, hasMorphNormals, cache) {
     color: map ? 0xffffff : (sm && sm.color ? sm.color.clone() : 0xcccccc),
     specular: 0x2a2e36,
     shininess: 18,
-    skinning: true,
-    morphTargets: !!hasMorphs,
-    morphNormals: !!hasMorphNormals,
     side: sm && sm.side != null ? sm.side : THREE.FrontSide
   };
 
@@ -717,7 +711,6 @@ function convertGianGlbMaterial(sm, _hasMorphs, _hasMorphNormals, cache) {
     color: sm && sm.color ? sm.color.clone() : 0xcccccc,
     specular: tune.specular,
     shininess: tune.shininess,
-    skinning: true,
     side: sm && sm.side != null ? sm.side : THREE.FrontSide
   }));
   mat.name = nm;
@@ -801,7 +794,6 @@ function convertAlexandroGlbMaterial(sm, _hasMorphs, _hasMorphNormals, cache) {
     color: map ? 0xffffff : (sm && sm.color ? sm.color.clone() : 0xcccccc),
     specular: tune.specular,
     shininess: tune.shininess,
-    skinning: true,
     side: sm && sm.side != null ? sm.side : THREE.FrontSide
   }));
   mat.name = nm;
@@ -880,7 +872,6 @@ function convertDeiongressGlbMaterial(sm, _hasMorphs, _hasMorphNormals, cache) {
     color: map ? 0xffffff : (sm && sm.color ? sm.color.clone() : 0xcccccc),
     specular: tune.specular,
     shininess: tune.shininess,
-    skinning: true,
     side: sm && sm.side != null ? sm.side : THREE.FrontSide
   };
   if (tune.emissive != null) opts.emissive = tune.emissive;
@@ -1003,7 +994,6 @@ function convertPortugalGlbMaterial(sm, _hasMorphs, _hasMorphNormals, cache) {
     color: map ? 0xffffff : (sm && sm.color ? sm.color.clone() : 0xcccccc),
     specular: tune.specular,
     shininess: tune.shininess,
-    skinning: true,
     side: sm && sm.side != null ? sm.side : THREE.FrontSide
   }));
   mat.name = nm;
@@ -1077,7 +1067,6 @@ function convertPeladoGlbMaterial(sm, _hasMorphs, _hasMorphNormals, cache) {
     color: map ? 0xffffff : (sm && sm.color ? sm.color.clone() : 0xcccccc),
     specular: tune.specular,
     shininess: tune.shininess,
-    skinning: true,
     side: sm && sm.side != null ? sm.side : THREE.FrontSide
   }));
   mat.name = nm;
@@ -1157,7 +1146,6 @@ function convertSteampunkGlbMaterial(sm, _hasMorphs, _hasMorphNormals, cache) {
     color: map ? 0xffffff : (sm && sm.color ? sm.color.clone() : 0xcccccc),
     specular: tune.specular,
     shininess: tune.shininess,
-    skinning: true,
     side: sm && sm.side != null ? sm.side : THREE.FrontSide
   }));
   mat.name = nm;
@@ -1856,22 +1844,28 @@ const HEAD_GEO = (() => {
 })();
 
 const HAIR_GEOS = (() => {
+  const ensureNonIdx = (geo) => {
+    if (!geo.index) return markShared(geo);
+    const out = geo.toNonIndexed();
+    geo.dispose();
+    return markShared(out);
+  };
   /* 0: Corte clásico / fade */
-  const g0 = markShared(new THREE.SphereGeometry(0.208, 8, 6, 0, Math.PI * 2, 0, 1.38).toNonIndexed());
+  const g0 = ensureNonIdx(new THREE.SphereGeometry(0.208, 8, 6, 0, Math.PI * 2, 0, 1.38));
   g0.computeVertexNormals();
   /* 1: Jopo / copete */
-  const g1 = markShared(new THREE.BoxGeometry(0.36, 0.16, 0.39).toNonIndexed());
+  const g1 = ensureNonIdx(new THREE.BoxGeometry(0.36, 0.16, 0.39));
   g1.translate(0, 0.16, 0.02);
   g1.computeVertexNormals();
   /* 2: Melena / bob */
-  const g2 = markShared(new THREE.CylinderGeometry(0.205, 0.23, 0.34, 8).toNonIndexed());
+  const g2 = ensureNonIdx(new THREE.CylinderGeometry(0.205, 0.23, 0.34, 8));
   g2.translate(0, 0.06, -0.025);
   g2.computeVertexNormals();
   /* 3: Buzz / militar corto */
-  const g3 = markShared(new THREE.SphereGeometry(0.198, 8, 5, 0, Math.PI * 2, 0, 1.2).toNonIndexed());
+  const g3 = ensureNonIdx(new THREE.SphereGeometry(0.198, 8, 5, 0, Math.PI * 2, 0, 1.2));
   g3.computeVertexNormals();
   /* 4: Rulos / afro */
-  const g4 = markShared(new THREE.DodecahedronGeometry(0.245, 0).toNonIndexed());
+  const g4 = ensureNonIdx(new THREE.DodecahedronGeometry(0.245, 0));
   g4.translate(0, 0.08, -0.015);
   g4.computeVertexNormals();
   return [g0, g1, g2, g3, g4];

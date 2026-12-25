@@ -1,7 +1,7 @@
 /* ===== src/entities/damage.js — Daño, ragdoll del jugador e impactos de bala sobre humanoides y vehículos ===== */
 import { GameState, PERSON_SCALE, cl, rnd } from '../state.js';
-import { onSlab, worldRefs } from '../world.js';
-import { hit, rayWall } from '../physics.js';
+import { onSlab } from '../world.js';
+import { hit } from '../physics.js';
 import { bubble, setF } from '../humanoid.js';
 import { RagdollSystem } from '../ragdoll.js';
 import { entCtx } from './shared.js';
@@ -359,105 +359,6 @@ export function turHit(tr, g, vx, vz, hitOpts = null) {
   if (!h.silentPunchSnd) entCtx._snd('punch');
 }
 
-function estimateBulletZone(tx, tz, d, aimPitch) {
-  const { P } = GameState;
-  const hitY = (P.y + 1.38 * PERSON_SCALE + Math.tan(cl(aimPitch || 0, -0.55, 0.72)) * d) - onSlab(tx, tz);
-  const hNorm = hitY / PERSON_SCALE;
-  if (hNorm >= 1.50) return 'head';
-  if (hNorm >= 1.16) return 'chest';
-  if (hNorm >= 0.86) return 'abdomen';
-  return Math.random() < 0.5 ? 'legL' : 'legR';
-}
-
-function turShot(fx, fz, maxR, sp, aimPitch = 0) {
-  const P = GameState.P;
-  const TUR = GameState.world.TUR;
-  let any = false;
-  for (let i = 0; i < TUR.length; i++) {
-    const tr = TUR[i];
-    for (let j = 0; j < tr.ps.length; j++) {
-      const g = tr.ps[j];
-      if (g.dn > 0) continue;
-      const dx = g.position.x - P.x, dz = g.position.z - P.z;
-      const d = Math.hypot(dx, dz) || 1;
-      const u = (dx * fx + dz * fz) / d;
-      if (d < maxR && u > 0 && Math.sqrt(Math.max(0, 1 - u * u)) < Math.max(sp, 0.9 / d)) {
-        const hitZone = estimateBulletZone(g.position.x, g.position.z, d, aimPitch);
-        turHit(tr, g, fx * 14, fz * 14, { vy: 2.8, hitZone });
-        spawnSparks(g.position.x, onSlab(g.position.x, g.position.z) + 1.1 * PERSON_SCALE, g.position.z, 7, 0xffcc44);
-        any = true;
-      }
-    }
-  }
-  return any;
-}
-
-/* Soft lock-on al objetivo más cercano en cono frontal ~18° (cos(18°) ≈ 0.951) */
-function findAimTarget(range, coneCos = 0.95) {
-  const { P, input, world } = GameState;
-  const camFx = Math.sin(input.camYaw);
-  const camFz = Math.cos(input.camYaw);
-  let best = null;
-  let bestScore = 1e9;
-
-  const evalTarget = (tx, tz, hostileBonus) => {
-    const dx = tx - P.x, dz = tz - P.z;
-    const d = Math.hypot(dx, dz);
-    if (d < 0.6 || d > range) return;
-    const ux = dx / d, uz = dz / d;
-    const dot = ux * camFx + uz * camFz;
-    if (dot < coneCos) return;
-    if (rayWall(P.x, P.z, ux, uz, d, 1.5) < d - 1.1) return;
-    const score = d * (1.25 - dot) - hostileBonus;
-    if (score < bestScore) {
-      bestScore = score;
-      best = { x: tx, z: tz, yaw: Math.atan2(dx, dz), dist: d };
-    }
-  };
-
-  /* Policías a pie */
-  for (let i = 0; i < world.cops.length; i++) {
-    const o = world.cops[i].of;
-    if (o && !(o.dn > 0)) evalTarget(o.x, o.z, 12);
-  }
-  for (let i = 0; i < looseOfficers.length; i++) {
-    const o = looseOfficers[i];
-    if (o && !(o.dn > 0)) evalTarget(o.x, o.z, 12);
-  }
-  /* Turros */
-  for (let i = 0; i < world.TUR.length; i++) {
-    const tr = world.TUR[i];
-    for (let j = 0; j < tr.ps.length; j++) {
-      const g = tr.ps[j];
-      if (!(g.dn > 0)) evalTarget(g.position.x, g.position.z, tr.ang > 0 ? 12 : 4);
-    }
-  }
-  /* NPCs (priorizar ladrones y jefes) */
-  for (let i = 0; i < world.npcs.length; i++) {
-    const n = world.npcs[i];
-    if (n.dn > 0 || n.arr > 0 || n.dead) continue;
-    evalTarget(n.x, n.z, (n.th || n._mansionBoss) ? 14 : 0);
-  }
-  /* Recepcionista de la Concesionaria (permitir apuntar por encima del mostrador bajo) */
-  const rec = worldRefs.dealership && worldRefs.dealership.receptionist;
-  if (rec && !rec.shot && GameState.G.inside < 0) {
-    const dx = rec.x - P.x, dz = rec.z - P.z;
-    const d = Math.hypot(dx, dz);
-    if (d > 0.6 && d <= Math.min(range, 18)) {
-      const ux = dx / d, uz = dz / d;
-      const dot = ux * camFx + uz * camFz;
-      if (dot >= coneCos && rayWall(P.x, P.z, ux, uz, d, 1.5) >= d - 2.6) {
-        const score = d * (1.25 - dot) - 6;
-        if (score < bestScore) {
-          bestScore = score;
-          best = { x: rec.x, z: rec.z, yaw: Math.atan2(dx, dz), dist: d, isReceptionist: true };
-        }
-      }
-    }
-  }
-  return best;
-}
-
 /* ---------- Resolución de impactos balísticos en personajes, recepcionista, jugador y explosiones ---------- */
 export function handleBulletHitHumanoid(kind, ref, extraRef, info) {
   const { P, G } = GameState;
@@ -605,8 +506,12 @@ export function handleVehicleExplosion(v, ex, ey, ez, radius = 11.5) {
 
   /* Si el jugador estaba dentro del vehículo que explotó, expulsarlo en ragdoll */
   if (P.veh === v) {
-    P.veh = null;
-    if (runtime.pm) runtime.pm.visible = true;
+    if (GameState.hooks?.forceDetachPlayerVehicle) {
+      GameState.hooks.forceDetachPlayerVehicle({ keepPos: true, silent: true });
+    } else {
+      P.veh = null;
+      if (runtime.pm) runtime.pm.visible = true;
+    }
     P.x = ex + 1.8;
     P.z = ez + 1.8;
     P.y = onSlab(P.x, P.z) + 0.5;

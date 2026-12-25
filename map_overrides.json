@@ -522,19 +522,11 @@
       "tc_carril_corto",
       "vc_tc_turquia",
       "vc_tc_castellino",
-      "vc_tc_este",
-      "acceso_terminal_playa"
+      "vc_tc_este"
     ]
   },
   "objects": {
     "modified": {
-      "landmark_term_playa": {
-        "x": 126,
-        "z": 418,
-        "dy": 5,
-        "rotY": -0.26,
-        "scale": 1
-      },
       "house_390": {
         "x": -174,
         "z": -170,

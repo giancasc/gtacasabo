@@ -407,11 +407,10 @@ function spawnStaticVehicles() {
     const b = spawnVeh('bus', pose.x, pose.z, pose.a);
     registerEditableVehicle(b, 'veh_bus_' + (busSeq++));
   }
-  if (world.mapTerminalPlaya?.bays) {
-    for (const bay of world.mapTerminalPlaya.bays) {
-      const b = spawnVeh('bus', bay.x, bay.z, bay.a);
-      registerEditableVehicle(b, 'veh_bus_' + (busSeq++));
-    }
+  /* 1 Ómnibus Cutcsa 561 en la calle de Playa del Cerro (reemplaza los 3 de la terminal eliminada) */
+  {
+    const b = spawnVeh('bus', 141.89, 442.28, -1.8326);
+    registerEditableVehicle(b, 'veh_bus_' + (busSeq++));
   }
   /* Ómnibus de la Terminal del Cerro vieja desactivados (reemplazados por maqueta 2D en el piso) */
   if (false && world.mapTerminalCerro?.bays) {

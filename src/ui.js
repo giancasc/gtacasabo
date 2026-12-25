@@ -5215,6 +5215,11 @@ export function updateUI(dt) {
   }
 
   /* Zoom adaptativo suave del minimapa según velocidad al conducir */
+  const curVehKmh = inVeh
+    ? (Number.isFinite(P.veh.vx) && Number.isFinite(P.veh.vz)
+      ? Math.hypot(P.veh.vx, P.veh.vz) * 3.6
+      : Math.abs(P.veh.v || 0) * 3.6)
+    : 0;
   const speedFracMm = inVeh ? cl((curVehKmh - 22) / 128, 0, 1) : 0;
   const targetMmZoom = 1 - speedFracMm * 0.36;
   _mmZoom += (targetMmZoom - _mmZoom) * Math.min(1, dt * 3.4);

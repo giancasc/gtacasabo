@@ -2791,12 +2791,12 @@ export function animateHumanoid(g, mode, params, dt = 0.016) {
     const sport = !!p.sport;
     hipY = 0.72;
     if (sport) {
-      hipZ = 0.08;
+      hipZ = -0.02;
       lerpR(b.hips, 0.22, 0, 0);
-      lerpR(b.spine, 0.44, 0, 0);
-      lerpR(b.chest, 0.32, 0, 0);
-      lerpR(b.neck, -0.44, steer * 0.3, 0);
-      lerpR(b.head, -0.38, 0, 0);
+      lerpR(b.spine, 0.54, 0, 0);
+      lerpR(b.chest, 0.42, 0, 0);
+      lerpR(b.neck, -0.54, steer * 0.3, 0);
+      lerpR(b.head, -0.48, 0, 0);
       lerpR(b.thighL, -1.12, 0.16, -0.24);
       lerpR(b.thighR, -1.12, -0.16, 0.24);
       lerpR(b.shinL, 1.38, 0, 0);
@@ -2808,12 +2808,12 @@ export function animateHumanoid(g, mode, params, dt = 0.016) {
       lerpR(b.lowerArmL, -0.50, 0, 0);
       lerpR(b.lowerArmR, -0.50, 0, 0);
     } else {
-      hipZ = 0.06;
+      hipZ = -0.04;
       lerpR(b.hips, 0.12, 0, 0);
-      lerpR(b.spine, 0.34, 0, 0);
-      lerpR(b.chest, 0.22, 0, 0);
-      lerpR(b.neck, -0.34, steer * 0.3, 0);
-      lerpR(b.head, -0.24, 0, 0);
+      lerpR(b.spine, 0.44, 0, 0);
+      lerpR(b.chest, 0.32, 0, 0);
+      lerpR(b.neck, -0.44, steer * 0.3, 0);
+      lerpR(b.head, -0.34, 0, 0);
       lerpR(b.thighL, -1.00, 0.18, -0.24);
       lerpR(b.thighR, -1.00, -0.18, 0.24);
       lerpR(b.shinL, 1.24, 0, 0);

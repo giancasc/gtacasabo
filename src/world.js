@@ -5025,7 +5025,7 @@ function buildLosDiablosGravelPath(gravelTex) {
   if (!_roadSegments.length || Number.isNaN(_dealershipBaseY)) return null;
 
   const gateLocalZ = -5.8; /* Eje local del portón principal de Los Diablos Custom */
-  const pathHalfW = 1.80;  /* ~3.6 m de ancho (tamaño de auto y medio) */
+  const pathHalfW = 2.55;  /* 5.1 m de ancho exacto (igual a la apertura del portón de entrada) */
   const rampLen = 2.2;     /* Pequeña rampita que conecta el terreno original con el piso del taller */
   const swBlendLen = 1.4;
   const yEast = _dealershipBaseY + 0.20;
@@ -5116,7 +5116,7 @@ function buildLosDiablosGravelPath(gravelTex) {
   grp.name = 'losDiablosGravelPath';
 
   /* 1. Franja curva de pedregullo apoyada directamente sobre el terreno original (sin cordones ni paredes) */
-  const wOffs = [-2.05, -1.80, -1.20, -0.60, 0, 0.60, 1.20, 1.80, 2.05];
+  const wOffs = [-2.80, -2.55, -1.90, -1.25, -0.60, 0, 0.60, 1.25, 1.90, 2.55, 2.80];
   const NW = wOffs.length - 1;
   const NS = pts.length;
   const gPos = [];
@@ -5157,7 +5157,7 @@ function buildLosDiablosGravelPath(gravelTex) {
 
       const trackD = Math.min(Math.abs(wOff + 0.85), Math.abs(wOff - 0.85));
       const trackWear = trackD < 0.62 ? Math.exp(-(trackD * trackD) / 0.14) * 0.09 : 0;
-      const edgeShade = isOuter ? 0.78 : (Math.abs(wOff) >= 1.75 ? 0.88 : 1.0);
+      const edgeShade = isOuter ? 0.78 : (Math.abs(wOff) >= pathHalfW - 0.05 ? 0.88 : 1.0);
       const shade = Math.max(0.72, (0.98 - trackWear) * edgeShade);
       gCol.push(shade, shade * 0.99, shade * 0.95);
     }

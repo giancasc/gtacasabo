@@ -318,7 +318,6 @@ export const GameState = {
   runtime: {
     pm: null,
     batM: null,
-    phM: null,
     palancaM: null,
     palancaDealer: null,
     palancaSmokeT: 0,

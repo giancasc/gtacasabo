@@ -212,10 +212,6 @@ export function initEntities(deps) {
   batM.rotation.x = 0.25;
   attachToBone(pm, batM, 'handR', 0, -0.26, 0.12);
 
-  const phM = new THREE.Mesh(UNIT_BOX, M(0x111111));
-  phM.scale.set(0.09, 0.16, 0.03);
-  attachToBone(pm, phM, 'handR', 0, -0.04, 0.10);
-
   const palancaM = new THREE.Group();
   const palPaper = new THREE.Mesh(UNIT_BOX, M(0xf2ead7));
   palPaper.scale.set(0.022, 0.12, 0.022);
@@ -226,10 +222,9 @@ export function initEntities(deps) {
   palancaM.rotation.x = 0.45;
   attachToBone(pm, palancaM, 'handR', 0, -0.05, 0.08);
 
-  batM.visible = phM.visible = palancaM.visible = false;
+  batM.visible = palancaM.visible = false;
   runtime.pm = pm;
   runtime.batM = batM;
-  runtime.phM = phM;
   runtime.palancaM = palancaM;
 
   /* Vehículos iniciales: ex-Concesionaria (Lambo, Huracán, G-Class) y ex-Cancha Azul (BMW M1, GSX-R) dispersos en el Vice Parking */

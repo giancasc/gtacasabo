@@ -596,12 +596,7 @@ export function updateEntities(dt) {
       entCtx._guardPoseT = 0;
     }
     if (runtime.batM) runtime.batM.visible = P.hold === 'bate' && !sit && !pRag && !inDap && !inCarjack;
-    if (runtime.phM) runtime.phM.visible = (P.hold === 'cel' || runtime.phO) && !sit && !pRag && !inDap && !inCarjack;
     if (runtime.palancaM) runtime.palancaM.visible = (P.hold === 'palanca' || runtime.palancaSmokeT > 0) && !sit && !pRag && !inDap && !inCarjack;
-    if (runtime.phO && !sit && !pRag && !inDap && !inCarjack && P.hold === 'fist' && P.pc <= 0) {
-      pm.rig.bones.upperArmR.rotation.x = -1.15;
-      pm.rig.bones.lowerArmR.rotation.x = -0.85;
-    }
     if (runtime.palancaSmokeT > 0) {
       runtime.palancaSmokeT = Math.max(0, runtime.palancaSmokeT - dt);
       if (!sit && !pRag) {

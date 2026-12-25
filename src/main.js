@@ -1,5 +1,6 @@
 /* ===== src/main.js — Bootstrap determinista y Game Loop único (sin monkey-patching) ===== */
 import './three-globals.js';
+import { updateTuning } from './tuning.js';
 import {
   GameState, P_, O, loadOptions, saveSlot, newMatch, tickTimers
 } from './state.js';
@@ -142,6 +143,7 @@ function loop(now) {
       systems[i].update(dt);
     }
 
+    updateTuning(dt);
     autosaveAcc += dt;
     if (autosaveAcc >= 90) {
       autosaveAcc = 0;

@@ -2880,6 +2880,68 @@ function drawRoadsLayer(ctx, toX, toZ, scale, drawLines) {
   }
 }
 
+function drawDealershipOnMap(ctx, toX, toZ, scale, hd) {
+  const dm = GameState.world && GameState.world.dealershipMapData;
+  if (!dm) return;
+  ctx.save();
+
+  /* 1. Camino curvo de pedregullo (textura/franja sobre el terreno original) */
+  if (dm.pts && dm.pts.length >= 2) {
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < dm.pts.length; i++) {
+      const px = toX(dm.pts[i].x), pz = toZ(dm.pts[i].z);
+      if (i) ctx.lineTo(px, pz); else ctx.moveTo(px, pz);
+    }
+    ctx.strokeStyle = '#6c675d';
+    ctx.lineWidth = Math.max(2.2, (dm.pathHalfW * 2 + 0.5) * scale);
+    ctx.stroke();
+    ctx.strokeStyle = '#a69f90';
+    ctx.lineWidth = Math.max(1.6, dm.pathHalfW * 2 * scale);
+    ctx.stroke();
+    if (hd) {
+      ctx.setLineDash([2.2, 3.0]);
+      ctx.strokeStyle = 'rgba(72,68,60,0.45)';
+      ctx.lineWidth = Math.max(1, 0.9 * scale);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+
+  /* 2. Terraza rotada, rampita de acceso, nave del taller y estacionamiento */
+  ctx.translate(toX(dm.cx), toZ(dm.cz));
+  ctx.rotate(-(dm.rotY || 0));
+
+  /* Rampita de hormigón conectando el camino con el frente del taller */
+  const rW = (dm.rampLen || 2.2) * scale;
+  const rH = (dm.pathHalfW * 2 + 0.1) * scale;
+  ctx.fillStyle = '#7b7e84';
+  ctx.fillRect((-4.85 - (dm.rampLen || 2.2)) * scale, (dm.gateLocalZ - dm.pathHalfW - 0.05) * scale, rW + 0.4 * scale, rH);
+
+  /* Piso de asfalto oscuro (solo bajo el taller y la zona derecha de estacionamientos) */
+  ctx.fillStyle = '#22262f';
+  ctx.fillRect(-4.85 * scale, -11.65 * scale, 18.7 * scale, 30.15 * scale);
+  if (hd) {
+    ctx.strokeStyle = '#4b4f58';
+    ctx.lineWidth = Math.max(1, 0.4 * scale);
+    ctx.strokeRect(-4.85 * scale, -11.65 * scale, 18.7 * scale, 30.15 * scale);
+  }
+
+  /* Edificio del taller (hx = -4.5, hz = -5.8, 18.7 × 11.7 m) */
+  ctx.fillStyle = '#3b404b';
+  ctx.fillRect(-4.85 * scale, -11.65 * scale, 18.7 * scale, 11.7 * scale);
+  if (hd) {
+    ctx.strokeStyle = '#d6960a';
+    ctx.lineWidth = Math.max(1, 0.45 * scale);
+    ctx.strokeRect(-4.85 * scale, -11.65 * scale, 18.7 * scale, 11.7 * scale);
+    /* Zona de estacionamiento exterior (lado derecho/Sur, al fondo del piso) */
+    ctx.fillStyle = '#1b1e24';
+    ctx.fillRect(4.4 * scale, 2.8 * scale, 9.0 * scale, 14.8 * scale);
+  }
+  ctx.restore();
+}
+
 function buildMinimapBase() {
   const b = syncMapBounds();
   const { sl, sp, hb, LM } = GameState.world;
@@ -2903,6 +2965,7 @@ function buildMinimapBase() {
     const w = s[3] ? 90 : 34;
     mg.fillRect(mx(s[0] - w / 2), mz(s[1] - w / 2), w * MS, w * MS);
   }
+  drawDealershipOnMap(mg, mx, mz, MS, false);
   for (const h of hb) {
     mg.fillStyle = '#' + ((h.c ?? 0x9a9a9a) | 0).toString(16).padStart(6, '0');
     mg.fillRect(mx(h.x - h.sx / 2), mz(h.z - h.sz / 2), h.sx * MS, h.sz * MS);
@@ -3201,6 +3264,7 @@ function buildHDMapBase() {
     g.fillStyle = '#' + s[2].toString(16).padStart(6, '0');
     g.fillRect(X(s[0] - w / 2), Z(s[1] - w / 2), w * k, w * k);
   }
+  drawDealershipOnMap(g, X, Z, k, true);
   for (const h of hb) {
     g.fillStyle = '#' + ((h.c ?? 0x9a9a9a) | 0).toString(16).padStart(6, '0');
     g.fillRect(X(h.x - h.sx / 2), Z(h.z - h.sz / 2), h.sx * k, h.sz * k);

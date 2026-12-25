@@ -483,10 +483,15 @@ const SUP_X = -46;
 const SUP_Z = -56;
 const MANSION_X = 288;
 const MANSION_Z = 48 + VC_DZ;
-const DEAL_X = -136;
-const DEAL_Z = -132;
-const DEAL_ROT_Y = 1.36; /* ~78° antihorario: frente hacia Suroeste, fondo pegado a la vereda de Camino de las Lomas */
+const DEAL_X = -103;
+const DEAL_Z = -106;
+const DEAL_ROT_Y = 0.84; /* ~48° antihorario: paralelo a Bulevar Norte (frente hacia Suroeste, fondo pegado a la vereda) */
 const DEAL_PATH_START_Z = -109.8; /* Mismo punto de inicio en la vereda Este de Circunvalación SO */
+const DEAL_FLOOR_MIN_X = -4.85;
+const DEAL_FLOOR_MAX_X = 13.85;
+const DEAL_FLOOR_MIN_Z = -11.65;
+const DEAL_FLOOR_MAX_Z = 18.5;
+const DEAL_PARK_X = 9.2;
 const ARM_X = 50;
 const ARM_Z = -4;
 const LICEO_X_NEW = -6;
@@ -1263,13 +1268,13 @@ export function onSlab(x, z, refY = null) {
     const dx = x - dg.cx, dz = z - dg.cz;
     const lx = dx * dg.cos - dz * dg.sin;
     const lz = dx * dg.sin + dz * dg.cos;
-    if (Math.abs(lx) <= 18.55 && Math.abs(lz) <= 18.55) {
+    if (lx >= DEAL_FLOOR_MIN_X - 0.05 && lx <= DEAL_FLOOR_MAX_X + 0.05 && lz >= DEAL_FLOOR_MIN_Z - 0.05 && lz <= DEAL_FLOOR_MAX_Z + 0.05) {
       return dg.yEast;
     }
-    if (lx >= -18.5 - dg.rampLen && lx <= -18.5 + 0.08 && Math.abs(lz - dg.gateLocalZ) <= dg.pathHalfW + 0.08) {
-      const u = Math.max(0, Math.min(1, (lx - (-18.5 - dg.rampLen)) / Math.max(0.1, dg.rampLen)));
-      const sx = dg.cx + (-18.5 - dg.rampLen) * dg.cos + lz * dg.sin;
-      const sz = dg.cz - (-18.5 - dg.rampLen) * dg.sin + lz * dg.cos;
+    if (lx >= DEAL_FLOOR_MIN_X - dg.rampLen && lx <= DEAL_FLOOR_MIN_X + 0.08 && Math.abs(lz - dg.gateLocalZ) <= dg.pathHalfW + 0.08) {
+      const u = Math.max(0, Math.min(1, (lx - (DEAL_FLOOR_MIN_X - dg.rampLen)) / Math.max(0.1, dg.rampLen)));
+      const sx = dg.cx + (DEAL_FLOOR_MIN_X - dg.rampLen) * dg.cos + lz * dg.sin;
+      const sz = dg.cz - (DEAL_FLOOR_MIN_X - dg.rampLen) * dg.sin + lz * dg.cos;
       const y0 = getTerrainHeight(sx, sz);
       return y0 + (dg.yEast - y0) * u + 0.012;
     }
@@ -4981,7 +4986,7 @@ function buildLosDiablosGravelPath(gravelTex) {
   if (!startHit) return null;
 
   /* Punto de llegada al pie de la rampita (alineado con el portón rotado) */
-  const [rampStartX, rampStartZ] = toWorld(-18.5 - rampLen, gateLocalZ);
+  const [rampStartX, rampStartZ] = toWorld(DEAL_FLOOR_MIN_X - rampLen, gateLocalZ);
   /* Vector saliente del portón (-X local rotado) para entrar recto a la rampa */
   const outX = -cos;
   const outZ = sin;
@@ -4989,10 +4994,10 @@ function buildLosDiablosGravelPath(gravelTex) {
   /* Curva natural con un par de curvitas suaves desde el mismo punto de la vereda hasta la rampita */
   const ctrlPts = [
     [startHit.xSw - 0.08, DEAL_PATH_START_Z],
-    [startHit.xSw + 5.5,  DEAL_PATH_START_Z + 1.6],
-    [startHit.xSw + 12.0, DEAL_PATH_START_Z - 0.5],
-    [startHit.xSw + 18.2, DEAL_PATH_START_Z + 2.2],
-    [rampStartX + outX * 3.8, rampStartZ + outZ * 3.8],
+    [startHit.xSw + 10.5, DEAL_PATH_START_Z + 4.3],
+    [startHit.xSw + 22.5, DEAL_PATH_START_Z + 3.3],
+    [startHit.xSw + 34.5, DEAL_PATH_START_Z + 15.3],
+    [rampStartX + outX * 6.5, rampStartZ + outZ * 6.5],
     [rampStartX - outX * 0.12, rampStartZ - outZ * 0.12]
   ];
   const pts = sampleCatmullRom(ctrlPts, 8, false);
@@ -5001,6 +5006,7 @@ function buildLosDiablosGravelPath(gravelTex) {
   _dealershipGravel = {
     cx: DEAL_X,
     cz: DEAL_Z,
+    rotY: DEAL_ROT_Y,
     cos,
     sin,
     gateLocalZ,
@@ -5013,6 +5019,17 @@ function buildLosDiablosGravelPath(gravelTex) {
     swBlendLen,
     pts
   };
+  if (GameState.world) {
+    GameState.world.dealershipMapData = {
+      cx: DEAL_X,
+      cz: DEAL_Z,
+      rotY: DEAL_ROT_Y,
+      gateLocalZ,
+      pathHalfW,
+      rampLen,
+      pts: pts.map(p => ({ x: p.x, z: p.z }))
+    };
+  }
 
   const grp = new THREE.Group();
   grp.name = 'losDiablosGravelPath';
@@ -5101,8 +5118,8 @@ function buildLosDiablosGravelPath(gravelTex) {
   /* 2. Pequeña rampita de hormigón rotada conectando el camino con el piso de Los Diablos Custom */
   const zN = gateLocalZ - pathHalfW - 0.05;
   const zS = gateLocalZ + pathHalfW + 0.05;
-  const lx0 = -18.5 - rampLen;
-  const lx1 = -18.5 + 0.08;
+  const lx0 = DEAL_FLOOR_MIN_X - rampLen;
+  const lx1 = DEAL_FLOOR_MIN_X + 0.08;
   const [p0Nx, p0Nz] = toWorld(lx0, zN);
   const [p0Sx, p0Sz] = toWorld(lx0, zS);
   const [p1Nx, p1Nz] = toWorld(lx1, zN);
@@ -5679,9 +5696,9 @@ export function initWorld(deps) {
   };
   const addLmPad = (id, bx, bz, rx, rz, yFn, blend = 16, protectRoad = false) => {
     const p = lmPadPos(id, bx, bz);
-    if (!p) return;
+    if (!p) return null;
     const py = typeof yFn === 'function' ? yFn(p.x, p.z) : yFn;
-    addPad(p.x, p.z, rx, rz, py + (p.dy || 0), blend, protectRoad);
+    return addPad(p.x, p.z, rx, rz, py + (p.dy || 0), blend, protectRoad);
   };
 
   /* Cima del Cerro: Fortaleza (punto más alto del mundo) */
@@ -5692,12 +5709,15 @@ export function initWorld(deps) {
   const BALCON_Y = Math.max(16.5, rawTerrainHeight(BALCON_X, BALCON_Z) + 1.5);
   addLmPad('landmark_balcon', BALCON_X, BALCON_Z, 18, 18, (x, z) => Math.max(16.5, rawTerrainHeight(x, z) + 1.5), 16, true);
 
-  /* Mansión Privada (Villa del Cerro, frente al Norte -Z) y Garage Los Diablos Custom (NO, girado ~78° antihorario, fondo contra Camino de las Lomas) */
+  /* Mansión Privada (Villa del Cerro, frente al Norte -Z) y Garage Los Diablos Custom (paralelo a Bulevar Norte, frente al Suroeste) */
   _mansionBaseY = rawTerrainHeight(MANSION_X, MANSION_Z);
   const DEALERSHIP_Y = +(rawTerrainHeight(DEAL_X, DEAL_Z)).toFixed(3);
   _dealershipBaseY = DEALERSHIP_Y;
   addLmPad('landmark_mansion', MANSION_X, MANSION_Z, 18.5, 18.5, (x, z) => rawTerrainHeight(x, z), 12, false);
-  addLmPad('landmark_dealership', DEAL_X, DEAL_Z, 19.0, 19.0, DEALERSHIP_Y, 9, false);
+  const _dealPad = addLmPad('landmark_dealership', DEAL_X, DEAL_Z, 19.0, 19.0, DEALERSHIP_Y, 8, false);
+  if (_dealPad && !_objModMap.landmark_dealership) {
+    _dealPad.baseRef = { shape: 'rect', x: DEAL_X, z: DEAL_Z, width: 38.0, depth: 38.0, rotY: DEAL_ROT_Y, cornerRadius: 0 };
+  }
 
   /* Publicar nuevas posiciones para entities.js y physics.js */
   world.mansionPos = {
@@ -5706,9 +5726,9 @@ export function initWorld(deps) {
   };
   world.dealershipPos = {
     x: DEAL_X, z: DEAL_Z,
-    ykX: DEAL_X - 0.5, ykZ: DEAL_Z + 5.6, ykA: -Math.PI / 2,
-    lamboX: DEAL_X - 0.5, lamboZ: DEAL_Z + 10.2, lamboA: -Math.PI / 2,
-    huracanX: DEAL_X - 0.5, huracanZ: DEAL_Z + 14.8, huracanA: -Math.PI / 2
+    ykX: DEAL_X + DEAL_PARK_X, ykZ: DEAL_Z + 5.6, ykA: -Math.PI / 2,
+    lamboX: DEAL_X + DEAL_PARK_X, lamboZ: DEAL_Z + 10.2, lamboA: -Math.PI / 2,
+    huracanX: DEAL_X + DEAL_PARK_X, huracanZ: DEAL_Z + 14.8, huracanA: -Math.PI / 2
   };
 
   /* Complejos emblemáticos de Casabó */
@@ -7115,25 +7135,23 @@ export function initWorld(deps) {
     worldRefs.dealership = null;
     worldRefs.dealershipStar = null;
 
-    /* Terraza nivelada de asfalto oscuro (37x37m, superficie superior en by + 0.20) */
-    foundation(cx, cz, 37, 37, by, 4.8, 0x262b34);
-    B(36.2, 0.02, 36.2, 0x1b1e24, cx, by + 0.202, cz, false, false);
+    /* Base nivelada de asfalto solo bajo el taller y la zona derecha de estacionamientos */
+    const floorW = DEAL_FLOOR_MAX_X - DEAL_FLOOR_MIN_X;
+    const floorD = DEAL_FLOOR_MAX_Z - DEAL_FLOOR_MIN_Z;
+    const floorCX = cx + (DEAL_FLOOR_MIN_X + DEAL_FLOOR_MAX_X) * 0.5;
+    const floorCZ = cz + (DEAL_FLOOR_MIN_Z + DEAL_FLOOR_MAX_Z) * 0.5;
+    foundation(floorCX, floorCZ, floorW, floorD, by, 4.8, 0x262b34);
+    B(floorW - 0.4, 0.02, floorD - 0.4, 0x1b1e24, floorCX, by + 0.202, floorCZ, false, false);
 
-    /* Posición del garage dentro de la terraza (frente hacia -X Oeste, entrada abierta y fondo hacia +X Este) */
+    /* Posición del garage (frente hacia -X Oeste, entrada abierta y fondo hacia +X Este) */
     const hx = cx - 4.5;
     const hz = cz - 5.8;
     const hy = by + 0.21;
 
-    /* Vereda frontal de concreto (al ras del umbral) y líneas guía amarillas hacia la entrada del garage */
-    B(1.6, 0.018, 11.4, 0x56544e, hx - 1.6, by + 0.202, hz, false, false);
-    for (const sz of [-1.55, 1.55]) {
-      B(10.6, 0.022, 0.14, 0xd6960a, hx - 7.3, by + 0.204, hz + sz, false, false);
-    }
-
-    /* Estacionamiento exterior (lado Sur de la terraza) para los 3 autos de la ex concesionaria */
-    const parkX = cx - 0.5;
+    /* Estacionamiento exterior (lado derecho/Sur, ubicado al fondo del piso) */
+    const parkX = cx + DEAL_PARK_X;
     const stallZs = [cz + 5.6, cz + 10.2, cz + 14.8];
-    B(10.5, 0.024, 14.8, 0x1f232b, parkX, by + 0.204, cz + 10.2, false, false);
+    B(9.0, 0.024, 14.8, 0x1f232b, cx + 8.9, by + 0.204, cz + 10.2, false, false);
     for (const lineZ of [cz + 3.3, cz + 7.9, cz + 12.5, cz + 17.1]) {
       B(6.2, 0.028, 0.14, 0xd9dde2, parkX, by + 0.208, lineZ, false, false);
     }
@@ -7142,25 +7160,30 @@ export function initWorld(deps) {
       B(0.24, 0.10, 1.9, 0xd6960a, parkX + 2.65, by + 0.21, stZ, false, false);
     }
 
-    /* Borde bajo de seguridad / cordón lateral en el borde Norte y Este de la terraza */
-    B(36.0, 0.18, 0.35, 0x4b4f58, cx, by + 0.20, cz - 18.2, false, false);
-    B(0.35, 0.18, 36.0, 0x4b4f58, cx + 18.2, by + 0.20, cz, false, false);
+    /* Borde bajo de seguridad en el fondo del estacionamiento */
+    B(0.35, 0.18, 18.2, 0x4b4f58, cx + DEAL_FLOOR_MAX_X - 0.2, by + 0.20, cz + 9.2, false, false);
 
     /* Colisiones caminables/vehiculares (segmentadas para mantener precisión al rotar el taller) */
-    for (let k = 0; k < 4; k++) {
-      const sx0 = hx - 0.35 + (18.7 / 4) * k;
-      const sx1 = hx - 0.35 + (18.7 / 4) * (k + 1);
+    for (let k = 0; k < 8; k++) {
+      const sx0 = hx - 0.35 + (18.7 / 8) * k;
+      const sx1 = hx - 0.35 + (18.7 / 8) * (k + 1);
       colliders.push(
         [sx0, hz - 5.85, sx1, hz - 5.50], /* Pared Norte */
         [sx0, hz + 5.50, sx1, hz + 5.85]  /* Pared Sur */
       );
-      const sz0 = hz - 5.85 + (11.7 / 4) * k;
-      const sz1 = hz - 5.85 + (11.7 / 4) * (k + 1);
+      const sz0 = hz - 5.85 + (11.7 / 8) * k;
+      const sz1 = hz - 5.85 + (11.7 / 8) * (k + 1);
       colliders.push([hx + 18.00, sz0, hx + 18.35, sz1]); /* Pared trasera */
     }
+    for (let k = 0; k < 2; k++) {
+      const n0 = hz - 5.85 + (3.3 / 2) * k, n1 = hz - 5.85 + (3.3 / 2) * (k + 1);
+      const s0 = hz + 2.55 + (3.3 / 2) * k, s1 = hz + 2.55 + (3.3 / 2) * (k + 1);
+      colliders.push(
+        [hx - 0.40, n0, hx + 0.05, n1], /* Frente Norte del portón */
+        [hx - 0.40, s0, hx + 0.05, s1]  /* Frente Sur del portón */
+      );
+    }
     colliders.push(
-      [hx - 0.40, hz - 5.85, hx + 0.05, hz - 2.55],  /* Frente Norte del portón (5.1m libres) */
-      [hx - 0.40, hz + 2.55, hx + 0.05, hz + 5.85],  /* Frente Sur del portón */
       [hx + 11.81, hz - 2.08, hx + 12.19, hz - 1.70], /* Columna elevador Norte */
       [hx + 11.81, hz + 1.70, hx + 12.19, hz + 2.08], /* Columna elevador Sur */
       [hx + 17.00, hz - 4.00, hx + 18.00, hz + 3.05], /* Banco de trabajo y cajas traseras */
@@ -7271,7 +7294,7 @@ export function initWorld(deps) {
     }
 
     LM.push({ n: 'Los Diablos Custom', x: hx - 6.0, z: hz });
-    sp.push([cx, cz, 0x22262f]);
+    /* La huella rotada y el camino de pedregullo se dibujan vía world.dealershipMapData en ui.js */
   };
 
   /* Nueva Armería (exterior + interior caminable modelada en Blender: assets/models/armeria.glb) */
@@ -7713,9 +7736,9 @@ export function initWorld(deps) {
     onTransformPos(xfPt, rotY) {
       const dp = xfPt(DEAL_X, DEAL_Z);
       const gp = xfPt(DEAL_X - 4.5, DEAL_Z - 5.8);
-      const yp = xfPt(DEAL_X - 0.5, DEAL_Z + 5.6);
-      const lp_ = xfPt(DEAL_X - 0.5, DEAL_Z + 10.2);
-      const hp_ = xfPt(DEAL_X - 0.5, DEAL_Z + 14.8);
+      const yp = xfPt(DEAL_X + DEAL_PARK_X, DEAL_Z + 5.6);
+      const lp_ = xfPt(DEAL_X + DEAL_PARK_X, DEAL_Z + 10.2);
+      const hp_ = xfPt(DEAL_X + DEAL_PARK_X, DEAL_Z + 14.8);
       world.tuningBay = { hx: gp[0], hz: gp[1], rotY };
       world.dealershipPos = { x: dp[0], z: dp[1], ykX: yp[0], ykZ: yp[1], ykA: -Math.PI / 2 + rotY, lamboX: lp_[0], lamboZ: lp_[1], lamboA: -Math.PI / 2 + rotY, huracanX: hp_[0], huracanZ: hp_[1], huracanA: -Math.PI / 2 + rotY };
     }
@@ -10154,6 +10177,10 @@ export function initWorld(deps) {
     /* No superponerse con ningún complejo / plaza / rotonda */
     for (let i = 0; i < _terrainPads.length; i++) {
       const p = _terrainPads[i];
+      if (p.baseRef) {
+        if (signedDistToBase2D(x, z, p.baseRef) < Math.max(hw, hd) + 2.5) return false;
+        continue;
+      }
       if (Math.abs(x - p.x) < p.rx + hw + 2.5 && Math.abs(z - p.z) < p.rz + hd + 2.5) return false;
     }
     /* No invadir el camino de pedregullo de acceso a Los Diablos Custom */
@@ -10412,7 +10439,7 @@ export function initWorld(deps) {
     let blocked = false;
     for (let j = 0; j < _terrainPads.length; j++) {
       const p = _terrainPads[j];
-      if (Math.abs(tx - p.x) < p.rx + 2 && Math.abs(tz - p.z) < p.rz + 2) { blocked = true; break; }
+      if (p.baseRef ? (signedDistToBase2D(tx, tz, p.baseRef) < 2.0) : (Math.abs(tx - p.x) < p.rx + 2 && Math.abs(tz - p.z) < p.rz + 2)) { blocked = true; break; }
     }
     if (!blocked && isNearDealershipGravel(tx, tz, 2.2)) blocked = true;
     if (blocked) continue;
@@ -10444,7 +10471,7 @@ export function initWorld(deps) {
     let blocked = false;
     for (let j = 0; j < _terrainPads.length; j++) {
       const p = _terrainPads[j];
-      if (Math.abs(tx - p.x) < p.rx + 2.2 && Math.abs(tz - p.z) < p.rz + 2.2) { blocked = true; break; }
+      if (p.baseRef ? (signedDistToBase2D(tx, tz, p.baseRef) < 2.2) : (Math.abs(tx - p.x) < p.rx + 2.2 && Math.abs(tz - p.z) < p.rz + 2.2)) { blocked = true; break; }
     }
     if (!blocked && isNearDealershipGravel(tx, tz, 2.4)) blocked = true;
     if (blocked) continue;

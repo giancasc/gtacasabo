@@ -505,7 +505,7 @@ const CUSTOM_VIEWS = [
   { id: '__fortaleza',  name: '🏰 Fortaleza del Cerro', pos: [70, 82, 162], look: [124, 54, 216] },
   { id: '__playa',      name: '🏖️ Playa y Rambla del Cerro', pos: [145, 42, 415], look: [200, 4, 520] },
   { id: '__rotonda',    name: '🛣️ Rotonda de Casabó', pos: [-56, 30, -48], look: [-14, 2, -8] },
-  { id: '__conce',      name: '🔧 Los Diablos Custom', pos: [-176, 18, -94], look: [-140, 4.5, -126] },
+  { id: '__conce',      name: '🔧 Los Diablos Custom', pos: [-160, 20, -68], look: [-110, 5.0, -104] },
   { id: '__mansion',    name: '🏛️ Mansión Privada', pos: [242, 34, 198], look: [288, 12, 240] },
   { id: '__explanada',  name: '🌊 Explanada del Cerro', pos: [445, 34, 125], look: [501, 6, 180] },
   { id: '__terminal_c', name: '🚌 Terminal del Cerro / BROU', pos: [460, 85, -310], look: [515, 4, -220] }

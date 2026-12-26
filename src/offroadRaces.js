@@ -21,12 +21,38 @@ import {
   OFFROAD_BOOTH_SPOT,
   OFFROAD_RAMPS
 } from './offroadCircuitData.js';
+import {
+  initOffroadTrailer,
+  updateOffroadTrailer,
+  resetOffroadTrailer,
+  getOffroadTrailer,
+  attachBike,
+  setDoorOpen
+} from './offroadTrailer.js';
+import {
+  initOffroadTrailerHeist,
+  updateOffroadTrailerHeist,
+  resetOffroadTrailerHeist,
+  isHeistActive,
+  isTrailerAtPaddock,
+  getTowTruck
+} from './offroadTrailerHeist.js';
+import {
+  initOffroadStaging,
+  startOffroadStaging,
+  updateOffroadStaging,
+  cancelOffroadStaging,
+  isOffroadStagingActive,
+  getOffroadStagingState,
+  getOffroadStagingStatusText
+} from './offroadStaging.js';
 
 const STORAGE_KEY = 'gtac_offroad_races_v1';
 const OFFROAD_PLAYER_VEH_RADIUS = 45;
 const OFFROAD_BOOTH_RANGE = 5.8;
 const OFFROAD_RESULT_DUR = 6.5;
 const MP_PODIUM_PRIZES = [8000, 4000, 2000];
+const OFFROAD_COURTESY_CAR_SPOT = { x: -194.2, z: 300.5, a: -0.14 };
 
 const OFFROAD_LEVEL_DEFS = [
   {
@@ -102,6 +128,7 @@ let _inited = false;
 let _keysBound = false;
 let _mpUnsub = null;
 let _lastDrivenPlayerVeh = null;
+let _courtesyCar = null;
 let _ownedJobHud = false;
 
 /* ===== Persistencia localStorage ===== */
@@ -446,10 +473,28 @@ function seatNpcOnMoto(npc, veh, dt) {
 
 function isEligiblePlayerOffroadVeh(v) {
   if (!v || v.destroyed || v.flipped) return false;
-  if (v._raceLocked || v._isRaceRivalCar || v._isOffroadRivalBike) return false;
+  if (v._raceLocked || v._isRaceRivalCar || v._isOffroadRivalBike || v._isOffroadTowTruck || v._inTrailer || v._inOffroadTrailer) return false;
+  if (typeof getTowTruck === 'function' && v === getTowTruck()) return false;
   if (v.npcDriven || v.locked) return false;
   if (v.type === 'bus' || v.bike) return false;
   return true;
+}
+
+function ensurePaddockCourtesyCar() {
+  if (
+    _courtesyCar &&
+    isEligiblePlayerOffroadVeh(_courtesyCar) &&
+    Math.hypot(_courtesyCar.x - OFFROAD_BOOTH_SPOT.x, _courtesyCar.z - OFFROAD_BOOTH_SPOT.z) <= OFFROAD_PLAYER_VEH_RADIUS
+  ) {
+    return _courtesyCar;
+  }
+  const sp = OFFROAD_COURTESY_CAR_SPOT;
+  const carVeh = spawnVeh('car', sp.x, sp.z, sp.a, { sport: true });
+  placeVehicleClean(carVeh, sp.x, sp.z, sp.a);
+  carVeh._offroadCourtesyCar = true;
+  carVeh._netId = 'offroad_paddock_car_' + Date.now();
+  _courtesyCar = carVeh;
+  return carVeh;
 }
 
 function findPlayerOffroadVeh(allowLoaner = false) {
@@ -480,10 +525,7 @@ function findPlayerOffroadVeh(allowLoaner = false) {
 
   if (bestVeh) return bestVeh;
   if (allowLoaner) {
-    const slot0 = OFFROAD_GRID_SLOTS[0] || { x: OFFROAD_START_LINE.x, z: OFFROAD_START_LINE.z, a: OFFROAD_START_LINE.heading };
-    const loaner = spawnVeh('moto', slot0.x, slot0.z, slot0.a);
-    loaner._offroadLoaner = true;
-    return loaner;
+    return ensurePaddockCourtesyCar();
   }
   return null;
 }
@@ -494,9 +536,13 @@ function spawnPaddockBike(def, spot) {
   veh._raceLocked = true;
   veh.npcDriven = true;
   veh._isOffroadRivalBike = true;
+  veh._offroadStagingManaged = false;
   veh._offroadLevel = def.level;
   veh._raceCarLabel = def.bikeLabel;
   veh._netId = 'offroad_bike_lvl' + def.level + '_' + Date.now();
+  if (typeof attachBike === 'function') {
+    attachBike(def.level, veh);
+  }
   return veh;
 }
 
@@ -508,17 +554,22 @@ function restoreEntryToPaddock(entry, forceFreshBike = false) {
   if (forceFreshBike || !entry.veh || !entry.veh._isOffroadRivalBike || entry.veh.destroyed) {
     entry.veh = spawnPaddockBike(def, spot);
   } else {
+    entry.veh._offroadStagingManaged = false;
     placeVehicleClean(entry.veh, spot.bikeX, spot.bikeZ, spot.bikeA);
     entry.veh._raceLocked = true;
     entry.veh.npcDriven = true;
     entry.veh._isOffroadRivalBike = true;
     entry.veh._offroadLevel = def.level;
     entry.veh._raceCarLabel = def.bikeLabel;
+    if (typeof attachBike === 'function') {
+      attachBike(def.level, entry.veh);
+    }
   }
 
   if (npc) {
     const ny = groundY(spot.npcX, spot.npcZ);
     npc.raceActive = false;
+    npc._offroadControlled = false;
     npc.hp = 100;
     npc.dead = 0;
     npc.dn = 0;
@@ -609,6 +660,7 @@ function spawnPaddockNpcs() {
     _entries.push(entry);
     _entriesByLvl.set(def.level, entry);
   }
+  ensurePaddockCourtesyCar();
   return true;
 }
 
@@ -757,63 +809,45 @@ export function canStartOffroadSoloRace(level) {
   if (G.inside >= 0) {
     return { ok: false, reason: '🏁 Salí al exterior para correr en el circuito' };
   }
-  if (_race.active || isStreetRaceActive() || (race && race.phase && race.phase !== 'idle' && race.phase !== 'finished')) {
+  if (_race.active || isOffroadStagingActive() || isStreetRaceActive() || (race && race.phase && race.phase !== 'idle' && race.phase !== 'finished')) {
     return { ok: false, reason: '🏁 Ya hay una carrera en curso' };
+  }
+  if ((typeof isHeistActive === 'function' && isHeistActive()) || (typeof isTrailerAtPaddock === 'function' && !isTrailerAtPaddock())) {
+    return { ok: false, reason: '🚨 ¡Devolvé el tráiler con las motos al circuito para correr!' };
   }
   const entry = _entriesByLvl.get(Number(level) || 1);
   if (!entry) {
     return { ok: false, reason: '🏁 Rival off-road no disponible' };
   }
-  const veh = findPlayerOffroadVeh(false);
+  const veh = findPlayerOffroadVeh(true);
   if (!veh) {
     return { ok: false, reason: '🏍️ Traé una moto o auto cerca del circuito para correr' };
   }
   return { ok: true, veh, entry };
 }
 
-export function startOffroadSoloRace(level) {
-  const chk = canStartOffroadSoloRace(level);
-  if (!chk.ok) {
-    _say(chk.reason || '🏁 No se puede iniciar la carrera off-road');
-    _snd('locked');
-    return false;
+function beginOffroadSoloCountdownFromStaging({ entry, playerVeh, rivalVeh, slot0, slot1, heading }) {
+  if (!entry || !playerVeh || !rivalVeh) {
+    cancelOffroadRace(true);
+    return;
   }
-
-  closeOffroadMenu();
-  hideInviteBanner();
-  hidePodiumOverlay();
-
-  /* Cancelar actividades en curso */
-  if (GameState.runtime.JB) endJ();
-  const b = getBuberState();
-  if (b.ride || b.phase === 'offer') cancelBuberRide(true);
-  if (isStreetRaceActive()) cancelStreetRace(true);
-
-  const entry = chk.entry;
   const def = entry.def;
-  const playerVeh = chk.veh;
-
-  /* Si el rival estaba esperando respawn (porque recién regaló su moto), generar bici nueva al instante */
-  if (entry.respawnT > 0 || !entry.veh || !entry.veh._isOffroadRivalBike || entry.veh === playerVeh || entry.veh.destroyed) {
-    restoreEntryToPaddock(entry, true);
-  }
-  const rivalVeh = entry.veh;
   const npc = entry.npc;
 
-  const slot0 = OFFROAD_GRID_SLOTS[0] || { x: OFFROAD_START_LINE.x, z: OFFROAD_START_LINE.z, a: OFFROAD_START_LINE.heading };
-  const slot1 = OFFROAD_GRID_SLOTS[1] || { x: slot0.x + 2.6, z: slot0.z, a: slot0.a };
-  const heading = Number.isFinite(OFFROAD_START_LINE.heading) ? OFFROAD_START_LINE.heading : (slot0.a || 0);
-
-  placeVehicleClean(playerVeh, slot0.x, slot0.z, heading);
-  placeVehicleClean(rivalVeh, slot1.x, slot1.z, heading);
+  rivalVeh._offroadStagingManaged = false;
+  rivalVeh._inTrailer = false;
+  rivalVeh._inOffroadTrailer = false;
+  rivalVeh._liftY = 0;
   rivalVeh._raceLocked = true;
   rivalVeh.npcDriven = true;
   rivalVeh._isOffroadRivalBike = true;
 
-  seatPlayerInVehicleImmediate(playerVeh, heading);
-
+  if (GameState.P.veh !== playerVeh) {
+    seatPlayerInVehicleImmediate(playerVeh, heading);
+  }
   if (npc) {
     npc.raceActive = true;
+    npc._offroadControlled = true;
     seatNpcOnMoto(npc, rivalVeh, 0.016);
   }
 
@@ -860,7 +894,78 @@ export function startOffroadSoloRace(level) {
   _race.won = false;
 
   _snd('click');
-  _say('🏁 Off-Road Lvl ' + def.level + ' vs ' + def.rivalName + ' (' + def.bikeLabel + ') · ' + _race.totalLaps + ' vueltas');
+  _say('🏁 ¡En la línea! Off-Road Lvl ' + def.level + ' vs ' + def.rivalName + ' (' + def.bikeLabel + ') · ' + _race.totalLaps + ' vueltas');
+}
+
+export function startOffroadSoloRace(level) {
+  const chk = canStartOffroadSoloRace(level);
+  if (!chk.ok) {
+    _say(chk.reason || '🏁 No se puede iniciar la carrera off-road');
+    _snd('locked');
+    return false;
+  }
+
+  closeOffroadMenu();
+  hideInviteBanner();
+  hidePodiumOverlay();
+
+  /* Cancelar actividades en curso */
+  if (GameState.runtime.JB) endJ();
+  const b = getBuberState();
+  if (b.ride || b.phase === 'offer') cancelBuberRide(true);
+  if (isStreetRaceActive()) cancelStreetRace(true);
+
+  const entry = chk.entry;
+  const def = entry.def;
+  const playerVeh = chk.veh;
+
+  /* Si el rival estaba esperando respawn (porque recién regaló su moto), generar bici nueva dentro del tráiler al instante */
+  if (entry.respawnT > 0 || !entry.veh || !entry.veh._isOffroadRivalBike || entry.veh === playerVeh || entry.veh.destroyed) {
+    restoreEntryToPaddock(entry, true);
+  }
+  const rivalVeh = entry.veh;
+
+  _race.active = true;
+  _race.mode = 'solo';
+  _race.phase = 'staging';
+  _race.level = def.level;
+  _race.entry = entry;
+  _race.playerVeh = playerVeh;
+  _race.rivalVeh = rivalVeh;
+  _race.totalLaps = def.laps || 2;
+  _race.lap = 1;
+  _race.cpIdx = 0;
+  _race.rivalLap = 1;
+  _race.rivalCpIdx = 0;
+  _race.cdTimer = 0;
+  _race.goFlashT = 0;
+  _race.elapsed = 0;
+  _race.place = 1;
+  _race.totalRacers = 2;
+  _race.standings = [];
+  _race.mpLobbyId = 0;
+  _race.mpFinishedLocal = false;
+  _race.resultText = '';
+  _race.resultT = 0;
+  _race.won = false;
+
+  const started = startOffroadStaging({
+    entry,
+    playerVeh,
+    rivalVeh,
+    onComplete: beginOffroadSoloCountdownFromStaging,
+    onCancel: (silent, reason) => cancelOffroadRace(silent, reason)
+  });
+
+  if (!started) {
+    const slot0 = OFFROAD_GRID_SLOTS[0] || { x: OFFROAD_START_LINE.x, z: OFFROAD_START_LINE.z, a: OFFROAD_START_LINE.heading };
+    const slot1 = OFFROAD_GRID_SLOTS[1] || { x: slot0.x + 2.6, z: slot0.z, a: slot0.a };
+    const heading = Number.isFinite(OFFROAD_START_LINE.heading) ? OFFROAD_START_LINE.heading : (slot0.a || 0);
+    placeVehicleClean(playerVeh, slot0.x, slot0.z, heading);
+    placeVehicleClean(rivalVeh, slot1.x, slot1.z, heading);
+    seatPlayerInVehicleImmediate(playerVeh, heading);
+    beginOffroadSoloCountdownFromStaging({ entry, playerVeh, rivalVeh, slot0, slot1, heading });
+  }
   return true;
 }
 
@@ -904,6 +1009,10 @@ function finishOffroadSoloRace(playerWon) {
         rv._raceLocked = false;
         rv.npcDriven = false;
         rv._isOffroadRivalBike = false;
+        rv._inTrailer = false;
+        rv._inOffroadTrailer = false;
+        rv._liftY = 0;
+        rv._offroadStagingManaged = false;
         _postRaceBraking.push({ veh: rv, t: 0, maxT: 2.2 });
       }
       if (npc && rv) {
@@ -913,6 +1022,8 @@ function finishOffroadSoloRace(playerWon) {
         npc.x = sx;
         npc.z = sz;
         npc.face = Math.atan2(GameState.P.x - sx, GameState.P.z - sz);
+        npc.raceActive = false;
+        npc._offroadControlled = false;
         if (npc.m) {
           npc.m.visible = true;
           npc.m.position.set(sx, sy, sz);
@@ -956,13 +1067,19 @@ function finishOffroadSoloRace(playerWon) {
 }
 
 export function cancelOffroadRace(silent = false, reason = '') {
-  if (!_race.active && _race.phase === 'idle') return false;
+  if (!_race.active && _race.phase === 'idle' && !isOffroadStagingActive()) return false;
 
   const wasMode = _race.mode;
   const entry = _race.entry;
 
+  if (isOffroadStagingActive()) {
+    cancelOffroadStaging(true);
+  }
   if (wasMode === 'solo' && entry) {
     restoreEntryToPaddock(entry, false);
+  }
+  if (typeof setDoorOpen === 'function') {
+    setDoorOpen(false);
   }
   if (wasMode === 'mp' && !silent && isMultiplayerActive()) {
     try { MP.leaveOffroadLobby?.(); } catch (_) {}
@@ -1785,7 +1902,8 @@ function escapeHtml(str) {
 /* ===== Acción contextual del Puesto de Inscripción (OFFROAD_BOOTH_SPOT) ===== */
 export function offroadBoothActionNear() {
   const { G, P, SH, SEAT, runtime } = GameState;
-  if (G.inside >= 0 || G.paused || G.busy || SH.open || runtime.mOpen || SEAT.on || _race.active || _panelEl) return null;
+  if (G.inside >= 0 || G.paused || G.busy || SH.open || runtime.mOpen || SEAT.on || _race.active || isOffroadStagingActive() || _panelEl) return null;
+  if (typeof isHeistActive === 'function' && isHeistActive()) return null;
   if (!OFFROAD_BOOTH_SPOT || !Number.isFinite(OFFROAD_BOOTH_SPOT.x)) return null;
 
   const px = P.veh ? P.veh.x : P.x;
@@ -1840,7 +1958,7 @@ function bindKeys() {
 
 /* ===== Estado público para UI (HUD + Minimap + Fullmap) ===== */
 export function isOffroadRaceActive() {
-  return !!(_race.active && (_race.phase === 'countdown' || _race.phase === 'racing'));
+  return !!(_race.active && (_race.phase === 'staging' || _race.phase === 'countdown' || _race.phase === 'racing'));
 }
 
 export function getOffroadRaceState() {
@@ -1873,6 +1991,8 @@ export function getOffroadRaceState() {
     elapsed: _race.elapsed,
     countdown: _race.phase === 'countdown' ? _race.cdTimer : 0,
     goFlashT: _race.goFlashT,
+    stagingText: _race.phase === 'staging' ? getOffroadStagingStatusText() : '',
+    staging: _race.phase === 'staging' ? getOffroadStagingState() : null,
     resultText: _race.resultText,
     resultT: _race.resultT,
     won: _race.won,
@@ -1902,7 +2022,21 @@ export function initOffroadRaces(deps = {}) {
   if (!_inited) {
     _inited = true;
     ensureCheckpointMeshes();
+    initOffroadTrailer({ say: _say, snd: _snd });
+    initOffroadStaging({ say: _say, snd: _snd });
     spawnPaddockNpcs();
+    initOffroadTrailerHeist({
+      getEntries: () => _entries,
+      getTrailer: getOffroadTrailer,
+      onHeistStart: () => {
+        closeOffroadMenu();
+        if (_race.active && _race.phase === 'staging') {
+          cancelOffroadRace(true);
+        }
+      },
+      say: _say,
+      snd: _snd
+    });
     bindKeys();
 
     if (typeof MP.onOffroadEvent === 'function' && !_mpUnsub) {
@@ -1917,8 +2051,17 @@ export function initOffroadRaces(deps = {}) {
       cancelOffroadRace(true);
       _postRaceBraking.length = 0;
       _farewellNpcs.length = 0;
+      resetOffroadTrailer();
+      resetOffroadTrailerHeist();
       for (let i = 0; i < _entries.length; i++) {
         restoreEntryToPaddock(_entries[i], false);
+      }
+      if (_courtesyCar && !_courtesyCar.destroyed) {
+        const sp = OFFROAD_COURTESY_CAR_SPOT;
+        placeVehicleClean(_courtesyCar, sp.x, sp.z, sp.a);
+      } else {
+        _courtesyCar = null;
+        ensurePaddockCourtesyCar();
       }
     });
   } else {
@@ -1932,6 +2075,10 @@ export function updateOffroadRaces(dt) {
 
   /* Asegurar NPCs del paddock si aún no existían */
   if (_entries.length === 0) spawnPaddockNpcs();
+
+  /* Actualizar tráiler (puerta/rampa + motos cargadas) y física de robo/remolque en todo el mapa */
+  updateOffroadTrailer(dt);
+  updateOffroadTrailerHeist(dt);
 
   /* Recordar último vehículo elegible que condujo el jugador */
   if (isEligiblePlayerOffroadVeh(P.veh)) {
@@ -2001,6 +2148,24 @@ export function updateOffroadRaces(dt) {
   }
 
   if (!_race.active) {
+    updateCheckpointMeshes(dt);
+    return;
+  }
+
+  /* ===== FASE STAGING (NPC abre tráiler y saca moto a pie + Jugador sube al auto y ambos conducen a la largada) ===== */
+  if (_race.phase === 'staging') {
+    updateOffroadStaging(dt);
+    if (_race.active && _race.phase === 'staging') {
+      _ownedJobHud = true;
+      activityHudState.jobActive = true;
+      activityHudState.jobLine1 = '🏁 Off-Road Lvl ' + _race.level + ' vs ' + (_race.entry ? _race.entry.def.rivalName : 'Rival');
+      activityHudState.jobLine2 = getOffroadStagingStatusText();
+      if (OFFROAD_START_LINE) {
+        const refX = P.veh ? P.veh.x : P.x;
+        const refZ = P.veh ? P.veh.z : P.z;
+        activityHudState.jobAngle = -(Math.atan2(OFFROAD_START_LINE.x - refX, OFFROAD_START_LINE.z - refZ) - input.camYaw);
+      }
+    }
     updateCheckpointMeshes(dt);
     return;
   }

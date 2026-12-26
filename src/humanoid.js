@@ -2387,6 +2387,77 @@ function evalGaitLeg(phase, isRun, amp) {
   return _legEval;
 }
 
+function evalBackwardWalkLeg(phase, amp) {
+  const s = Math.sin(phase);
+  const lift = Math.max(0, Math.sin(phase - 0.85));
+  const brace = Math.max(0, -Math.sin(phase - 0.25)) * 0.18;
+  _legEval.thigh = (s * 0.44 - 0.08) * amp;
+  _legEval.shin = (0.14 + lift * 0.72 + brace) * amp;
+  _legEval.foot = (-_legEval.shin * 0.34 + (s > 0 ? -0.20 : 0.18) * Math.abs(s)) * amp;
+  return _legEval;
+}
+
+/* ---------- IK analítico de 2 huesos para brazos (en espacio local del hueso chest) ---------- */
+const _ikTarget = new THREE.Vector3();
+const _ikDir = new THREE.Vector3();
+const _ikPole = new THREE.Vector3();
+const _ikElbowDir = new THREE.Vector3();
+const _ikUpper = new THREE.Vector3();
+const _ikFore = new THREE.Vector3();
+const _ikX = new THREE.Vector3();
+const _ikY = new THREE.Vector3();
+const _ikZ = new THREE.Vector3();
+const _ikMat = new THREE.Matrix4();
+const _ikChestMat = new THREE.Matrix4();
+const _ikInvChest = new THREE.Matrix4();
+const _ikQ = new THREE.Quaternion();
+
+function solveArmIKInChestSpace(upperArm, lowerArm, hand, targetChest, poleX, poleY, poleZ, blend) {
+  const L1 = 0.30;
+  const L2 = 0.305;
+  _ikDir.subVectors(targetChest, upperArm.position);
+  const rawDist = _ikDir.length();
+  if (rawDist < 1e-4) return;
+  _ikDir.divideScalar(rawDist);
+
+  const d = cl(rawDist, 0.10, L1 + L2 - 0.008);
+  const cosBend = cl((d * d - L1 * L1 - L2 * L2) / (2 * L1 * L2), -0.985, 0.985);
+  const bend = Math.acos(cosBend);
+  const cosAlpha = cl((d * d + L1 * L1 - L2 * L2) / (2 * L1 * d), -1, 1);
+  const alpha = Math.acos(cosAlpha);
+
+  _ikPole.set(poleX, poleY, poleZ);
+  _ikElbowDir.copy(_ikPole).addScaledVector(_ikDir, -_ikPole.dot(_ikDir));
+  if (_ikElbowDir.lengthSq() < 1e-6) {
+    _ikElbowDir.set(poleX >= 0 ? 1 : -1, -0.5, -0.5);
+  }
+  _ikElbowDir.normalize();
+
+  _ikUpper.copy(_ikDir).multiplyScalar(Math.cos(alpha)).addScaledVector(_ikElbowDir, Math.sin(alpha)).normalize();
+  _ikFore.copy(_ikDir).multiplyScalar(d).addScaledVector(_ikUpper, -L1);
+  if (_ikFore.lengthSq() > 1e-6) _ikFore.normalize();
+  else _ikFore.copy(_ikUpper);
+
+  _ikY.copy(_ikUpper).negate();
+  _ikZ.copy(_ikFore).addScaledVector(_ikUpper, -_ikFore.dot(_ikUpper));
+  if (_ikZ.lengthSq() < 1e-6) {
+    _ikZ.copy(_ikElbowDir).negate();
+  }
+  _ikZ.normalize();
+  _ikX.crossVectors(_ikY, _ikZ).normalize();
+  _ikZ.crossVectors(_ikX, _ikY).normalize();
+
+  _ikMat.makeBasis(_ikX, _ikY, _ikZ);
+  _ikQ.setFromRotationMatrix(_ikMat);
+  upperArm.quaternion.slerp(_ikQ, blend);
+
+  _eAdd.set(-bend, 0, 0, 'YXZ');
+  _qAdd.setFromEuler(_eAdd);
+  lowerArm.quaternion.slerp(_qAdd, blend);
+
+  lerpR(hand, 0.10, 0, 0, blend);
+}
+
 /* ---------- Animador Procedural Esquelético ---------- */
 let _lk = 0.3;
 function lerpR(bone, ax, ay, az, blend = _lk) {
@@ -2404,6 +2475,7 @@ export function animateHumanoid(g, mode, params, dt = 0.016) {
   _lk = k;
 
   /* Restaurar altura de caderas por defecto excepto sentado/golpe */
+  let hipX = 0;
   let hipY = 0.88;
   let hipZ = 0;
 
@@ -2945,6 +3017,395 @@ export function animateHumanoid(g, mode, params, dt = 0.016) {
     lerpR(b.upperArmR, 0.08 * w, 0, 0.16 * w, 0.85);
     lerpR(b.lowerArmR, -0.26 * w, 0, 0, 0.85);
     lerpR(b.handR, 0, 0, 0, 0.85);
+  } else if (mode === 'open_trailer_door' || mode === 'openTrailerDoor') {
+    /* Abrir puerta trasera / rampa del tráiler: alcanzar traba, destrabar/tirar y acompañar bajada */
+    if (g.ia) g.ia.comb = 0;
+    if (b.chest.scale.x !== 1 || b.chest.scale.y !== 1 || b.chest.scale.z !== 1) b.chest.scale.set(1, 1, 1);
+    const u = cl(p.u != null ? p.u : 0, 0, 1);
+    const h = cl(p.height != null ? p.height : 0.55, 0, 1);
+    const handMode = p.hand || 'both';
+    const useR = handMode === 'both' || handMode === 'R'; // brazo derecho anatómico (upperArmL, -X)
+    const useL = handMode === 'both' || handMode === 'L'; // brazo izquierdo anatómico (upperArmR, +X)
+    const reachElev = -1.28 - (h - 0.5) * 0.78;
+    const rec = u > 0.88 ? es_((u - 0.88) / 0.12) : 0;
+    const w = 1 - rec;
+
+    let armX = 0, armY = 0, elbowX = -0.25, spineX = 0, chestX = 0, headX = 0, braceY = 0;
+    if (u < 0.28) {
+      /* Fase 1: extender brazos hacia la traba trasera */
+      const f = es_(u / 0.28);
+      armX = reachElev * f;
+      armY = 0.18 * f;
+      elbowX = -0.25 - 0.38 * f;
+      spineX = 0.14 * f;
+      chestX = 0.10 * f;
+      headX = (0.45 - h) * 0.35 * f;
+      braceY = -0.02 * f;
+    } else if (u < 0.52) {
+      /* Fase 2: destrabar y tirar hacia atrás con peso del cuerpo */
+      const f = es_((u - 0.28) / 0.24);
+      armX = reachElev + 0.20 * f;
+      armY = 0.18 - 0.06 * f;
+      elbowX = -0.63 - 0.56 * f;
+      spineX = 0.14 - 0.22 * f;
+      chestX = 0.10 - 0.14 * f;
+      headX = (0.45 - h) * 0.35 + 0.08 * f;
+      braceY = -0.02 - 0.04 * f;
+    } else {
+      /* Fase 3: guiar y acompañar la bajada de la rampa */
+      const f = es_(cl((u - 0.52) / 0.36, 0, 1));
+      const startArmX = reachElev + 0.20;
+      armX = (startArmX + (-0.62 - startArmX) * f) * w;
+      armY = (0.12 * (1 - f * 0.5)) * w;
+      elbowX = (-1.19 + 0.82 * f) * w - 0.22 * rec;
+      spineX = (-0.08 + 0.30 * f) * w;
+      chestX = (-0.04 + 0.18 * f) * w;
+      headX = (0.08 + 0.22 * f) * w;
+      braceY = (-0.06 + 0.04 * f) * w;
+    }
+
+    const yawBias = (useR && !useL) ? 0.16 * w : (useL && !useR) ? -0.16 * w : 0;
+    hipY = 0.88 + braceY;
+    hipZ = (u >= 0.28 && u < 0.56 ? -0.05 : 0.03) * w;
+
+    lerpR(b.hips, 0.04 * w, yawBias * 0.4, 0);
+    lerpR(b.spine, spineX, yawBias * 0.6, 0);
+    lerpR(b.chest, chestX, yawBias * 0.6, 0);
+    lerpR(b.neck, -spineX * 0.35 + headX * 0.4, -yawBias * 0.5, 0);
+    lerpR(b.head, headX * 0.6, -yawBias * 0.4, 0);
+
+    /* Postura firme de piernas haciendo palanca */
+    lerpR(b.thighL, -0.22 * w, 0, -0.06 * w);
+    lerpR(b.shinL, 0.34 * w, 0, 0);
+    lerpR(b.footL, -0.10 * w, 0, 0);
+    lerpR(b.thighR, 0.16 * w, 0, 0.06 * w);
+    lerpR(b.shinR, 0.22 * w, 0, 0);
+    lerpR(b.footR, -0.14 * w, 0, 0);
+
+    if (useR) {
+      lerpR(b.upperArmL, armX, armY, -0.08 * w);
+      lerpR(b.lowerArmL, elbowX, 0, 0);
+      lerpR(b.handL, 0.16 * w, 0, 0);
+    } else {
+      lerpR(b.upperArmL, -0.18 * w, 0, -0.14 * w);
+      lerpR(b.lowerArmL, -0.35 * w, 0, 0);
+      lerpR(b.handL, 0, 0, 0);
+    }
+    if (useL) {
+      lerpR(b.upperArmR, armX, -armY, 0.08 * w);
+      lerpR(b.lowerArmR, elbowX, 0, 0);
+      lerpR(b.handR, 0.16 * w, 0, 0);
+    } else {
+      lerpR(b.upperArmR, -0.18 * w, 0, 0.14 * w);
+      lerpR(b.lowerArmR, -0.35 * w, 0, 0);
+      lerpR(b.handR, 0, 0, 0);
+    }
+  } else if (mode === 'push_moto' || mode === 'walk_with_moto' || mode === 'pushBike') {
+    /* Caminar al costado de la moto agarrando ambos puños del manubrio (adelante, reversa o quieto) */
+    if (g.ia) g.ia.comb = 0;
+    if (b.chest.scale.x !== 1 || b.chest.scale.y !== 1 || b.chest.scale.z !== 1) b.chest.scale.set(1, 1, 1);
+
+    const side = (p.side != null && p.side < 0) ? -1 : 1; // +1: costado izquierdo de la moto (+X), -1: derecho (-X)
+    const speed = Math.abs(p.speed != null ? p.speed : 0);
+    const walkDir = p.walkDir != null ? Math.sign(p.walkDir) : (speed > 0.08 ? 1 : 0);
+    const ph = p.ph || 0;
+    const steer = cl(p.steer || 0, -0.65, 0.65);
+    const sport = !!p.sport;
+    const slope = cl(p.slope || 0, -0.4, 0.4);
+    const moving = speed > 0.08 && walkDir !== 0;
+    const amp = moving ? cl(0.45 + (speed / 3.0) * 0.55, 0.45, 1.0) : 0;
+
+    const gaitBob = moving ? Math.abs(Math.sin(ph)) * 0.032 * amp : 0;
+    const gaitSway = moving ? Math.sin(ph) * 0.06 * amp : 0;
+    const backLean = walkDir < 0 ? -0.05 * amp : 0.06 * amp;
+
+    /* Caderas y torso ligeramente orientados e inclinados hacia el manubrio */
+    hipX = -side * 0.07;
+    hipY = 0.865 - gaitBob - (sport ? 0.03 : 0);
+    hipZ = 0.05 + (walkDir < 0 ? -0.03 * amp : 0.02 * amp);
+
+    const torsoYaw = -side * 0.24;
+    const leanFwd = (sport ? 0.22 : 0.14) + backLean + slope * 0.25;
+    lerpR(b.hips, 0.04, torsoYaw * 0.35 + gaitSway, side * 0.04);
+    lerpR(b.spine, leanFwd, torsoYaw * 0.55 - gaitSway * 0.5, -side * 0.05);
+    lerpR(b.chest, (sport ? 0.14 : 0.09), torsoYaw * 0.55, -side * 0.04);
+    lerpR(b.neck, -leanFwd * 0.55, -torsoYaw * 0.55 + steer * 0.18, 0);
+    lerpR(b.head, -0.05 + (walkDir < 0 ? 0.06 : 0.02), -torsoYaw * 0.45 + steer * 0.18, 0);
+
+    /* Marcha realista de piernas: adelante, marcha atrás (sacando la moto) o parado firme */
+    if (moving) {
+      const legL = walkDir < 0 ? evalBackwardWalkLeg(ph, amp) : evalGaitLeg(ph, false, amp);
+      const legR = walkDir < 0 ? evalBackwardWalkLeg(ph + Math.PI, amp) : evalGaitLeg(ph + Math.PI, false, amp);
+      lerpR(b.thighL, legL.thigh, 0, -0.04);
+      lerpR(b.shinL, legL.shin, 0, 0);
+      lerpR(b.footL, legL.foot, 0, 0);
+      lerpR(b.thighR, legR.thigh, 0, 0.04);
+      lerpR(b.shinR, legR.shin, 0, 0);
+      lerpR(b.footR, legR.foot, 0, 0);
+    } else {
+      lerpR(b.thighL, -0.10, 0, -0.06);
+      lerpR(b.shinL, 0.16, 0, 0);
+      lerpR(b.footL, -0.06, 0, 0);
+      lerpR(b.thighR, 0.08, 0, 0.06);
+      lerpR(b.shinR, 0.14, 0, 0);
+      lerpR(b.footR, -0.08, 0, 0);
+    }
+
+    b.hips.position.x += (hipX - b.hips.position.x) * k;
+    b.hips.position.y += (hipY - b.hips.position.y) * k;
+    b.hips.position.z += (hipZ - b.hips.position.z) * k;
+
+    /* Resolver ambos brazos con IK analítico de 2 huesos directo a los puños izquierdo y derecho */
+    const hasWorldGrips = !!(
+      p.gripL && p.gripR &&
+      Number.isFinite(p.gripL.x) && Number.isFinite(p.gripL.y) && Number.isFinite(p.gripL.z) &&
+      Number.isFinite(p.gripR.x) && Number.isFinite(p.gripR.y) && Number.isFinite(p.gripR.z)
+    );
+    if (hasWorldGrips) {
+      g.updateMatrixWorld(true);
+      _ikInvChest.copy(b.chest.matrixWorld).invert();
+    } else {
+      b.hips.updateMatrix();
+      b.spine.updateMatrix();
+      b.chest.updateMatrix();
+      _ikChestMat.multiplyMatrices(b.hips.matrix, b.spine.matrix).multiply(b.chest.matrix);
+      _ikInvChest.copy(_ikChestMat).invert();
+    }
+
+    const armBlend = 1 - Math.exp(-22 * Math.min(dt, 0.05));
+    const bikeCx = -side * 0.42;
+    const hw = sport ? 0.32 : 0.36;
+    const barZ = 0.44;
+    const barY = (sport ? 1.24 : 1.36) + slope * 0.25;
+    const csSt = Math.cos(steer);
+    const snSt = Math.sin(steer);
+
+    /* Puño izquierdo de la moto (+X en moto) -> mano izquierda anatómica (upperArmR/lowerArmR/handR, +X) */
+    if (hasWorldGrips) {
+      _ikTarget.set(p.gripL.x, p.gripL.y, p.gripL.z).applyMatrix4(_ikInvChest);
+    } else {
+      _ikTarget.set(bikeCx + hw * csSt, barY, barZ - hw * snSt).applyMatrix4(_ikInvChest);
+    }
+    solveArmIKInChestSpace(b.upperArmR, b.lowerArmR, b.handR, _ikTarget, 0.55, -0.68, -0.48, armBlend);
+
+    /* Puño derecho de la moto (-X en moto) -> mano derecha anatómica (upperArmL/lowerArmL/handL, -X) */
+    if (hasWorldGrips) {
+      _ikTarget.set(p.gripR.x, p.gripR.y, p.gripR.z).applyMatrix4(_ikInvChest);
+    } else {
+      _ikTarget.set(bikeCx - hw * csSt, barY, barZ + hw * snSt).applyMatrix4(_ikInvChest);
+    }
+    solveArmIKInChestSpace(b.upperArmL, b.lowerArmL, b.handL, _ikTarget, -0.55, -0.68, -0.48, armBlend);
+    return;
+  } else if (mode === 'mount_moto' || mode === 'mountMoto') {
+    /* Subirse a la moto: manos en el manubrio, pierna interna pasa por encima del asiento y encastra 1:1 en sit_moto */
+    if (g.ia) g.ia.comb = 0;
+    if (b.chest.scale.x !== 1 || b.chest.scale.y !== 1 || b.chest.scale.z !== 1) b.chest.scale.set(1, 1, 1);
+
+    const u = cl(p.u != null ? p.u : 0, 0, 1);
+    const side = (p.side != null && p.side < 0) ? -1 : 1; // +1: sube desde izquierda (+X), -1: desde derecha (-X)
+    const sport = !!p.sport;
+    const steer = p.steer || 0;
+
+    const swing = Math.sin(cl((u - 0.08) / 0.64, 0, 1) * Math.PI);
+    const settle = es_(cl((u - 0.22) / 0.78, 0, 1));
+    const liftPlant = es_(cl((u - 0.62) / 0.38, 0, 1));
+
+    /* Valores exactos de sit_moto al final (u = 1) para transición sin salto */
+    const endHipsX = sport ? 0.22 : 0.12;
+    const endSpineX = sport ? 0.54 : 0.44;
+    const endChestX = sport ? 0.42 : 0.32;
+    const endNeckX = sport ? -0.54 : -0.44;
+    const endHeadX = sport ? -0.48 : -0.34;
+    const endThighX = sport ? -1.12 : -1.00;
+    const endThighY = sport ? 0.16 : 0.18;
+    const endShinX = sport ? 1.38 : 1.24;
+    const endFootX = sport ? 0.12 : 0;
+    const endArmX = sport ? -1.80 : -1.45;
+    const endArmZ = sport ? 0.14 : 0.12;
+    const endElbowX = sport ? -0.50 : -0.58;
+    const endHipZ = sport ? -0.02 : -0.04;
+
+    hipY = (0.87 + 0.055 * swing) * (1 - settle) + 0.72 * settle;
+    hipZ = (0.04 * (1 - settle)) + endHipZ * settle;
+
+    const leanSide = -side * 0.16 * swing;
+    const yawTwist = -side * 0.22 * (1 - settle);
+    lerpR(b.hips, 0.06 * (1 - settle) + endHipsX * settle, yawTwist * 0.4, leanSide * 0.7);
+    lerpR(b.spine, (0.26 + 0.14 * swing) * (1 - settle) + endSpineX * settle, yawTwist * 0.5, -leanSide * 0.4);
+    lerpR(b.chest, (0.18 + 0.10 * swing) * (1 - settle) + endChestX * settle, yawTwist * 0.4, 0);
+    lerpR(b.neck, (-0.22 * (1 - settle)) + endNeckX * settle, steer * 0.3 * settle - yawTwist * 0.4, 0);
+    lerpR(b.head, (-0.14 * (1 - settle)) + endHeadX * settle, -yawTwist * 0.3, 0);
+
+    /* Brazos se mantienen agarrados al manubrio durante toda la subida (slerp evita salto Euler al salir de IK) */
+    slerpEulerBone(b.upperArmL, (-1.35 * (1 - settle) + (endArmX - steer * 0.25) * settle), 0.14 * (1 - settle), -endArmZ, k);
+    slerpEulerBone(b.upperArmR, (-1.35 * (1 - settle) + (endArmX + steer * 0.25) * settle), -0.14 * (1 - settle), endArmZ, k);
+    slerpEulerBone(b.lowerArmL, -0.68 * (1 - settle) + endElbowX * settle, 0, 0, k);
+    slerpEulerBone(b.lowerArmR, -0.68 * (1 - settle) + endElbowX * settle, 0, 0, k);
+    slerpEulerBone(b.handL, 0.08 * (1 - settle), 0, 0, k);
+    slerpEulerBone(b.handR, 0.08 * (1 - settle), 0, 0, k);
+
+    /* Pierna que cruza por encima del asiento (der anatómica thighL si sube por izq +1; izq thighR si sube por der -1) */
+    const isLeftMount = side >= 0;
+    const swThigh = isLeftMount ? b.thighL : b.thighR;
+    const swShin = isLeftMount ? b.shinL : b.shinR;
+    const swFoot = isLeftMount ? b.footL : b.footR;
+    const plThigh = isLeftMount ? b.thighR : b.thighL;
+    const plShin = isLeftMount ? b.shinR : b.shinL;
+    const plFoot = isLeftMount ? b.footR : b.footL;
+    const swSign = isLeftMount ? -1 : 1; // -1 para thighL (-X), +1 para thighR (+X)
+
+    const swThighX = (0.04 + 0.34 * swing) * (1 - settle) + (endThighX + 0.45 * swing) * settle;
+    const swThighY = (-swSign) * endThighY * settle;
+    const swThighZ = swSign * (0.24 * settle + 0.95 * swing);
+    const swShinX = (0.14 + 0.92 * swing) * (1 - settle) + endShinX * settle;
+    lerpR(swThigh, swThighX, swThighY, swThighZ);
+    lerpR(swShin, swShinX, 0, 0);
+    lerpR(swFoot, 0.18 * swing + endFootX * settle, 0, 0);
+
+    /* Pierna de apoyo firme en el suelo hasta que se sienta, luego sube al pedalín */
+    const plSign = -swSign;
+    lerpR(plThigh, -0.16 * (1 - liftPlant) + endThighX * liftPlant, (-plSign) * endThighY * liftPlant, plSign * (0.06 * (1 - liftPlant) + 0.24 * liftPlant));
+    lerpR(plShin, 0.24 * (1 - liftPlant) + endShinX * liftPlant, 0, 0);
+    lerpR(plFoot, -0.06 * (1 - liftPlant) + endFootX * liftPlant, 0, 0);
+  } else if (mode === 'open_car_door' || mode === 'openCarDoor') {
+    /* Abrir puerta de auto (usa clip de Blender si está cargado, o fallback procedural limpio) */
+    if (g.ia) g.ia.comb = 0;
+    const u = cl(p.u != null ? p.u : 0, 0, 1);
+    const isR = p.armSide === 'R';
+    if (!p.procedural) {
+      const clip = _animLib.clips[isR ? 'DoorOpenR' : 'DoorOpenL'];
+      if (clip) {
+        sampleClipToRig(g.rig, clip, u * Math.min(0.42, clip.duration), 1 - Math.exp(-20 * Math.min(dt, 0.05)), {});
+        return;
+      }
+    }
+    if (b.chest.scale.x !== 1 || b.chest.scale.y !== 1 || b.chest.scale.z !== 1) b.chest.scale.set(1, 1, 1);
+    const reach = Math.sin(u * Math.PI * 0.72);
+    const pull = u > 0.35 ? es_((u - 0.35) / 0.65) : 0;
+    const sg = isR ? 1 : -1;
+    hipY = 0.86 - reach * 0.03;
+    lerpR(b.hips, 0.06 * reach, -sg * 0.14 * pull, 0);
+    lerpR(b.spine, 0.14 * reach, -sg * 0.22 * pull, 0);
+    lerpR(b.chest, 0.10 * reach, -sg * 0.20 * pull, 0);
+    lerpR(b.neck, -0.06 * reach, sg * 0.18 * pull, 0);
+    lerpR(b.head, -0.04 * reach, sg * 0.16 * pull, 0);
+    const uaMain = isR ? b.upperArmR : b.upperArmL;
+    const laMain = isR ? b.lowerArmR : b.lowerArmL;
+    const uaOff = isR ? b.upperArmL : b.upperArmR;
+    const laOff = isR ? b.lowerArmL : b.lowerArmR;
+    lerpR(uaMain, -1.35 * reach + 0.18 * pull, sg * (-0.12 + 0.55 * pull), sg * (0.08 + 0.25 * pull));
+    lerpR(laMain, -0.35 - 0.45 * pull, 0, 0);
+    lerpR(uaOff, -0.25 * reach, 0, -sg * 0.14);
+    lerpR(laOff, -0.45 * reach, 0, 0);
+    lerpR(b.thighL, -0.14, 0, -0.06);
+    lerpR(b.shinL, 0.22, 0, 0);
+    lerpR(b.footL, -0.06, 0, 0);
+    lerpR(b.thighR, 0.12, 0, 0.06);
+    lerpR(b.shinR, 0.18, 0, 0);
+    lerpR(b.footR, -0.06, 0, 0);
+  } else if (mode === 'enter_car' || mode === 'enterCar') {
+    /* Entrar al auto: agacha cabeza/torso, mete pierna y encastra 1:1 en sit_car */
+    if (g.ia) g.ia.comb = 0;
+    const u = cl(p.u != null ? p.u : 0, 0, 1);
+    const isR = p.armSide === 'R';
+    if (!p.procedural) {
+      const clip = _animLib.clips[isR ? 'CarEnterR' : 'CarEnterL'];
+      if (clip) {
+        sampleClipToRig(g.rig, clip, u * Math.min(0.43, clip.duration), 1 - Math.exp(-20 * Math.min(dt, 0.05)), {});
+        return;
+      }
+    }
+    if (b.chest.scale.x !== 1 || b.chest.scale.y !== 1 || b.chest.scale.z !== 1) b.chest.scale.set(1, 1, 1);
+    const duck = Math.sin(u * Math.PI);
+    const sit = es_(u);
+    const steer = p.steer || 0;
+    const sg = isR ? 1 : -1;
+    hipY = 0.86 * (1 - sit) + 0.68 * sit - 0.05 * duck;
+    hipZ = -0.05 * sit;
+    lerpR(b.hips, 0.10 * duck, -sg * 0.25 * (1 - sit), 0);
+    lerpR(b.spine, 0.42 * duck - 0.10 * sit, -sg * 0.20 * (1 - sit), 0);
+    lerpR(b.chest, 0.26 * duck - 0.06 * sit, -sg * 0.15 * (1 - sit), 0);
+    lerpR(b.neck, 0.12 * duck + 0.10 * sit, steer * 0.25 * sit, 0);
+    lerpR(b.head, 0.18 * duck, 0, 0);
+    const leadStep = es_(cl(u / 0.65, 0, 1));
+    const trailStep = es_(cl((u - 0.30) / 0.70, 0, 1));
+    const lFactor = isR ? trailStep : leadStep;
+    const rFactor = isR ? leadStep : trailStep;
+    lerpR(b.thighL, -1.42 * lFactor, 0.06 * sit, -0.05);
+    lerpR(b.shinL, 1.32 * lFactor + 0.25 * duck * (1 - lFactor), 0, 0);
+    lerpR(b.footL, -0.20 * sit, 0, 0);
+    lerpR(b.thighR, -1.42 * rFactor, -0.06 * sit, 0.05);
+    lerpR(b.shinR, 1.32 * rFactor + 0.25 * duck * (1 - rFactor), 0, 0);
+    lerpR(b.footR, -0.20 * sit, 0, 0);
+    lerpR(b.upperArmL, (-0.55 * duck) * (1 - sit) + (-0.92 - steer * 0.22) * sit, 0.15 * sit, 0.06 * sit);
+    lerpR(b.upperArmR, (-0.55 * duck) * (1 - sit) + (-0.92 + steer * 0.22) * sit, -0.15 * sit, -0.06 * sit);
+    lerpR(b.lowerArmL, -0.55 * sit - 0.45 * duck * (1 - sit), 0, 0);
+    lerpR(b.lowerArmR, -0.55 * sit - 0.45 * duck * (1 - sit), 0, 0);
+  } else if (mode === 'chase_sprint' || mode === 'chase') {
+    /* Carrera enojada persiguiendo al ladrón del tráiler (sprint enérgico + brazo en alto agitando/señalando) */
+    if (g.ia) g.ia.comb = 0;
+    const ph = p.ph || 0;
+    const spd = p.speed != null ? p.speed : 6.8;
+    const tSec = p.time != null ? p.time : (ph * 0.11);
+    const autoWave = Math.max(0, Math.sin(tSec * 2.7) * 1.4 - 0.25);
+    const waveAmt = cl(p.wave != null ? p.wave : autoWave, 0, 1);
+    const shake = Math.sin(tSec * 15.0);
+    const runClip = _animLib.clips.Run;
+
+    if (runClip) {
+      const u = (((ph % _TWO_PI) + _TWO_PI) % _TWO_PI) / _TWO_PI;
+      const tClip = u * runClip.duration;
+      const blend = 1 - Math.exp(-20 * Math.min(dt, 0.05));
+      sampleClipToRig(g.rig, runClip, tClip, blend, {
+        lockArmL: waveAmt > 0.05,
+        lockArmR: false
+      });
+      if (waveAmt > 0.05) {
+        /* Brazo derecho anatómico (upperArmL, -X) levantado agitando el puño/señalando */
+        const wk = 1 - Math.exp(-18 * Math.min(dt, 0.05));
+        slerpEulerBone(b.upperArmL, -2.18 + shake * 0.28 * waveAmt, 0.16 * waveAmt, -0.26 * waveAmt, wk);
+        slerpEulerBone(b.lowerArmL, -0.72 + Math.cos(tSec * 15.0) * 0.24 * waveAmt, 0, 0, wk);
+        slerpEulerBone(b.handL, 0.20 * waveAmt, 0, 0, wk);
+      }
+      return;
+    }
+
+    if (b.chest.scale.x !== 1 || b.chest.scale.y !== 1 || b.chest.scale.z !== 1) b.chest.scale.set(1, 1, 1);
+    const amp = cl(0.95 + (spd / 8.5) * 0.22, 0.90, 1.18);
+    const s = Math.sin(ph);
+    const c = Math.cos(ph);
+
+    hipY = 0.845 + Math.cos(ph * 2) * 0.072 * amp;
+    lerpR(b.hips, 0.04, s * 0.18 * amp, c * 0.065 * amp);
+    lerpR(b.spine, 0.28 * amp, -s * 0.20 * amp, -c * 0.03 * amp);
+    lerpR(b.chest, 0.16 * amp, -s * 0.18 * amp, 0);
+    lerpR(b.neck, -0.24 * amp, s * 0.18 * amp, 0);
+    lerpR(b.head, -0.12 * amp, s * 0.08 * amp, 0);
+
+    const legL = evalGaitLeg(ph, true, amp);
+    lerpR(b.thighL, legL.thigh, 0, -0.025);
+    lerpR(b.shinL, legL.shin, 0, 0);
+    lerpR(b.footL, legL.foot, 0, 0);
+
+    const legR = evalGaitLeg(ph + Math.PI, true, amp);
+    lerpR(b.thighR, legR.thigh, 0, 0.025);
+    lerpR(b.shinR, legR.shin, 0, 0);
+    lerpR(b.footR, legR.foot, 0, 0);
+
+    const uaL = s * 1.12 * amp;
+    const uaR = -s * 1.12 * amp;
+    const fwdL = Math.max(0, -uaL);
+    const fwdR = Math.max(0, -uaR);
+    const runArmLX = uaL * (1 - waveAmt) + (-2.18 + shake * 0.28) * waveAmt;
+    const runElLX = (-1.12 - fwdL * 0.72) * (1 - waveAmt) + (-0.72 + Math.cos(tSec * 15.0) * 0.24) * waveAmt;
+
+    lerpR(b.upperArmL, runArmLX, fwdL * 0.22 * (1 - waveAmt) + 0.16 * waveAmt, -0.08 - 0.18 * waveAmt);
+    lerpR(b.lowerArmL, runElLX, 0, 0);
+    lerpR(b.handL, 0.20 * waveAmt, 0, 0);
+
+    lerpR(b.upperArmR, uaR, -fwdR * 0.22, 0.08);
+    lerpR(b.lowerArmR, -1.12 - fwdR * 0.72, 0, 0);
+    lerpR(b.handR, 0, 0, 0);
   } else {
     /* idle (Blender Idle + Comb automático + giro de cabeza y fumar por código) */
     const a = g.ia;
@@ -3043,7 +3504,7 @@ export function animateHumanoid(g, mode, params, dt = 0.016) {
     }
   }
 
-  b.hips.position.x += (0 - b.hips.position.x) * k;
+  b.hips.position.x += (hipX - b.hips.position.x) * k;
   b.hips.position.y += (hipY - b.hips.position.y) * k;
   b.hips.position.z += (hipZ - b.hips.position.z) * k;
 }

@@ -1834,6 +1834,9 @@ export function getContextAction() {
   if (P.carjack) {
     return { type: 'carjackBusy', label: '...', run: null };
   }
+  if (GameState.hooks?.isOffroadStagingActive?.()) {
+    return { type: 'offroadStaging', label: '🏁 PREPARANDO LARGADA', run: null };
+  }
   if (P.enteringVeh) {
     return { type: 'cancelEnter', label: 'CANCELAR', run: () => { P.enteringVeh = null; } };
   }
@@ -5404,7 +5407,18 @@ export function updateUI(dt) {
 
   if (offroadRaceActive) {
     setDisplay(D.racePrompt, 'none');
-    if (orHud.phase === 'countdown') {
+    if (orHud.phase === 'staging') {
+      setDisplay(D.raceCountdown, 'none');
+      setClass(D.raceCountdown, 'is-braking', false);
+      setClass(D.raceCountdown, 'is-go', false);
+      setClass(D.raceCountdown, 'is-num', false);
+      setDisplay(D.raceWpt, 'block');
+      setClass(D.raceWpt, 'is-warn', false);
+      setText(D.raceWpt, orHud.stagingText || ('🏁 ' + (orHud.label || 'Circuito Off-Road') + ' · Yendo a la línea de salida...'));
+      setDisplay(D.raceResult, 'none');
+      setClass(D.raceResult, 'is-win', false);
+      setClass(D.raceResult, 'is-lose', false);
+    } else if (orHud.phase === 'countdown') {
       const cdVal = Number.isFinite(orHud.countdown) && orHud.countdown > 0 ? Math.ceil(orHud.countdown) : 0;
       if (cdVal > 0) {
         const cdKey = 'or-' + cdVal;

@@ -899,7 +899,7 @@ function collidePlayerVehicles(P, r) {
   const vehs = world.vehs;
   for (let i = 0; i < vehs.length; i++) {
     const w = vehs[i];
-    if (w._liftY > 0.5) continue;
+    if (w._liftY > 0.5 || w._inTrailer || w._inOffroadTrailer) continue;
     let hx = 0.96, hz = 2.15, hTop = 1.45;
     if (w.bike) { hx = 0.34; hz = 0.92; hTop = 1.05; }
     else if (w.type === 'moto') { hx = 0.44; hz = 1.02; hTop = 1.15; }
@@ -2059,13 +2059,17 @@ export function updatePhysics(dt) {
       const prevLong = vLong;
       const prevLat = vLat;
 
-      /* Control automático de carrera paralela (solo durante 'braking' y 'countdown') */
+      /* Control automático de carrera paralela o staging off-road */
       const raceCtrl = applyRaceControl(v, st, GameState.race, vLong, vLat, simDt);
+      const stagingCtrl = !raceCtrl ? hooks.getOffroadStagingControl?.(v, simDt) : null;
       if (raceCtrl) {
         v._raceWasActive = true;
         v._braking = true;
         setRaceBrakeLights(v, raceCtrl.brakeLights);
-      } else if (v._raceWasActive) {
+      } else if (stagingCtrl && stagingCtrl.brakeLights) {
+        v._braking = true;
+        setRaceBrakeLights(v, true);
+      } else if (v._raceWasActive || v._raceBrakeLightsOn) {
         v._raceWasActive = false;
         v._racePhase = 'idle';
         v._raceBrakeT = 0;
@@ -2091,6 +2095,18 @@ export function updatePhysics(dt) {
         driftBtn = false;
         shiftDrift = false;
         wheelieInput = false;
+      } else if (stagingCtrl) {
+        const rawPedal = cl(stagingCtrl.throttle || 0, -1, 1);
+        const pedal0 = v._pedal || 0;
+        const pedalRate = Math.abs(rawPedal) > Math.abs(pedal0) && rawPedal * pedal0 >= 0 ? 7.5 : 14.0;
+        v._pedal = pedal0 + cl(rawPedal - pedal0, -pedalRate * simDt, pedalRate * simDt);
+        throttle = v._pedal;
+        v._throttle = throttle;
+        hb = !!stagingCtrl.handbrake;
+        shiftHeld = false;
+        driftBtn = false;
+        shiftDrift = false;
+        wheelieInput = false;
       } else {
         const rawPedal = -iy;
         const pedal0 = v._pedal || 0;
@@ -2103,7 +2119,7 @@ export function updatePhysics(dt) {
         /* Botón táctil de derrape (solo autos) */
         driftBtn = !!input.drift;
       }
-      const effIx = raceCtrl ? 0 : ix;
+      const effIx = raceCtrl ? 0 : (stagingCtrl ? cl(stagingCtrl.steer || 0, -1, 1) : ix);
       const spd = Math.hypot(vLong, vLat);
       const isCar4W = !st.motoLean;
       const curAbsRoll = Math.abs(wrapAngle(v.roll || 0));
@@ -2111,7 +2127,7 @@ export function updatePhysics(dt) {
       const isFlipped = isCar4W && !v.airborne && (curAbsRoll > 1.22 || curAbsPitch > 1.22 || (!!v.tumbling && curAbsRoll > 0.5));
       v.flipped = isFlipped;
 
-      if (!raceCtrl) {
+      if (!raceCtrl && !stagingCtrl) {
         shiftDrift = (driftBtn || shiftHeld) && !st.motoLean;
         wheelieInput = !!(input.wheelie || shiftHeld);
       }
@@ -2642,7 +2658,7 @@ export function updatePhysics(dt) {
           const m1 = st.mass;
           for (let i = 0; i < vehs.length; i++) {
             const w = vehs[i];
-            if (w === v || w._liftY > 0.5 || w._mpHiddenBy) continue;
+            if (w === v || w._liftY > 0.5 || w._mpHiddenBy || w._inTrailer || w._inOffroadTrailer) continue;
             if (v.airborne && v.y > onSlab(w.x, w.z, w.y) + 1.4) continue;
             const ax0 = v.vx || 0, az0 = v.vz || 0, bx0 = w.vx || 0, bz0 = w.vz || 0;
             const crash = collidePair(v, m1, w, getVehStats(w).mass);
@@ -2796,7 +2812,8 @@ export function updatePhysics(dt) {
         const ent = P.enteringVeh;
         const tv = ent.v;
         const tvSpd = tv ? Math.hypot(tv.vx || 0, tv.vz || 0) : 99;
-        if (!tv || G.inside >= 0 || G.busy || SH.open || tvSpd > 6.5 || (ent.phase === 'walk' && (Math.abs(ix) > 0.25 || Math.abs(iy) > 0.25))) {
+        const stagingLock = !!hooks.isOffroadStagingActive?.();
+        if (!tv || G.inside >= 0 || G.busy || SH.open || tvSpd > 6.5 || (!stagingLock && ent.phase === 'walk' && (Math.abs(ix) > 0.25 || Math.abs(iy) > 0.25))) {
           P.enteringVeh = null;
         } else {
           const spec = getVehicleSeatSpec(tv);
@@ -2957,6 +2974,8 @@ export function updatePhysics(dt) {
         if (da.t >= da.dur || Math.abs(ix) > 0.35 || Math.abs(iy) > 0.35) {
           P.doorAction = null;
         }
+      } else if (hooks.stepOffroadStagingPlayerOnFoot?.(simDt)) {
+        /* Staging off-road caminando hacia el vehículo */
       } else {
         const f = -iy;
         const mg_ = Math.min(1, Math.hypot(ix, iy));
@@ -3195,7 +3214,21 @@ export function updatePhysics(dt) {
         if (w.m && w.m.visible) w.m.visible = false;
         continue;
       }
-      if (w._raceBrakeLightsOn && (w !== v || !GameState.race || (GameState.race.phase !== 'braking' && GameState.race.phase !== 'countdown'))) {
+      if (w._inTrailer || w._inOffroadTrailer || w._offroadStagingManaged) {
+        const distT = Math.hypot(w.x - P.x, w.z - P.z);
+        const inRangeT = distT < maxVehD;
+        if (w.m && w.m.visible !== inRangeT) w.m.visible = inRangeT;
+        if (hooks.updateVehicleDetail) hooks.updateVehicleDetail(w, distT, false);
+        const nearShT = wantSunSh && distT < shDist;
+        if (w._sh !== nearShT || w._shRev !== w.m._detailRev) {
+          w._sh = nearShT;
+          w._shRev = w.m._detailRev;
+          if (hooks.setVehicleShadow) hooks.setVehicleShadow(w, nearShT);
+          else w.m.traverse(o => { if (o.isMesh && !(o.material && o.material.userData && o.material.userData.nc)) o.castShadow = nearShT; });
+        }
+        continue;
+      }
+      if (w._raceBrakeLightsOn && (w !== v || (!hooks.isOffroadStagingActive?.() && (!GameState.race || (GameState.race.phase !== 'braking' && GameState.race.phase !== 'countdown'))))) {
         w._braking = false;
         w._raceWasActive = false;
         w._racePhase = 'idle';

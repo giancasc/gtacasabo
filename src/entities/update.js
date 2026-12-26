@@ -208,7 +208,7 @@ export function updateEntities(dt) {
   for (let i = 0; i < npcs.length; i++) {
     if (!isAuth) break;
     const n = npcs[i];
-    if (runtime.dap?.npc === n || runtime.companion === n || isNpcOnCall(n)) continue;
+    if (runtime.dap?.npc === n || runtime.companion === n || isNpcOnCall(n) || n._offroadControlled) continue;
     if (n.raceRival) {
       if (n.raceActive || (n.raceWon && !n.m.visible)) {
         if (n.m.visible) n.m.visible = false;

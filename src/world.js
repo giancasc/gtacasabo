@@ -5902,7 +5902,7 @@ function buildOffroadCircuitVisuals(gravelTex, addColliders = true) {
       grp.add(wMesh);
     }
 
-    /* Portón rústico abierto en la entrada del camino de pedregullo (16.45 m libres) */
+    /* Portón de establo de madera (dos grandes hojas ya abiertas, sin físicas) en la entrada de pedregullo */
     const [gx0, gz0] = fPts[0];
     const [gx1, gz1] = fPts[fPts.length - 1];
     const gy0 = getTerrainHeight(gx0, gz0);
@@ -5913,6 +5913,8 @@ function buildOffroadCircuitVisuals(gravelTex, addColliders = true) {
     const gateMidY = Math.max(gy0, gy1);
     const gateAng = Math.atan2(gx1 - gx0, gz1 - gz0);
     const gatePostMat = markShared(new THREE.MeshLambertMaterial({ color: 0x4e342e }));
+    const barnTrimMat = markShared(new THREE.MeshLambertMaterial({ color: 0x3e2723 }));
+    const barnIronMat = markShared(new THREE.MeshLambertMaterial({ color: 0x1e2228 }));
     for (const [px, py, pz] of [[gx0, gy0, gz0], [gx1, gy1, gz1]]) {
       const pier = new THREE.Mesh(UNIT_BOX_GROUND, gatePostMat);
       pier.scale.set(0.45, 5.2, 0.45);
@@ -5928,14 +5930,113 @@ function buildOffroadCircuitVisuals(gravelTex, addColliders = true) {
     gateBeam.castShadow = true;
     grp.add(gateBeam);
 
-    const entTex = makeOffroadBannerTexture('CIRCUITO OFF-ROAD', 'ACCESO LIBRE · CASABÓ', '#261812', '#140c08', '#ff6d00');
-    const entSign = new THREE.Mesh(
-      new THREE.PlaneGeometry(Math.min(12.8, gateSpan - 1.5), 1.65),
-      new THREE.MeshLambertMaterial({ map: entTex, side: THREE.DoubleSide })
-    );
-    entSign.position.set(gateMidX, gateMidY + 4.75, gateMidZ);
-    entSign.rotation.y = gateAng + Math.PI * 0.5;
-    grp.add(entSign);
+    /* Textura procedural de tablones rústicos de madera para las dos hojas de establo */
+    const barnWoodTex = (() => {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#6d4329';
+      ctx.fillRect(0, 0, 256, 256);
+      const planks = 12;
+      const pw = 256 / planks;
+      const tones = ['#73472b', '#683f25', '#7b4d30', '#613a22', '#704429', '#774a2d'];
+      for (let i = 0; i < planks; i++) {
+        ctx.fillStyle = tones[i % tones.length];
+        ctx.fillRect(i * pw, 0, pw - 2, 256);
+        /* Vetas verticales sutiles */
+        ctx.fillStyle = 'rgba(35, 18, 8, 0.16)';
+        ctx.fillRect(i * pw + pw * 0.25, 0, 2, 256);
+        ctx.fillStyle = 'rgba(255, 220, 180, 0.06)';
+        ctx.fillRect(i * pw + pw * 0.6, 0, 1.5, 256);
+        /* Ranura entre tablones */
+        ctx.fillStyle = '#2b170d';
+        ctx.fillRect((i + 1) * pw - 2, 0, 2, 256);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      return markShared(tex);
+    })();
+    const barnPanelMat = markShared(new THREE.MeshLambertMaterial({ map: barnWoodTex }));
+
+    /* Dos grandes hojas de establo montadas en los postes del marco, abiertas hacia adentro (~104°), sin colisión */
+    const leafW = Math.min(7.6, gateSpan * 0.47);
+    const leafH = 4.25;
+    const leafThick = 0.14;
+    const diagLen = Math.hypot(leafW - 0.5, leafH - 0.5);
+    const diagAng = Math.atan2(leafH - 0.5, leafW - 0.5);
+    const openSwingRad = 1.82; /* ~104° abiertas hacia el interior del circuito dejando libre todo el pedregullo */
+
+    const buildBarnLeaf = (px, py, pz, sideSign) => {
+      /* sideSign: +1 para poste P0 (abre rotando desde +Z hacia +X), -1 para poste P1 (desde -Z hacia +X) */
+      const pivot = new THREE.Group();
+      pivot.position.set(px, py + 0.24, pz);
+      /* En espacio local del marco: +Z va de P0 a P1, +X apunta hacia el interior del circuito */
+      pivot.rotation.y = gateAng + sideSign * openSwingRad;
+
+      const dir = sideSign; /* +1 extiende hacia +Z en reposo; -1 extiende hacia -Z en reposo */
+      const cz = dir * (leafW * 0.5 + 0.24);
+      const cy = leafH * 0.5;
+
+      /* Paño principal de tablones verticales */
+      const panel = new THREE.Mesh(UNIT_BOX, barnPanelMat);
+      panel.scale.set(leafThick, leafH, leafW);
+      panel.position.set(0, cy, cz);
+      panel.castShadow = true;
+      panel.receiveShadow = true;
+      panel.userData.ignoreBullets = true;
+      pivot.add(panel);
+
+      /* Largueros horizontales (superior, medio e inferior) y parantes laterales en ambas caras */
+      for (const railY of [0.16, leafH * 0.5, leafH - 0.16]) {
+        const rail = new THREE.Mesh(UNIT_BOX, barnTrimMat);
+        rail.scale.set(leafThick + 0.08, 0.24, leafW + 0.04);
+        rail.position.set(0, railY, cz);
+        rail.castShadow = true;
+        rail.userData.ignoreBullets = true;
+        pivot.add(rail);
+      }
+      for (const stileZ of [dir * 0.34, dir * (leafW + 0.14)]) {
+        const stile = new THREE.Mesh(UNIT_BOX, barnTrimMat);
+        stile.scale.set(leafThick + 0.08, leafH + 0.02, 0.24);
+        stile.position.set(0, cy, stileZ);
+        stile.castShadow = true;
+        stile.userData.ignoreBullets = true;
+        pivot.add(stile);
+      }
+
+      /* Cruces en X clásicas de puerta de establo (refuerzos diagonales) */
+      for (const sDiag of [-1, 1]) {
+        const brace = new THREE.Mesh(UNIT_BOX, barnTrimMat);
+        brace.scale.set(leafThick + 0.07, 0.22, diagLen);
+        brace.position.set(0, cy, cz);
+        brace.rotation.x = sDiag * diagAng;
+        brace.castShadow = true;
+        brace.userData.ignoreBullets = true;
+        pivot.add(brace);
+      }
+
+      /* Bisagras largas de hierro forjado junto al poste + tirador/herraje en el borde libre */
+      for (const hY of [0.65, leafH * 0.5, leafH - 0.65]) {
+        const hinge = new THREE.Mesh(UNIT_BOX, barnIronMat);
+        hinge.scale.set(leafThick + 0.11, 0.14, 1.35);
+        hinge.position.set(0, hY, dir * 0.72);
+        hinge.userData.ignoreBullets = true;
+        pivot.add(hinge);
+      }
+      const latch = new THREE.Mesh(UNIT_BOX, barnIronMat);
+      latch.scale.set(leafThick + 0.16, 0.52, 0.18);
+      latch.position.set(0, leafH * 0.48, dir * (leafW - 0.18));
+      latch.userData.ignoreBullets = true;
+      pivot.add(latch);
+
+      grp.add(pivot);
+    };
+
+    buildBarnLeaf(gx0, gy0, gz0, +1);
+    buildBarnLeaf(gx1, gy1, gz1, -1);
   }
 
   /* 5. Arco de Largada / Meta de madera y cartel ("CIRCUITO OFF-ROAD CASABÓ") + marcas de grilla */

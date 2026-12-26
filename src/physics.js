@@ -654,6 +654,8 @@ export function initPhysics(deps = {}) {
   GameState.hooks = GameState.hooks || {};
   GameState.hooks.enterVehicle = enterVehicle;
   GameState.hooks.forceDetachPlayerVehicle = forceDetachPlayerVehicle;
+  GameState.hooks.ejectFromMoto = ejectFromMoto;
+  GameState.hooks.launchFromMotoCrash = launchFromMotoCrash;
   registerResetHandler(() => {
     _coyoteT = 0;
     _wasGrounded = true;
@@ -1602,15 +1604,21 @@ export function exitVehicle() {
   }
 }
 
-/* Expulsión violenta de moto/bici por loop-out, caída lateral o choque en wheelie */
-function ejectFromMoto(v, impX, impY, impZ, dmgAmt, msg) {
+/* Umbrales para salir volando al chocar rápido en moto */
+const MOTO_EJECT_SPEED = 16;
+const MOTO_EJECT_IMPACT = 12;
+
+/* Expulsión violenta de moto/bici por loop-out, caída lateral o choque a alta velocidad / wheelie */
+function ejectFromMoto(v, impX, impY, impZ, dmgAmt, msg, ragOpts = null) {
   const { P, fx, input, runtime, hooks } = GameState;
+  if (!v || P.veh !== v) return false;
+  const o = ragOpts || {};
   const ob = getOutdoorBounds(3);
   const seatPose = getVehicleSeatWorldPose(v, null, null, _seatPoseTmp);
   const cs = Math.cos(v.a), sn_ = Math.sin(v.a);
   P.x = cl(seatPose.x, ob.minX, ob.maxX);
   P.z = cl(seatPose.z, ob.minZ, ob.maxZ);
-  P.y = seatPose.y;
+  P.y = seatPose.y + (o.liftY || 0);
   P.vy = 0;
   P.vx = 0;
   P.vz = 0;
@@ -1646,11 +1654,53 @@ function ejectFromMoto(v, impX, impY, impZ, dmgAmt, msg) {
   }
   const spd = Math.hypot(v.vx, v.vz);
   hooks?.onCrash?.(Math.max(9, spd));
-  fx.shake = Math.min(1, (fx.shake || 0) + cl(spd / 22, 0.25, 0.85));
+  fx.shake = Math.min(1, (fx.shake || 0) + cl(Math.max(spd, Math.hypot(impX, impZ)) / 22, 0.25, 0.85));
   hooks?.spawnSparks?.(v.x, onSlab(v.x, v.z) + 0.45, v.z, 16, 0xffaa33);
   if (dmgAmt > 0) _dmgFn(dmgAmt);
-  hooks?.ragdollPlayer?.(impX, impY, impZ, 'pelvis', 2.1);
+  hooks?.ragdollPlayer?.(
+    impX,
+    impY,
+    impZ,
+    o.hitZone || 'pelvis',
+    o.duration != null ? o.duration : 2.1,
+    false,
+    o
+  );
   if (msg) _sayFn(msg);
+  return true;
+}
+
+/* Lanza al jugador en ragdoll en la dirección en que venía conduciendo la moto antes del impacto */
+function launchFromMotoCrash(v, preVx, preVz, impactSpd, msg = '¡Saliste volando de la moto!') {
+  if (!v || GameState.P.veh !== v) return false;
+  const preSpd = Math.hypot(preVx || 0, preVz || 0);
+  const dirX = preSpd > 0.1 ? preVx / preSpd : Math.sin(v.a || 0);
+  const dirZ = preSpd > 0.1 ? preVz / preSpd : Math.cos(v.a || 0);
+  const effSpd = Math.max(preSpd, impactSpd || 0);
+  const launchSpd = cl(effSpd * 0.92, 13, 30);
+  const impY = cl(4.4 + (impactSpd || effSpd) * 0.20, 5.0, 10.0);
+  const spin = cl((impactSpd || effSpd) * 0.16, 2.4, 5.4);
+  const dmgAmt = cl(12 + (impactSpd || effSpd) * 1.1, 14, 50);
+  const duration = cl(2.1 + (impactSpd || effSpd) * 0.055, 2.2, 3.6);
+
+  return ejectFromMoto(
+    v,
+    dirX * launchSpd,
+    impY,
+    dirZ * launchSpd,
+    dmgAmt,
+    msg,
+    {
+      hitZone: 'pelvis',
+      uniform: true,
+      duration,
+      angVx: dirZ * spin,
+      angVy: (Math.random() - 0.5) * 2.4,
+      angVz: -dirX * spin,
+      vehHitCd: 0.45,
+      liftY: 0.16
+    }
+  );
 }
 
 /* Dinámica angular realista de wheelie (equilibrio, freno trasero, wobble y loop-out) */
@@ -2521,14 +2571,9 @@ export function updatePhysics(dt) {
             _dmgFn(impactSpd * (v.type === 'bus' ? 0.08 : v.type === 'yukon' ? 0.1 : (v.type === 'electric' || v.type === 'lambo' || v.type === 'huracan' || v.type === 'rolls') ? 0.14 : 0.22));
           }
           if ((v.type === 'moto' || v.bike) && (v.wp || 0) > 0.18 && impactSpd > 5.5) {
-            ejectFromMoto(
-              v,
-              v.vx * 0.85,
-              cl(3.0 + impactSpd * 0.15, 3.0, 6.8),
-              v.vz * 0.85,
-              cl(12 + impactSpd * 1.1, 14, 48),
-              '¡Chocaste haciendo wheelie!'
-            );
+            launchFromMotoCrash(v, preVx, preVz, impactSpd, '¡Chocaste haciendo wheelie!');
+          } else if (v.type === 'moto' && !v.bike && Math.hypot(preVx, preVz) >= MOTO_EJECT_SPEED && impactSpd >= MOTO_EJECT_IMPACT) {
+            launchFromMotoCrash(v, preVx, preVz, impactSpd, '¡Saliste volando de la moto!');
           }
         }
 
@@ -2688,14 +2733,10 @@ export function updatePhysics(dt) {
                     0xffcc44
                   );
                   if (P.veh === v && (v.type === 'moto' || v.bike) && (v.wp || 0) > 0.18 && relVn > 5.5) {
-                    ejectFromMoto(
-                      v,
-                      v.vx * 0.85,
-                      cl(3.0 + relVn * 0.15, 3.0, 6.8),
-                      v.vz * 0.85,
-                      cl(12 + relVn * 1.1, 14, 48),
-                      '¡Chocaste haciendo wheelie!'
-                    );
+                    launchFromMotoCrash(v, ax0, az0, relVn, '¡Chocaste haciendo wheelie!');
+                    break;
+                  } else if (P.veh === v && v.type === 'moto' && !v.bike && Math.hypot(ax0, az0) >= MOTO_EJECT_SPEED && relVn >= MOTO_EJECT_IMPACT) {
+                    launchFromMotoCrash(v, ax0, az0, relVn, '¡Saliste volando de la moto!');
                     break;
                   }
                 }

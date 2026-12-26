@@ -1057,11 +1057,13 @@ function copTick(c, dt) {
         hit(v, v.r);
         hit(c, cr);
         P.x = v.x; P.z = v.z;
-        const relVn = ((v.vx || 0) - (c.vx || 0)) * nx + ((v.vz || 0) - (c.vz || 0)) * nz;
+        const preVx = v.vx || 0, preVz = v.vz || 0;
+        const preSpd = Math.hypot(preVx, preVz);
+        const relVn = (preVx - (c.vx || 0)) * nx + (preVz - (c.vz || 0)) * nz;
         if (relVn < 0) {
           const imp = -relVn;
-          v.vx = (v.vx || 0) + nx * imp * 0.72;
-          v.vz = (v.vz || 0) + nz * imp * 0.72;
+          v.vx = preVx + nx * imp * 0.72;
+          v.vz = preVz + nz * imp * 0.72;
           v.vx *= 0.86; v.vz *= 0.86;
           v.v = v.vx * Math.sin(v.a) + v.vz * Math.cos(v.a);
           /* Efecto PIT: giro sutil cuando una patrulla en 2-3★ impacta el flanco trasero del auto */
@@ -1081,6 +1083,11 @@ function copTick(c, dt) {
             GameState.fx.shake = Math.min(1, (GameState.fx.shake || 0) + cl(imp / 24, 0.14, 0.65));
             spawnSparks((v.x + c.x) * 0.5, onSlab(c.x, c.z) + 0.7, (v.z + c.z) * 0.5, 10, 0xffcc44);
             if (imp > 9) reportCrime(2, 2, 'Choque a patrulla');
+          }
+          if (v.type === 'moto' && !v.bike && preSpd >= 16 && imp >= 12) {
+            GameState.hooks?.launchFromMotoCrash?.(v, preVx, preVz, imp, '¡Saliste volando de la moto!');
+          } else if ((v.type === 'moto' || v.bike) && (v.wp || 0) > 0.18 && imp > 5.5) {
+            GameState.hooks?.launchFromMotoCrash?.(v, preVx, preVz, imp, '¡Chocaste haciendo wheelie!');
           }
         }
       }

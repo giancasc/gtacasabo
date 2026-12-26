@@ -990,17 +990,25 @@ export function stepNpcPeugeot(v, dt) {
   for (let i = 0; i < world.vehs.length; i++) {
     const w = world.vehs[i];
     if (w === v || w._liftY > 0.5 || w._mpHiddenBy) continue;
+    const isPlayerVeh = w === GameState.P.veh;
+    const preVx = isPlayerVeh ? (w.vx || 0) : 0;
+    const preVz = isPlayerVeh ? (w.vz || 0) : 0;
     const crash = npcCrashPair(v, w);
     if (!crash) continue;
     hit(v, v.r || 1.7);
     hit(w, w.r || 1.7);
     v.v = v.vx * Math.sin(v.a) + v.vz * Math.cos(v.a);
-    if (w === GameState.P.veh) {
+    if (isPlayerVeh) {
       GameState.P.x = w.x;
       GameState.P.z = w.z;
       if (crash.speed > 5) {
         GameState.fx.shake = Math.min(1, (GameState.fx.shake || 0) + cl(crash.speed / 28, 0.08, 0.4));
         spawnSparks(crash.x, onSlab(v.x, v.z) + 0.7, crash.z, 6, 0xffcc44);
+      }
+      if (w.type === 'moto' && !w.bike && Math.hypot(preVx, preVz) >= 16 && crash.speed >= 12) {
+        GameState.hooks?.launchFromMotoCrash?.(w, preVx, preVz, crash.speed, '¡Saliste volando de la moto!');
+      } else if ((w.type === 'moto' || w.bike) && (w.wp || 0) > 0.18 && crash.speed > 5.5) {
+        GameState.hooks?.launchFromMotoCrash?.(w, preVx, preVz, crash.speed, '¡Chocaste haciendo wheelie!');
       }
     }
   }

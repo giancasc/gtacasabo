@@ -49,13 +49,14 @@ export function ragdollPlayer(vx, vy, vz, hitZone = 'chest', duration = 1.4, sta
     if (pm.rig?.ragdoll) {
       pm.rig.ragdoll.stayDown = pm.rig.ragdoll.stayDown || stayDown;
       pm.rig.ragdoll.timer = Math.max(pm.rig.ragdoll.timer, duration);
+      if (h.vehHitCd > 0) pm.rig.ragdoll.vehHitCd = Math.max(pm.rig.ragdoll.vehHitCd || 0, h.vehHitCd);
     }
     return true;
   }
 
   P.ragdollT = stayDown ? 99 : duration;
   setF(pm, 4);
-  RagdollSystem.trigger(pm, {
+  const rag = RagdollSystem.trigger(pm, {
     vx,
     vy,
     vz,
@@ -65,6 +66,10 @@ export function ragdollPlayer(vx, vy, vz, hitZone = 'chest', duration = 1.4, sta
     segT: h.segT,
     isUppercut: !!h.isUppercut,
     fromCar: !!h.fromCar,
+    uniform: !!h.uniform,
+    angVx: h.angVx || 0,
+    angVy: h.angVy || 0,
+    angVz: h.angVz || 0,
     baseVx: prevVx,
     baseVz: prevVz,
     duration: stayDown ? 99 : duration,
@@ -82,6 +87,9 @@ export function ragdollPlayer(vx, vy, vz, hitZone = 'chest', duration = 1.4, sta
       setF(pm, 0);
     }
   });
+  if (rag && h.vehHitCd > 0) {
+    rag.vehHitCd = Math.max(rag.vehHitCd || 0, h.vehHitCd);
+  }
   return true;
 }
 

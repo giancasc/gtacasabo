@@ -208,7 +208,7 @@ export function npcVehNear(maxDist = MAX_CARJACK_DIST) {
   let bestD = maxDist;
   for (let i = 0; i < vehs.length; i++) {
     const v = vehs[i];
-    if (!v || !v.npcDriven || v._raceLocked || v._mpHiddenBy || v.destroyed || isFlipped(v)) continue;
+    if (!v || !v.npcDriven || v._raceLocked || v._heistRecoveryDrive || v._mpHiddenBy || v.destroyed || isFlipped(v)) continue;
     if (Math.hypot(v.vx || 0, v.vz || 0) > MAX_CARJACK_SPEED) continue;
     const d = Math.hypot(v.x - P.x, v.z - P.z);
     const reach = v.type === 'bus' ? Math.max(maxDist, 6.8) : maxDist;

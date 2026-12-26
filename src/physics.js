@@ -2699,6 +2699,9 @@ export function updatePhysics(dt) {
 
         /* 10. Colisiones vehículo-vehículo con conservación de momento por masa */
         if (P.veh === v) {
+          if (!v._isOffroadTowTruck) {
+            hooks.collideOffroadTrailer?.(v, v.type === 'moto' ? 0.42 : (v.r || 1.4));
+          }
           const vehs = world.vehs;
           const m1 = st.mass;
           for (let i = 0; i < vehs.length; i++) {
@@ -2840,6 +2843,12 @@ export function updatePhysics(dt) {
         P.vy = 0;
         P.pc = 0;
       } else if (runtime.dap) {
+        P.enteringVeh = null;
+        P.vx = 0;
+        P.vz = 0;
+        P.vy = 0;
+        P.pc = 0;
+      } else if (hooks.isOffroadConfrontationActive?.()) {
         P.enteringVeh = null;
         P.vx = 0;
         P.vz = 0;
@@ -3191,6 +3200,7 @@ export function updatePhysics(dt) {
         hit(P, 0.5);
         collideSwingGates(P, 0.5, 1.0, hooks);
         collidePlayerVehicles(P, 0.45);
+        hooks.collideOffroadTrailer?.(P, 0.38);
         hit(P, 0.5);
         const wbP = world.worldBounds;
         const maxPX = G.inside < 0 ? (wbP ? wbP.maxX - 4 : Math.max(190, LIM)) : LIM;
@@ -3475,7 +3485,7 @@ export function updatePhysics(dt) {
         pm.position.set(seatPose.x, seatPose.y, seatPose.z);
         pm.rotation.set(seatPose.pitch, seatPose.yaw, seatPose.roll);
         animateHumanoid(pm, seatPose.spec.isMoto ? 'sit_moto' : 'sit_car', { steer: v.steerAngle || 0, sport: !!seatPose.spec.isSportMoto }, dt);
-      } else if (!P.passenger && !RagdollSystem.isActive(pm) && !P.enteringVeh && !P.exitingVeh) {
+      } else if (!P.passenger && !RagdollSystem.isActive(pm) && !P.enteringVeh && !P.exitingVeh && !hooks.isOffroadConfrontationActive?.()) {
         pm.scale.setScalar(pm.rig?.baseScale || PERSON_SCALE);
         pm.rotation.x = 0;
         pm.rotation.z = 0;
@@ -3510,6 +3520,13 @@ export function updatePhysics(dt) {
     }
 
     updateGates(simDt, hooks);
+  }
+
+  /* Durante la cinemática de confrontación de los dueños del tráiler, la cámara la controla offroadTrailerHeist.js */
+  if (GameState.hooks?.isOffroadConfrontationActive?.()) {
+    _camInited = false;
+    _camAnchorValid = false;
+    return;
   }
 
   /* Mientras el taller Los Diablos Custom está abierto, su cámara fija tiene prioridad */
@@ -3647,9 +3664,17 @@ export function updatePhysics(dt) {
     const camAnchorX = camVeh ? camVeh.x : P.x;
     const camAnchorZ = camVeh ? camVeh.z : P.z;
     const camAnchorY = camVeh ? (camVeh.y != null ? camVeh.y : onSlab(camVeh.x, camVeh.z)) : P.y;
+    const isTowTrailerCam = !!(camVeh && camVeh._isOffroadTowTruck && GameState.hooks?.isOffroadTrailerAttached?.());
+    const isInsideTrailerCam = !!(G.inside < 0 && !SH.open && SH.t <= 0 && GameState.hooks?.isPointInsideOffroadTrailer?.(camAnchorX, camAnchorZ, false));
     const baseDist = camVeh
-      ? (camVeh.type === 'bus' ? 10.5 + 1.1 * _vehZoomT : 4.9 + 0.85 * _vehZoomT)
-      : (2.5 - 0.65 * aimCamK);
+      ? (isTowTrailerCam
+        ? 14.2 + 1.6 * _vehZoomT
+        : camVeh.type === 'bus'
+          ? 10.5 + 1.1 * _vehZoomT
+          : (isInsideTrailerCam && camVeh.type === 'moto')
+            ? 2.65
+            : 4.9 + 0.85 * _vehZoomT)
+      : (isInsideTrailerCam ? (1.85 - 0.35 * aimCamK) : (2.5 - 0.65 * aimCamK));
     const backX = -Math.sin(input.camYaw);
     const backZ = -Math.cos(input.camYaw);
     let safeDist = baseDist;
@@ -3665,8 +3690,18 @@ export function updatePhysics(dt) {
     }
     const pitch = input.camPitch || 0;
     const yBase = camVeh
-      ? (camVeh.type === 'bus' ? 3.9 : camVeh.type === 'truck' ? 2.3 : camVeh.type === 'yukon' ? 2.15 : 2.05)
-      : (1.85 - 0.25 * aimCamK);
+      ? (isTowTrailerCam
+        ? 5.4
+        : camVeh.type === 'bus'
+          ? 3.9
+          : (isInsideTrailerCam && camVeh.type === 'moto')
+            ? 1.55
+            : camVeh.type === 'truck'
+              ? 2.3
+              : camVeh.type === 'yukon'
+                ? 2.15
+                : 2.05)
+      : (isInsideTrailerCam ? (1.50 - 0.15 * aimCamK) : (1.85 - 0.25 * aimCamK));
     const shoulder = camVeh ? 0 : (0.55 + 0.15 * aimCamK);
     const rightX = -Math.cos(input.camYaw) * shoulder;
     const rightZ = Math.sin(input.camYaw) * shoulder;
@@ -3684,7 +3719,7 @@ export function updatePhysics(dt) {
         camZ
       );
       const vehLookY = camVeh
-        ? (camVeh.type === 'bus' ? 1.95 : camVeh.type === 'truck' ? 1.48 : camVeh.type === 'yukon' ? 1.42 : 1.38)
+        ? (isTowTrailerCam ? 2.05 : camVeh.type === 'bus' ? 1.95 : camVeh.type === 'truck' ? 1.48 : camVeh.type === 'yukon' ? 1.42 : 1.38)
         : (1.55 * PERSON_SCALE);
       SCRATCH.lk.set(camAnchorX + rightX, camAnchorY + vehLookY + Math.sin(pitch) * 1.6, camAnchorZ + rightZ);
 
@@ -3716,7 +3751,7 @@ export function updatePhysics(dt) {
       } else {
         _camAnchorValid = false;
       }
-      _camDist = cl(Math.hypot(Cam.position.x - (camAnchorX + rightX), Cam.position.z - (camAnchorZ + rightZ)), 1.25, 12);
+      _camDist = cl(Math.hypot(Cam.position.x - (camAnchorX + rightX), Cam.position.z - (camAnchorZ + rightZ)), 1.25, 22);
       _camY = Cam.position.y;
     } else {
       const farReset = !_camInited || _camDist == null || _camY == null ||

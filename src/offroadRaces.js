@@ -534,7 +534,9 @@ function spawnPaddockBike(def, spot) {
   const veh = spawnVeh(def.vehType, spot.bikeX, spot.bikeZ, spot.bikeA);
   placeVehicleClean(veh, spot.bikeX, spot.bikeZ, spot.bikeA);
   veh._raceLocked = true;
-  veh.npcDriven = true;
+  veh.npcDriven = false;
+  veh._npcMounted = false;
+  veh._lightsOffUntilMounted = true;
   veh._isOffroadRivalBike = true;
   veh._offroadStagingManaged = false;
   veh._offroadLevel = def.level;
@@ -557,7 +559,9 @@ function restoreEntryToPaddock(entry, forceFreshBike = false) {
     entry.veh._offroadStagingManaged = false;
     placeVehicleClean(entry.veh, spot.bikeX, spot.bikeZ, spot.bikeA);
     entry.veh._raceLocked = true;
-    entry.veh.npcDriven = true;
+    entry.veh.npcDriven = false;
+    entry.veh._npcMounted = false;
+    entry.veh._lightsOffUntilMounted = true;
     entry.veh._isOffroadRivalBike = true;
     entry.veh._offroadLevel = def.level;
     entry.veh._raceCarLabel = def.bikeLabel;
@@ -840,6 +844,8 @@ function beginOffroadSoloCountdownFromStaging({ entry, playerVeh, rivalVeh, slot
   rivalVeh._liftY = 0;
   rivalVeh._raceLocked = true;
   rivalVeh.npcDriven = true;
+  rivalVeh._npcMounted = true;
+  rivalVeh._lightsOffUntilMounted = false;
   rivalVeh._isOffroadRivalBike = true;
 
   if (GameState.P.veh !== playerVeh) {
@@ -1008,6 +1014,8 @@ function finishOffroadSoloRace(playerWon) {
       if (rv) {
         rv._raceLocked = false;
         rv.npcDriven = false;
+        rv._npcMounted = false;
+        rv._lightsOffUntilMounted = false;
         rv._isOffroadRivalBike = false;
         rv._inTrailer = false;
         rv._inOffroadTrailer = false;
@@ -2018,6 +2026,14 @@ export function initOffroadRaces(deps = {}) {
   GameState.hooks.closeOffroadMenu = closeOffroadMenu;
   GameState.hooks.openOffroadMenu = openOffroadMenu;
   GameState.hooks.cancelOffroadRace = cancelOffroadRace;
+  GameState.hooks.onOffroadTrailerBikeStolen = (veh) => {
+    for (let i = 0; i < _entries.length; i++) {
+      if (_entries[i].veh === veh) {
+        _entries[i].veh = null;
+        _entries[i].respawnT = 0;
+      }
+    }
+  };
 
   if (!_inited) {
     _inited = true;

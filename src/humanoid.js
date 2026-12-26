@@ -3406,6 +3406,100 @@ export function animateHumanoid(g, mode, params, dt = 0.016) {
     lerpR(b.upperArmR, uaR, -fwdR * 0.22, 0.08);
     lerpR(b.lowerArmR, -1.12 - fwdR * 0.72, 0, 0);
     lerpR(b.handR, 0, 0, 0);
+  } else if (mode === 'restrained') {
+    /* Jugador inmovilizado por 2 dueños agarrándolo de los brazos */
+    if (g.ia) g.ia.comb = 0;
+    if (b.chest.scale.x !== 1 || b.chest.scale.y !== 1 || b.chest.scale.z !== 1) b.chest.scale.set(1, 1, 1);
+    const t = p.time || 0;
+    const s = Math.sin(t * 7.2);
+    const s2 = Math.cos(t * 4.1);
+    hipY = 0.86;
+    lerpR(b.hips, 0.03, s2 * 0.05, s * 0.02);
+    lerpR(b.spine, 0.06, -s2 * 0.06, 0);
+    lerpR(b.chest, 0.04, 0, 0);
+    lerpR(b.neck, -0.04, s2 * 0.08, 0);
+    lerpR(b.head, 0, 0, 0);
+    lerpR(b.thighL, -0.06, 0, -0.08);
+    lerpR(b.thighR, -0.06, 0, 0.08);
+    lerpR(b.shinL, 0.12, 0, 0);
+    lerpR(b.shinR, 0.12, 0, 0);
+    lerpR(b.footL, -0.05, 0, 0);
+    lerpR(b.footR, -0.05, 0, 0);
+    lerpR(b.upperArmL, 0.28 + s * 0.05, 0.25, -0.58);
+    lerpR(b.lowerArmL, -0.68, 0, 0);
+    lerpR(b.handL, 0, 0, 0);
+    lerpR(b.upperArmR, 0.28 - s * 0.05, -0.25, 0.58);
+    lerpR(b.lowerArmR, -0.68, 0, 0);
+    lerpR(b.handR, 0, 0, 0);
+  } else if (mode === 'grab_hold') {
+    /* Dueños agarrando e inmovilizando al jugador (y empujón final al ragdoll) */
+    if (g.ia) g.ia.comb = 0;
+    if (b.chest.scale.x !== 1 || b.chest.scale.y !== 1 || b.chest.scale.z !== 1) b.chest.scale.set(1, 1, 1);
+    const shove = cl(p.shove || 0, 0, 1);
+    hipY = 0.84 - shove * 0.04;
+    lerpR(b.hips, 0.04 + shove * 0.06, 0, 0);
+    lerpR(b.spine, 0.18 + shove * 0.20, 0, 0);
+    lerpR(b.chest, 0.12 + shove * 0.12, 0, 0);
+    lerpR(b.neck, -0.14, 0, 0);
+    lerpR(b.head, -0.08, 0, 0);
+    lerpR(b.thighL, -0.24, 0, -0.10);
+    lerpR(b.thighR, 0.18, 0, 0.10);
+    lerpR(b.shinL, 0.36, 0, 0);
+    lerpR(b.shinR, 0.22, 0, 0);
+    lerpR(b.footL, -0.12, 0, 0);
+    lerpR(b.footR, -0.10, 0, 0);
+    lerpR(b.upperArmL, -1.18 - shove * 0.45, 0.28, -0.18);
+    lerpR(b.lowerArmL, -0.78 + shove * 0.55, 0, 0);
+    lerpR(b.handL, 0.15, 0, 0);
+    lerpR(b.upperArmR, -1.18 - shove * 0.45, -0.28, 0.18);
+    lerpR(b.lowerArmR, -0.78 + shove * 0.55, 0, 0);
+    lerpR(b.handR, 0.15, 0, 0);
+  } else if (mode === 'scold') {
+    /* Tercer dueño hablando de frente indignado y señalando */
+    if (g.ia) g.ia.comb = 0;
+    if (b.chest.scale.x !== 1 || b.chest.scale.y !== 1 || b.chest.scale.z !== 1) b.chest.scale.set(1, 1, 1);
+    const t = p.time || 0;
+    const gest = Math.sin(t * 6.5);
+    const headShake = Math.sin(t * 3.8);
+    hipY = 0.87;
+    lerpR(b.hips, 0, headShake * 0.03, 0);
+    lerpR(b.spine, 0.10, headShake * 0.06, 0);
+    lerpR(b.chest, 0.06, 0, 0);
+    lerpR(b.neck, -0.06, headShake * 0.18, 0);
+    lerpR(b.head, -0.04, headShake * 0.08, 0);
+    lerpR(b.thighL, -0.05, 0, -0.06);
+    lerpR(b.thighR, -0.05, 0, 0.06);
+    lerpR(b.shinL, 0.08, 0, 0);
+    lerpR(b.shinR, 0.08, 0, 0);
+    lerpR(b.footL, -0.03, 0, 0);
+    lerpR(b.footR, -0.03, 0, 0);
+    lerpR(b.upperArmL, -1.48 + gest * 0.24, 0.12, -0.18);
+    lerpR(b.lowerArmL, -0.45 + Math.cos(t * 6.5) * 0.24, 0, 0);
+    lerpR(b.handL, 0.20, 0, 0);
+    lerpR(b.upperArmR, -0.38, -0.20, 0.34);
+    lerpR(b.lowerArmR, -1.05, 0, 0);
+    lerpR(b.handR, 0, 0, 0);
+  } else if (mode === 'sit_truck_bed') {
+    /* Sentado en la caja trasera abierta de la camioneta */
+    if (g.ia) g.ia.comb = 0;
+    if (b.chest.scale.x !== 1 || b.chest.scale.y !== 1 || b.chest.scale.z !== 1) b.chest.scale.set(1, 1, 1);
+    hipY = 0.56;
+    hipZ = -0.04;
+    lerpR(b.hips, 0, 0, 0);
+    lerpR(b.spine, 0.08, 0, 0);
+    lerpR(b.chest, 0.04, 0, 0);
+    lerpR(b.neck, -0.06, 0, 0);
+    lerpR(b.head, 0, 0, 0);
+    lerpR(b.thighL, -1.38, 0.22, -0.14);
+    lerpR(b.thighR, -1.38, -0.22, 0.14);
+    lerpR(b.shinL, 1.52, 0, 0);
+    lerpR(b.shinR, 1.52, 0, 0);
+    lerpR(b.footL, -0.15, 0, 0);
+    lerpR(b.footR, -0.15, 0, 0);
+    lerpR(b.upperArmL, -0.62, 0.18, -0.34);
+    lerpR(b.lowerArmL, -0.52, 0, 0);
+    lerpR(b.upperArmR, -0.62, -0.18, 0.34);
+    lerpR(b.lowerArmR, -0.52, 0, 0);
   } else {
     /* idle (Blender Idle + Comb automático + giro de cabeza y fumar por código) */
     const a = g.ia;

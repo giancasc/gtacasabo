@@ -1787,10 +1787,15 @@ function shopNear() {
 
 function vehNear() {
   const { P, world } = GameState;
+  const trailerOpen = !!GameState.hooks?.isOffroadTrailerDoorOpen?.();
+  const inTrailer = !!GameState.hooks?.isPointInsideOffroadTrailer?.(P.x, P.z, true);
   let b = null, bd = 4.5;
   for (let i = 0; i < world.vehs.length; i++) {
     const v = world.vehs[i];
     if ((v.npcDriven && !v._raceLocked) || v._mpHiddenBy) continue;
+    if (v._inTrailer) {
+      if (!trailerOpen || !inTrailer) continue;
+    }
     let d;
     if (v.type === 'bus') {
       const sn = Math.sin(v.a), cs = Math.cos(v.a);
@@ -1799,6 +1804,7 @@ function vehNear() {
       if (d > 3.5) continue;
     } else {
       d = Math.hypot(v.x - P.x, v.z - P.z);
+      if (v._inTrailer && d > 2.4) continue;
     }
     if (d < bd) { bd = d; b = v; }
   }
@@ -1836,6 +1842,9 @@ export function getContextAction() {
   }
   if (GameState.hooks?.isOffroadStagingActive?.()) {
     return { type: 'offroadStaging', label: '🏁 PREPARANDO LARGADA', run: null };
+  }
+  if (GameState.hooks?.isOffroadConfrontationActive?.()) {
+    return { type: 'offroadConfrontation', label: '...', run: null };
   }
   if (P.enteringVeh) {
     return { type: 'cancelEnter', label: 'CANCELAR', run: () => { P.enteringVeh = null; } };
@@ -1922,10 +1931,19 @@ export function getContextAction() {
   if (dapAct) return dapAct;
   if (offroadBoothAct) return offroadBoothAct;
   const v = vehNear();
+  const vDist = v ? Math.hypot(v.x - P.x, v.z - P.z) : 999;
+  if (v && v._inTrailer && GameState.hooks?.isOffroadTrailerStolen?.() && vDist <= 2.4) {
+    return {
+      type: 'stealTrailerBike',
+      label: '🏍️ SACAR ' + (v._raceCarLabel || getVehicleDisplayName(v)).toUpperCase(),
+      run: () => GameState.hooks?.claimStolenTrailerBike?.(v)
+    };
+  }
+  const trailerRampAct = GameState.hooks?.offroadTrailerActionNear?.();
+  if (trailerRampAct) return trailerRampAct;
   const npcV = npcVehNear();
   const remoteVeh = findNearbyRemoteDriverVehicle();
   const copTarget = patrolNear();
-  const vDist = v ? Math.hypot(v.x - P.x, v.z - P.z) : 999;
   const npcVDist = npcV ? Math.hypot(npcV.x - P.x, npcV.z - P.z) : 999;
   if (remoteVeh && (!v || remoteVeh.dist <= vDist + 2.0) && (!copTarget || remoteVeh.dist <= copTarget.dist + 1.5)) {
     const nickShort = String(remoteVeh.driverNick || 'Jugador').slice(0, 14);
@@ -4518,6 +4536,7 @@ export function initUI() {
       return;
     }
     if (G.paused || G.busy || runtime.mOpen || SH.open) return;
+    if (GameState.hooks?.isOffroadConfrontationActive?.() && (e.code === 'KeyE' || e.code === 'KeyF' || e.code === 'KeyG' || e.code === 'Space' || e.code === 'KeyQ')) return;
 
     if (e.code === 'KeyE') {
       if (!e.repeat) executeContextAction();
@@ -5277,6 +5296,7 @@ export function updateUI(dt) {
       act.type === 'enterDoor' || act.type === 'exitInterior' ||
       act.type === 'mansionLocked' || act.type === 'mansionKey' ||
       act.type === 'enterGate' || act.type === 'shop' || act.type === 'dap' || act.type === 'uGarage' || act.type === 'offroadBooth' ||
+      act.type === 'offroadTrailerRamp' || act.type === 'stealTrailerBike' ||
       act.type === 'enterPassenger' || act.type === 'exitPassenger' || act.type === 'vehFull' ||
       act.type === 'carjack' || act.type === 'stealPatrol'
     );

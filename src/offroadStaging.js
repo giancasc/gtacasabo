@@ -450,7 +450,9 @@ function stepNpcTrack(dt) {
       rv._liftY = 0;
       rv._offroadStagingManaged = true;
       rv._raceLocked = true;
-      rv.npcDriven = true;
+      rv.npcDriven = false;
+      rv._npcMounted = false;
+      rv._lightsOffUntilMounted = true;
       rv.v = 0;
       rv.vx = 0;
       rv.vz = 0;
@@ -642,7 +644,16 @@ function stepNpcTrack(dt) {
       steer: 0
     }, dt);
 
+    if (u >= 0.72) {
+      rv.npcDriven = true;
+      rv._npcMounted = true;
+      rv._lightsOffUntilMounted = false;
+    }
+
     if (u >= 1) {
+      rv.npcDriven = true;
+      rv._npcMounted = true;
+      rv._lightsOffUntilMounted = false;
       _st.npcDriveWaypoints = buildDriveWaypointsToGrid(rv.x, rv.z, _st.slot1, _st.heading, true);
       _st.npcDriveIdx = 0;
       _st.npcDriveReverseT = 0;

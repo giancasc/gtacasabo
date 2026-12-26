@@ -123,7 +123,7 @@ export function updateEntities(dt) {
   updateBallistics(dt);
 
   /* Retícula 3D exacta al crosshair + asalto a recepcionista + fuego continuo */
-  const gunReady = !!P.cur && !P.veh && !P.passenger && !P.carjack && !SH.open && !G.busy && !runtime.mOpen;
+  const gunReady = !!P.cur && !P.veh && !P.passenger && !P.carjack && !SH.open && !G.busy && !runtime.mOpen && !GameState.hooks?.isOffroadConfrontationActive?.();
   fx.reticle = gunReady;
   if (gunReady) {
     const g = GUN[P.cur];
@@ -479,7 +479,7 @@ export function updateEntities(dt) {
     if (P.cur && P.hold !== P.cur) { P.hold = P.cur; runtime.eqT = 0.4; }
     if (!P.cur && GUN[P.hold]) P.hold = 'fist';
     if (P.hold === 'palanca' && !(P.inv.palanca > 0) && !(runtime.palancaSmokeT > 0)) P.hold = 'fist';
-    if (!sit && !SEAT.on && !pRag && !P.enteringVeh && !P.passenger && !inDap && !inCarjack) {
+    if (!sit && !SEAT.on && !pRag && !P.enteringVeh && !P.passenger && !inDap && !inCarjack && !GameState.hooks?.isOffroadConfrontationActive?.()) {
       const wantAimPose = !!(P.cur && input.aiming && !SH.open && !G.busy && !runtime.mOpen && !runtime.phO);
       entCtx._aimPoseT += ((wantAimPose ? 1 : 0) - entCtx._aimPoseT) * (1 - Math.exp(-13 * dt));
       if (entCtx._aimPoseT < 1e-4) entCtx._aimPoseT = 0;

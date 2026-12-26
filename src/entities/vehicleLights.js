@@ -106,6 +106,8 @@ function aimHeadlightSpot(sl, w, spec, lx, dist, intensity, angle) {
 
 function isVehicleLightsOn(w, pv, SH, isCop) {
   if (!w || !w.m || w.bike || !w.m.visible) return false;
+  if (w._inTrailer || w._inOffroadTrailer) return false;
+  if (w._lightsOffUntilMounted && !(w === pv && !(SH && SH.open)) && !w._npcMounted) return false;
   if (Math.abs(w.roll || 0) >= 1.25) return false;
   if (w === pv && !(SH && SH.open)) return true;
   if (isCop) return !w.of;
@@ -119,6 +121,7 @@ function cloneVehicleLightMat(mat, cache, bucket) {
   else if (mat === peuGlow) kind = 'glow';
   else if (_nightFrontMats.indexOf(mat) >= 0) kind = 'nf';
   else if (_nightBackMats.indexOf(mat) >= 0) kind = 'nb';
+  else if (mat && (mat.name === 'Mat_Dragon_Eye_Glow' || mat.name === 'Mat_LCD_Screen')) kind = 'dg';
   if (!kind) return mat;
 
   let cloned = cache.get(mat);
@@ -126,6 +129,11 @@ function cloneVehicleLightMat(mat, cache, bucket) {
     cloned = mat.clone();
     if (kind === 'hl' || kind === 'tail' || kind === 'glow') {
       cloned.emissive.setRGB(0, 0, 0);
+    } else if (kind === 'dg') {
+      cloned.userData = Object.assign({}, cloned.userData, {
+        _baseEmissiveIntensity: mat.emissiveIntensity != null ? mat.emissiveIntensity : 1.0
+      });
+      cloned.emissiveIntensity = 0;
     } else {
       cloned.emissiveIntensity = 0;
     }
@@ -135,6 +143,7 @@ function cloneVehicleLightMat(mat, cache, bucket) {
     else if (kind === 'glow') bucket.glow.push(cloned);
     else if (kind === 'nf') bucket.nf.push(cloned);
     else if (kind === 'nb') bucket.nb.push(cloned);
+    else if (kind === 'dg') bucket.dg.push(cloned);
   }
   return cloned;
 }
@@ -142,8 +151,10 @@ function cloneVehicleLightMat(mat, cache, bucket) {
 function ensureVehicleLightMats(w) {
   if (!w || !w.m) return null;
   const childCount = w.m.children.length;
-  if (w._hlMatsInit && w._hlChildCount === childCount) return w._hlMats;
-  const bucket = w._hlMats || { hl: [], tail: [], glow: [], nf: [], nb: [] };
+  const glbRef = w.m._glb || null;
+  if (w._hlMatsInit && w._hlChildCount === childCount && w._hlGlbRef === glbRef) return w._hlMats;
+  const bucket = w._hlMats || { hl: [], tail: [], glow: [], nf: [], nb: [], dg: [] };
+  if (!bucket.dg) bucket.dg = [];
   const cache = new Map();
   w.m.traverse((obj) => {
     if (!obj.isMesh || !obj.material) return;
@@ -166,10 +177,11 @@ function ensureVehicleLightMats(w) {
   w._hlMats = bucket;
   w._hlMatsInit = true;
   w._hlChildCount = childCount;
+  w._hlGlbRef = glbRef;
   return bucket;
 }
 
-function applyVehicleLightEmissive(w, amt) {
+function applyVehicleLightEmissive(w, amt, suppressAlwaysOn = false) {
   const b = ensureVehicleLightMats(w);
   if (!b) return;
   for (let i = 0; i < b.hl.length; i++) {
@@ -186,6 +198,12 @@ function applyVehicleLightEmissive(w, amt) {
   }
   for (let i = 0; i < b.nb.length; i++) {
     b.nb[i].emissiveIntensity = 0.85 * amt;
+  }
+  if (b.dg) {
+    for (let i = 0; i < b.dg.length; i++) {
+      const dm = b.dg[i];
+      dm.emissiveIntensity = suppressAlwaysOn ? 0 : (dm.userData?._baseEmissiveIntensity ?? 1.0);
+    }
   }
 }
 
@@ -212,18 +230,21 @@ export function updateVehicleLights() {
     for (let i = 0; i < list.length; i++) {
       const w = list[i];
       if (!w || !w.m || w.bike) continue;
+      const suppressAlwaysOn = !!(w._inTrailer || w._inOffroadTrailer || (w._lightsOffUntilMounted && w !== pv && !w._npcMounted));
       const on = active && isVehicleLightsOn(w, pv, SH, isCop);
       const targetAmt = on ? nightAmt : 0;
-      if (!on && !w._hlMatsInit) {
+      const glbChanged = w._hlGlbRef !== (w.m._glb || null) || w._hlChildCount !== w.m.children.length;
+      if (!on && !w._hlMatsInit && !(suppressAlwaysOn && w.isDragon)) {
         w._hlOn = false;
         w._hlAmt = 0;
+        w._hlSuppressAlwaysOn = suppressAlwaysOn;
         continue;
       }
-      const needReinit = !w._hlMatsInit || w._hlChildCount !== w.m.children.length;
-      if (needReinit || w._hlOn !== on || Math.abs((w._hlAmt || 0) - targetAmt) > 0.004) {
-        applyVehicleLightEmissive(w, targetAmt);
+      if (!w._hlMatsInit || glbChanged || w._hlOn !== on || w._hlSuppressAlwaysOn !== suppressAlwaysOn || Math.abs((w._hlAmt || 0) - targetAmt) > 0.004) {
+        applyVehicleLightEmissive(w, targetAmt, suppressAlwaysOn);
         w._hlOn = on;
         w._hlAmt = targetAmt;
+        w._hlSuppressAlwaysOn = suppressAlwaysOn;
       }
     }
   };

@@ -104,6 +104,13 @@ const _bayLocalQuats = BAY_DEFS.map(b =>
 
 /* ===== Estado del módulo ===== */
 let _inited = false;
+let _say = () => {};
+let _snd = () => {};
+let _ignoreFloorQuery = 0;
+let _lastRoadSpeed = 0;
+let _wheelsSpunThisFrame = false;
+const _floorLoc = { lx: 0, lz: 0 };
+const _floorVec = { x: 0, y: 0, z: 0 };
 let _parentRoot = null;
 let _rootGroup = null;
 let _doorPivot = null;
@@ -841,6 +848,15 @@ function worldXZToLocal(wx, wz, out = null) {
   return dst;
 }
 
+export function getGroundBelowTrailer(x, z, refY = null) {
+  _ignoreFloorQuery++;
+  try {
+    return onSlab(x, z, refY);
+  } finally {
+    _ignoreFloorQuery--;
+  }
+}
+
 /* ===== Sincronización sólida de las 3 motos reales dentro del tráiler ===== */
 function syncSingleAttachedBike(bayIdx) {
   const veh = _attachedBikes[bayIdx];
@@ -864,7 +880,7 @@ function syncSingleAttachedBike(bayIdx) {
   const wx = _tmpVec2.x;
   const wy = _tmpVec2.y;
   const wz = _tmpVec2.z;
-  const groundAtBike = onSlab(wx, wz, wy);
+  const groundAtBike = getGroundBelowTrailer(wx, wz, wy);
 
   veh.x = wx;
   veh.z = wz;
@@ -894,7 +910,9 @@ function syncSingleAttachedBike(bayIdx) {
   veh._liftY = Math.max(0.52, wy - groundAtBike);
   veh._inTrailer = true;
   veh._raceLocked = true;
-  veh.npcDriven = true;
+  veh.npcDriven = false;
+  veh._lightsOffUntilMounted = true;
+  veh._npcMounted = false;
 
   if (veh.m) {
     veh.m.position.set(wx, wy, wz);
@@ -956,7 +974,7 @@ export function isDoorOpen() {
 
 export function setTrailerPose(x, y, z, yaw, pitch = 0, roll = 0) {
   _pose.x = Number.isFinite(x) ? x : _pose.x;
-  _pose.y = Number.isFinite(y) ? y : onSlab(_pose.x, _pose.z);
+  _pose.y = Number.isFinite(y) ? y : getGroundBelowTrailer(_pose.x, _pose.z);
   _pose.z = Number.isFinite(z) ? z : _pose.z;
   _pose.yaw = Number.isFinite(yaw) ? wrapAng(yaw) : _pose.yaw;
   _pose.pitch = Number.isFinite(pitch) ? pitch : 0;
@@ -972,7 +990,10 @@ export function setTrailerWorldTransform(tf) {
 }
 
 export function updateTrailerWheels(linearSpeed, dt) {
-  if (!Number.isFinite(linearSpeed) || !Number.isFinite(dt) || Math.abs(linearSpeed) < 1e-4) return;
+  if (!Number.isFinite(linearSpeed) || !Number.isFinite(dt)) return;
+  _lastRoadSpeed = linearSpeed;
+  _wheelsSpunThisFrame = true;
+  if (Math.abs(linearSpeed) < 1e-4) return;
   _wheelAngle = (_wheelAngle + (linearSpeed / WHEEL_RADIUS) * dt) % (Math.PI * 2);
   for (let i = 0; i < _wheelSpins.length; i++) {
     _wheelSpins[i].rotation.x = _wheelAngle;
@@ -1036,7 +1057,7 @@ export function getLoadedBikeCount() {
 /* ===== Consultas de waypoints en mundo real y altura de piso/rampa ===== */
 export function getRearLatchPose() {
   const standPt = localPointToWorld(0, 0, -HALF_L - 0.85);
-  standPt.y = onSlab(standPt.x, standPt.z, standPt.y);
+  standPt.y = getGroundBelowTrailer(standPt.x, standPt.z, standPt.y);
   const latchPt = localPointToWorld(0, DECK_Y + 0.92, -HALF_L - 0.14);
   return {
     x: standPt.x,
@@ -1058,7 +1079,7 @@ export function getStagingWaypoints(level) {
   const latch = getRearLatchPose();
 
   const rampBottom = localPointToWorld(bay.localX * 0.50, 0, -HALF_L - RAMP_LEN - 0.55);
-  rampBottom.y = onSlab(rampBottom.x, rampBottom.z, rampBottom.y);
+  rampBottom.y = getGroundBelowTrailer(rampBottom.x, rampBottom.z, rampBottom.y);
 
   const rampTop = localPointToWorld(bay.localX * 0.65, DECK_Y, -HALF_L + 0.35);
 
@@ -1073,7 +1094,7 @@ export function getStagingWaypoints(level) {
   const bikeSlot = localPointToWorld(bay.localX, DECK_Y, bay.localZ);
 
   const bikeExitFlat = localPointToWorld(bay.localX * 0.45, 0, -HALF_L - RAMP_LEN - 2.65);
-  bikeExitFlat.y = onSlab(bikeExitFlat.x, bikeExitFlat.z, bikeExitFlat.y);
+  bikeExitFlat.y = getGroundBelowTrailer(bikeExitFlat.x, bikeExitFlat.z, bikeExitFlat.y);
 
   return {
     level: bay.level,
@@ -1104,27 +1125,231 @@ export function getStagingWaypoints(level) {
 
 export function getFloorHeightAt(worldX, worldZ) {
   if (!_rootGroup) return null;
-  const loc = worldXZToLocal(worldX, worldZ);
+  const loc = worldXZToLocal(worldX, worldZ, _floorLoc);
   const lx = loc.lx;
   const lz = loc.lz;
 
   /* Dentro de la plataforma del tráiler */
   if (Math.abs(lx) <= HALF_W - WALL_T + 0.04 && lz >= -HALF_L - 0.04 && lz <= HALF_L - WALL_T) {
-    localPointToWorld(lx, DECK_Y, lz, _tmpVec2);
-    return _tmpVec2.y;
+    localPointToWorld(lx, DECK_Y, lz, _floorVec);
+    return _floorVec.y;
   }
 
   /* Sobre la rampa trasera cuando está abierta */
-  if (_doorProgress > 0.55 && Math.abs(lx) <= RAMP_W * 0.5 + 0.06 && lz < -HALF_L - 0.04 && lz >= -HALF_L - RAMP_LEN - 0.28) {
+  if (_doorProgress > 0.55 && Math.abs(lx) <= RAMP_W * 0.5 + 0.08 && lz < -HALF_L - 0.04 && lz >= -HALF_L - RAMP_LEN - 0.35) {
     const horizLen = RAMP_LEN * Math.cos(Math.asin(cl((DECK_Y - 0.03) / RAMP_LEN, 0.05, 0.6)));
     const t = cl((-HALF_L - lz) / Math.max(0.5, horizLen), 0, 1);
-    const localY = DECK_Y * (1 - t) + 0.02 * t;
-    localPointToWorld(lx, localY, lz, _tmpVec2);
-    const groundY = onSlab(worldX, worldZ, _tmpVec2.y);
-    return Math.max(groundY, _tmpVec2.y);
+    const localY = DECK_Y * (1 - t);
+    localPointToWorld(lx, localY, lz, _floorVec);
+    const groundY = getGroundBelowTrailer(worldX, worldZ, _floorVec.y);
+    return Math.max(groundY, _floorVec.y);
   }
 
   return null;
+}
+
+export function getOffroadTrailerFloorY(worldX, worldZ, refY = null) {
+  if (!_inited || !_rootGroup || _ignoreFloorQuery > 0 || _doorProgress < 0.55) return null;
+  const dx = worldX - _pose.x;
+  const dz = worldZ - _pose.z;
+  if (dx * dx + dz * dz > 42) return null;
+
+  const loc = worldXZToLocal(worldX, worldZ, _floorLoc);
+  const lx = loc.lx;
+  const lz = loc.lz;
+
+  /* Dentro de la plataforma del tráiler */
+  if (Math.abs(lx) <= HALF_W - WALL_T + 0.04 && lz >= -HALF_L - 0.04 && lz <= HALF_L - WALL_T) {
+    localPointToWorld(lx, DECK_Y, lz, _floorVec);
+    return _floorVec.y;
+  }
+
+  /* Sobre la rampa trasera abierta */
+  if (Math.abs(lx) <= RAMP_W * 0.5 + 0.08 && lz < -HALF_L - 0.04 && lz >= -HALF_L - RAMP_LEN - 0.35) {
+    const horizLen = RAMP_LEN * Math.cos(Math.asin(cl((DECK_Y - 0.03) / RAMP_LEN, 0.05, 0.6)));
+    const t = cl((-HALF_L - lz) / Math.max(0.5, horizLen), 0, 1);
+    const localY = DECK_Y * (1 - t);
+    localPointToWorld(lx, localY, lz, _floorVec);
+    const groundY = getGroundBelowTrailer(worldX, worldZ, refY);
+    return Math.max(groundY, _floorVec.y);
+  }
+
+  return null;
+}
+
+export function isPointInsideOffroadTrailer(worldX, worldZ, includeRamp = false) {
+  if (!_inited || !_rootGroup) return false;
+  const dx = worldX - _pose.x;
+  const dz = worldZ - _pose.z;
+  if (dx * dx + dz * dz > 45) return false;
+  const loc = worldXZToLocal(worldX, worldZ, _floorLoc);
+  const lx = loc.lx;
+  const lz = loc.lz;
+  const minZ = (includeRamp && _doorProgress >= 0.55) ? (-HALF_L - RAMP_LEN - 0.45) : (-HALF_L - 0.25);
+  return Math.abs(lx) <= HALF_W && lz >= minZ && lz <= HALF_L;
+}
+
+function resolveCircleLocalAABB(loc, r, minX, minZ, maxX, maxZ) {
+  const cx = cl(loc.lx, minX, maxX);
+  const cz = cl(loc.lz, minZ, maxZ);
+  const dx = loc.lx - cx;
+  const dz = loc.lz - cz;
+  const d2 = dx * dx + dz * dz;
+  if (d2 >= r * r) return false;
+  if (d2 > 1e-8) {
+    const d = Math.sqrt(d2);
+    loc.lx += (dx / d) * (r - d);
+    loc.lz += (dz / d) * (r - d);
+    return true;
+  }
+  const left = loc.lx - minX;
+  const right = maxX - loc.lx;
+  const back = loc.lz - minZ;
+  const front = maxZ - loc.lz;
+  const m = Math.min(left, right, back, front);
+  if (m === left) loc.lx = minX - r;
+  else if (m === right) loc.lx = maxX + r;
+  else if (m === back) loc.lz = minZ - r;
+  else loc.lz = maxZ + r;
+  return true;
+}
+
+export function collideEntityWithTrailer(entity, radius = 0.42) {
+  if (!_inited || !_rootGroup || !entity || _parkedCollidersActive) return false;
+  if (entity._isOffroadTowTruck || entity._inTrailer || entity._inOffroadTrailer || entity._offroadStagingManaged) return false;
+  const dist = Math.hypot(entity.x - _pose.x, entity.z - _pose.z);
+  if (dist > HALF_L + radius + 3.0) return false;
+
+  const loc = worldXZToLocal(entity.x, entity.z, _floorLoc);
+  const origLx = loc.lx;
+  const origLz = loc.lz;
+  let hitAny = false;
+  /* Paredes laterales (+X, -X) y pared frontal (+Z) */
+  if (resolveCircleLocalAABB(loc, radius, HALF_W - 0.16, -HALF_L, HALF_W + 0.05, HALF_L)) hitAny = true;
+  if (resolveCircleLocalAABB(loc, radius, -HALF_W - 0.05, -HALF_L, -HALF_W + 0.16, HALF_L)) hitAny = true;
+  if (resolveCircleLocalAABB(loc, radius, -HALF_W, HALF_L - 0.22, HALF_W, HALF_L + 0.06)) hitAny = true;
+  /* Portón trasero sólido cuando la rampa está cerrada */
+  if (_doorProgress < 0.55) {
+    if (resolveCircleLocalAABB(loc, radius, -HALF_W, -HALF_L - 0.12, HALF_W, -HALF_L + 0.16)) hitAny = true;
+  }
+  if (!hitAny) return false;
+
+  const dlx = loc.lx - origLx;
+  const dlz = loc.lz - origLz;
+  const cs = Math.cos(_pose.yaw);
+  const sn = Math.sin(_pose.yaw);
+  const wx = cs * dlx + sn * dlz;
+  const wz = -sn * dlx + cs * dlz;
+  entity.x += wx;
+  entity.z += wz;
+
+  const wLen = Math.hypot(wx, wz);
+  if (wLen > 1e-6) {
+    const nx = wx / wLen;
+    const nz = wz / wLen;
+    const vn = (entity.vx || 0) * nx + (entity.vz || 0) * nz;
+    if (vn < 0) {
+      entity.vx -= vn * nx;
+      entity.vz -= vn * nz;
+    }
+  }
+  return true;
+}
+
+export function offroadTrailerActionNear() {
+  if (!_inited || !_rootGroup) return null;
+  const { G, P, SH, SEAT, runtime } = GameState;
+  if (G.inside >= 0 || G.paused || G.busy || SH.open || SEAT.on || runtime.mOpen) return null;
+  if (P.veh || P.passenger || P.enteringVeh || P.exitingVeh) return null;
+  if (GameState.hooks?.isOffroadStagingActive?.() || GameState.hooks?.isOffroadConfrontationActive?.()) return null;
+
+  const tt = GameState.hooks?.getOffroadTowTruck?.();
+  const ttSpd = tt ? Math.hypot(tt.vx || 0, tt.vz || 0) : 0;
+  if (ttSpd > 1.8 || Math.abs(_lastRoadSpeed) > 1.8) return null;
+
+  const dx = P.x - _pose.x;
+  const dz = P.z - _pose.z;
+  if (dx * dx + dz * dz > 64) return null;
+
+  const loc = worldXZToLocal(P.x, P.z, _floorLoc);
+  const lx = loc.lx;
+  const lz = loc.lz;
+  const stolen = !!GameState.hooks?.isOffroadTrailerStolen?.();
+
+  if (_doorProgress < 0.5) {
+    if (Math.abs(lx) <= HALF_W + 0.9 && lz <= -HALF_L + 0.45 && lz >= -HALF_L - 2.65) {
+      if (stolen) {
+        return {
+          type: 'offroadTrailerRamp',
+          label: '🚪 ABRIR RAMPA DEL TRÁILER',
+          run: () => {
+            setDoorOpen(true);
+            _snd('click');
+            _say('🚪 Rampa del tráiler abierta. Entrá y elegí una moto.');
+          }
+        };
+      }
+      return {
+        type: 'offroadTrailerRamp',
+        label: '🔒 RAMPA DEL TRÁILER',
+        run: () => {
+          _snd('locked');
+          _say('🔒 Robá la camioneta con el tráiler para abrir la rampa y sacar las motos.');
+        }
+      };
+    }
+  } else {
+    if (Math.abs(lx) <= HALF_W + 1.15 && lz < -HALF_L - 1.45 && lz >= -HALF_L - RAMP_LEN - 2.1) {
+      return {
+        type: 'offroadTrailerRamp',
+        label: '🚪 CERRAR RAMPA DEL TRÁILER',
+        run: () => {
+          setDoorOpen(false);
+          _snd('click');
+          _say('🚪 Cerrando rampa del tráiler.');
+        }
+      };
+    }
+  }
+  return null;
+}
+
+export function claimStolenTrailerBike(veh) {
+  if (!veh) return false;
+  const bayIdx = _attachedBikes.indexOf(veh);
+  if (bayIdx < 0) return false;
+  detachBike(bayIdx + 1);
+
+  veh._inTrailer = false;
+  veh._inOffroadTrailer = false;
+  veh._raceLocked = false;
+  veh.npcDriven = false;
+  veh._isOffroadRivalBike = false;
+  veh._lightsOffUntilMounted = false;
+  veh._npcMounted = false;
+  veh._liftY = 0;
+  veh._fromStolenTrailer = true;
+
+  GameState.hooks?.onOffroadTrailerBikeStolen?.(veh);
+
+  const { P } = GameState;
+  P.doorAction = null;
+  P.enteringVeh = {
+    v: veh,
+    phase: 'board',
+    t: 0,
+    waypoints: [],
+    wpIdx: 0,
+    doorSide: 'fl',
+    armSide: 'L',
+    startX: P.x,
+    startY: P.y,
+    startZ: P.z,
+    startA: P.a
+  };
+  _snd('click');
+  _say('🏍️ Sacaste la ' + (veh._raceCarLabel || 'moto') + ' del tráiler. ¡Acelerá para bajar por la rampa!');
+  return true;
 }
 
 export function getBikeHandlebarWorldGrips(veh) {
@@ -1134,7 +1359,7 @@ export function getBikeHandlebarWorldGrips(veh) {
   const a = veh.a || 0;
   const cs = Math.cos(a);
   const sn = Math.sin(a);
-  const baseY = veh.y != null ? veh.y : onSlab(veh.x, veh.z);
+  const baseY = veh.y != null ? veh.y : getGroundBelowTrailer(veh.x, veh.z);
   const pitch = veh.pitch || 0;
   const steer = (veh.steerAngle || 0) * 0.55;
   const sC = Math.cos(steer);
@@ -1231,6 +1456,17 @@ export function initOffroadTrailer(sceneOrDeps = null, maybeDeps = null) {
     deps = sceneOrDeps;
     if (deps.parent && typeof deps.parent.add === 'function') parent = deps.parent;
   }
+  if (deps && typeof deps.say === 'function') _say = deps.say;
+  if (deps && typeof deps.snd === 'function') _snd = deps.snd;
+
+  GameState.hooks = GameState.hooks || {};
+  GameState.hooks.getOffroadTrailer = getOffroadTrailer;
+  GameState.hooks.getOffroadTrailerFloorY = getOffroadTrailerFloorY;
+  GameState.hooks.isPointInsideOffroadTrailer = isPointInsideOffroadTrailer;
+  GameState.hooks.collideOffroadTrailer = collideEntityWithTrailer;
+  GameState.hooks.offroadTrailerActionNear = offroadTrailerActionNear;
+  GameState.hooks.claimStolenTrailerBike = claimStolenTrailerBike;
+  GameState.hooks.isOffroadTrailerDoorOpen = () => _doorProgress >= 0.55;
 
   if (_inited && _rootGroup) {
     if (_rootGroup.parent !== parent) {
@@ -1250,7 +1486,7 @@ export function initOffroadTrailer(sceneOrDeps = null, maybeDeps = null) {
 
   _pose.x = TRAILER_DEFAULT_POSE.x;
   _pose.z = TRAILER_DEFAULT_POSE.z;
-  _pose.y = onSlab(_pose.x, _pose.z);
+  _pose.y = getGroundBelowTrailer(_pose.x, _pose.z);
   _pose.yaw = TRAILER_DEFAULT_POSE.yaw;
   _pose.pitch = 0;
   _pose.roll = 0;
@@ -1259,6 +1495,7 @@ export function initOffroadTrailer(sceneOrDeps = null, maybeDeps = null) {
   _hitched = true;
   _towing = false;
   _jackRetract = 1;
+  _lastRoadSpeed = 0;
   if (_jackLeg) {
     _jackLeg.position.y = HITCH_LOCAL_Y - 0.06 + _jackRetract * 0.24;
   }
@@ -1276,6 +1513,12 @@ export function initOffroadTrailer(sceneOrDeps = null, maybeDeps = null) {
 export function updateOffroadTrailer(dt) {
   if (!_inited || !_rootGroup) return;
   const step = Math.min(Math.max(dt || 0, 0), 0.1);
+
+  if (!_wheelsSpunThisFrame) {
+    _lastRoadSpeed *= Math.exp(-8 * step);
+    if (Math.abs(_lastRoadSpeed) < 0.02) _lastRoadSpeed = 0;
+  }
+  _wheelsSpunThisFrame = false;
 
   /* Animar apertura / cierre suave de la puerta trasera */
   if (Math.abs(_doorProgress - _doorTarget) > 1e-4) {
@@ -1306,7 +1549,7 @@ export function resetOffroadTrailer() {
   if (!_inited || !_rootGroup) return;
   _pose.x = TRAILER_DEFAULT_POSE.x;
   _pose.z = TRAILER_DEFAULT_POSE.z;
-  _pose.y = onSlab(_pose.x, _pose.z);
+  _pose.y = getGroundBelowTrailer(_pose.x, _pose.z);
   _pose.yaw = TRAILER_DEFAULT_POSE.yaw;
   _pose.pitch = 0;
   _pose.roll = 0;
@@ -1316,6 +1559,7 @@ export function resetOffroadTrailer() {
   _towing = false;
   _jackRetract = 1;
   _wheelAngle = 0;
+  _lastRoadSpeed = 0;
   for (let i = 0; i < _wheelSpins.length; i++) {
     _wheelSpins[i].rotation.x = 0;
   }

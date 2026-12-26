@@ -101,6 +101,7 @@ export const worldRefs = {
   dealershipLights: [],
   dealershipGravel: null,
   offroadCircuitGroup: null,
+  offroadTrafficLight: null,
   offroadLights: [],
   armoryLights: [],
   armory: null,
@@ -1219,6 +1220,10 @@ export function onSlab(x, z, refY = null) {
   /* Complejo 3D Terminal del Cerro + Zona Alta (+1.2 m) + Gradas + Escalera + Azotea Hospital */
   const tcY = terminalCerroComplexSurfaceY(x, z, refY);
   if (tcY !== null) return tcY;
+
+  /* Piso y rampa del tráiler Off-Road cuando la rampa está abierta */
+  const trY = GameState.hooks?.getOffroadTrailerFloorY?.(x, z, refY);
+  if (trY !== null && trY !== undefined) return trY;
 
   /* Escalinata y pórtico frontal de la Mansión Privada (orientada hacia -Z / Norte) */
   const mdx = Math.abs(x - MANSION_X);
@@ -5450,6 +5455,7 @@ function buildOffroadCircuitVisuals(gravelTex, addColliders = true) {
     disposeObj(worldRefs.offroadCircuitGroup);
     worldRefs.offroadCircuitGroup = null;
   }
+  worldRefs.offroadTrafficLight = null;
   const grp = new THREE.Group();
   grp.name = 'offroadCircuitGroup';
   const colliders = GameState.world.colliders;
@@ -6085,25 +6091,123 @@ function buildOffroadCircuitVisuals(gravelTex, addColliders = true) {
       }
     }
 
-    /* Viga superior + gran cartel a doble cara */
-    const topBeam = new THREE.Mesh(UNIT_BOX, trussMat);
+    /* Viga superior de madera + semáforo horizontal funcional en el medio del marco (doble cara, sin cartel) */
+    const topBeam = new THREE.Mesh(UNIT_BOX, timberMat);
     topBeam.scale.set(spanHalf * 2 + 1.1, 0.44, 0.56);
     topBeam.position.set(0, archH, 0);
     topBeam.castShadow = true;
     archGrp.add(topBeam);
 
-    const archTex = makeOffroadBannerTexture('CIRCUITO OFF-ROAD CASABÓ', '🏁 LARGADA / META · 2 VUELTAS', '#1b1d24', '#0e1015', '#ff5722');
-    const archBoard = new THREE.Mesh(
-      new THREE.BoxGeometry(spanHalf * 2 + 0.4, 1.85, 0.22),
-      [
-        trussMat, trussMat, trussMat, trussMat,
-        new THREE.MeshLambertMaterial({ map: archTex }),
-        new THREE.MeshLambertMaterial({ map: archTex })
-      ]
-    );
-    archBoard.position.set(0, archH - 0.65, 0);
-    archBoard.castShadow = true;
-    archGrp.add(archBoard);
+    const tlHousingMat = markShared(new THREE.MeshLambertMaterial({ color: 0x1e242b }));
+    const tlTrimMat = markShared(new THREE.MeshLambertMaterial({ color: 0x455a64 }));
+    const tlRimMat = markShared(new THREE.MeshLambertMaterial({ color: 0x111418 }));
+    const tlY = archH - 0.72;
+
+    for (const sx of [-1.12, 1.12]) {
+      const hanger = new THREE.Mesh(UNIT_BOX, trussMat);
+      hanger.scale.set(0.12, 0.50, 0.12);
+      hanger.position.set(sx, archH - 0.25, 0);
+      hanger.castShadow = true;
+      archGrp.add(hanger);
+    }
+
+    const tlBox = new THREE.Mesh(UNIT_BOX, tlHousingMat);
+    tlBox.scale.set(3.36, 0.88, 0.44);
+    tlBox.position.set(0, tlY, 0);
+    tlBox.castShadow = true;
+    archGrp.add(tlBox);
+
+    /* Marco delgado alrededor del semáforo horizontal */
+    const tlTopTrim = new THREE.Mesh(UNIT_BOX, tlTrimMat);
+    tlTopTrim.scale.set(3.48, 0.06, 0.48);
+    tlTopTrim.position.set(0, tlY + 0.45, 0);
+    archGrp.add(tlTopTrim);
+    const tlBotTrim = new THREE.Mesh(UNIT_BOX, tlTrimMat);
+    tlBotTrim.scale.set(3.48, 0.06, 0.48);
+    tlBotTrim.position.set(0, tlY - 0.45, 0);
+    archGrp.add(tlBotTrim);
+    for (const sx of [-1.71, 1.71]) {
+      const tlSideTrim = new THREE.Mesh(UNIT_BOX, tlTrimMat);
+      tlSideTrim.scale.set(0.06, 0.96, 0.48);
+      tlSideTrim.position.set(sx, tlY, 0);
+      archGrp.add(tlSideTrim);
+    }
+
+    const redMat = new THREE.MeshBasicMaterial({ color: 0x330a0a });
+    const yellowMat = new THREE.MeshBasicMaterial({ color: 0x332806 });
+    const greenMat = new THREE.MeshBasicMaterial({ color: 0x082b12 });
+
+    const redHaloMat = new THREE.MeshBasicMaterial({
+      map: rg('rgba(255,40,40,0.92)', 'rgba(255,20,20,0)'),
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide
+    });
+    const yellowHaloMat = new THREE.MeshBasicMaterial({
+      map: rg('rgba(255,210,30,0.92)', 'rgba(255,180,0,0)'),
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide
+    });
+    const greenHaloMat = new THREE.MeshBasicMaterial({
+      map: rg('rgba(40,255,95,0.92)', 'rgba(20,220,70,0)'),
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide
+    });
+
+    const lensGeo = markShared(new THREE.CylinderGeometry(0.25, 0.25, 0.06, 18));
+    lensGeo.rotateX(Math.PI / 2);
+    const rimGeo = markShared(new THREE.CylinderGeometry(0.31, 0.31, 0.05, 16));
+    rimGeo.rotateX(Math.PI / 2);
+    const haloGeo = markShared(new THREE.PlaneGeometry(0.95, 0.95));
+
+    const redHalos = [];
+    const yellowHalos = [];
+    const greenHalos = [];
+    const lightDefs = [
+      { lx: -1.00, mat: redMat, haloMat: redHaloMat, halos: redHalos },
+      { lx: 0.00, mat: yellowMat, haloMat: yellowHaloMat, halos: yellowHalos },
+      { lx: 1.00, mat: greenMat, haloMat: greenHaloMat, halos: greenHalos }
+    ];
+
+    for (const face of [-1, 1]) {
+      for (let li = 0; li < lightDefs.length; li++) {
+        const ld = lightDefs[li];
+        const rim = new THREE.Mesh(rimGeo, tlRimMat);
+        rim.position.set(ld.lx, tlY, face * 0.22);
+        archGrp.add(rim);
+
+        const lens = new THREE.Mesh(lensGeo, ld.mat);
+        lens.position.set(ld.lx, tlY, face * 0.23);
+        archGrp.add(lens);
+
+        /* Visera superior + aletas laterales cortas */
+        const hood = new THREE.Mesh(UNIT_BOX, tlRimMat);
+        hood.scale.set(0.60, 0.06, 0.30);
+        hood.position.set(ld.lx, tlY + 0.30, face * 0.36);
+        hood.rotation.x = face * 0.20;
+        archGrp.add(hood);
+        for (const side of [-1, 1]) {
+          const blinder = new THREE.Mesh(UNIT_BOX, tlRimMat);
+          blinder.scale.set(0.05, 0.34, 0.22);
+          blinder.position.set(ld.lx + side * 0.30, tlY + 0.12, face * 0.33);
+          archGrp.add(blinder);
+        }
+
+        const halo = new THREE.Mesh(haloGeo, ld.haloMat);
+        halo.position.set(ld.lx, tlY, face * 0.28);
+        if (face < 0) halo.rotation.y = Math.PI;
+        halo.visible = false;
+        halo.userData.ignoreBullets = true;
+        archGrp.add(halo);
+        ld.halos.push(halo);
+      }
+    }
+
+    worldRefs.offroadTrafficLight = {
+      redMat,
+      yellowMat,
+      greenMat,
+      redHalos,
+      yellowHalos,
+      greenHalos,
+      lastState: ''
+    };
 
     /* Focos superiores sobre el arco */
     for (const fx of [-3.6, 0, 3.6]) {
@@ -6264,6 +6368,49 @@ function buildOffroadCircuitVisuals(gravelTex, addColliders = true) {
   WORLD_ROOT.add(grp);
   worldRefs.offroadCircuitGroup = grp;
   return grp;
+}
+
+function updateOffroadTrafficLight() {
+  const tl = worldRefs.offroadTrafficLight;
+  if (!tl) return;
+  const orState = GameState.hooks?.getOffroadRaceState?.();
+  const tNow = GameState.time.elapsed || (performance.now() * 0.001);
+  let redOn = false;
+  let yellowOn = false;
+  let greenOn = false;
+  let greenScale = 1.0;
+
+  if (orState && orState.active) {
+    if (orState.phase === 'staging') {
+      yellowOn = Math.sin(tNow * 5.0) > 0;
+    } else if (orState.phase === 'countdown') {
+      if ((orState.countdown || 0) > 1.75) redOn = true;
+      else yellowOn = true;
+    } else if (orState.phase === 'racing') {
+      greenOn = true;
+      if ((orState.goFlashT || 0) > 0) greenScale = 1.28;
+    }
+  } else {
+    const cyc = ((tNow % 14.0) + 14.0) % 14.0;
+    if (cyc < 6.5) greenOn = true;
+    else if (cyc < 9.0) yellowOn = true;
+    else redOn = true;
+  }
+
+  const stateKey = (redOn ? '1' : '0') + (yellowOn ? '1' : '0') + (greenOn ? '1' : '0') + ':' + greenScale;
+  if (tl.lastState === stateKey) return;
+  tl.lastState = stateKey;
+
+  tl.redMat.color.setHex(redOn ? 0xff2020 : 0x330a0a);
+  tl.yellowMat.color.setHex(yellowOn ? 0xffcc1a : 0x332806);
+  tl.greenMat.color.setHex(greenOn ? 0x22ff55 : 0x082b12);
+
+  for (let i = 0; i < tl.redHalos.length; i++) tl.redHalos[i].visible = redOn;
+  for (let i = 0; i < tl.yellowHalos.length; i++) tl.yellowHalos[i].visible = yellowOn;
+  for (let i = 0; i < tl.greenHalos.length; i++) {
+    tl.greenHalos[i].visible = greenOn;
+    tl.greenHalos[i].scale.setScalar(greenScale);
+  }
 }
 
 export function rebuildRoadsAndTerrain() {
@@ -6670,52 +6817,8 @@ function buildSkyAndHills() {
   WORLD_ROOT.add(st);
   worldRefs.st = st;
 
-  /* Lomas lejanas en el horizonte (fusionadas en 1 solo mesh en vez de 33 cilindros) */
+  /* Grupo vacío de lomas lejanas (cerros en el agua y el cerro del medio del circuito eliminados) */
   const hills = new THREE.Group();
-  const hillCylItems = [];
-  const hillBoxes = [];
-  const hill = (x, z, r, h, c) => {
-    for (let k = 0; k < 3; k++) {
-      const g = new THREE.CylinderGeometry(r * (0.5 - 0.15 * k), r * (1 - 0.28 * k), h / 3, 9);
-      g.translate(x, h / 6 + k * h / 3 * 0.92, z);
-      hillCylItems.push({ geom: g, color: new THREE.Color(k ? c : 0x6d5a3a) });
-    }
-    for (let k = 0; k < 4; k++) {
-      const a = Math.random() * 6.28, d = r * (0.45 + Math.random() * 0.3);
-      const hh = h * (1 - d / r) * 0.8;
-      hillBoxes.push({ x: x + Math.cos(a) * d, y: hh + 1.2, z: z + Math.sin(a) * d, c: [0xe57373, 0x64b5f6, 0xffd54f, 0xa1887f][k % 4] });
-    }
-  };
-  [
-    [-490, -390, 62, 18, 0x558b2f], [860, -290, 58, 17, 0x5f9a45],
-    [-510, 170, 60, 19, 0x4f8a3c], [-120, 540, 64, 17, 0x5c8f48],
-    [-380, 490, 54, 15, 0x558b2f], [880, 70, 58, 16, 0x5f9a45],
-    [870, 310, 60, 17, 0x4f8a3c], [420, -490, 62, 17, 0x558b2f],
-    [-520, -70, 56, 17, 0x558b2f], [80, -510, 58, 18, 0x4f8a3c],
-    [-250, -480, 56, 16, 0x5c8f48]
-  ].forEach(a => hill(...a));
-  if (hillCylItems.length) {
-    const mergedHillsGeo = markShared(mergeColoredGeometries(hillCylItems));
-    const mergedHillsMat = markShared(new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, flatShading: true }));
-    const mergedHillsMesh = new THREE.Mesh(mergedHillsGeo, mergedHillsMat);
-    mergedHillsMesh.frustumCulled = false;
-    hills.add(mergedHillsMesh);
-  }
-  {
-    const hbm = new THREE.InstancedMesh(UNIT_BOX, new THREE.MeshLambertMaterial({ flatShading: true }), hillBoxes.length);
-    const hd = SCRATCH.dummy, hc = SCRATCH.col;
-    hd.rotation.set(0, 0, 0);
-    for (let i = 0; i < hillBoxes.length; i++) {
-      const o = hillBoxes[i];
-      hd.position.set(o.x, o.y, o.z);
-      hd.scale.set(3.4, 2.4, 3.4);
-      hd.updateMatrix();
-      hbm.setMatrixAt(i, hd.matrix);
-      hbm.setColorAt(i, hc.set(o.c));
-    }
-    hbm.frustumCulled = false;
-    hills.add(hbm);
-  }
   WORLD_ROOT.add(hills);
   worldRefs.hills = hills;
   GraphicsController.setHills(hills);
@@ -13031,6 +13134,7 @@ export function updateWorld(dt) {
   updateStreetlights(dt, _editorMode);
   updateViceParkingNightGlow(1 - k);
   updateTerminalCerroNightGlow(1 - k);
+  updateOffroadTrafficLight();
 
   if ((_worldFrame++ & 3) === 0 && isOut) {
     const lbs = worldRefs.labels;

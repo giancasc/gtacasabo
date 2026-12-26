@@ -98,7 +98,7 @@ export function shoot() {
   return true;
 }
 
-/* Evalúa intersección segmento->esfera para cajas empujables (devuelve s en [0,1] o -1) */
+/* Evalúa intersección segmento->esfera (devuelve s en [0,1] o -1) */
 function segmentSphereHitS(p0, p1, cx, cy, cz, radSum) {
   const ux = p1.x - p0.x, uy = p1.y - p0.y, uz = p1.z - p0.z;
   const wx = cx - p0.x, wy = cy - p0.y, wz = cz - p0.z;
@@ -186,26 +186,7 @@ function testMeleeSegmentAllTargets(p0, p1, strikeRad) {
     tryHumanoid('remotePlayer', rp, null, rp.m, rp.x, rp.z);
   }
 
-  /* 4. Cajas empujables 3D */
-  const crates = world.crates;
-  for (let i = 0; i < crates.length; i++) {
-    const c = crates[i];
-    const dx = c.x - P.x, dz = c.z - P.z;
-    if (dx * dx + dz * dz > maxD2) continue;
-    const cy = onSlab(c.x, c.z) + 0.42;
-    const s = segmentSphereHitS(p0, p1, c.x, cy, c.z, strikeRad + 0.45);
-    if (s >= 0 && s < _meleeBestHit.s) {
-      _meleeBestHit.kind = 'crate';
-      _meleeBestHit.ref = c;
-      _meleeBestHit.trRef = null;
-      _meleeBestHit.s = s;
-      _meleeBestHit.pointX = p0.x + (p1.x - p0.x) * s;
-      _meleeBestHit.pointY = p0.y + (p1.y - p0.y) * s;
-      _meleeBestHit.pointZ = p0.z + (p1.z - p0.z) * s;
-    }
-  }
-
-  /* 5. Puerta especial del vendedor de Palanca (solo con golpe de puño) */
+  /* 4. Puerta especial del vendedor de Palanca (solo con golpe de puño) */
   const pdDoor = world.palancaDoor;
   if (pdDoor && GameState.G.inside < 0 && P._meleeType !== 'bat') {
     const dx = pdDoor.x - P.x, dz = pdDoor.z - P.z;
@@ -287,18 +268,6 @@ function stepPlayerMeleeHitbox(pm, mode, side, u) {
     GameState.fx.shake = Math.min(1, (GameState.fx.shake || 0) + 0.08);
     spawnSparks(_meleeBestHit.pointX, _meleeBestHit.pointY, _meleeBestHit.pointZ, 5, 0xd8c4a0);
     summonPalancaDealer();
-    return;
-  }
-
-  if (_meleeBestHit.kind === 'crate') {
-    const c = _meleeBestHit.ref;
-    const cForce = isBat ? 14 : isUppercut ? 12 : 10;
-    c.vx = fx * cForce;
-    c.vz = fz * cForce;
-    entCtx._snd('punch');
-    GameState.fx.hitstop = Math.max(GameState.fx.hitstop || 0, 0.04);
-    GameState.fx.shake = Math.min(1, (GameState.fx.shake || 0) + 0.12);
-    spawnSparks(_meleeBestHit.pointX, _meleeBestHit.pointY, _meleeBestHit.pointZ, 6, 0xffe082);
     return;
   }
 

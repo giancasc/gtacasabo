@@ -12,7 +12,7 @@ import { enterVehicle, exitVehicle, jump, toggleNearbyCarDoor } from './physics.
 import { getVehicleDisplayName, npcVehNear, tryStartCarjack } from './entities/carjack.js';
 import {
   punch, cycWeapon, spawnCop, shirt, patrolNear, stealPoliceCar, mansionDoorKeyNear, pickupMansionDoorKey,
-  getUniqueNpcCallList, callUniqueNpc, cancelUniqueNpcCall, isNpcCallAllowed
+  getUniqueNpcCallList, callUniqueNpc, cancelUniqueNpcCall, isNpcCallAllowed, COP_VISION, looseOfficers
 } from './entities.js';
 import {
   startJ, endJ, setWP, routeUpd, activityHudState,
@@ -28,6 +28,10 @@ import {
   kickRemotePlayer, loadMPPrefs, notifyLocalHorn, notifyUGarage, onMPChange, requestParallelRace, sendChat,
   setServerPvp, startPassengerBoarding, getSyncedCopsForMap
 } from './multiplayer.js';
+import {
+  OFFROAD_PENINSULA_POLY, OFFROAD_GRAVEL_ROAD, OFFROAD_TRACK_LOOP,
+  OFFROAD_TRACK_WIDTH, OFFROAD_START_LINE, OFFROAD_NPC_ANCHOR, OFFROAD_NPC_SPOTS
+} from './offroadCircuitData.js';
 
 /* Inicialización defensiva del contrato compartido */
 GameState.hooks = GameState.hooks || {};
@@ -876,7 +880,7 @@ export function dlg(html, buttons) {
 /* ---------- Pointer Lock (Desktop) ---------- */
 function canLockPointer() {
   const { G, SH, runtime } = GameState;
-  return !isTouchUIActive() && G.started && !G.paused && !G.busy && !SH.open && !runtime.mOpen && !runtime.phO && !_mpChatOpen && !_mpPanelOpen;
+  return !isTouchUIActive() && G.started && !G.paused && !G.busy && !SH.open && !runtime.mOpen && !runtime.phO && !_mpChatOpen && !_mpPanelOpen && !GameState.hooks?.isOffroadMenuOpen?.();
 }
 
 function lockPointer() {
@@ -1834,9 +1838,13 @@ export function getContextAction() {
     return { type: 'cancelEnter', label: 'CANCELAR', run: () => { P.enteringVeh = null; } };
   }
   const ugAct = GameState.hooks?.uGarageActionNear?.();
+  const offroadBoothAct = GameState.hooks?.offroadBoothActionNear?.();
   if (P.veh) {
     if (ugAct) {
       return { type: 'uGarage', label: ugAct.label + ' · [F] SALIR', run: ugAct.run };
+    }
+    if (offroadBoothAct) {
+      return { type: 'offroadBooth', label: offroadBoothAct.label + ' · [F] SALIR', run: offroadBoothAct.run };
     }
     return { type: 'exitVehicle', label: 'SALIR', run: exitVehicle };
   }
@@ -1909,6 +1917,7 @@ export function getContextAction() {
   }
   const dapAct = GameState.hooks?.dapActionNear?.();
   if (dapAct) return dapAct;
+  if (offroadBoothAct) return offroadBoothAct;
   const v = vehNear();
   const npcV = npcVehNear();
   const remoteVeh = findNearbyRemoteDriverVehicle();
@@ -2572,11 +2581,21 @@ function syncMinimapDPR() {
 
 function syncMapBounds() {
   const b = GameState.world && GameState.world.mapBounds;
-  if (b && Number.isFinite(b.minX) && Number.isFinite(b.maxX)) {
-    _mb = b;
-  } else {
-    _mb = { minX: -260, maxX: 260, minZ: -260, maxZ: 260 };
+  let minX = (b && Number.isFinite(b.minX)) ? b.minX : -260;
+  let maxX = (b && Number.isFinite(b.maxX)) ? b.maxX : 260;
+  let minZ = (b && Number.isFinite(b.minZ)) ? b.minZ : -260;
+  let maxZ = (b && Number.isFinite(b.maxZ)) ? b.maxZ : 260;
+  if (Array.isArray(OFFROAD_PENINSULA_POLY) && OFFROAD_PENINSULA_POLY.length) {
+    for (let i = 0; i < OFFROAD_PENINSULA_POLY.length; i++) {
+      const pt = OFFROAD_PENINSULA_POLY[i];
+      if (!pt) continue;
+      if (pt[0] - 24 < minX) minX = pt[0] - 24;
+      if (pt[0] + 24 > maxX) maxX = pt[0] + 24;
+      if (pt[1] - 24 < minZ) minZ = pt[1] - 24;
+      if (pt[1] + 24 > maxZ) maxZ = pt[1] + 24;
+    }
   }
+  _mb = { minX, maxX, minZ, maxZ };
   return _mb;
 }
 
@@ -3011,6 +3030,93 @@ function drawDealershipOnMap(ctx, toX, toZ, scale, hd) {
   ctx.restore();
 }
 
+function drawOffroadCircuitOnMap(ctx, toX, toZ, scale, hd) {
+  ctx.save();
+  /* 1. Península de pasto del Circuito Off-Road */
+  if (Array.isArray(OFFROAD_PENINSULA_POLY) && OFFROAD_PENINSULA_POLY.length >= 3) {
+    ctx.beginPath();
+    for (let i = 0; i < OFFROAD_PENINSULA_POLY.length; i++) {
+      const pt = OFFROAD_PENINSULA_POLY[i];
+      const px = toX(pt[0]), pz = toZ(pt[1]);
+      if (i === 0) ctx.moveTo(px, pz); else ctx.lineTo(px, pz);
+    }
+    ctx.closePath();
+    ctx.fillStyle = '#4e6f3d';
+    ctx.fill();
+    ctx.strokeStyle = '#756f60';
+    ctx.lineWidth = Math.max(1.2, 2.2 * scale);
+    ctx.stroke();
+  }
+
+  /* 2. Camino de acceso de pedregullo */
+  if (OFFROAD_GRAVEL_ROAD && Array.isArray(OFFROAD_GRAVEL_ROAD.pts) && OFFROAD_GRAVEL_ROAD.pts.length >= 2) {
+    const gw = (OFFROAD_GRAVEL_ROAD.width || 10.5) * scale;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < OFFROAD_GRAVEL_ROAD.pts.length; i++) {
+      const pt = OFFROAD_GRAVEL_ROAD.pts[i];
+      const px = toX(pt[0]), pz = toZ(pt[1]);
+      if (i === 0) ctx.moveTo(px, pz); else ctx.lineTo(px, pz);
+    }
+    ctx.strokeStyle = '#5e584d';
+    ctx.lineWidth = Math.max(2.6, gw + 1.4 * scale);
+    ctx.stroke();
+    ctx.strokeStyle = '#a39884';
+    ctx.lineWidth = Math.max(1.8, gw);
+    ctx.stroke();
+  }
+
+  /* 3. Pista de tierra del circuito (loop cerrado) */
+  if (Array.isArray(OFFROAD_TRACK_LOOP) && OFFROAD_TRACK_LOOP.length >= 3) {
+    const tw = (OFFROAD_TRACK_WIDTH || 10.5) * scale;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < OFFROAD_TRACK_LOOP.length; i++) {
+      const pt = OFFROAD_TRACK_LOOP[i];
+      const px = toX(pt.x), pz = toZ(pt.z);
+      if (i === 0) ctx.moveTo(px, pz); else ctx.lineTo(px, pz);
+    }
+    ctx.closePath();
+    ctx.strokeStyle = '#6b4222';
+    ctx.lineWidth = Math.max(3.2, tw + 2.2 * scale);
+    ctx.stroke();
+    ctx.strokeStyle = '#b97c46';
+    ctx.lineWidth = Math.max(2.2, tw);
+    ctx.stroke();
+    if (hd) {
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = 'rgba(255,224,178,0.45)';
+      ctx.lineWidth = Math.max(1, 0.9 * scale);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+
+  /* 4. Línea de largada / meta cuadriculada */
+  if (OFFROAD_START_LINE && Number.isFinite(OFFROAD_START_LINE.x)) {
+    const sx = toX(OFFROAD_START_LINE.x);
+    const sz = toZ(OFFROAD_START_LINE.z);
+    const ang = Math.atan2(OFFROAD_START_LINE.dirX || 0, OFFROAD_START_LINE.dirZ || 1);
+    const halfW = Math.max(3.5, (OFFROAD_TRACK_WIDTH || 10.5) * 0.55 * scale);
+    ctx.save();
+    ctx.translate(sx, sz);
+    ctx.rotate(-ang);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(-halfW, -1.8, halfW * 2, 3.6);
+    ctx.fillStyle = '#111111';
+    const segs = 4;
+    const sw = (halfW * 2) / segs;
+    for (let i = 0; i < segs; i += 2) {
+      ctx.fillRect(-halfW + i * sw, -1.8, sw, 1.8);
+      ctx.fillRect(-halfW + (i + 1) * sw, 0, sw, 1.8);
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
 function buildMinimapBase() {
   const b = syncMapBounds();
   const { sl, sp, hb, LM } = GameState.world;
@@ -3022,6 +3128,7 @@ function buildMinimapBase() {
   mg.fillStyle = '#2d647c';
   mg.fillRect(0, 0, mapc.width, mapc.height);
   drawTopography(mg, mapc.width, mapc.height, mx, mz, b, 8);
+  drawOffroadCircuitOnMap(mg, mx, mz, MS, false);
   drawRoadsLayer(mg, mx, mz, MS, false);
   for (const o of sl) {
     const sw = o.sx || 36, sz = o.sz || 36;
@@ -3118,13 +3225,97 @@ export function drawMM() {
       c.fillRect(_pt.x - sz / 2, _pt.y - sz / 2, sz, sz);
     }
   }
+  /* Zona de búsqueda y conos de visión policial en minimapa (solo cuando estás buscado) */
+  const wantSearch = P.want > 0 && GameState.fx && GameState.fx.wantedSearch && GameState.fx.wantedSearch.active ? GameState.fx.wantedSearch : null;
+  if (wantSearch) {
+    if (!wantSearch.spotted && Number.isFinite(wantSearch.x) && Number.isFinite(wantSearch.z)) {
+      mapPt(wantSearch.x, wantSearch.z, _pt);
+      const rPx = (wantSearch.radius || 65) * k;
+      if (_pt.x + rPx >= -12 && _pt.x - rPx <= w + 12 && _pt.y + rPx >= -12 && _pt.y - rPx <= h + 12) {
+        const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.005);
+        c.save();
+        c.beginPath();
+        c.arc(_pt.x, _pt.y, rPx, 0, Math.PI * 2);
+        c.fillStyle = 'rgba(41,121,255,' + (0.08 + pulse * 0.05).toFixed(3) + ')';
+        c.fill();
+        c.setLineDash([4, 3]);
+        c.strokeStyle = 'rgba(120,190,255,' + (0.45 + pulse * 0.25).toFixed(3) + ')';
+        c.lineWidth = 1.4;
+        c.stroke();
+        c.setLineDash([]);
+        if (_pt.x >= -6 && _pt.x <= w + 6 && _pt.y >= -6 && _pt.y <= h + 6) {
+          c.beginPath();
+          c.arc(_pt.x, _pt.y, 2.5, 0, Math.PI * 2);
+          c.fillStyle = 'rgba(180,225,255,0.85)';
+          c.fill();
+        }
+        c.restore();
+      }
+    }
+    const drawMmCone = (wx, wz, ang, rangeW, halfFov, spottedNow) => {
+      mapPt(wx, wz, _pt);
+      const rPx = rangeW * k;
+      if (_pt.x + rPx < -8 || _pt.x - rPx > wLim || _pt.y + rPx < -8 || _pt.y - rPx > hLim) return;
+      const fx = Math.sin(ang), fz = Math.cos(ang);
+      const sfx = rotOn ? (fx * cosR - fz * sinR) : fx;
+      const sfz = rotOn ? (fx * sinR + fz * cosR) : fz;
+      const sAng = Math.atan2(sfz, sfx);
+      c.beginPath();
+      c.moveTo(_pt.x, _pt.y);
+      c.arc(_pt.x, _pt.y, rPx, sAng - halfFov, sAng + halfFov);
+      c.closePath();
+      c.fillStyle = spottedNow ? 'rgba(255,70,70,0.28)' : 'rgba(66,165,245,0.22)';
+      c.fill();
+      c.strokeStyle = spottedNow ? 'rgba(255,120,120,0.52)' : 'rgba(130,205,255,0.42)';
+      c.lineWidth = 0.9;
+      c.stroke();
+    };
+    const carConeR = P.veh ? COP_VISION.carRangeVeh : COP_VISION.carRange;
+    const offConeR = P.veh ? COP_VISION.offRangeVeh : COP_VISION.offRange;
+    c.save();
+    for (let i = 0; i < world.cops.length; i++) {
+      const o = world.cops[i];
+      drawMmCone(o.x, o.z, o.a, carConeR, COP_VISION.carHalfFov, !!o.seesPlayer);
+      if (o.of && !(o.of.dn > 0)) {
+        const oa = o.of.m ? o.of.m.rotation.y : 0;
+        drawMmCone(o.of.x, o.of.z, oa, offConeR, COP_VISION.offHalfFov, !!o.of._seesPlayer);
+      }
+    }
+    for (let i = 0; i < looseOfficers.length; i++) {
+      const o = looseOfficers[i];
+      if (!o || o.dn > 0) continue;
+      const oa = o.m ? o.m.rotation.y : 0;
+      drawMmCone(o.x, o.z, oa, offConeR, COP_VISION.offHalfFov, !!o._seesPlayer);
+    }
+    c.restore();
+  }
+
   c.fillStyle = '#2979ff';
   for (let i = 0; i < world.cops.length; i++) {
     const o = world.cops[i];
     mapPt(o.x, o.z, _pt);
     if (_pt.x < -8 || _pt.x > wLim || _pt.y < -8 || _pt.y > hLim) continue;
+    c.fillStyle = o.seesPlayer ? '#ff3d3d' : '#2979ff';
     c.fillRect(_pt.x - 3, _pt.y - 3, 6, 6);
+    if (o.of && !(o.of.dn > 0)) {
+      mapPt(o.of.x, o.of.z, _pt);
+      if (_pt.x >= -8 && _pt.x <= wLim && _pt.y >= -8 && _pt.y <= hLim) {
+        c.fillStyle = o.of._seesPlayer ? '#ff5252' : '#40c4ff';
+        c.fillRect(_pt.x - 2, _pt.y - 2, 4, 4);
+      }
+    }
   }
+  if (P.want > 0) {
+    for (let i = 0; i < looseOfficers.length; i++) {
+      const o = looseOfficers[i];
+      if (!o || o.dn > 0) continue;
+      mapPt(o.x, o.z, _pt);
+      if (_pt.x < -8 || _pt.x > wLim || _pt.y < -8 || _pt.y > hLim) continue;
+      c.fillStyle = o._seesPlayer ? '#ff5252' : '#40c4ff';
+      c.fillRect(_pt.x - 2, _pt.y - 2, 4, 4);
+    }
+  }
+  c.fillStyle = '#2979ff';
   const syncCopsMm = getSyncedCopsForMap();
   for (let i = 0; i < syncCopsMm.length; i++) {
     const o = syncCopsMm[i];
@@ -3330,6 +3521,76 @@ export function drawMM() {
     }
   }
 
+  /* Circuito Off-Road: ícono del paddock + checkpoints y rival en carrera activa (minimapa) */
+  const orMm = GameState.hooks?.getOffroadRaceState?.();
+  if (OFFROAD_NPC_ANCHOR && Number.isFinite(OFFROAD_NPC_ANCHOR.x) && !(orMm && orMm.active)) {
+    mapPt(OFFROAD_NPC_ANCHOR.x, OFFROAD_NPC_ANCHOR.z, _pt);
+    if (_pt.x >= -12 && _pt.x <= w + 12 && _pt.y >= -12 && _pt.y <= h + 12) {
+      c.save();
+      c.translate(_pt.x, _pt.y);
+      c.beginPath();
+      c.arc(0, 0, 6.2, 0, Math.PI * 2);
+      c.fillStyle = '#18100a';
+      c.fill();
+      c.strokeStyle = '#f97316';
+      c.lineWidth = 1.8;
+      c.stroke();
+      c.fillStyle = '#ffffff';
+      c.fillRect(-3.2, -3.2, 3.2, 3.2);
+      c.fillRect(0, 0, 3.2, 3.2);
+      c.fillStyle = '#f97316';
+      c.fillRect(0, -3.2, 3.2, 3.2);
+      c.fillRect(-3.2, 0, 3.2, 3.2);
+      c.restore();
+    }
+    if (Array.isArray(OFFROAD_NPC_SPOTS)) {
+      for (let i = 0; i < OFFROAD_NPC_SPOTS.length; i++) {
+        const sp = OFFROAD_NPC_SPOTS[i];
+        if (!sp || !Number.isFinite(sp.npcX)) continue;
+        mapPt(sp.npcX, sp.npcZ, _pt);
+        if (_pt.x < -6 || _pt.x > w + 6 || _pt.y < -6 || _pt.y > h + 6) continue;
+        c.beginPath();
+        c.arc(_pt.x, _pt.y, 2.8, 0, Math.PI * 2);
+        c.fillStyle = '#fb923c';
+        c.fill();
+        c.strokeStyle = '#111';
+        c.lineWidth = 1;
+        c.stroke();
+      }
+    }
+  }
+  if (orMm && orMm.active) {
+    const orCps = Array.isArray(orMm.checkpoints) ? orMm.checkpoints : [];
+    const orNext = cl(orMm.cpIdx | 0, 0, Math.max(0, orCps.length - 1));
+    for (let i = 0; i < orCps.length; i++) {
+      if (i === orNext) continue;
+      const cp = orCps[i];
+      if (!cp || !Number.isFinite(cp.x) || !Number.isFinite(cp.z)) continue;
+      mapPt(cp.x, cp.z, _pt);
+      if (_pt.x < 5 || _pt.x > w - 5 || _pt.y < 5 || _pt.y > h - 5) continue;
+      c.beginPath(); c.arc(_pt.x, _pt.y, 3.0, 0, Math.PI * 2);
+      c.fillStyle = i === orCps.length - 1 ? 'rgba(250,204,21,0.65)' : 'rgba(255,149,0,0.45)';
+      c.fill();
+    }
+    const activeOrCp = orCps[orNext];
+    if (activeOrCp && Number.isFinite(activeOrCp.x) && Number.isFinite(activeOrCp.z)) {
+      mapPt(activeOrCp.x, activeOrCp.z, _pt);
+      const oEdge = Math.max(Math.abs(_pt.dx) / padX, Math.abs(_pt.dz) / padY, 1);
+      const odx = _pt.dx / oEdge, odz = _pt.dz / oEdge;
+      c.beginPath(); c.arc(cx + odx, cy + odz, 5.8, 0, Math.PI * 2);
+      c.fillStyle = (orNext === orCps.length - 1 && orMm.lap >= orMm.totalLaps) ? '#22c55e' : '#ff9500';
+      c.fill();
+      c.strokeStyle = '#fff'; c.lineWidth = 2; c.stroke();
+    }
+    if (Number.isFinite(orMm.rivalX) && Number.isFinite(orMm.rivalZ)) {
+      mapPt(orMm.rivalX, orMm.rivalZ, _pt);
+      const rvEdge = Math.max(Math.abs(_pt.dx) / padX, Math.abs(_pt.dz) / padY, 1);
+      c.beginPath(); c.arc(cx + _pt.dx / rvEdge, cy + _pt.dz / rvEdge, 5, 0, Math.PI * 2);
+      c.fillStyle = '#ef4444'; c.fill();
+      c.strokeStyle = '#facc15'; c.lineWidth = 2; c.stroke();
+    }
+  }
+
   /* Marcador de Mi Casa en el minimapa (clamped al borde si está lejos) */
   const home = GameState.home;
   if (home && home.assigned) {
@@ -3438,6 +3699,7 @@ function buildHDMapBase() {
   g.fillStyle = '#2d647c';
   g.fillRect(0, 0, W_, H_);
   drawTopography(g, W_, H_, X, Z, b, 6);
+  drawOffroadCircuitOnMap(g, X, Z, k, true);
   for (let i = 0; i < 6500; i++) {
     g.fillStyle = rn() < 0.5 ? 'rgba(0,0,0,.06)' : 'rgba(255,255,255,.04)';
     g.fillRect(rn() * W_, rn() * H_, 2, 2);
@@ -3530,8 +3792,41 @@ export function drawMap() {
       g.fillRect(X(v.x) - sz / 2, Z(v.z) - sz / 2, sz, sz);
     }
   }
+  /* Zona de búsqueda y conos de visión policial en mapa completo */
+  const wantSearchMap = P.want > 0 && GameState.fx && GameState.fx.wantedSearch && GameState.fx.wantedSearch.active ? GameState.fx.wantedSearch : null;
+  if (wantSearchMap) {
+    const kAvg = (kx + kz) * 0.5;
+    if (!wantSearchMap.spotted && Number.isFinite(wantSearchMap.x) && Number.isFinite(wantSearchMap.z)) {
+      g.save();
+      g.beginPath();
+      g.arc(X(wantSearchMap.x), Z(wantSearchMap.z), (wantSearchMap.radius || 65) * kAvg, 0, Math.PI * 2);
+      g.fillStyle = 'rgba(41,121,255,0.12)';
+      g.fill();
+      g.setLineDash([7, 5]);
+      g.strokeStyle = 'rgba(120,190,255,0.75)';
+      g.lineWidth = 2;
+      g.stroke();
+      g.setLineDash([]);
+      g.restore();
+    }
+    const carConeMapR = (P.veh ? COP_VISION.carRangeVeh : COP_VISION.carRange) * kAvg;
+    g.save();
+    for (const v of world.cops) {
+      const sAng = Math.atan2(Math.cos(v.a) * kz, Math.sin(v.a) * kx);
+      g.beginPath();
+      g.moveTo(X(v.x), Z(v.z));
+      g.arc(X(v.x), Z(v.z), carConeMapR, sAng - COP_VISION.carHalfFov, sAng + COP_VISION.carHalfFov);
+      g.closePath();
+      g.fillStyle = v.seesPlayer ? 'rgba(255,70,70,0.28)' : 'rgba(66,165,245,0.22)';
+      g.fill();
+    }
+    g.restore();
+  }
+  for (const v of world.cops) {
+    g.fillStyle = v.seesPlayer ? '#ff3d3d' : '#2979ff';
+    g.fillRect(X(v.x) - 3, Z(v.z) - 3, 6, 6);
+  }
   g.fillStyle = '#2979ff';
-  for (const v of world.cops) g.fillRect(X(v.x) - 3, Z(v.z) - 3, 6, 6);
   const syncCopsMap = getSyncedCopsForMap();
   for (let i = 0; i < syncCopsMap.length; i++) {
     const v = syncCopsMap[i];
@@ -3704,6 +3999,85 @@ export function drawMap() {
       g.lineWidth = 3; g.strokeStyle = '#000';
       g.strokeText('RIVAL', rvx, rvz - 10);
       g.fillStyle = '#ff8a80';
+      g.fillText('RIVAL', rvx, rvz - 10);
+    }
+    g.restore();
+  }
+
+  /* Circuito Off-Road: badge + NPCs + checkpoints en carrera activa (Mapa HD) */
+  const orMap = GameState.hooks?.getOffroadRaceState?.();
+  if (OFFROAD_NPC_ANCHOR && Number.isFinite(OFFROAD_NPC_ANCHOR.x)) {
+    const ox = X(OFFROAD_NPC_ANCHOR.x), oz = Z(OFFROAD_NPC_ANCHOR.z);
+    g.save();
+    g.translate(ox, oz);
+    g.beginPath();
+    g.arc(0, 0, 9.5, 0, Math.PI * 2);
+    g.fillStyle = '#18100a';
+    g.fill();
+    g.strokeStyle = '#f97316';
+    g.lineWidth = 2.4;
+    g.stroke();
+    g.fillStyle = '#ffffff';
+    g.fillRect(-5, -5, 5, 5);
+    g.fillRect(0, 0, 5, 5);
+    g.fillStyle = '#f97316';
+    g.fillRect(0, -5, 5, 5);
+    g.fillRect(-5, 0, 5, 5);
+    g.font = 'bold 11px "Segoe UI", sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'bottom';
+    g.lineWidth = 3.2;
+    g.strokeStyle = '#000';
+    g.strokeText('🏁 CIRCUITO OFF-ROAD', 0, -13);
+    g.fillStyle = '#fb923c';
+    g.fillText('🏁 CIRCUITO OFF-ROAD', 0, -13);
+    g.restore();
+
+    if (!(orMap && orMap.active) && Array.isArray(OFFROAD_NPC_SPOTS)) {
+      g.save();
+      for (let i = 0; i < OFFROAD_NPC_SPOTS.length; i++) {
+        const sp = OFFROAD_NPC_SPOTS[i];
+        if (!sp || !Number.isFinite(sp.npcX)) continue;
+        g.beginPath();
+        g.arc(X(sp.npcX), Z(sp.npcZ), 4.2, 0, Math.PI * 2);
+        g.fillStyle = '#fb923c';
+        g.fill();
+        g.lineWidth = 1.4;
+        g.strokeStyle = '#000';
+        g.stroke();
+      }
+      g.restore();
+    }
+  }
+  if (orMap && orMap.active) {
+    g.save();
+    const orCps = Array.isArray(orMap.checkpoints) ? orMap.checkpoints : [];
+    const orNext = cl(orMap.cpIdx | 0, 0, Math.max(0, orCps.length - 1));
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (let i = 0; i < orCps.length; i++) {
+      const cp = orCps[i];
+      if (!cp || !Number.isFinite(cp.x) || !Number.isFinite(cp.z)) continue;
+      const cx_ = X(cp.x), cz_ = Z(cp.z);
+      const isNext = i === orNext;
+      const isFin = i === orCps.length - 1;
+      g.beginPath(); g.arc(cx_, cz_, isNext ? 9 : 5.5, 0, Math.PI * 2);
+      g.fillStyle = isNext ? (isFin && orMap.lap >= orMap.totalLaps ? '#22c55e' : '#ff9500') : (isFin ? 'rgba(250,204,21,0.75)' : 'rgba(255,149,0,0.55)');
+      g.fill();
+      g.lineWidth = isNext ? 2.5 : 1.5; g.strokeStyle = '#fff'; g.stroke();
+      g.font = isNext ? 'bold 10px "Segoe UI", sans-serif' : 'bold 8px "Segoe UI", sans-serif';
+      g.fillStyle = '#111';
+      g.fillText(isFin ? 'M' : String(i + 1), cx_, cz_ + 0.5);
+    }
+    if (Number.isFinite(orMap.rivalX) && Number.isFinite(orMap.rivalZ)) {
+      const rvx = X(orMap.rivalX), rvz = Z(orMap.rivalZ);
+      g.beginPath(); g.arc(rvx, rvz, 7, 0, Math.PI * 2);
+      g.fillStyle = '#ef4444'; g.fill();
+      g.lineWidth = 2.4; g.strokeStyle = '#facc15'; g.stroke();
+      g.font = 'bold 10px "Segoe UI", sans-serif';
+      g.textAlign = 'center'; g.textBaseline = 'bottom';
+      g.lineWidth = 3; g.strokeStyle = '#000';
+      g.strokeText('RIVAL', rvx, rvz - 10);
+      g.fillStyle = '#fca5a5';
       g.fillText('RIVAL', rvx, rvz - 10);
     }
     g.restore();
@@ -4079,6 +4453,7 @@ export function initUI() {
     if (e.code === 'Escape') {
       e.preventDefault();
       if (e.repeat) return;
+      if (GameState.hooks?.isOffroadMenuOpen?.()) { GameState.hooks.closeOffroadMenu?.(); return; }
       if (_mpChatOpen) { closeMPChat(); return; }
       if (_mpPanelOpen) { closeMPPanel(); return; }
       if (_cuotaModalEl && _cuotaModalEl.classList.contains('on')) { closeCuotaModal(); return; }
@@ -4898,7 +5273,7 @@ export function updateUI(dt) {
     const showHint = playing && !runtime.phO && !isTouchUIActive() && (
       act.type === 'enterDoor' || act.type === 'exitInterior' ||
       act.type === 'mansionLocked' || act.type === 'mansionKey' ||
-      act.type === 'enterGate' || act.type === 'shop' || act.type === 'dap' || act.type === 'uGarage' ||
+      act.type === 'enterGate' || act.type === 'shop' || act.type === 'dap' || act.type === 'uGarage' || act.type === 'offroadBooth' ||
       act.type === 'enterPassenger' || act.type === 'exitPassenger' || act.type === 'vehFull' ||
       act.type === 'carjack' || act.type === 'stealPatrol'
     );
@@ -5019,13 +5394,93 @@ export function updateUI(dt) {
     setDisplay(D.wpt, 'none');
   }
 
-  /* HUD Carrera Callejera 1v1 (NPC rival) y Carrera Paralela Multijugador */
+  /* HUD Circuito Off-Road, Carrera Callejera 1v1 (NPC rival) y Carrera Paralela Multijugador */
+  const orHud = GameState.hooks?.getOffroadRaceState?.();
+  const offroadRaceActive = !!(playing && G.inside < 0 && orHud && (orHud.active || (orHud.phase === 'finished' && orHud.resultText)));
   const srHud = (typeof getStreetRaceState === 'function' ? getStreetRaceState() : null) || GameState.hooks?.getStreetRaceState?.();
-  const streetRaceActive = !!(playing && G.inside < 0 && srHud && srHud.active);
+  const streetRaceActive = !!(playing && G.inside < 0 && !offroadRaceActive && srHud && srHud.active);
   const race = GameState.race;
-  const raceHudAllowed = !!(race && playing && G.inside < 0 && !streetRaceActive);
+  const raceHudAllowed = !!(race && playing && G.inside < 0 && !streetRaceActive && !offroadRaceActive);
 
-  if (streetRaceActive) {
+  if (offroadRaceActive) {
+    setDisplay(D.racePrompt, 'none');
+    if (orHud.phase === 'countdown') {
+      const cdVal = Number.isFinite(orHud.countdown) && orHud.countdown > 0 ? Math.ceil(orHud.countdown) : 0;
+      if (cdVal > 0) {
+        const cdKey = 'or-' + cdVal;
+        setDisplay(D.raceCountdown, 'block');
+        setClass(D.raceCountdown, 'is-braking', false);
+        setClass(D.raceCountdown, 'is-go', false);
+        setClass(D.raceCountdown, 'is-num', true);
+        setText(D.raceCountdown, String(cdVal));
+        if (_lastRaceCdKey !== cdKey && D.raceCountdown) {
+          _lastRaceCdKey = cdKey;
+          D.raceCountdown.classList.remove('pop-anim');
+          void D.raceCountdown.offsetWidth;
+          D.raceCountdown.classList.add('pop-anim');
+        }
+      } else {
+        setDisplay(D.raceCountdown, 'none');
+      }
+      setDisplay(D.raceWpt, 'block');
+      setClass(D.raceWpt, 'is-warn', false);
+      setText(D.raceWpt, '🏁 ' + (orHud.label || 'Circuito Off-Road') + ' · ¡Preparate!');
+      setDisplay(D.raceResult, 'none');
+      setClass(D.raceResult, 'is-win', false);
+      setClass(D.raceResult, 'is-lose', false);
+    } else if (orHud.phase === 'racing') {
+      if ((orHud.goFlashT || 0) > 0) {
+        setDisplay(D.raceCountdown, 'block');
+        setClass(D.raceCountdown, 'is-braking', false);
+        setClass(D.raceCountdown, 'is-num', false);
+        setClass(D.raceCountdown, 'is-go', true);
+        setText(D.raceCountdown, '¡YA!');
+        if (_lastRaceCdKey !== 'or-go' && D.raceCountdown) {
+          _lastRaceCdKey = 'or-go';
+          D.raceCountdown.classList.remove('pop-anim');
+          void D.raceCountdown.offsetWidth;
+          D.raceCountdown.classList.add('pop-anim');
+        }
+      } else {
+        setDisplay(D.raceCountdown, 'none');
+        setClass(D.raceCountdown, 'is-braking', false);
+        setClass(D.raceCountdown, 'is-num', false);
+        setClass(D.raceCountdown, 'is-go', false);
+        if (_lastRaceCdKey !== '' && D.raceCountdown) D.raceCountdown.classList.remove('pop-anim');
+        _lastRaceCdKey = '';
+      }
+      const cpTot = Math.max(1, orHud.cpTotal | 0);
+      const cpShow = Math.min(cpTot, (orHud.cpIdx | 0) + 1);
+      const timeTxt = fmtRaceTime(orHud.elapsed || 0) || '0:00.0';
+      const vsTxt = orHud.mode === 'solo' && orHud.bikeLabel ? (' · vs ' + orHud.bikeLabel) : '';
+      setDisplay(D.raceWpt, 'block');
+      setClass(D.raceWpt, 'is-warn', false);
+      setText(
+        D.raceWpt,
+        '🏁 Vuelta ' + (orHud.lap || 1) + '/' + (orHud.totalLaps || 2) +
+        ' · ' + (orHud.place || 1) + '°/' + (orHud.totalRacers || 2) +
+        ' · PC ' + cpShow + '/' + cpTot +
+        ' · ⏱ ' + timeTxt + vsTxt
+      );
+      setDisplay(D.raceResult, 'none');
+      setClass(D.raceResult, 'is-win', false);
+      setClass(D.raceResult, 'is-lose', false);
+    } else {
+      setDisplay(D.raceCountdown, 'none');
+      setDisplay(D.raceWpt, 'none');
+      setClass(D.raceWpt, 'is-warn', false);
+      if (orHud.resultText) {
+        setDisplay(D.raceResult, 'block');
+        setClass(D.raceResult, 'is-win', orHud.won === true);
+        setClass(D.raceResult, 'is-lose', orHud.won === false);
+        setText(D.raceResult, orHud.resultText);
+      } else {
+        setDisplay(D.raceResult, 'none');
+        setClass(D.raceResult, 'is-win', false);
+        setClass(D.raceResult, 'is-lose', false);
+      }
+    }
+  } else if (streetRaceActive) {
     setDisplay(D.racePrompt, 'none');
     const rivalCarTxt = srHud.carLabel || srHud.rivalName || 'Rival';
     if (srHud.phase === 'countdown') {
@@ -5233,6 +5688,7 @@ export function updateUI(dt) {
     const headingMm = P.veh ? P.veh.a : (Number.isFinite(GameState.input.camYaw) ? GameState.input.camYaw : P.a);
     const rotMm = GameState.O.rotRadar ? (headingMm - Math.PI) : 0;
     if (
+      P.want > 0 ||
       _mmAcc >= mmMinDt * 3 ||
       Math.abs(poMm.x - _lastMmX) > 1.2 ||
       Math.abs(poMm.z - _lastMmZ) > 1.2 ||

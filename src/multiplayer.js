@@ -30,6 +30,21 @@ import { generateRaceRoute } from './raceRoutes.js';
 const PREFS_KEY = 'gtac_mp_prefs';
 const SEND_INTERVAL_MS = 50; // 20 Hz
 
+function createIdleOffroadLobby() {
+  return {
+    active: false,
+    lobbyId: 0,
+    hostId: null,
+    hostNick: '',
+    laps: 2,
+    phase: 'idle',
+    players: [],
+    startAtMs: 0,
+    winnerId: null,
+    winnerNick: ''
+  };
+}
+
 export const MP = {
   mode: 'off',          // 'off' | 'host' | 'client'
   status: 'idle',       // 'idle' | 'connecting' | 'connected' | 'error'
@@ -45,11 +60,17 @@ export const MP = {
   players: [],          // summaries [{ id, nick, skin, color, isHost, ping }]
   chatLog: [],          // [{ id, nick, color, text, ts, sys }]
   lastError: '',
-  lastAttacker: null
+  lastAttacker: null,
+  offroadLobby: createIdleOffroadLobby()
 };
 
 const _remotes = new Map(); // id -> RemotePlayerVisual
 const _listeners = new Set();
+const _offroadListeners = new Set();
+let _offroadProgressLastSentMs = 0;
+let _offroadProgressLastLap = 0;
+let _offroadProgressLastCp = -1;
+const OFFROAD_PROGRESS_INTERVAL_MS = 200; // ~5 Hz
 let _serverCore = null;
 let _clientPeer = null;
 let _clientConn = null;
@@ -995,6 +1016,61 @@ function handleIncomingEvent(pkt) {
       }
       break;
     }
+    case 'offroad_lobby_state': {
+      const prevLobbyId = MP.offroadLobby.lobbyId;
+      applyOffroadLobbySnapshot(pkt.lobby || null);
+      emitOffroadEvent('lobby_update', MP.offroadLobby);
+      const myId = getLocalPlayerId();
+      const amInLobby = MP.offroadLobby.players.some(p => p.id === myId);
+      const isNewRemoteLobby =
+        MP.offroadLobby.active &&
+        MP.offroadLobby.phase === 'lobby' &&
+        !amInLobby &&
+        MP.offroadLobby.hostId !== myId &&
+        (pkt.reason === 'create' || (MP.offroadLobby.lobbyId && MP.offroadLobby.lobbyId !== prevLobbyId));
+      if (isNewRemoteLobby) {
+        const laps = MP.offroadLobby.laps;
+        _deps.say(
+          '🏁 ' + (MP.offroadLobby.hostNick || 'Un amigo') + ' creó una carrera Off-Road (' + laps + (laps === 1 ? ' vuelta' : ' vueltas') + ') · ¡Unite en el Circuito Off-Road!'
+        );
+        try { GameState.hooks?.onOffroadLobbyInvite?.(MP.offroadLobby); } catch (_) {}
+      }
+      break;
+    }
+    case 'offroad_race_start': {
+      _offroadProgressLastSentMs = 0;
+      _offroadProgressLastLap = 0;
+      _offroadProgressLastCp = -1;
+      let localStartAtMs = Number(pkt.startAtMs) || (Date.now() + 3500);
+      if (Number.isFinite(Number(pkt.serverNowMs)) && Number.isFinite(Number(pkt.startAtMs))) {
+        const remainMs = Math.max(500, Math.min(8000, Number(pkt.startAtMs) - Number(pkt.serverNowMs)));
+        localStartAtMs = Date.now() + remainMs;
+      }
+      applyOffroadLobbySnapshot(pkt.lobby || null, localStartAtMs);
+      emitOffroadEvent('race_start', MP.offroadLobby);
+      break;
+    }
+    case 'offroad_race_standings': {
+      applyOffroadLobbySnapshot(pkt.lobby || null);
+      emitOffroadEvent('standings', MP.offroadLobby);
+      break;
+    }
+    case 'offroad_race_end': {
+      applyOffroadLobbySnapshot(pkt.lobby || null);
+      emitOffroadEvent('race_finish', MP.offroadLobby);
+      break;
+    }
+    case 'offroad_race_cancel': {
+      const myId = getLocalPlayerId();
+      const wasIn = MP.offroadLobby.active && MP.offroadLobby.players.some(p => p.id === myId);
+      applyOffroadLobbySnapshot(pkt.lobby || null);
+      if (wasIn && pkt.byId !== myId) {
+        const reason = pkt.reason ? (': ' + pkt.reason) : '';
+        _deps.say('🏁 Carrera Off-Road cancelada' + reason);
+      }
+      emitOffroadEvent('race_cancel', MP.offroadLobby);
+      break;
+    }
     case 'kicked': {
       const msg = pkt.msg || 'Fuiste expulsado del servidor.';
       disconnectMultiplayer(true);
@@ -1206,8 +1282,23 @@ export function joinGameServer({ serverName, password = '', nick }) {
             if (data.worldSync && !isWorldAuthority()) {
               applyWorldSync(data.worldSync, true);
             }
+            if (data.offroadLobby) {
+              applyOffroadLobbySnapshot(data.offroadLobby);
+            } else {
+              applyOffroadLobbySnapshot(null);
+            }
             startClientTimers();
             emitChange('connected');
+            if (MP.offroadLobby.active) {
+              emitOffroadEvent('lobby_update', MP.offroadLobby);
+              if (MP.offroadLobby.phase === 'lobby' && MP.offroadLobby.hostId !== MP.myId) {
+                const laps = MP.offroadLobby.laps;
+                _deps.say(
+                  '🏁 ' + (MP.offroadLobby.hostNick || 'Un amigo') + ' creó una carrera Off-Road (' + laps + (laps === 1 ? ' vuelta' : ' vueltas') + ') · ¡Unite en el Circuito Off-Road!'
+                );
+                try { GameState.hooks?.onOffroadLobbyInvite?.(MP.offroadLobby); } catch (_) {}
+              }
+            }
             resolve({ serverName: MP.serverName, id: MP.myId });
             return;
           }
@@ -1309,6 +1400,11 @@ export function disconnectMultiplayer(silent = false) {
   cancelLocalPassengerImmediate(true);
   clearSyncedWorldState();
   clearAllRemotes();
+  const hadOffroadLobby = !!MP.offroadLobby.active;
+  applyOffroadLobbySnapshot(null);
+  _offroadProgressLastSentMs = 0;
+  _offroadProgressLastLap = 0;
+  _offroadProgressLastCp = -1;
   const wasActive = MP.mode !== 'off';
   MP.mode = 'off';
   MP.status = 'idle';
@@ -1319,6 +1415,9 @@ export function disconnectMultiplayer(silent = false) {
   MP.players = [];
   MP.ping = 0;
   MP.lastAttacker = null;
+  if (hadOffroadLobby) {
+    emitOffroadEvent('race_cancel', MP.offroadLobby);
+  }
   if (wasActive && !silent) {
     _deps.say('🔌 Desconectado del modo multijugador');
     emitChange('disconnected', { reason: 'Saliste del servidor.' });
@@ -3167,6 +3266,154 @@ export function cancelActiveRace(reason = '') {
 
 MP.requestParallelRace = requestParallelRace;
 MP.cancelActiveRace = cancelActiveRace;
+
+/* ---------- Carrera Circuito Off-Road Multijugador (2..8 jugadores) ---------- */
+function applyOffroadLobbySnapshot(snap, overrideStartAtMs = null) {
+  if (!snap || typeof snap !== 'object' || !snap.active || snap.phase === 'idle') {
+    Object.assign(MP.offroadLobby, createIdleOffroadLobby());
+    return MP.offroadLobby;
+  }
+  const sameLobby = (snap.lobbyId | 0) === (MP.offroadLobby.lobbyId | 0);
+  let nextStartAtMs = Number(snap.startAtMs) || 0;
+  if (Number.isFinite(overrideStartAtMs) && overrideStartAtMs > 0) {
+    nextStartAtMs = overrideStartAtMs;
+  } else if (
+    sameLobby &&
+    MP.offroadLobby.startAtMs > 0 &&
+    (snap.phase === 'countdown' || snap.phase === 'racing' || snap.phase === 'finished')
+  ) {
+    nextStartAtMs = MP.offroadLobby.startAtMs;
+  }
+  const players = Array.isArray(snap.players)
+    ? snap.players.map((p, idx) => ({
+        id: String(p.id || ''),
+        nick: String(p.nick || 'Jugador'),
+        slot: p.slot != null ? (p.slot | 0) : idx,
+        lap: p.lap != null ? (p.lap | 0) : 1,
+        cpIdx: p.cpIdx != null ? (p.cpIdx | 0) : 0,
+        distToNext: Number.isFinite(Number(p.distToNext)) ? Number(p.distToNext) : 9999,
+        finished: !!p.finished,
+        finishTime: p.finished && Number.isFinite(Number(p.finishTime)) ? Number(p.finishTime) : 0,
+        place: p.place != null ? (p.place | 0) : (idx + 1)
+      }))
+    : [];
+
+  Object.assign(MP.offroadLobby, {
+    active: true,
+    lobbyId: snap.lobbyId | 0,
+    hostId: snap.hostId || null,
+    hostNick: String(snap.hostNick || ''),
+    laps: Math.max(1, Math.min(3, Number(snap.laps) || 2)),
+    phase: snap.phase || 'lobby',
+    players,
+    startAtMs: nextStartAtMs,
+    winnerId: snap.winnerId || null,
+    winnerNick: String(snap.winnerNick || '')
+  });
+  return MP.offroadLobby;
+}
+
+function emitOffroadEvent(eventType, lobbyState = MP.offroadLobby) {
+  for (const fn of _offroadListeners) {
+    try { fn(eventType, lobbyState); } catch (e) { console.warn('[MP offroad listener]', e); }
+  }
+  emitChange('offroad', { eventType, lobby: lobbyState });
+}
+
+function sendOffroadPacket(pkt) {
+  if (!isMultiplayerActive() || !pkt) return false;
+  if (MP.mode === 'host' && _serverCore) {
+    _serverCore.emitLocalHostEvent(pkt);
+    return true;
+  }
+  if (MP.mode === 'client' && _clientConn && _clientConn.open) {
+    try { _clientConn.send(pkt); return true; } catch (_) {}
+  }
+  return false;
+}
+
+export function getLocalPlayerId() {
+  if (MP.mode === 'host') return 'host';
+  return MP.myId || null;
+}
+
+export function createOffroadLobby(laps = 2) {
+  if (!isMultiplayerActive()) return false;
+  const rawLaps = Number(laps);
+  const cleanLaps = Number.isFinite(rawLaps) ? Math.max(1, Math.min(3, Math.round(rawLaps))) : 2;
+  return sendOffroadPacket({ t: 'offroad_lobby_create', laps: cleanLaps });
+}
+
+export function joinOffroadLobby() {
+  if (!isMultiplayerActive()) return false;
+  return sendOffroadPacket({ t: 'offroad_lobby_join' });
+}
+
+export function leaveOffroadLobby() {
+  if (!isMultiplayerActive()) return false;
+  return sendOffroadPacket({ t: 'offroad_lobby_leave' });
+}
+
+export function startOffroadLobby() {
+  if (!isMultiplayerActive()) return false;
+  return sendOffroadPacket({ t: 'offroad_lobby_start' });
+}
+
+export function sendOffroadProgress({ lap = 1, cpIdx = 0, distToNext = 9999 } = {}) {
+  if (!isMultiplayerActive() || !MP.offroadLobby.active || !MP.offroadLobby.lobbyId) return false;
+  const cleanLap = Math.max(1, Math.floor(Number(lap) || 1));
+  const cleanCp = Math.max(0, Math.floor(Number(cpIdx) || 0));
+  const cleanDist = Number.isFinite(Number(distToNext)) ? Math.max(0, Math.round(Number(distToNext) * 10) / 10) : 9999;
+  const now = performance.now();
+  const advanced = cleanLap > _offroadProgressLastLap || (cleanLap === _offroadProgressLastLap && cleanCp > _offroadProgressLastCp);
+  if (!advanced && now - _offroadProgressLastSentMs < OFFROAD_PROGRESS_INTERVAL_MS) {
+    return false;
+  }
+  _offroadProgressLastSentMs = now;
+  _offroadProgressLastLap = cleanLap;
+  _offroadProgressLastCp = cleanCp;
+  return sendOffroadPacket({
+    t: 'offroad_race_progress',
+    lobbyId: MP.offroadLobby.lobbyId,
+    lap: cleanLap,
+    cpIdx: cleanCp,
+    distToNext: cleanDist
+  });
+}
+
+export function sendOffroadFinish({ timeSec = 1 } = {}) {
+  if (!isMultiplayerActive() || !MP.offroadLobby.active || !MP.offroadLobby.lobbyId) return false;
+  const cleanTime = Math.max(1, Math.round((Number(timeSec) || 1) * 100) / 100);
+  return sendOffroadPacket({
+    t: 'offroad_race_finish',
+    lobbyId: MP.offroadLobby.lobbyId,
+    timeSec: cleanTime
+  });
+}
+
+export function cancelOffroadRace(reason = '') {
+  if (!isMultiplayerActive()) return false;
+  return sendOffroadPacket({
+    t: 'offroad_race_cancel',
+    reason: sanitizeDisplayText(reason || 'Carrera cancelada', 64)
+  });
+}
+
+export function onOffroadEvent(fn) {
+  if (typeof fn !== 'function') return () => {};
+  _offroadListeners.add(fn);
+  return () => _offroadListeners.delete(fn);
+}
+
+MP.getLocalPlayerId = getLocalPlayerId;
+MP.createOffroadLobby = createOffroadLobby;
+MP.joinOffroadLobby = joinOffroadLobby;
+MP.leaveOffroadLobby = leaveOffroadLobby;
+MP.startOffroadLobby = startOffroadLobby;
+MP.sendOffroadProgress = sendOffroadProgress;
+MP.sendOffroadFinish = sendOffroadFinish;
+MP.cancelOffroadRace = cancelOffroadRace;
+MP.onOffroadEvent = onOffroadEvent;
 
 function updateRaceState(dt) {
   const race = getRaceState();

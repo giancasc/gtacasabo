@@ -39,7 +39,6 @@ export const _akAdsLocalQuat = new THREE.Quaternion();
 export const _batTip = new THREE.Vector3();
 export const _eFistPrev = new THREE.Vector3();
 export const _eFistCur = new THREE.Vector3();
-const _cratePt = new THREE.Vector3();
 export const _meleeCandHit = { hit: false, s: 0, zone: 'chest', nodeA: 3, nodeB: 3, segT: 0, pointX: 0, pointY: 0, pointZ: 0 };
 export const _meleeBestHit = {
   kind: '', ref: null, trRef: null,

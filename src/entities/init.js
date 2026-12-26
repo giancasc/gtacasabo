@@ -5,7 +5,7 @@ import {
   cl, pick, registerResetHandler, rnd
 } from '../state.js';
 import {
-  GL, INTERIORS_ROOT, M, S, UNIT_BOX, UNIT_CRATE, UNIT_SPH, W2, WORLD_ROOT, hl, markShared,
+  GL, INTERIORS_ROOT, M, S, UNIT_BOX, UNIT_SPH, W2, WORLD_ROOT, hl, markShared,
   onGraphicsApply
 } from '../graphics.js';
 import { label, onSlab, spot } from '../world.js';
@@ -669,16 +669,6 @@ export function initEntities(deps) {
     };
     world.npcs.push(portugalNpc);
     runtime.portugalNpc = portugalNpc;
-  }
-
-  /* Cajas empujables */
-  for (let n = 0; n < 24; n++) {
-    const i = (Math.random() * 7) | 0, j = (Math.random() * 7) | 0;
-    if ((i > 5 && j > 5) || (i === MANSION_BI && j === MANSION_BJ) || (i === DEALERSHIP_BI && j === DEALERSHIP_BJ)) continue;
-    const m = new THREE.Mesh(UNIT_CRATE, M(pick([0x8d6e63, 0x1565c0, 0xd84315])));
-    m.castShadow = true;
-    WORLD_ROOT.add(m);
-    world.crates.push({ m, x: O + i * P_ + 24 + rnd(-14, 14), z: O + j * P_ + 24 + pick([-16.8, 16.8]), vx: 0, vz: 0 });
   }
 
   /* Billetes iniciales */

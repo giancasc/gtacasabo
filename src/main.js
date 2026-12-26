@@ -13,6 +13,7 @@ import { RagdollSystem } from './ragdoll.js';
 import { cullVehicles, cullScene, restoreVehicles } from './perfCull.js';
 import { updateChanged } from './freeze.js';
 import { initActivities, updateActivities, initStreetRaces } from './activities.js';
+import { initOffroadRaces, updateOffroadRaces } from './offroadRaces.js';
 import { initIntro, startNewGameIntro, skipIntro, updateIntro } from './intro.js';
 import { initAudio, snd, updateAudio, updateAudioAlways, getMusicBus, stopMenuAudioImmediate } from './audio.js';
 import { installAssetLoadingTracker, initLoading, isLoadingActive, startLoadingScreen } from './loading.js';
@@ -66,6 +67,7 @@ initEntities({ say, snd, sms, onPlayerFaint: handlePlayerFaint });
 initMultiplayer({ say, snd });
 initActivities({ person, say, snd, sms, fade });
 initStreetRaces();
+initOffroadRaces({ person, say, snd, sms, fade });
 initIntro({ person, say, sms, snd });
 GameState.hooks = GameState.hooks || {};
 GameState.hooks.startNewGameIntro = startNewGameIntro;
@@ -114,6 +116,7 @@ export const systems = [
   { name: 'entities',   update: updateEntities },
   { name: 'multiplayer', update: updateMultiplayer },
   { name: 'activities', update: updateActivities },
+  { name: 'offroadRaces', update: updateOffroadRaces },
   { name: 'world',      update: updateWorld },
   { name: 'audio',    update: updateAudio },
   { name: 'ui',       update: updateUI }

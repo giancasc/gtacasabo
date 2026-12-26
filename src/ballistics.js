@@ -403,13 +403,12 @@ function rebuildSpatialIndex(index, root, isInterior) {
   index.grid.clear();
   index.entries.length = 0;
 
-  /* Recolectar referencias de vehículos/cajas/NPCs dinámicos para excluirlos del índice estático */
+  /* Recolectar referencias de vehículos/NPCs dinámicos para excluirlos del índice estático */
   const dynamicRoots = new Set();
   const world = GameState.world;
   if (!isInterior) {
     dynamicRoots.add(W2);
     for (let i = 0; i < world.vehs.length; i++) if (world.vehs[i].m) dynamicRoots.add(world.vehs[i].m);
-    for (let i = 0; i < world.crates.length; i++) if (world.crates[i].m) dynamicRoots.add(world.crates[i].m);
     for (let i = 0; i < world.cops.length; i++) {
       if (world.cops[i].m) dynamicRoots.add(world.cops[i].m);
       if (world.cops[i].of && world.cops[i].of.m) dynamicRoots.add(world.cops[i].of.m);
@@ -1064,31 +1063,7 @@ function testSegmentAllTargets(p0, p1, opts, outHit) {
     }
   }
 
-  /* 3. Cajas empujables 3D */
-  if (!isInterior && world.crates) {
-    const crates = world.crates;
-    for (let i = 0; i < crates.length; i++) {
-      const c = crates[i];
-      if (!c.m || !c.m.visible) continue;
-      const cy = c.m.position.y;
-      const tc = rayAABB(p0.x, p0.y, p0.z, dx, dy, dz, c.x - 0.46, cy - 0.46, c.z - 0.46, c.x + 0.46, cy + 0.46, c.z + 0.46, bestT, _nrm);
-      if (tc >= 0 && tc < bestT) {
-        bestT = tc;
-        outHit.kind = 'crate';
-        outHit.t = tc;
-        outHit.px = p0.x + dx * tc;
-        outHit.py = p0.y + dy * tc;
-        outHit.pz = p0.z + dz * tc;
-        outHit.nx = _nrm.x;
-        outHit.ny = _nrm.y;
-        outHit.nz = _nrm.z;
-        outHit.matType = 'wood';
-        outHit.ref = c;
-      }
-    }
-  }
-
-  /* 4. Humanoides con hitboxes 3D exactas por hueso (testCapsuleVsHumanoid) */
+  /* 3. Humanoides con hitboxes 3D exactas por hueso (testCapsuleVsHumanoid) */
   const tryHumanoid = (kind, ref, extraRef, mesh, cx, cy, cz) => {
     if (!mesh || !mesh.visible || ref === ignoreShooter) return;
     /* Pre-chequeo de esfera envolvente */
@@ -2105,20 +2080,6 @@ function resolveProjectileImpact(p, hit) {
       v.vx += fx * 0.18;
       v.vz += fz * 0.18;
     }
-    p.active = false;
-    p.m.visible = false;
-    return;
-  }
-
-  if (hit.kind === 'crate') {
-    const c = hit.ref;
-    c.vx = (c.vx || 0) + fx * (p.impulse * 0.55);
-    c.vz = (c.vz || 0) + fz * (p.impulse * 0.55);
-    c._placed = false;
-    spawnBulletDecal(hit.px, hit.py, hit.pz, hit.nx, hit.ny, hit.nz, 'wood', c.m);
-    _deps.spawnSparks?.(hit.px, hit.py, hit.pz, 7, 0xc49a6c);
-    spawnPuffs(hit.px, hit.py, hit.pz, 3, 0xb8936a, 1.8, 0.5, 1.8, 0.2, 0.45);
-    _deps.onImpactSound?.('wood');
     p.active = false;
     p.m.visible = false;
     return;

@@ -2547,11 +2547,15 @@ export function updatePhysics(dt) {
               }
             }
             const crestLaunch = spd2d > 8.9 && gVy > 1.5 && groundY < prevY + gVy * simDt - 0.5 * 22.0 * simDt * simDt - 0.12;
+            /* Despegue independiente de FPS al coronar el labio de una rampa off-road (pérdida de fuerza normal) */
+            const rampCrestLaunch = !isStep && spd2d > 7.5 && gVy > 2.2 && impliedVy < gVy - 22.0 * simDt - 1.6;
             const ledgeDrop = spd2d > 5.1 && dGround < -0.30;
-            if (crestLaunch || ledgeDrop) {
-              v.vy = crestLaunch ? Math.max(0, gVy * 0.95) : 0;
-              v.y = prevY + v.vy * simDt - 0.5 * 22.0 * simDt * simDt;
-              if (v.y > groundY + 0.15) {
+            if (crestLaunch || rampCrestLaunch || ledgeDrop) {
+              v.vy = (crestLaunch || rampCrestLaunch) ? cl(gVy * 0.96, 1.8, 16.0) : 0;
+              const nextY = prevY + v.vy * simDt - 0.5 * 22.0 * simDt * simDt;
+              const sepThresh = rampCrestLaunch ? 0.025 : 0.15;
+              if (nextY > groundY + sepThresh) {
+                v.y = nextY;
                 v.airborne = true;
                 if (isCar4W) {
                   /* Impulso angular natural suave al despegar de una rampa/borde */
@@ -3177,45 +3181,9 @@ export function updatePhysics(dt) {
       }
     }
 
-    /* Cajas empujables */
-    const crates = world.crates;
-    const crateDamp = Math.exp(-3.7 * dt);
+    /* Actualización de vehículos: inercia de estacionados, ruedas, inclinación y willy */
     const perf = !!GameState.O.perf;
     const wantSunSh = R.shadowMap.enabled;
-    const maxCrateD = perf ? 48 : 115;
-    const maxCrateD2 = maxCrateD * maxCrateD;
-    const rCrate = (v ? v.r : 0.5) + 0.6;
-    const rCrate2 = rCrate * rCrate;
-    for (let i = 0; i < crates.length; i++) {
-      const c = crates[i];
-      const dx = c.x - P.x, dz = c.z - P.z;
-      const dSq = dx * dx + dz * dz;
-      const cVis = dSq < maxCrateD2 && (dSq < 400 || FrustumCull.intersects(c.x, 0.6, c.z, 1.2));
-      if (c.m.visible !== cVis) c.m.visible = cVis;
-      const cSh = wantSunSh && dSq < 1225;
-      if (c._sh !== cSh) { c._sh = cSh; c.m.castShadow = cSh; }
-      if (dSq < rCrate2 && dSq > 1e-4) {
-        const d = Math.sqrt(dSq);
-        const s = Math.max(4, v ? Math.hypot(v.vx || 0, v.vz || 0) : 4);
-        c.vx = (dx / d) * s;
-        c.vz = (dz / d) * s;
-        c._placed = false;
-      }
-      if (c._placed && Math.abs(c.vx) < 1e-4 && Math.abs(c.vz) < 1e-4) continue;
-      if (Math.abs(c.vx) < 0.02 && Math.abs(c.vz) < 0.02) { c.vx = 0; c.vz = 0; c._placed = true; }
-      c.x += c.vx * dt;
-      c.z += c.vz * dt;
-      c.vx *= crateDamp;
-      c.vz *= crateDamp;
-      if (hit(c, 0.5)) { c.vx *= -0.4; c.vz *= -0.4; }
-      const obCrate = getOutdoorBounds(6);
-      c.x = cl(c.x, obCrate.minX, obCrate.maxX);
-      c.z = cl(c.z, obCrate.minZ, obCrate.maxZ);
-      c.m.position.set(c.x, onSlab(c.x, c.z) + 0.45, c.z);
-      c.m.rotation.y += Math.hypot(c.vx, c.vz) * dt * 0.5;
-    }
-
-    /* Actualización de vehículos: inercia de estacionados, ruedas, inclinación y willy */
     const vehs = world.vehs;
     const maxVehD = perf ? 80 : 160;
     const shDist = !wantSunSh ? 0 : (G.q <= 1 ? 26 : 36);

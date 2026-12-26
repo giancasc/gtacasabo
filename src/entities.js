@@ -8,7 +8,7 @@ export {
 } from './entities/vehicleModels.js';
 export { loadVehicleModels } from './entities/vehicleLoader.js';
 export { cash, spawnTracer, puff, spawnSparks } from './entities/fx.js';
-export { spawnCop, callCops, patrolNear, stealPoliceCar } from './entities/police.js';
+export { spawnCop, callCops, patrolNear, stealPoliceCar, COP_VISION, looseOfficers } from './entities/police.js';
 export { dmg, ragdollPlayer, stopPlayerRagdoll, hurt } from './entities/damage.js';
 export { mansionDoorKeyNear, pickupMansionDoorKey } from './entities/zombies.js';
 import './entities/armory.js';

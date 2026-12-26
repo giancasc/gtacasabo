@@ -280,7 +280,6 @@ export const GameState = {
     colliders: [],
     LM: [],
     shops: [],
-    crates: [],
     vehs: [],
     npcs: [],
     cashes: [],

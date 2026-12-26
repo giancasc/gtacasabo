@@ -65,13 +65,168 @@ function getWorldBounds(margin = 6) {
   return { minX: -186, maxX: lim, minZ: -186, maxZ: 186 };
 }
 
-function findRoadSpawnNear(px, pz) {
+/* ---------- Visión real y estado de búsqueda por zona ---------- */
+export const COP_VISION = {
+  carRange: 44,           // alcance frontal de patrulla si el jugador va a pie
+  carRangeVeh: 50,        // alcance frontal de patrulla si el jugador va en vehículo
+  carHalfFov: 0.96,       // ~55° por lado (cono frontal de 110°)
+  carNearRange: 10.5,     // percepción 360° cercana (espejos/sonido), igual exige línea de visión
+  offRange: 32,           // alcance frontal de oficial a pie
+  offRangeVeh: 38,        // alcance frontal de oficial a pie vs vehículo
+  offHalfFov: 1.05,       // ~60° por lado (cono frontal de 120°)
+  offNearRange: 8.5       // percepción 360° cercana de oficial a pie, exige línea de visión
+};
+const _COS_CAR_FOV = Math.cos(COP_VISION.carHalfFov);
+const _COS_OFF_FOV = Math.cos(COP_VISION.offHalfFov);
+
+function getWantedEscapeDuration(stars) {
+  return stars >= 3 ? 22 : stars === 2 ? 17 : 12;
+}
+
+function getSearchBaseRadius(stars) {
+  return stars >= 3 ? 82 : stars === 2 ? 70 : 58;
+}
+
+export function getPoliceSearchState() {
+  GameState.fx = GameState.fx || {};
+  let ws = GameState.fx.wantedSearch;
+  if (!ws) {
+    ws = {
+      active: false,
+      spotted: false,
+      x: 0,
+      z: 0,
+      vx: 0,
+      vz: 0,
+      radius: 60,
+      timeSinceSeen: 0,
+      wasSpottedOnce: false,
+      lastEvadeMsgT: -99,
+      lastSpotMsgT: -99
+    };
+    GameState.fx.wantedSearch = ws;
+  }
+  return ws;
+}
+
+export function canCopCarSeePlayer(c, P = GameState.P) {
+  if (!c || !P || GameState.G.inside >= 0) return false;
+  const dx = P.x - c.x, dz = P.z - c.z;
+  const dist = Math.hypot(dx, dz);
+  const maxR = P.veh ? COP_VISION.carRangeVeh : COP_VISION.carRange;
+  if (dist > maxR) return false;
+  if (dist > COP_VISION.carNearRange) {
+    const fwdX = Math.sin(c.a), fwdZ = Math.cos(c.a);
+    const dot = (dx * fwdX + dz * fwdZ) / (dist || 1);
+    if (dot < _COS_CAR_FOV) return false;
+  }
+  if (dist > 1.8 && rayWall(c.x, c.z, dx / dist, dz / dist, dist, 1.0) < dist - 1.2) return false;
+  return true;
+}
+
+export function canOfficerSeePlayer(o, P = GameState.P) {
+  if (!o || !P || o.dn > 0 || GameState.G.inside >= 0) return false;
+  const dx = P.x - o.x, dz = P.z - o.z;
+  const dist = Math.hypot(dx, dz);
+  const maxR = P.veh ? COP_VISION.offRangeVeh : COP_VISION.offRange;
+  if (dist > maxR) return false;
+  if (dist > COP_VISION.offNearRange) {
+    const ang = o.m ? o.m.rotation.y : (o.a || 0);
+    const dot = (dx * Math.sin(ang) + dz * Math.cos(ang)) / (dist || 1);
+    if (dot < _COS_OFF_FOV) return false;
+  }
+  if (dist > 1.5 && rayWall(o.x, o.z, dx / dist, dz / dist, dist, 1.0) < dist - 1.1) return false;
+  return true;
+}
+
+function anyPoliceSeesPlayer() {
+  const { P, world } = GameState;
+  for (let i = 0; i < world.cops.length; i++) {
+    const c = world.cops[i];
+    if (canCopCarSeePlayer(c, P)) return true;
+    if (c.of && canOfficerSeePlayer(c.of, P)) return true;
+  }
+  for (let i = 0; i < looseOfficers.length; i++) {
+    if (canOfficerSeePlayer(looseOfficers[i], P)) return true;
+  }
+  return false;
+}
+
+function pickSearchPointInZone(ws, copX, copZ, cop) {
+  const wb = getWorldBounds(10);
+  const graph = getRoadGraph();
+  const cops = GameState.world.cops;
+  const searchR = cl(ws.radius || 65, 45, 115);
+
+  /* Preferir cruzar la zona hacia un sector distinto al actual del patrullero */
+  const curAngFromLkp = Math.atan2(copZ - ws.z, copX - ws.x);
+  const spdLkp = Math.hypot(ws.vx || 0, ws.vz || 0);
+  const velAng = spdLkp > 2 ? Math.atan2(ws.vz, ws.vx) : null;
+
+  const isFreeFromOtherGoals = (sx, sz) => {
+    for (let i = 0; i < cops.length; i++) {
+      const o = cops[i];
+      if (o === cop || !o.searchGoal) continue;
+      if (Math.hypot(o.searchGoal.x - sx, o.searchGoal.z - sz) < 22) return false;
+    }
+    return true;
+  };
+
+  let fallback = null;
+  if (graph && graph.edges.length) {
+    for (let tries = 0; tries < 18; tries++) {
+      let ang;
+      if (tries < 4 && velAng != null && (ws.timeSinceSeen || 0) < 9) {
+        /* Primeros segundos: buscar en la dirección general en que escapó */
+        ang = velAng + rnd(-0.95, 0.95);
+      } else if (tries < 10) {
+        /* Barrido por el lado opuesto o lateral del perímetro */
+        ang = curAngFromLkp + Math.PI + rnd(-1.45, 1.45);
+      } else {
+        ang = rnd(0, Math.PI * 2);
+      }
+      const dist = rnd(18, searchR);
+      const qx = cl(ws.x + Math.cos(ang) * dist, wb.minX, wb.maxX);
+      const qz = cl(ws.z + Math.sin(ang) * dist, wb.minZ, wb.maxZ);
+      const snap = snapToRoadGraph(graph, qx, qz);
+      if (!snap) continue;
+      const sx = cl(snap.x, wb.minX, wb.maxX);
+      const sz = cl(snap.z, wb.minZ, wb.maxZ);
+      if (onSlab(sx, sz) < 0.42) continue;
+      const dCop = Math.hypot(sx - copX, sz - copZ);
+      const dLkp = Math.hypot(sx - ws.x, sz - ws.z);
+      if (dLkp > searchR + 24) continue;
+      if (!fallback && dCop > 14) fallback = { x: sx, z: sz };
+      if (dCop > 24 && isFreeFromOtherGoals(sx, sz)) return { x: sx, z: sz };
+    }
+    if (fallback) return fallback;
+  }
+
+  /* Fallback a cuadrícula vial cerca de la última posición conocida */
+  for (let tries = 0; tries < 12; tries++) {
+    const ang = rnd(0, Math.PI * 2);
+    const dist = rnd(18, searchR);
+    const qx = cl(ws.x + Math.cos(ang) * dist, wb.minX, wb.maxX);
+    const qz = cl(ws.z + Math.sin(ang) * dist, wb.minZ, wb.maxZ);
+    const gx = cl(Math.round((qx - O) / P_), 1, 6);
+    const gz = cl(Math.round((qz - O) / P_), 1, 6);
+    const tx = cl(O + gx * P_ + pick([-3.0, 3.0]), wb.minX, wb.maxX);
+    const tz = cl(O + gz * P_ + pick([-3.0, 3.0]), wb.minZ, wb.maxZ);
+    if (tx > 94 && tz > 94) continue;
+    if (Math.hypot(tx - copX, tz - copZ) > 18) return { x: tx, z: tz };
+  }
+  return { x: cl(ws.x, wb.minX, wb.maxX), z: cl(ws.z, wb.minZ, wb.maxZ) };
+}
+
+function findRoadSpawnNear(px, pz, focusX = null, focusZ = null) {
   const { P, world } = GameState;
   const graph = getRoadGraph();
   if (!graph || !graph.edges.length) return null;
   const wb = getWorldBounds(8);
   const nodes = graph.nodes;
   const edges = graph.edges;
+  const fx = focusX != null ? focusX : P.x;
+  const fz = focusZ != null ? focusZ : P.z;
 
   const tryPoint = (qx, qz) => {
     const snap = snapToRoadGraph(graph, qx, qz);
@@ -82,10 +237,10 @@ function findRoadSpawnNear(px, pz) {
     const elen = Math.hypot(edx, edz);
     if (elen < 1e-3) return null;
     let tx = edx / elen, tz = edz / elen;
-    /* Orientar la patrulla hacia el jugador o dirección natural de carril */
-    const toPx = P.x - snap.x, toPz = P.z - snap.z;
+    /* Orientar la patrulla hacia la zona de búsqueda (última posición conocida) o dirección natural de carril */
+    const toFx = fx - snap.x, toFz = fz - snap.z;
     if (P.want > 0) {
-      if (tx * toPx + tz * toPz < 0) { tx = -tx; tz = -tz; }
+      if (tx * toFx + tz * toFz < 0) { tx = -tx; tz = -tz; }
     } else if (Math.random() < 0.5) {
       tx = -tx; tz = -tz;
     }
@@ -93,7 +248,7 @@ function findRoadSpawnNear(px, pz) {
     const sx = cl(snap.x + rightX * 2.2, wb.minX, wb.maxX);
     const sz = cl(snap.z + rightZ * 2.2, wb.minZ, wb.maxZ);
     if (onSlab(sx, sz) < 0.42) return null;
-    if (Math.hypot(sx - P.x, sz - P.z) < 34) return null;
+    if (Math.hypot(sx - P.x, sz - P.z) < 42) return null;
     _copProbe.x = sx;
     _copProbe.z = sz;
     if (hit(_copProbe, 1.95)) return null;
@@ -110,19 +265,19 @@ function findRoadSpawnNear(px, pz) {
   const direct = tryPoint(px, pz);
   if (direct) return direct;
 
-  /* Si el punto inicial cayó fuera de ruta o bloqueado, probar alrededor del jugador sobre la red vial */
+  /* Si el punto inicial cayó fuera de ruta o bloqueado, probar alrededor del foco (zona de búsqueda) */
   for (let tries = 0; tries < 10; tries++) {
     const ang = rnd(0, Math.PI * 2);
-    const dist = rnd(58, 125);
-    const cand = tryPoint(P.x + Math.cos(ang) * dist, P.z + Math.sin(ang) * dist);
+    const dist = rnd(58, 120);
+    const cand = tryPoint(fx + Math.cos(ang) * dist, fz + Math.sin(ang) * dist);
     if (cand) return cand;
   }
   return null;
 }
 
-export function spawnCop(px, pz) {
+export function spawnCop(px, pz, focusX = null, focusZ = null) {
   let x, z, initA;
-  const roadPose = findRoadSpawnNear(px, pz);
+  const roadPose = findRoadSpawnNear(px, pz, focusX, focusZ);
   if (roadPose) {
     x = roadPose.x;
     z = roadPose.z;
@@ -147,17 +302,21 @@ export function spawnCop(px, pz) {
     steerAngle: 0, yawVel: 0, roll: 0, rollVel: 0, pitch: 0, pitchVel: 0,
     r: 1.9, mode: 0, life: rnd(70, 100), tgt: null, of: null, fl: 0, cd: 0,
     route: null, routeIdx: 0, routeT: 0,
-    stuckT: 0, revT: 0, revSteer: 0, skidT: 0
+    stuckT: 0, revT: 0, revSteer: 0, skidT: 0,
+    seesPlayer: false, searchPhase: null, searchGoal: null, searchTimer: 0, lkpTimer: 0
   };
   GameState.world.cops.push(c);
   return c;
 }
 
 /* ---------- Sistema de Búsqueda (Wanted 0–3 estrellas, ítem 3.1) ---------- */
-function dispatchPoliceForPlayer() {
+function dispatchPoliceForPlayer(allowSpawn = false) {
   const { P, world } = GameState;
+  const ws = getPoliceSearchState();
   const cops = world.cops;
   const desired = Math.min(3, Math.max(1, P.want | 0));
+  const fx = ws.active ? ws.x : P.x;
+  const fz = ws.active ? ws.z : P.z;
   let chasing = 0;
   for (let i = 0; i < cops.length; i++) {
     const c = cops[i];
@@ -168,29 +327,39 @@ function dispatchPoliceForPlayer() {
   }
   for (let i = 0; i < cops.length && chasing < desired; i++) {
     const c = cops[i];
-    if (c.mode === 0) {
+    if (c.mode === 0 && Math.hypot(c.x - fx, c.z - fz) < 220) {
       c.mode = 3;
       c.tgt = P;
       c.life = Math.max(c.life, 65);
+      c.searchPhase = ws.spotted ? 'chase' : 'lkp';
+      c.searchGoal = null;
+      c.lkpTimer = 9.0;
+      c.route = null;
+      c.routeT = 0;
       chasing++;
     }
   }
+  /* Solo spawnear refuerzos alrededor de la última posición conocida cuando hay avistamiento o crimen recién reportado */
+  const canSpawn = allowSpawn || ws.spotted || (ws.timeSinceSeen || 0) < 4.5;
   let guard = 0;
-  while (chasing < desired && cops.length < 3 && guard++ < 5) {
+  while (canSpawn && chasing < desired && cops.length < 3 && guard++ < 5) {
     const ang = rnd(0, 6.28);
-    const dist = rnd(60, 105);
-    const nc = spawnCop(P.x + Math.cos(ang) * dist, P.z + Math.sin(ang) * dist);
+    const dist = rnd(62, 108);
+    const nc = spawnCop(fx + Math.cos(ang) * dist, fz + Math.sin(ang) * dist, fx, fz);
     if (nc) {
       nc.mode = 3;
       nc.tgt = P;
       nc.life = 75;
+      nc.searchPhase = ws.spotted ? 'chase' : 'lkp';
+      nc.searchGoal = null;
+      nc.lkpTimer = 10.0;
       chasing++;
     }
   }
 }
 
 export function reportCrime(minStars, points = 1, reason = '') {
-  const { G, P } = GameState;
+  const { G, P, world } = GameState;
   if (G.inside >= 0 || G.busy || GameState.fx.fainting) return;
   entCtx._crimeScore += points;
   let next = Math.max(P.want || 0, minStars);
@@ -199,12 +368,39 @@ export function reportCrime(minStars, points = 1, reason = '') {
   next = cl(next, 0, 3);
   const increased = next > (P.want || 0);
   P.want = next;
-  P.wantTimer = next === 1 ? 18 : next === 2 ? 22 : 26;
-  if (GameState.fx) GameState.fx.wantedEvading = false;
+  P.wantTimer = getWantedEscapeDuration(next);
+
+  /* Registrar el lugar del incidente como última posición conocida; solo queda "visto" si un policía realmente te ve */
+  const ws = getPoliceSearchState();
+  const seenNow = anyPoliceSeesPlayer();
+  ws.active = true;
+  ws.x = P.x;
+  ws.z = P.z;
+  ws.vx = P.veh ? (P.veh.vx || 0) : 0;
+  ws.vz = P.veh ? (P.veh.vz || 0) : 0;
+  ws.radius = getSearchBaseRadius(next);
+  ws.timeSinceSeen = 0;
+  ws.spotted = seenNow;
+  if (seenNow) ws.wasSpottedOnce = true;
+
+  if (GameState.fx) GameState.fx.wantedEvading = !seenNow;
+
+  /* Redirigir patrullas activas hacia la zona del nuevo aviso/incidente */
+  for (let i = 0; i < world.cops.length; i++) {
+    const c = world.cops[i];
+    if (c.mode === 3) {
+      c.searchPhase = seenNow ? 'chase' : 'lkp';
+      c.searchGoal = null;
+      c.lkpTimer = 9.0;
+      c.route = null;
+      c.routeT = 0;
+    }
+  }
+
   if (increased) {
     entCtx._say('★'.repeat(P.want) + ' ¡La policía te busca!' + (reason ? ' · ' + reason : ''));
   }
-  dispatchPoliceForPlayer();
+  dispatchPoliceForPlayer(true);
 }
 
 export function clearWanted(silent = false) {
@@ -213,8 +409,16 @@ export function clearWanted(silent = false) {
   P.wantTimer = 0;
   entCtx._crimeScore = 0;
   if (GameState.fx) GameState.fx.wantedEvading = false;
+  const ws = getPoliceSearchState();
+  ws.active = false;
+  ws.spotted = false;
+  ws.timeSinceSeen = 0;
+  ws.wasSpottedOnce = false;
   for (let i = 0; i < world.cops.length; i++) {
     const c = world.cops[i];
+    c.seesPlayer = false;
+    c.searchPhase = null;
+    c.searchGoal = null;
     if (c.mode === 3 || c.mode === 4) {
       c.mode = 0;
       c.tgt = null;
@@ -607,56 +811,26 @@ function copTick(c, dt) {
   const wbG = getWorldBounds(10);
   const wbC = getWorldBounds(6);
   const wbV = getWorldBounds(4);
+  const ws = getPoliceSearchState();
 
   if (c.mode === 2 || c.mode === 4) {
     /* Oficial desplegado: frenar suavemente y quedarse estacionado */
     brake = 1.0;
     maxV = 12.0;
-  } else if ((c.mode === 1 || c.mode === 3) && t) {
-    /* Persecución activa (ladrón o jugador buscado) */
-    const isPlayerChase = c.mode === 3;
-    maxV = isPlayerChase ? (P.want >= 3 ? 33 : P.want === 2 ? 27.5 : 21.5) : 19;
-    accelRate = isPlayerChase ? (P.want >= 3 ? 25 : P.want === 2 ? 21 : 18.5) : 18.0;
-
+  } else if (c.mode === 1 && t) {
+    /* Persecución a ladrón NPC */
+    maxV = 19;
+    accelRate = 18.0;
     const dxT = t.x - c.x, dzT = t.z - c.z;
     const distT = Math.hypot(dxT, dzT);
     const hasLOS = distT < 48 && rayWall(c.x, c.z, dxT / (distT || 1), dzT / (distT || 1), distT, 1.5) >= distT - 1.5;
 
     let goalX = t.x, goalZ = t.z;
     if (hasLOS) {
-      /* Intercepción táctica / maniobra PIT a 2-3★ */
-      const tvx = isPlayerChase && P.veh ? (P.veh.vx || 0) : (t.vx || 0);
-      const tvz = isPlayerChase && P.veh ? (P.veh.vz || 0) : (t.vz || 0);
-      const tSpd = Math.hypot(tvx, tvz);
-      const copIdx = Math.max(0, GameState.world.cops.indexOf(c));
-      if (isPlayerChase && P.veh && P.want >= 2 && tSpd > 6.5) {
-        const pFwdX = tvx / tSpd, pFwdZ = tvz / tSpd;
-        const pRightX = pFwdZ, pRightZ = -pFwdX;
-        const role = copIdx % 3;
-        if (role === 0 && distT < 26) {
-          /* Maniobra PIT: apuntar al cuarto trasero lateral del auto del jugador para desestabilizarlo */
-          const relSide = ((c.x - t.x) * pRightX + (c.z - t.z) * pRightZ) >= 0 ? 1 : -1;
-          const pitLead = cl(distT / 30, 0.12, 0.48);
-          goalX = cl(t.x + tvx * pitLead - pFwdX * 1.4 + pRightX * relSide * 1.15, wbG.minX, wbG.maxX);
-          goalZ = cl(t.z + tvz * pitLead - pFwdZ * 1.4 + pRightZ * relSide * 1.15, wbG.minZ, wbG.maxZ);
-          maxV += P.want >= 3 ? 3.5 : 2.0;
-        } else if (role === 1) {
-          /* Interceptor de corte: anticipar más adelante la trayectoria para encerrar al jugador */
-          const cutLead = cl(distT / 19, 0.25, 1.25);
-          goalX = cl(t.x + tvx * cutLead, wbG.minX, wbG.maxX);
-          goalZ = cl(t.z + tvz * cutLead, wbG.minZ, wbG.maxZ);
-        } else {
-          const leadT = cl(distT / 25, 0, 0.85);
-          goalX = cl(t.x + tvx * leadT, wbG.minX, wbG.maxX);
-          goalZ = cl(t.z + tvz * leadT, wbG.minZ, wbG.maxZ);
-        }
-      } else {
-        const leadT = cl(distT / 26, 0, 0.85);
-        goalX = cl(t.x + tvx * leadT, wbG.minX, wbG.maxX);
-        goalZ = cl(t.z + tvz * leadT, wbG.minZ, wbG.maxZ);
-      }
+      const leadT = cl(distT / 26, 0, 0.85);
+      goalX = cl(t.x + (t.vx || 0) * leadT, wbG.minX, wbG.maxX);
+      goalZ = cl(t.z + (t.vz || 0) * leadT, wbG.minZ, wbG.maxZ);
     } else {
-      /* Navegación vial por toda la ciudad usando calcRoadRoute (buildStreetRoute) con refresco periódico */
       if (!c.route || !c.route.length || c.routeT <= 0) {
         c.route = buildStreetRoute(c.x, c.z, t.x, t.z);
         c.routeIdx = 0;
@@ -670,8 +844,138 @@ function copTick(c, dt) {
       const wp = c.route[c.routeIdx] || { x: t.x, z: t.z };
       goalX = wp.x; goalZ = wp.z;
     }
+    const ctrl = computePoliceSteerAndThrottle(c, goalX, goalZ, maxV, false, false, dt);
+    steer = ctrl.steer; throttle = ctrl.throttle; brake = ctrl.brake;
+  } else if (c.mode === 3 && P.want > 0) {
+    /* Modo 3: Persecución visual (si algún policía te ve) o Búsqueda por la zona (sin saber tu posición real) */
+    const copsList = GameState.world.cops;
+    let chaseRank = 0;
+    for (let i = 0; i < copsList.length; i++) {
+      if (copsList[i] === c) break;
+      if (copsList[i].mode === 3 || copsList[i].mode === 4) chaseRank++;
+    }
+    let goalX = ws.x, goalZ = ws.z;
 
-    const ctrl = computePoliceSteerAndThrottle(c, goalX, goalZ, maxV, false, isPlayerChase, dt);
+    if (ws.spotted) {
+      /* Contacto visual activo: perseguir la posición reportada por radio (ws.x, ws.z) */
+      c.searchPhase = 'chase';
+      c.searchGoal = null;
+      maxV = P.want >= 3 ? 30.0 : P.want === 2 ? 25.0 : 20.0;
+      accelRate = P.want >= 3 ? 23.0 : P.want === 2 ? 19.5 : 17.5;
+
+      const dxT = ws.x - c.x, dzT = ws.z - c.z;
+      const distT = Math.hypot(dxT, dzT);
+
+      if (c.seesPlayer) {
+        /* Esta patrulla te está viendo directamente: persecución e intercepción táctica */
+        c.route = null;
+        const tvx = ws.vx || 0;
+        const tvz = ws.vz || 0;
+        const tSpd = Math.hypot(tvx, tvz);
+        if (P.veh && P.want >= 2 && tSpd > 6.5) {
+          const pFwdX = tvx / tSpd, pFwdZ = tvz / tSpd;
+          const pRightX = pFwdZ, pRightZ = -pFwdX;
+          const role = chaseRank % 3;
+          if (role === 0 && distT < 25) {
+            const relSide = ((c.x - ws.x) * pRightX + (c.z - ws.z) * pRightZ) >= 0 ? 1 : -1;
+            const pitLead = cl(distT / 32, 0.10, 0.44);
+            goalX = cl(ws.x + tvx * pitLead - pFwdX * 1.4 + pRightX * relSide * 1.15, wbG.minX, wbG.maxX);
+            goalZ = cl(ws.z + tvz * pitLead - pFwdZ * 1.4 + pRightZ * relSide * 1.15, wbG.minZ, wbG.maxZ);
+            maxV += P.want >= 3 ? 1.8 : 1.2;
+          } else if (role === 1) {
+            const cutLead = cl(distT / 20, 0.22, 1.1);
+            goalX = cl(ws.x + tvx * cutLead, wbG.minX, wbG.maxX);
+            goalZ = cl(ws.z + tvz * cutLead, wbG.minZ, wbG.maxZ);
+          } else {
+            const leadT = cl(distT / 26, 0, 0.8);
+            goalX = cl(ws.x + tvx * leadT, wbG.minX, wbG.maxX);
+            goalZ = cl(ws.z + tvz * leadT, wbG.minZ, wbG.maxZ);
+          }
+        } else {
+          const leadT = cl(distT / 28, 0, 0.75);
+          goalX = cl(ws.x + tvx * leadT, wbG.minX, wbG.maxX);
+          goalZ = cl(ws.z + tvz * leadT, wbG.minZ, wbG.maxZ);
+        }
+      } else {
+        /* Otra patrulla tiene visual y pasa la ubicación por radio: navegar por calles hacia (ws.x, ws.z) */
+        if (!c.route || !c.route.length || c.routeT <= 0) {
+          c.route = buildStreetRoute(c.x, c.z, ws.x, ws.z);
+          c.routeIdx = 0;
+          c.routeT = distT > 120 ? 1.3 : 0.8;
+        }
+        while (c.routeIdx < c.route.length - 1) {
+          const wp = c.route[c.routeIdx];
+          if (Math.hypot(wp.x - c.x, wp.z - c.z) < 8.5) c.routeIdx++;
+          else break;
+        }
+        const wp = c.route[c.routeIdx] || { x: ws.x, z: ws.z };
+        goalX = wp.x; goalZ = wp.z;
+      }
+    } else {
+      /* Sin contacto visual: rastrillar la zona alrededor de la última posición conocida (ws.x, ws.z) */
+      maxV = P.want >= 3 ? 17.5 : P.want === 2 ? 15.5 : 13.5;
+      accelRate = 15.5;
+
+      if (!c.searchPhase || c.searchPhase === 'chase') {
+        c.searchPhase = 'lkp';
+        c.lkpTimer = 8.5;
+        c.searchGoal = null;
+        c.route = null;
+      }
+
+      if (c.searchPhase === 'lkp') {
+        /* Fase 1: acercarse al último punto visto (con mínima inercia de esquina para la patrulla líder) */
+        c.lkpTimer = (c.lkpTimer || 0) - dt;
+        if (!c.searchGoal) {
+          const spdV = Math.hypot(ws.vx || 0, ws.vz || 0);
+          const proj = (chaseRank === 0 && spdV > 3) ? cl(spdV * 0.45, 0, 14) : 0;
+          const dirX = spdV > 3 ? (ws.vx / spdV) : 0;
+          const dirZ = spdV > 3 ? (ws.vz / spdV) : 0;
+          if (chaseRank === 0) {
+            c.searchGoal = {
+              x: cl(ws.x + dirX * proj, wbG.minX, wbG.maxX),
+              z: cl(ws.z + dirZ * proj, wbG.minZ, wbG.maxZ)
+            };
+          } else {
+            /* Las otras patrullas se abren por calles cercanas del perímetro para rodear la zona */
+            c.searchGoal = pickSearchPointInZone(ws, c.x, c.z, c);
+          }
+          c.route = buildStreetRoute(c.x, c.z, c.searchGoal.x, c.searchGoal.z);
+          c.routeIdx = 0;
+        }
+        const dGoal = Math.hypot(c.searchGoal.x - c.x, c.searchGoal.z - c.z);
+        if (dGoal < 14 || c.lkpTimer <= 0 || !c.route || c.routeIdx >= c.route.length) {
+          c.searchPhase = 'sweep';
+          c.searchGoal = pickSearchPointInZone(ws, c.x, c.z, c);
+          c.searchTimer = rnd(7.5, 11.5);
+          c.route = buildStreetRoute(c.x, c.z, c.searchGoal.x, c.searchGoal.z);
+          c.routeIdx = 0;
+        }
+      } else {
+        /* Fase 2: patrullar y recorrer calles dentro de la zona de búsqueda */
+        c.searchTimer = (c.searchTimer || 0) - dt;
+        if (!c.searchGoal || !c.route || !c.route.length || c.routeIdx >= c.route.length || c.searchTimer <= 0 || Math.hypot(c.searchGoal.x - c.x, c.searchGoal.z - c.z) < 13) {
+          c.searchGoal = pickSearchPointInZone(ws, c.x, c.z, c);
+          c.searchTimer = rnd(7.5, 11.5);
+          c.route = buildStreetRoute(c.x, c.z, c.searchGoal.x, c.searchGoal.z);
+          c.routeIdx = 0;
+        }
+      }
+
+      if (c.route && c.route.length) {
+        while (c.routeIdx < c.route.length - 1) {
+          const wp = c.route[c.routeIdx];
+          if (Math.hypot(wp.x - c.x, wp.z - c.z) < 8.5) c.routeIdx++;
+          else break;
+        }
+        const wp = c.route[c.routeIdx] || c.searchGoal || { x: ws.x, z: ws.z };
+        goalX = wp.x; goalZ = wp.z;
+      } else if (c.searchGoal) {
+        goalX = c.searchGoal.x; goalZ = c.searchGoal.z;
+      }
+    }
+
+    const ctrl = computePoliceSteerAndThrottle(c, goalX, goalZ, maxV, false, ws.spotted && c.seesPlayer, dt);
     steer = ctrl.steer; throttle = ctrl.throttle; brake = ctrl.brake;
   } else {
     /* Modo 0: Patrullaje natural por toda la red vial de la ciudad */
@@ -699,28 +1003,41 @@ function copTick(c, dt) {
 
   stepPoliceVehiclePhysics(c, steer, throttle, brake, maxV, accelRate, dt);
 
-  /* Desplegar oficial a pie contra ladrón o contra jugador buscado */
+  /* Desplegar oficial a pie contra ladrón o contra jugador buscado (solo si la patrulla realmente te ve) */
   if (c.mode === 1 && t && Math.hypot(t.x - c.x, t.z - c.z) < 24 && Math.abs(c.v) < 10) {
     c.mode = 2;
     const sx = cl(c.x + Math.cos(c.a) * 2.4, wbC.minX, wbC.maxX);
     const sz = cl(c.z - Math.sin(c.a) * 2.4, wbC.minZ, wbC.maxZ);
     c.of = { m: acquireOfficer(), x: sx, z: sz, tgt: t, car: c, t: 0, dn: 0, vx: 0, vz: 0 };
-  } else if (c.mode === 3 && P.want > 0 && G.inside < 0) {
+  } else if (c.mode === 3 && P.want > 0 && G.inside < 0 && c.seesPlayer) {
     const dp = Math.hypot(P.x - c.x, P.z - c.z);
     const playerFast = P.veh && Math.hypot(P.veh.vx || 0, P.veh.vz || 0) > 10;
-    const deployDist = playerFast ? 14 : (P.veh ? 20 : 25);
+    const deployDist = playerFast ? 13 : (P.veh ? 19 : 24);
     if (dp < deployDist && !c.of && (!playerFast || Math.abs(c.v) < 8)) {
       c.mode = 4;
       const sx = cl(c.x + Math.cos(c.a) * 2.4, wbC.minX, wbC.maxX);
       const sz = cl(c.z - Math.sin(c.a) * 2.4, wbC.minZ, wbC.maxZ);
-      c.of = { m: acquireOfficer(), x: sx, z: sz, tgt: P, car: c, t: 0, dn: 0, vx: 0, vz: 0, chasePlayer: true, hitCd: 0.4, shotCd: 0.8, arrestT: 0 };
+      const om = acquireOfficer();
+      om.rotation.y = Math.atan2(P.x - sx, P.z - sz);
+      c.of = {
+        m: om, x: sx, z: sz, tgt: P, car: c, t: 0, dn: 0, vx: 0, vz: 0,
+        chasePlayer: true, hitCd: 0.4, shotCd: 0.8, arrestT: 0,
+        lastX: P.x, lastZ: P.z, lostT: 0, _seesPlayer: true
+      };
     }
-  } else if (c.mode === 4 && c.of && Math.hypot(P.x - c.x, P.z - c.z) > 46) {
-    /* Si el jugador escapa lejos, la patrulla vuelve a perseguir */
-    releaseOfficer(c.of.m);
-    c.of = null;
-    c.mode = 3;
-    c.route = null;
+  } else if (c.mode === 4 && c.of) {
+    /* Si el oficial perdió de vista al jugador o otro móvil lo avistó lejos, vuelve a la patrulla para buscar/perseguir */
+    const offLost = (c.of.lostT || 0) > 4.5 && !(c.of.dn > 0);
+    const spottedFar = ws.spotted && Math.hypot(ws.x - c.x, ws.z - c.z) > 42 && !(c.of.dn > 0);
+    if (offLost || spottedFar) {
+      releaseOfficer(c.of.m);
+      c.of = null;
+      c.mode = 3;
+      c.route = null;
+      c.searchPhase = ws.spotted ? 'chase' : 'lkp';
+      c.searchGoal = null;
+      c.lkpTimer = 8.0;
+    }
   }
 
   /* Colisión real entre patrulla y jugador / vehículo del jugador */
@@ -863,7 +1180,8 @@ export function stealPoliceCar(target) {
       om.rotation.y = Math.atan2(P.x - ex, P.z - ez);
       const ejected = {
         m: om, x: ex, z: ez, tgt: P, car: null, t: 0, dn: 1.4, vx: 0, vz: 0,
-        chasePlayer: true, hitCd: 0.7, shotCd: 1.1, arrestT: 0
+        chasePlayer: true, hitCd: 0.7, shotCd: 1.1, arrestT: 0,
+        lastX: P.x, lastZ: P.z, lostT: 0, _seesPlayer: false
       };
       hitOfficer(ejected, -sideX, -sideZ, 4.5);
       looseOfficers.push(ejected);
@@ -945,74 +1263,111 @@ export function crime(dt) {
     }
   }
 
-  /* Cooldown de Wanted estrella por estrella fuera de línea de visión + señal wantedEvading */
+  /* Detección visual real (cono + línea de visión) + búsqueda por zona + escape al mantenerse oculto */
+  const ws = getPoliceSearchState();
   if (P.want > 0) {
     let seen = false;
+    const nowSec = GameState.time?.elapsed || (performance.now() * 0.001);
     if (G.inside < 0) {
-      dispatchPoliceForPlayer();
       for (let i = 0; i < world.cops.length; i++) {
         const c = world.cops[i];
-        const dc = Math.hypot(c.x - P.x, c.z - P.z);
-        if (dc < 46) {
-          const los = rayWall(c.x, c.z, (P.x - c.x) / (dc || 1), (P.z - c.z) / (dc || 1), dc, 1.5) >= dc - 1.5;
-          if (los) { seen = true; break; }
-        }
-        if (c.of && !(c.of.dn > 0)) {
-          const do_ = Math.hypot(c.of.x - P.x, c.of.z - P.z);
-          if (do_ < 36) {
-            const losO = rayWall(c.of.x, c.of.z, (P.x - c.of.x) / (do_ || 1), (P.z - c.of.z) / (do_ || 1), do_, 1.5) >= do_ - 1.5;
-            if (losO) { seen = true; break; }
+        const carSees = canCopCarSeePlayer(c, P);
+        c.seesPlayer = carSees;
+        if (carSees) {
+          seen = true;
+          /* Si una patrulla que pasaba patrullando te ve mientras estás buscado, se suma a la persecución */
+          if (c.mode === 0) {
+            c.mode = 3;
+            c.tgt = P;
+            c.life = Math.max(c.life, 65);
+            c.searchPhase = 'chase';
+            c.searchGoal = null;
+            c.route = null;
           }
         }
-      }
-      if (!seen) {
-        for (let i = 0; i < looseOfficers.length; i++) {
-          const o = looseOfficers[i];
-          if (o.dn > 0) continue;
-          const do_ = Math.hypot(o.x - P.x, o.z - P.z);
-          if (do_ < 36) {
-            const losO = rayWall(o.x, o.z, (P.x - o.x) / (do_ || 1), (P.z - o.z) / (do_ || 1), do_, 1.5) >= do_ - 1.5;
-            if (losO) { seen = true; break; }
-          }
+        if (c.of) {
+          const offSees = canOfficerSeePlayer(c.of, P);
+          c.of._seesPlayer = offSees;
+          if (offSees) seen = true;
         }
       }
-    }
-    if (seen) {
-      const targetCd = P.want === 1 ? 18 : P.want === 2 ? 22 : 26;
-      P.wantTimer = Math.max(P.wantTimer || 0, targetCd);
-      if (GameState.fx) GameState.fx.wantedEvading = false;
+      for (let i = 0; i < looseOfficers.length; i++) {
+        const o = looseOfficers[i];
+        const offSees = canOfficerSeePlayer(o, P);
+        o._seesPlayer = offSees;
+        if (offSees) seen = true;
+      }
     } else {
-      if (GameState.fx) GameState.fx.wantedEvading = true;
-      P.wantTimer = (P.wantTimer || 18) - dt;
-      if (P.wantTimer <= 0) {
-        if (P.want > 1) {
-          P.want -= 1;
-          entCtx._crimeScore = P.want === 2 ? 3 : 1;
-          P.wantTimer = P.want === 2 ? 17 : 13;
-          /* Liberar patrullas sobrantes a patrullaje al bajar una estrella */
-          let keepChasing = P.want;
-          for (let i = 0; i < world.cops.length; i++) {
-            const c = world.cops[i];
-            if (c.mode === 3 || c.mode === 4) {
-              if (keepChasing > 0) keepChasing--;
-              else {
-                c.mode = 0;
-                c.tgt = null;
-                c.route = null;
-                if (c.of) { releaseOfficer(c.of.m); c.of = null; }
-              }
-            }
+      for (let i = 0; i < world.cops.length; i++) {
+        world.cops[i].seesPlayer = false;
+        if (world.cops[i].of) world.cops[i].of._seesPlayer = false;
+      }
+      for (let i = 0; i < looseOfficers.length; i++) looseOfficers[i]._seesPlayer = false;
+    }
+
+    ws.active = true;
+    if (seen) {
+      const wasEvadingLong = !ws.spotted && (ws.timeSinceSeen || 0) > 2.2;
+      ws.spotted = true;
+      ws.wasSpottedOnce = true;
+      ws.timeSinceSeen = 0;
+      ws.x = P.x;
+      ws.z = P.z;
+      ws.vx = P.veh ? (P.veh.vx || 0) : 0;
+      ws.vz = P.veh ? (P.veh.vz || 0) : 0;
+      ws.radius = getSearchBaseRadius(P.want);
+      P.wantTimer = getWantedEscapeDuration(P.want);
+      if (GameState.fx) GameState.fx.wantedEvading = false;
+      if (wasEvadingLong && nowSec - (ws.lastSpotMsgT || -99) > 7) {
+        ws.lastSpotMsgT = nowSec;
+        entCtx._say('🚨 ¡Te vio la policía!');
+      }
+      dispatchPoliceForPlayer(true);
+    } else {
+      const justLostSight = ws.spotted;
+      ws.spotted = false;
+      ws.timeSinceSeen = (ws.timeSinceSeen || 0) + dt;
+      if (justLostSight) {
+        /* Al perderte de vista, todas las patrullas pasan a revisar la última zona donde te vieron */
+        for (let i = 0; i < world.cops.length; i++) {
+          const c = world.cops[i];
+          if (c.mode === 3) {
+            c.searchPhase = 'lkp';
+            c.searchGoal = null;
+            c.lkpTimer = 8.5;
+            c.route = null;
+            c.routeT = 0;
           }
-          entCtx._snd('click');
-          entCtx._say('★'.repeat(P.want) + ' Bajó tu búsqueda · seguí fuera de vista');
-        } else {
-          clearWanted(false);
         }
+      }
+      /* Ampliar suavemente el perímetro de búsqueda con el tiempo */
+      const baseR = getSearchBaseRadius(P.want);
+      ws.radius = Math.min(baseR + 24, baseR + ws.timeSinceSeen * 1.15);
+      if (ws.timeSinceSeen >= 1.8 && ws.wasSpottedOnce && nowSec - (ws.lastEvadeMsgT || -99) > 12) {
+        ws.lastEvadeMsgT = nowSec;
+        entCtx._say('👀 Perdiste de vista a la policía · te buscan por la zona');
+      }
+      if (GameState.fx) GameState.fx.wantedEvading = true;
+      dispatchPoliceForPlayer(false);
+
+      /* Si salís de la zona de búsqueda el escape avanza más rápido; si te escondés dentro igual podés escapar */
+      const distFromLkp = Math.hypot(P.x - ws.x, P.z - ws.z);
+      const drainRate = (G.inside >= 0 || distFromLkp > ws.radius + 30) ? 1.55 : 1.0;
+      P.wantTimer = (P.wantTimer || getWantedEscapeDuration(P.want)) - dt * drainRate;
+      if (P.wantTimer <= 0) {
+        clearWanted(false);
       }
     }
   } else {
     P.wantTimer = 0;
+    ws.active = false;
+    ws.spotted = false;
+    ws.timeSinceSeen = 0;
     if (GameState.fx && GameState.fx.wantedEvading) GameState.fx.wantedEvading = false;
+    for (let i = 0; i < world.cops.length; i++) {
+      world.cops[i].seesPlayer = false;
+      if (world.cops[i].of) world.cops[i].of._seesPlayer = false;
+    }
   }
 
   const cops = world.cops;
@@ -1028,9 +1383,9 @@ export function crime(dt) {
       nearestSiren = c;
     }
     c.life -= dt;
-    /* Reciclar patrullas lejanas (tanto en patrullaje como en persecución rezagada en el mapa expandido) */
+    /* Reciclar patrullas lejanas sin hacer respawn encima del jugador mientras se esconde */
     const farPatrol = c.life < 0 && c.mode === 0 && distToP > 130;
-    const farStraggler = (c.mode === 3 || c.mode === 4) && distToP > 235 && !!(GameState.fx && GameState.fx.wantedEvading);
+    const farStraggler = (c.mode === 3 || c.mode === 4) && distToP > 260 && Math.hypot(c.x - ws.x, c.z - ws.z) > 180 && !ws.spotted;
     if (farPatrol || farStraggler) {
       if (c.of) { releaseOfficer(c.of.m); c.of = null; }
       releasePatrol(c.m);

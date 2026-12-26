@@ -1,0 +1,2718 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>GTA Casabó · Plano 2D de Materiales</title>
+<style>
+  :root {
+    --bg: #0f1318;
+    --panel: #161c24;
+    --panel-2: #1d2530;
+    --border: #2b3543;
+    --text: #e8eef6;
+    --muted: #93a2b5;
+    --accent: #f0b940;
+    --accent-dim: rgba(240, 185, 64, 0.16);
+    --blue: #46a6ff;
+    --green: #4ec97b;
+    --red: #f06464;
+    --radius: 9px;
+    --font: "Segoe UI", system-ui, -apple-system, sans-serif;
+    --mono: "Cascadia Code", "Consolas", ui-monospace, monospace;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 13px;
+    user-select: none;
+  }
+
+  .app {
+    display: grid;
+    grid-template-rows: 52px 1fr;
+    grid-template-columns: 274px 1fr 276px;
+    grid-template-areas:
+      "top top top"
+      "left main right";
+    width: 100vw;
+    height: 100vh;
+  }
+  .app.right-collapsed {
+    grid-template-columns: 274px 1fr 0px;
+  }
+  .app.right-collapsed .right { display: none; }
+
+  /* ===== TOP BAR ===== */
+  .topbar {
+    grid-area: top;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 12px;
+    background: linear-gradient(180deg, #1b222c, #141920);
+    border-bottom: 1px solid var(--border);
+    z-index: 20;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-weight: 700;
+    letter-spacing: 0.2px;
+    white-space: nowrap;
+  }
+  .brand-dot {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+    background: linear-gradient(135deg, #f0b940, #d67e20);
+    display: grid;
+    place-items: center;
+    color: #16181c;
+    font-size: 14px;
+    font-weight: 900;
+    box-shadow: 0 2px 10px rgba(240,185,64,.35);
+  }
+  .mode-badge {
+    font-size: 11px;
+    font-weight: 600;
+    color: #ffd778;
+    background: rgba(240, 185, 64, 0.14);
+    border: 1px solid rgba(240, 185, 64, 0.38);
+    padding: 3px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .plan-name {
+    width: 190px;
+    max-width: 20vw;
+    background: #0f141a;
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 7px;
+    padding: 5px 9px;
+    font-size: 12.5px;
+    outline: none;
+  }
+  .plan-name:focus { border-color: var(--accent); }
+  .spacer { flex: 1; }
+  .btn-group { display: flex; align-items: center; gap: 5px; }
+  .sep-v { width: 1px; height: 24px; background: var(--border); margin: 0 3px; }
+
+  button {
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 6px 10px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: background 0.12s, border-color 0.12s, transform 0.06s;
+    white-space: nowrap;
+  }
+  button:hover:not(:disabled) { background: #263140; border-color: #3d4b5e; }
+  button:active:not(:disabled) { transform: translateY(1px); }
+  button:disabled { opacity: 0.42; cursor: not-allowed; }
+  button.primary {
+    background: linear-gradient(180deg, #f3c14f, #d99c26);
+    border-color: #f3c14f;
+    color: #16181c;
+  }
+  button.primary:hover:not(:disabled) { background: linear-gradient(180deg, #ffcf63, #e6a932); }
+  button.accent-blue {
+    background: #1d3c5b;
+    border-color: #2f6599;
+    color: #cfe8ff;
+  }
+  button.accent-blue:hover:not(:disabled) { background: #254d74; }
+  button.danger {
+    color: #ffb1b1;
+    border-color: rgba(240, 100, 100, 0.35);
+    background: rgba(240, 100, 100, 0.09);
+  }
+  button.danger:hover:not(:disabled) { background: rgba(240, 100, 100, 0.2); }
+  button.icon-only { padding: 6px 8px; }
+
+  /* ===== PANELS ===== */
+  .left, .right {
+    background: var(--panel);
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    z-index: 10;
+  }
+  .left { grid-area: left; border-right: 1px solid var(--border); }
+  .right { grid-area: right; border-left: 1px solid var(--border); }
+
+  .sec {
+    background: rgba(255,255,255,0.02);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .sec-title {
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.9px;
+    text-transform: uppercase;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  /* Tools Grid */
+  .tools-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 5px;
+  }
+  .tool-btn {
+    flex-direction: column;
+    gap: 3px;
+    padding: 7px 4px;
+    font-size: 10.5px;
+    font-weight: 600;
+    text-align: center;
+    border-radius: 7px;
+    background: #141a22;
+    border: 1px solid var(--border);
+    color: #c8d3e0;
+    position: relative;
+  }
+  .tool-btn .ico { font-size: 15px; line-height: 1.1; }
+  .tool-btn .hk {
+    position: absolute;
+    top: 2px;
+    right: 4px;
+    font-size: 8.5px;
+    color: #6b7b90;
+    font-family: var(--mono);
+  }
+  .tool-btn.active {
+    background: var(--accent-dim);
+    border-color: var(--accent);
+    color: #ffe39a;
+  }
+  .tool-btn.active .hk { color: var(--accent); }
+
+  /* Materials Palette */
+  .mat-cat-label {
+    font-size: 10px;
+    font-weight: 700;
+    color: #7d8ea3;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    margin-top: 2px;
+  }
+  .mat-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 5px;
+  }
+  .mat-btn {
+    padding: 6px;
+    gap: 7px;
+    text-align: left;
+    background: #131820;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    font-size: 11px;
+    font-weight: 600;
+    justify-content: flex-start;
+  }
+  .mat-btn.active {
+    border-color: var(--accent);
+    background: var(--accent-dim);
+    box-shadow: 0 0 0 1px rgba(240,185,64,0.28) inset;
+    color: #fff2cc;
+  }
+  .swatch {
+    width: 24px;
+    height: 24px;
+    border-radius: 5px;
+    border: 1px solid rgba(255,255,255,0.22);
+    flex-shrink: 0;
+    background-size: 32px 32px;
+  }
+  .mat-meta {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.15;
+    overflow: hidden;
+  }
+  .mat-meta small {
+    font-size: 9.5px;
+    color: var(--muted);
+    font-weight: 400;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Controls */
+  .ctrl-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    color: #cfd8e3;
+  }
+  .ctrl-row label { flex: 1; }
+  .ctrl-val {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--accent);
+    min-width: 44px;
+    text-align: right;
+  }
+  input[type="range"] {
+    width: 100%;
+    accent-color: var(--accent);
+    cursor: pointer;
+    height: 4px;
+  }
+  select, input[type="text"], textarea {
+    background: #0f141a;
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 5px 8px;
+    font-family: inherit;
+    font-size: 12px;
+    outline: none;
+  }
+  select:focus, input[type="text"]:focus, textarea:focus { border-color: var(--accent); }
+  textarea { resize: vertical; min-height: 62px; user-select: text; }
+
+  .chk-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    color: #cfd8e3;
+    cursor: pointer;
+  }
+  .chk-row input { accent-color: var(--accent); cursor: pointer; }
+
+  /* Size presets */
+  .chip-row { display: flex; flex-wrap: wrap; gap: 4px; }
+  .chip {
+    font-size: 10.5px;
+    padding: 3px 7px;
+    border-radius: 999px;
+    background: #12171e;
+    border: 1px solid var(--border);
+    color: #b7c4d4;
+    cursor: pointer;
+  }
+  .chip:hover { border-color: var(--accent); color: #ffe39a; }
+
+  /* ===== CANVAS AREA ===== */
+  .main {
+    grid-area: main;
+    position: relative;
+    overflow: hidden;
+    background: #183647;
+  }
+  canvas#mapCanvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: crosshair;
+  }
+
+  .hud-pill {
+    position: absolute;
+    background: rgba(16, 21, 28, 0.86);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 11.5px;
+    color: #dce5ef;
+    pointer-events: none;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.32);
+  }
+  .hud-bottom-left {
+    left: 12px;
+    bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-family: var(--mono);
+  }
+  .hud-top-left {
+    left: 12px;
+    top: 12px;
+    max-width: calc(100% - 200px);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    pointer-events: auto;
+  }
+  .hud-tip {
+    font-family: var(--font);
+    font-size: 11.5px;
+    color: #d6e0ec;
+  }
+  .hud-tip b { color: var(--accent); }
+  .hud-top-right {
+    right: 12px;
+    top: 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+    pointer-events: auto;
+  }
+  .compass {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: rgba(16, 21, 28, 0.86);
+    border: 1px solid rgba(255,255,255,0.14);
+    display: grid;
+    place-items: center;
+    font-weight: 800;
+    font-size: 11px;
+    color: #f0b940;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.32);
+  }
+  .zoom-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .zoom-controls button {
+    width: 34px;
+    height: 30px;
+    padding: 0;
+    justify-content: center;
+    background: rgba(16, 21, 28, 0.9);
+    border-color: rgba(255,255,255,0.14);
+  }
+
+  .hud-bottom-right {
+    right: 12px;
+    bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .scale-bar {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: #dce5ef;
+  }
+  .scale-line {
+    height: 5px;
+    border: 1.5px solid #e8eef6;
+    border-top: none;
+  }
+
+  .legend-box {
+    position: absolute;
+    left: 12px;
+    bottom: 54px;
+    background: rgba(16, 21, 28, 0.86);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 10.5px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 12px;
+    pointer-events: none;
+  }
+  .legend-item { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .legend-dot { width: 12px; height: 12px; border-radius: 3px; border: 1px solid rgba(255,255,255,0.28); flex-shrink: 0; }
+
+  /* Right panel lists */
+  .stats-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .stat-card {
+    background: #12171e;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 7px 8px;
+  }
+  .stat-card .v { font-family: var(--mono); font-size: 14px; font-weight: 700; color: var(--accent); }
+  .stat-card .k { font-size: 10px; color: var(--muted); }
+
+  .item-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 220px;
+    overflow-y: auto;
+  }
+  .list-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 7px;
+    border-radius: 6px;
+    background: #12171e;
+    border: 1px solid transparent;
+    cursor: pointer;
+    font-size: 11.5px;
+  }
+  .list-item:hover { background: #1a222c; border-color: var(--border); }
+  .list-item.selected { border-color: var(--accent); background: var(--accent-dim); }
+  .list-item .dot { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; border: 1px solid rgba(255,255,255,.3); }
+  .list-item .info { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .list-item .sub { font-family: var(--mono); font-size: 10px; color: var(--muted); }
+  .list-item .del {
+    opacity: 0.6;
+    font-size: 12px;
+    padding: 1px 4px;
+    border-radius: 4px;
+  }
+  .list-item .del:hover { opacity: 1; color: var(--red); background: rgba(240,100,100,0.14); }
+
+  .empty-hint {
+    font-size: 11.5px;
+    color: var(--muted);
+    text-align: center;
+    padding: 10px 6px;
+    line-height: 1.4;
+  }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 22px;
+    transform: translateX(-50%) translateY(16px);
+    background: #1a2430;
+    border: 1px solid var(--accent);
+    color: #fff3d1;
+    padding: 8px 14px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.18s, transform 0.18s;
+    z-index: 100;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* Modal */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(8, 11, 16, 0.72);
+    display: none;
+    place-items: center;
+    z-index: 80;
+  }
+  .modal-backdrop.open { display: grid; }
+  .modal {
+    width: 390px;
+    max-width: 92vw;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    box-shadow: 0 18px 48px rgba(0,0,0,0.55);
+  }
+  .modal h3 { margin: 0; font-size: 14px; color: #fff; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 4px; }
+
+  .hint-save {
+    font-size: 10.5px;
+    color: #84a59d;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .hint-save i {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--green);
+  }
+
+  ::-webkit-scrollbar { width: 7px; height: 7px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #2c3847; border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: #3b4b5f; }
+
+  @media (max-width: 980px) {
+    .app { grid-template-columns: 230px 1fr 0px; }
+    .right { display: none; }
+    .mode-badge { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <!-- TOP BAR -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-dot">2D</div>
+      <span>GTA Casabó · Plano 2D</span>
+    </div>
+    <span class="mode-badge" title="No edita los archivos del juego directamente. Solo guarda un archivo de plano aparte.">SOLO PLANO (no modifica el juego)</span>
+    <input type="text" class="plan-name" id="planName" value="Mi plano GTA Casabó" title="Nombre del plano" />
+    <div class="hint-save" id="autoSaveState"><i></i>Guardado local</div>
+    <div class="spacer"></div>
+    <div class="btn-group">
+      <button id="btnUndo" class="icon-only" title="Deshacer (Ctrl+Z)" disabled>↶</button>
+      <button id="btnRedo" class="icon-only" title="Rehacer (Ctrl+Y)" disabled>↷</button>
+    </div>
+    <div class="sep-v"></div>
+    <div class="btn-group">
+      <button id="btnOpenJson" title="Abrir un plano guardado (.json)">📂 Abrir</button>
+      <button id="btnSaveJson" class="primary" title="Guardar plano como archivo .json">💾 Guardar plano</button>
+      <button id="btnExportPng" class="accent-blue" title="Exportar imagen del plano (.png)">🖼 PNG</button>
+      <button id="btnCopySummary" title="Copiar resumen del plano al portapapeles">📋 Copiar</button>
+      <button id="btnClearPlan" class="danger" title="Borrar todo el plano (no toca el mapa base)">🗑</button>
+      <button id="btnToggleRight" class="icon-only" title="Mostrar/ocultar panel derecho">☰</button>
+    </div>
+  </header>
+
+  <!-- LEFT PANEL -->
+  <aside class="left">
+    <section class="sec">
+      <div class="sec-title">Herramientas</div>
+      <div class="tools-grid" id="toolsGrid">
+        <button class="tool-btn active" data-tool="brush" title="Pintar libremente con el material elegido (B)">
+          <span class="hk">B</span><span class="ico">🖌</span><span>Pincel</span>
+        </button>
+        <button class="tool-btn" data-tool="road" title="Trazar una calle nueva por puntos (L). Doble clic o Enter para terminar">
+          <span class="hk">L</span><span class="ico">🛣</span><span>Calle</span>
+        </button>
+        <button class="tool-btn" data-tool="rect" title="Dibujar un rectángulo / lote / losa (R)">
+          <span class="hk">R</span><span class="ico">▭</span><span>Rectángulo</span>
+        </button>
+        <button class="tool-btn" data-tool="poly" title="Dibujar un área/polígono libre por puntos (G)">
+          <span class="hk">G</span><span class="ico">⬠</span><span>Polígono</span>
+        </button>
+        <button class="tool-btn" data-tool="paintRoad" title="Hacer clic sobre una calle actual para marcarla con el material elegido (C)">
+          <span class="hk">C</span><span class="ico">🎨</span><span>Pintar calle</span>
+        </button>
+        <button class="tool-btn" data-tool="note" title="Colocar una nota o etiqueta en el mapa (T)">
+          <span class="hk">T</span><span class="ico">📍</span><span>Nota</span>
+        </button>
+        <button class="tool-btn" data-tool="select" title="Seleccionar y editar elementos del plano (S)">
+          <span class="hk">S</span><span class="ico">↖</span><span>Seleccionar</span>
+        </button>
+        <button class="tool-btn" data-tool="pan" title="Mover el mapa (H o botón central / Espacio + arrastrar)">
+          <span class="hk">H</span><span class="ico">✋</span><span>Mover</span>
+        </button>
+        <button class="tool-btn" data-tool="erase" title="Borrar elementos del plano al tocarlos (E)">
+          <span class="hk">E</span><span class="ico">🧽</span><span>Borrar</span>
+        </button>
+      </div>
+    </section>
+
+    <section class="sec">
+      <div class="sec-title">Materiales</div>
+      <div id="materialsContainer" style="display:flex;flex-direction:column;gap:6px;"></div>
+    </section>
+
+    <section class="sec">
+      <div class="sec-title">Ajustes de trazo</div>
+      <div class="ctrl-row">
+        <label for="rngWidth">Ancho / grosor</label>
+        <span class="ctrl-val" id="lblWidth">10.5 m</span>
+      </div>
+      <input type="range" id="rngWidth" min="1.5" max="42" step="0.5" value="10.5" />
+      <div class="chip-row" id="widthChips">
+        <span class="chip" data-w="2.5">Vereda 2.5m</span>
+        <span class="chip" data-w="6">Pasaje 6m</span>
+        <span class="chip" data-w="10.5">Calle 10.5m</span>
+        <span class="chip" data-w="12.5">Av. 12.5m</span>
+        <span class="chip" data-w="24">Amplio 24m</span>
+      </div>
+
+      <div class="ctrl-row" style="margin-top:4px;">
+        <label for="selSnap">Ajustar a grilla</label>
+        <select id="selSnap">
+          <option value="0">Libre</option>
+          <option value="1">1 m</option>
+          <option value="2" selected>2 m</option>
+          <option value="4">4 m</option>
+          <option value="6">6 m</option>
+          <option value="12">12 m</option>
+        </select>
+      </div>
+
+      <div class="ctrl-row">
+        <label for="rngPaintAlpha">Opacidad del plano</label>
+        <span class="ctrl-val" id="lblPaintAlpha">88%</span>
+      </div>
+      <input type="range" id="rngPaintAlpha" min="0.2" max="1" step="0.02" value="0.88" />
+    </section>
+  </aside>
+
+  <!-- MAIN CANVAS -->
+  <main class="main" id="canvasWrap">
+    <canvas id="mapCanvas"></canvas>
+
+    <div class="hud-pill hud-top-left" id="toolHint">
+      <span class="hud-tip"><b>Pincel:</b> arrastrá para pintar con el material activo. Rueda para zoom, Espacio + arrastrar para mover.</span>
+    </div>
+
+    <div class="hud-top-right">
+      <div class="compass" title="Norte (-Z)">N</div>
+      <div class="zoom-controls">
+        <button id="btnZoomIn" title="Acercar">+</button>
+        <button id="btnZoomOut" title="Alejar">−</button>
+        <button id="btnFit" title="Encuadrar todo el mapa (F)">⌂</button>
+      </div>
+    </div>
+
+    <div class="legend-box" id="legendBox"></div>
+
+    <div class="hud-pill hud-bottom-left">
+      <span id="coordReadout">X: 0.0  Z: 0.0  Alt: 0.0 m</span>
+      <span id="zoomReadout">100%</span>
+      <span id="roadHoverReadout" style="color:#8cd0ff;"></span>
+    </div>
+
+    <div class="hud-pill hud-bottom-right">
+      <div class="scale-bar">
+        <span id="scaleLabel">50 m</span>
+        <div class="scale-line" id="scaleLine" style="width:60px;"></div>
+      </div>
+    </div>
+  </main>
+
+  <!-- RIGHT PANEL -->
+  <aside class="right">
+    <section class="sec">
+      <div class="sec-title">Mapa base (solo lectura)</div>
+      <label class="chk-row"><input type="checkbox" id="chkTerrain" checked /> Topografía, costa y Cerro</label>
+      <label class="chk-row"><input type="checkbox" id="chkBaseRoads" checked /> Calles actuales del juego</label>
+      <label class="chk-row"><input type="checkbox" id="chkBases" checked /> Bases de cemento (map_overrides)</label>
+      <label class="chk-row"><input type="checkbox" id="chkLabels" checked /> Lugares y referencias</label>
+      <label class="chk-row"><input type="checkbox" id="chkGrid" checked /> Grilla de manzanas (48 m)</label>
+      <label class="chk-row"><input type="checkbox" id="chkLegend" checked /> Mostrar leyenda en pantalla</label>
+      <div class="ctrl-row" style="margin-top:2px;">
+        <label for="rngBaseAlpha">Contraste mapa base</label>
+        <span class="ctrl-val" id="lblBaseAlpha">100%</span>
+      </div>
+      <input type="range" id="rngBaseAlpha" min="0.25" max="1" step="0.05" value="1" />
+      <button id="btnReloadOverrides" title="Si actualizaste map_overrides.json en el juego, cargalo aquí solo como referencia visual">🔄 Cargar map_overrides.json</button>
+    </section>
+
+    <section class="sec" id="selSec" style="display:none;">
+      <div class="sec-title">
+        <span>Elemento seleccionado</span>
+        <button id="btnSelDelete" class="danger" style="padding:2px 7px;font-size:10.5px;">Eliminar</button>
+      </div>
+      <div id="selInfo" style="font-size:11px;color:var(--muted);font-family:var(--mono);"></div>
+      <div class="ctrl-row">
+        <label for="selMat">Material</label>
+        <select id="selMat" style="width:140px;"></select>
+      </div>
+      <div class="ctrl-row" id="selWidthRow">
+        <label for="selWidth">Ancho (m)</label>
+        <input type="text" id="selWidth" style="width:74px;font-family:var(--mono);" />
+      </div>
+      <label style="font-size:11px;color:var(--muted);">Etiqueta / nota</label>
+      <input type="text" id="selLabel" placeholder="Ej: Calle de pedregullo hasta curva" />
+    </section>
+
+    <section class="sec">
+      <div class="sec-title">Resumen del plano</div>
+      <div class="stats-grid">
+        <div class="stat-card"><div class="v" id="stRoads">0</div><div class="k">Calles marcadas</div></div>
+        <div class="stat-card"><div class="v" id="stItems">0</div><div class="k">Trazos / áreas</div></div>
+        <div class="stat-card"><div class="v" id="stGravelM">0 m</div><div class="k">Pedregullo (trazos)</div></div>
+        <div class="stat-card"><div class="v" id="stAsphaltM">0 m</div><div class="k">Asfalto (trazos)</div></div>
+      </div>
+    </section>
+
+    <section class="sec">
+      <div class="sec-title">
+        <span>Elementos del plano</span>
+        <span id="listCount" style="font-family:var(--mono);color:var(--accent);">0</span>
+      </div>
+      <div class="item-list" id="itemList">
+        <div class="empty-hint">Todavía no marcaste nada.<br/>Elegí un material y empezá a pintar o hacé clic en una calle con <b>Pintar calle (C)</b>.</div>
+      </div>
+    </section>
+
+    <section class="sec">
+      <div class="sec-title">Notas generales del plano</div>
+      <textarea id="planNotes" placeholder="Anotá ideas para el mapa: ej. convertir tal calle en pedregullo, agregar lote, etc."></textarea>
+    </section>
+  </aside>
+</div>
+
+<!-- Note Modal -->
+<div class="modal-backdrop" id="noteModal">
+  <div class="modal">
+    <h3>Agregar nota / etiqueta</h3>
+    <div id="noteModalCoords" style="font-family:var(--mono);font-size:11px;color:var(--muted);"></div>
+    <input type="text" id="noteModalText" placeholder="Ej: Aquí calle de pedregullo" />
+    <div class="ctrl-row">
+      <label for="noteModalMat">Color / categoría</label>
+      <select id="noteModalMat"></select>
+    </div>
+    <div class="modal-actions">
+      <button id="noteModalCancel">Cancelar</button>
+      <button id="noteModalOk" class="primary">Guardar nota</button>
+    </div>
+  </div>
+</div>
+
+<!-- Hidden File Inputs -->
+<input type="file" id="fileOpenPlan" accept=".json,application/json" style="display:none" />
+<input type="file" id="fileLoadOverrides" accept=".json,application/json" style="display:none" />
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* =====================================================================
+     1. CONSTANTES REALES DEL MAPA GTA CASABÓ (copiadas de src/world.js)
+     ===================================================================== */
+  const FORT_X = 124, FORT_Z = 216, FORT_Y = 53.0, FORT_R = 34;
+  const ROTONDA_X = -14, ROTONDA_Z = -8, ROTONDA_R = 13.5;
+  const VC_DZ = 192;
+  const BEACH_DZ = VC_DZ + 144; // 336
+  const RAMBLA_ROAD_Z = 168 + BEACH_DZ; // 504
+  const RAMBLA_Y = 7.2, PARK_Y = 1.6, WATER_Y = 0.28;
+  const BOWL_X = 475, BOWL_Z = 90.5, BOWL_RX = 6.8, BOWL_RZ = 4.4;
+  const DEAL_X = -103, DEAL_Z = -106, DEAL_ROT_Y = 0.84;
+
+  const RAMBLA_GURVICH_CURVE = [
+    [-166, 168], [-156, 236], [-126, 304], [-72, 368],
+    [-4, 422], [74, 468], [148, 498], [216, RAMBLA_ROAD_Z]
+  ];
+
+  const MAP_BOUNDS = { minX: -255, maxX: 675, minZ: -355, maxZ: 335 + BEACH_DZ }; // maxZ = 671
+
+  const LANDMARKS = [
+    { n: 'Fortaleza del Cerro', x: FORT_X, z: FORT_Z, cat: 'cerro' },
+    { n: 'Letras MVD', x: FORT_X + 54, z: FORT_Z - 32, cat: 'cerro' },
+    { n: 'Balcón del Cerro', x: 98, z: 48, cat: 'cerro' },
+    { n: 'Rotonda de Casabó', x: ROTONDA_X, z: ROTONDA_Z, cat: 'hub' },
+    { n: 'Los Diablos Custom', x: DEAL_X - 4, z: DEAL_Z, cat: 'shop' },
+    { n: 'Plaza de la Feria', x: 12, z: -70, cat: 'park' },
+    { n: 'Plaza Oeste', x: -118, z: 42, cat: 'park' },
+    { n: 'Supermercado', x: -46, z: -56, cat: 'shop' },
+    { n: 'Pizzería Lele', x: 24, z: -34, cat: 'shop' },
+    { n: 'Electrónica Tecno', x: -26, z: 40, cat: 'shop' },
+    { n: 'Armería', x: 50, z: -10, cat: 'shop' },
+    { n: 'Liceo', x: -6, z: 134, cat: 'hub' },
+    { n: 'Estadio', x: -131, z: 82, cat: 'hub' },
+    { n: 'Mansión Privada', x: 288, z: 48 + VC_DZ, cat: 'hub' },
+    { n: 'Plaza Villa del Cerro', x: 288, z: -48 + VC_DZ, cat: 'park' },
+    { n: 'Cancha Villa del Cerro', x: 336, z: 96 + VC_DZ, cat: 'park' },
+    { n: 'Parque Débora Céspedes', x: 488, z: 46, cat: 'park' },
+    { n: 'Explanada / Skate', x: 492, z: 105.5, cat: 'park' },
+    { n: 'Parque Vaz Ferreira', x: -64, z: 274, cat: 'park' },
+    { n: 'Playa del Cerro', x: 336, z: 248 + BEACH_DZ, cat: 'beach' },
+    { n: 'Cancha Playa', x: 392, z: 196 + BEACH_DZ, cat: 'beach' },
+    { n: 'Zona Terminal', x: 472, z: -226, cat: 'hub' }
+  ];
+
+  // Camino de pedregullo real de Los Diablos Custom (aproximación fiel de src/world.js)
+  const DEAL_GRAVEL_REF = [
+    [-165.5, -109.8], [-155.0, -105.5], [-143.0, -106.5], [-131.0, -94.5], [-115.0, -99.5], [-108.5, -106.0]
+  ];
+
+  // Rutas base de src/world.js
+  const rotondaPts = [];
+  for (let k = 0; k < 16; k++) {
+    const ang = (k / 16) * Math.PI * 2;
+    rotondaPts.push([+(ROTONDA_X + Math.cos(ang) * ROTONDA_R).toFixed(2), +(ROTONDA_Z + Math.sin(ang) * ROTONDA_R).toFixed(2)]);
+  }
+
+  const RAW_ROUTES = [
+    { name: 'rotonda', width: 10.6, closed: true, segs: 3, pts: rotondaPts },
+    { name: 'anillo_cerro', width: 10.2, closed: true, segs: 6, pts: [
+      [FORT_X, FORT_Z - 62], [FORT_X + 34, FORT_Z - 54], [FORT_X + 54, FORT_Z - 32],
+      [FORT_X + 58, FORT_Z - 4], [FORT_X + 50, FORT_Z + 30], [FORT_X + 26, FORT_Z + 56],
+      [FORT_X - 4, FORT_Z + 62], [FORT_X - 36, FORT_Z + 50], [FORT_X - 56, FORT_Z + 24],
+      [FORT_X - 60, FORT_Z - 8], [FORT_X - 50, FORT_Z - 38], [FORT_X - 26, FORT_Z - 56]
+    ]},
+    { name: 'subida_cima_fortaleza', width: 9.0, closed: false, segs: 8, pts: [[FORT_X, FORT_Z - 62], [FORT_X, FORT_Z - 48], [FORT_X, FORT_Z - 34]] },
+    { name: 'acceso_fortaleza_azul', width: 10.4, closed: false, segs: 10, pts: [
+      [52, 108], [88, 112], [128, 116], [168, 130], [194, 166], [199, 208],
+      [192, 250], [174, 284], [142, 302], [104, 302], [88, 288], [FORT_X - 36, FORT_Z + 50]
+    ]},
+    { name: 'empalme_fortaleza_villa', width: 10.6, closed: false, segs: 8, pts: [[194, 166], [206, 192], [216, 216]] },
+    { name: 'circunvalacion_so', width: 12.0, closed: false, segs: 12, pts: [
+      [-174, -142], [-178, -62], [-168, 22], [-162, 108], [-118, 162], [-44, 174], [24, 156], [52, 108], [36, 48]
+    ]},
+    { name: 'rambla_gurvich', width: 12.4, closed: false, segs: 10, pts: [
+      [-162, 108], [-166, 168], [-156, 236], [-126, 304], [-72, 368], [-4, 422], [74, 468], [148, 498], [216, RAMBLA_ROAD_Z]
+    ]},
+    { name: 'bulevar_norte', width: 11.8, closed: false, segs: 10, pts: [[-142, -172], [-96, -138], [-58, -104], [-24, -48], [ROTONDA_X, ROTONDA_Z - ROTONDA_R]] },
+    { name: 'bulevar_sureste', width: 11.4, closed: false, segs: 10, pts: [[ROTONDA_X + ROTONDA_R * 0.78, ROTONDA_Z + ROTONDA_R * 0.62], [14, 10], [38, 26], [36, 48]] },
+    { name: 'comercio_oeste', width: 11.0, closed: false, segs: 10, pts: [[-176, -34], [-128, -56], [-94, -52], [-48, -22], [ROTONDA_X - ROTONDA_R, ROTONDA_Z]] },
+    { name: 'comercio_este', width: 11.0, closed: false, segs: 10, pts: [[ROTONDA_X + ROTONDA_R, ROTONDA_Z], [48, -28], [104, -44], [156, -24], [174, 22], [164, 52]] },
+    { name: 'camino_lomas', width: 10.4, closed: false, segs: 10, pts: [[-174, -142], [-116, -162], [-44, -148], [24, -158], [96, -144], [156, -112], [174, -58], [156, -24]] },
+    { name: 'avenida_estadio', width: 10.6, closed: false, segs: 10, pts: [[-162, 108], [-104, 102], [-78, 62], [-54, 26], [ROTONDA_X, ROTONDA_Z + ROTONDA_R]] },
+    { name: 'diagonal_sur', width: 9.8, closed: false, segs: 10, pts: [[-44, 174], [-34, 118], [-14, 74], [8, 52], [36, 48]] },
+    { name: 'conector_ne', width: 10.0, closed: false, segs: 10, pts: [[-44, -148], [-10, -104], [46, -106], [104, -102], [156, -112]] },
+    { name: 'bajada_este_cerro', width: 10.0, closed: false, segs: 8, pts: [[164, 52], [190, 62], [216, 72]] },
+    { name: 'empalme_villa_centro', width: 11.4, closed: false, segs: 8, pts: [[174, 22], [196, 24], [216, 24]] },
+    { name: 'empalme_villa_norte', width: 10.4, closed: false, segs: 8, pts: [[156, -112], [186, -118], [216, -120]] },
+    { name: 'empalme_villa_grecia', width: 11.6, closed: false, segs: 8, pts: [[156, -24], [186, -24], [216, -24]] },
+    // Cuadrícula Villa del Cerro N-S
+    { name: 'vc_ns_0', width: 10.6, curveMode: 'fillet', pts: [[216,-168],[216,-72],[216,24],[216,120],[216,216],[216,312],[216,408],[216,504]] },
+    { name: 'vc_ns_1', width: 12.6, curveMode: 'fillet', pts: [[264,-168],[264,-72],[264,24],[264,120],[264,216],[264,312],[264,408],[264,504]] },
+    { name: 'vc_ns_2', width: 10.4, curveMode: 'fillet', pts: [[312,-168],[312,-72],[312,24],[312,120],[312,216],[312,312],[312,408],[312,504]] },
+    { name: 'vc_ns_3', width: 10.4, curveMode: 'fillet', pts: [[360,-168],[360,-72],[360,24],[360,120],[360,216],[360,312],[360,408],[360,504]] },
+    { name: 'vc_ns_4', width: 10.4, curveMode: 'fillet', pts: [[408,-168],[408,-72],[408,24],[408,120],[408,216],[408,312],[408,408],[408,504]] },
+    { name: 'vc_ns_5', width: 10.8, curveMode: 'fillet', pts: [[456,-168],[456,-72],[456,24],[456,120],[456,216],[456,312],[456,408],[456,504]] },
+    // Cuadrícula Villa del Cerro E-O
+    { name: 'vc_ew_0',  width: 10.4, curveMode: 'fillet', pts: [[216,-168],[264,-168],[312,-168],[360,-168],[408,-168],[456,-168]] },
+    { name: 'vc_ew_1',  width: 10.2, curveMode: 'fillet', pts: [[216,-120],[264,-120],[312,-120],[360,-120],[408,-120],[456,-120]] },
+    { name: 'vc_ew_2',  width: 10.2, curveMode: 'fillet', pts: [[216,-72],[264,-72],[312,-72],[360,-72],[408,-72],[456,-72]] },
+    { name: 'vc_ew_3',  width: 12.2, curveMode: 'fillet', pts: [[216,-24],[264,-24],[312,-24],[360,-24],[408,-24],[456,-24]] },
+    { name: 'vc_ew_4',  width: 10.6, curveMode: 'fillet', pts: [[216,24],[264,24],[312,24],[360,24],[408,24],[456,24]] },
+    { name: 'vc_ew_5',  width: 10.2, curveMode: 'fillet', pts: [[216,72],[264,72],[312,72],[360,72],[408,72],[456,72]] },
+    { name: 'vc_ew_6',  width: 10.2, curveMode: 'fillet', pts: [[216,120],[264,120],[312,120],[360,120],[408,120],[456,120]] },
+    { name: 'vc_ew_7',  width: 12.2, curveMode: 'fillet', pts: [[216,168],[264,168],[312,168],[360,168],[408,168],[456,168]] },
+    { name: 'vc_ew_8',  width: 10.6, curveMode: 'fillet', pts: [[216,216],[264,216],[312,216],[360,216],[408,216],[456,216]] },
+    { name: 'vc_ew_9',  width: 10.2, curveMode: 'fillet', pts: [[216,264],[264,264],[312,264],[360,264],[408,264],[456,264]] },
+    { name: 'vc_ew_10', width: 10.2, curveMode: 'fillet', pts: [[216,312],[264,312],[312,312],[360,312],[408,312],[456,312]] },
+    { name: 'vc_ew_11', width: 10.4, curveMode: 'fillet', pts: [[216,360],[264,360],[312,360],[360,360],[408,360],[456,360]] },
+    { name: 'vc_ew_12', width: 10.2, curveMode: 'fillet', pts: [[216,408],[264,408],[312,408],[360,408],[408,408],[456,408]] },
+    { name: 'vc_ew_13', width: 10.2, curveMode: 'fillet', pts: [[216,456],[264,456],[312,456],[360,456],[408,456],[456,456]] },
+    { name: 'vc_ew_14', width: 10.8, curveMode: 'fillet', pts: [[216,504],[264,504],[312,504],[360,504],[408,504],[456,504]] },
+    // Calle en U Este
+    { name: 'vc_u_norte', width: 10.4, curveMode: 'fillet', pts: [[456,120],[504,120],[552,120]] },
+    { name: 'vc_u_este',  width: 10.4, curveMode: 'fillet', pts: [[552,120],[552,144],[552,168]] },
+    { name: 'vc_u_sur',   width: 10.4, curveMode: 'fillet', pts: [[456,168],[504,168],[552,168]] },
+    // Terminal / Noreste (base antes de overrides)
+    { name: 'vc_tc_ramirez',    width: 10.4, curveMode: 'fillet', pts: [[456,-168],[496,-168],[536,-168],[600,-168]] },
+    { name: 'vc_tc_turquia',    width: 10.4, curveMode: 'fillet', pts: [[408,-168],[408,-228],[408,-288]] },
+    { name: 'vc_tc_castellino', width: 10.4, curveMode: 'fillet', pts: [[408,-288],[474,-288],[536,-288],[600,-288]] },
+    { name: 'vc_tc_tabarez',    width: 10.4, curveMode: 'fillet', pts: [[536,-168],[536,-228],[536,-288]] },
+    { name: 'vc_tc_este',       width: 10.4, curveMode: 'fillet', pts: [[600,-168],[600,-228],[600,-288]] },
+    { name: 'tc_carril_bus',    width: 9.6, pts: [[536,-212],[517.5,-212],[509.48,-218.99],[494.66,-223.52],[465.97,-232.29],[437.28,-241.06],[426.35,-242.94],[423,-238.5],[408,-242]] },
+    { name: 'tc_carril_corto',  width: 9.0, pts: [[492,-168],[488.06,-176.7],[496.53,-190.27],[507.13,-202.51],[517.5,-212]] },
+    { name: 'tc_lazo_norte',    width: 9.4, pts: [[536,-212],[520,-221],[519.72,-231.96],[514.85,-243.38],[501.49,-252.7],[478.31,-262.4],[458.7,-268.39],[442.96,-268.19],[431.51,-261.54],[426.09,-250.65],[423,-238.5]] },
+    { name: 'tc_acceso_castellino', width: 9.2, pts: [[478.31,-262.4],[474,-276],[474,-288]] }
+  ];
+
+  // Snapshot actual de map_overrides.json (incrustado para funcionar sin servidor / doble clic)
+  const INITIAL_OVERRIDES = {
+    routes: {
+      modified: {
+        bulevar_norte: { name: 'bulevar_norte', width: 11.8, closed: false, segs: 10, curveMode: 'spline', pts: [[-116,-162],[-96,-138],[-58,-104],[-24,-48],[-14,-21.5]] },
+        camino_lomas: { name: 'camino_lomas', width: 12, closed: false, segs: 10, curveMode: 'spline', pts: [[-174,-142],[-172,-152],[-163.51,-160.49],[-150,-164],[-116,-162],[-44,-148],[24,-158],[96,-144],[156,-112],[174,-58],[156,-24]] },
+        circunvalacion_so: { name: 'circunvalacion_so', width: 12, closed: false, segs: 12, curveMode: 'spline', pts: [[-174,-142],[-178,-62],[-168,22],[-168,108],[-118,162],[-44,174],[24,156],[52,108],[36,48]] },
+        rambla_gurvich: { name: 'rambla_gurvich', width: 12.4, closed: false, segs: 10, curveMode: 'spline', pts: [[-168,108],[-166,168],[-156,236],[-126,304],[-72,368],[-4,422],[74,468],[148,498],[216,504]] },
+        avenida_estadio: { name: 'avenida_estadio', width: 10.6, closed: false, segs: 10, curveMode: 'spline', pts: [[-168,108],[-104,102],[-78,62],[-54,26],[-14,5.5]] }
+      },
+      added: [
+        { name: 'calle_nueva', width: 12.8, closed: false, segs: 8, curveMode: 'fillet', defaultCornerRadius: 6, pts: [[492,-168],[492,-182],[503.91,-226.43],[502,-236],[491.61,-242],[415.61,-242]] },
+        { name: 'calle_nueva_2', width: 12.8, closed: false, segs: 8, curveMode: 'fillet', defaultCornerRadius: 6, pts: [[415.61,-242],[405.61,-242],[398,-248],[390,-258],[379.02,-263.08],[366,-264],[320,-260]] },
+        { name: 'calle_nueva_3', width: 10.4, closed: false, segs: 8, curveMode: 'fillet', defaultCornerRadius: 6, pts: [[312,-168],[312,-364]] },
+        { name: 'calle_nueva_4', width: 10.4, closed: false, segs: 8, curveMode: 'fillet', defaultCornerRadius: 6, pts: [[294,-168],[294,-368]] },
+        { name: 'calle_nueva_5', width: 12.8, closed: false, segs: 8, curveMode: 'fillet', defaultCornerRadius: 6, pts: [[390,-258],[405.9,-273.9],[415.56,-276.49],[453.56,-276.49],[493.56,-276.49],[507.08,-272.87],[513.08,-262.48],[512,-250],[502,-236]] },
+        { name: 'calle_nueva_6', width: 10.4, closed: false, segs: 8, curveMode: 'fillet', defaultCornerRadius: 6, pts: [[178,502],[176,474],[168,460.14],[156.69,448.83],[125.78,440.55],[100.67,433.82],[77.49,427.61],[61.49,427.61],[51.1,433.61],[41.1,450.93]] },
+        { name: 'calle_nueva_7', width: 10.4, closed: false, segs: 8, curveMode: 'fillet', defaultCornerRadius: 6, pts: [[69.49,427.61],[63.8,406.36],[50,396],[6.7,371],[-18.41,364.27],[-58.41,364.27],[-72,368]] },
+        { name: 'calle_nueva_8', width: 10.4, closed: false, segs: 8, curveMode: 'fillet', defaultCornerRadius: 6, pts: [[164,52],[114,52]] }
+      ],
+      deleted: ['vc_tc_tabarez','tc_acceso_castellino','tc_carril_bus','tc_lazo_norte','tc_carril_corto','vc_tc_turquia','vc_tc_castellino','vc_tc_este']
+    },
+    bases: [
+      { id: 'base_1', label: 'Peatonal terminal', x: 400, z: -207, width: 28, depth: 68, rotY: 0, color: '#a6abb3', accentColor: '#e0e6f0' }
+    ]
+  };
+
+  /* =====================================================================
+     2. DEFINICIÓN DE MATERIALES Y TEXTURAS PROCEDURALES 2D
+     ===================================================================== */
+  const MATERIALS = [
+    // Calles
+    { id: 'asphalt',  cat: 'Calles',       label: 'Calle normal',     sub: 'Asfalto / cordón',     color: '#323740', border: '#6c7685', dash: '#e8c84a', roadStyle: true },
+    { id: 'gravel',   cat: 'Calles',       label: 'Pedregullo',       sub: 'Grava / ripio',        color: '#a39782', border: '#6c6252', dash: 'rgba(72,62,48,0.45)', roadStyle: true },
+    { id: 'dirt_rd',  cat: 'Calles',       label: 'Camino tierra',    sub: 'Huella sin asfaltar',  color: '#8e6b48', border: '#5c432b', dash: 'rgba(58,38,20,0.4)', roadStyle: true },
+    { id: 'sidewalk', cat: 'Calles',       label: 'Vereda / Peatonal',sub: 'Baldosas 9 panes',     color: '#c9c6bd', border: '#878379', roadStyle: false },
+    // Terreno
+    { id: 'grass',    cat: 'Terreno',      label: 'Pasto / Terreno',  sub: 'Área verde',           color: '#518c43', border: '#3a6630' },
+    { id: 'dirt',     cat: 'Terreno',      label: 'Tierra / Baldío',  sub: 'Terreno seco',         color: '#9c7852', border: '#6f5336' },
+    { id: 'sand',     cat: 'Terreno',      label: 'Arena / Playa',    sub: 'Arena costera',        color: '#e2ca95', border: '#b39962' },
+    { id: 'water',    cat: 'Terreno',      label: 'Agua / Arroyo',    sub: 'Espejo de agua',       color: '#2e7ba1', border: '#1d536e' },
+    // Construcción / Otros
+    { id: 'concrete', cat: 'Construcción', label: 'Hormigón / Losa',  sub: 'Explanada / base',     color: '#9ca3ad', border: '#6a7079' },
+    { id: 'building', cat: 'Construcción', label: 'Edificio / Casa',  sub: 'Huella construida',    color: '#d97b43', border: '#8f4720' },
+    { id: 'lot',      cat: 'Construcción', label: 'Lote / Marcar',    sub: 'Zona de referencia',   color: '#e6b83c', border: '#fff2cc' }
+  ];
+  const MAT_MAP = Object.fromEntries(MATERIALS.map(m => [m.id, m]));
+
+  // Crear patrones Canvas para que cada material se distinga clarísimo
+  const PATTERNS = {};
+  const SWATCH_URLS = {};
+
+  function rng(seed) {
+    let s = seed >>> 0;
+    return () => {
+      s = (s + 0x6D2B79F5) >>> 0;
+      let t = Math.imul(s ^ (s >>> 15), 1 | s);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function buildMaterialPatterns(targetCtx) {
+    const mk = (id, size, draw) => {
+      const c = document.createElement('canvas');
+      c.width = size; c.height = size;
+      const g = c.getContext('2d');
+      draw(g, size);
+      SWATCH_URLS[id] = c.toDataURL();
+      PATTERNS[id] = targetCtx.createPattern(c, 'repeat');
+    };
+
+    mk('asphalt', 48, (g, s) => {
+      const r = rng(101);
+      g.fillStyle = '#323740'; g.fillRect(0, 0, s, s);
+      for (let i = 0; i < 240; i++) {
+        g.fillStyle = r() < 0.5 ? 'rgba(0,0,0,0.22)' : 'rgba(255,255,255,0.09)';
+        g.fillRect(r() * s, r() * s, 1.4, 1.4);
+      }
+      g.fillStyle = 'rgba(232,200,74,0.22)';
+      g.fillRect(0, s / 2 - 0.7, 10, 1.4);
+      g.fillRect(24, s / 2 - 0.7, 10, 1.4);
+    });
+
+    mk('gravel', 48, (g, s) => {
+      const r = rng(202);
+      g.fillStyle = '#9e9480'; g.fillRect(0, 0, s, s);
+      const pal = ['#625d53','#7b7466','#b5ac98','#c7bfb0','#8b806d','#534e46'];
+      for (let i = 0; i < 190; i++) {
+        const x = r() * s, y = r() * s, rx = 1.4 + r() * 2.4, ry = rx * (0.55 + r() * 0.4);
+        g.fillStyle = pal[(r() * pal.length) | 0];
+        for (const ox of [-s, 0, s]) for (const oy of [-s, 0, s]) {
+          if (x + ox < -5 || x + ox > s + 5 || y + oy < -5 || y + oy > s + 5) continue;
+          g.beginPath(); g.ellipse(x + ox, y + oy, rx, ry, r() * Math.PI, 0, Math.PI * 2); g.fill();
+        }
+      }
+    });
+
+    mk('dirt_rd', 48, (g, s) => {
+      const r = rng(303);
+      g.fillStyle = '#8e6b48'; g.fillRect(0, 0, s, s);
+      for (let i = 0; i < 160; i++) {
+        g.fillStyle = r() < 0.5 ? 'rgba(65,42,20,0.28)' : 'rgba(210,175,130,0.22)';
+        g.fillRect(r() * s, r() * s, 2 + r() * 2, 1.6);
+      }
+      g.strokeStyle = 'rgba(58,36,16,0.22)'; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(0, 14); g.lineTo(s, 14); g.moveTo(0, 34); g.lineTo(s, 34); g.stroke();
+    });
+
+    mk('sidewalk', 32, (g, s) => {
+      g.fillStyle = '#c9c6bd'; g.fillRect(0, 0, s, s);
+      g.strokeStyle = 'rgba(72,68,60,0.45)'; g.lineWidth = 1;
+      g.strokeRect(0.5, 0.5, s / 2 - 1, s / 2 - 1);
+      g.strokeRect(s / 2 + 0.5, 0.5, s / 2 - 1, s / 2 - 1);
+      g.strokeRect(0.5, s / 2 + 0.5, s / 2 - 1, s / 2 - 1);
+      g.strokeRect(s / 2 + 0.5, s / 2 + 0.5, s / 2 - 1, s / 2 - 1);
+      g.strokeStyle = 'rgba(72,68,60,0.18)';
+      for (const o of [0, s/2]) {
+        g.beginPath(); g.moveTo(o + s/4, 0); g.lineTo(o + s/4, s); g.moveTo(0, o + s/4); g.lineTo(s, o + s/4); g.stroke();
+      }
+    });
+
+    mk('grass', 48, (g, s) => {
+      const r = rng(404);
+      g.fillStyle = '#518c43'; g.fillRect(0, 0, s, s);
+      for (let i = 0; i < 180; i++) {
+        g.fillStyle = r() < 0.5 ? 'rgba(42,80,32,0.26)' : 'rgba(130,192,98,0.22)';
+        g.fillRect(r() * s, r() * s, 2, 2 + r() * 2);
+      }
+    });
+
+    mk('dirt', 48, (g, s) => {
+      const r = rng(505);
+      g.fillStyle = '#9c7852'; g.fillRect(0, 0, s, s);
+      for (let i = 0; i < 180; i++) {
+        g.fillStyle = r() < 0.5 ? 'rgba(78,54,30,0.26)' : 'rgba(220,188,148,0.2)';
+        g.fillRect(r() * s, r() * s, 2 + r() * 2, 2);
+      }
+    });
+
+    mk('sand', 48, (g, s) => {
+      const r = rng(606);
+      g.fillStyle = '#e2ca95'; g.fillRect(0, 0, s, s);
+      for (let i = 0; i < 180; i++) {
+        g.fillStyle = r() < 0.5 ? 'rgba(175,142,84,0.22)' : 'rgba(255,248,225,0.26)';
+        g.fillRect(r() * s, r() * s, 1.5, 1.5);
+      }
+    });
+
+    mk('water', 48, (g, s) => {
+      g.fillStyle = '#2e7ba1'; g.fillRect(0, 0, s, s);
+      g.strokeStyle = 'rgba(205,238,255,0.25)'; g.lineWidth = 1.4;
+      for (let y = 8; y < s; y += 16) {
+        g.beginPath(); g.moveTo(0, y); g.quadraticCurveTo(s/4, y - 4, s/2, y); g.quadraticCurveTo(3*s/4, y + 4, s, y); g.stroke();
+      }
+    });
+
+    mk('concrete', 48, (g, s) => {
+      const r = rng(707);
+      g.fillStyle = '#9ca3ad'; g.fillRect(0, 0, s, s);
+      for (let i = 0; i < 160; i++) {
+        g.fillStyle = r() < 0.5 ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.09)';
+        g.fillRect(r() * s, r() * s, 2, 2);
+      }
+      g.strokeStyle = 'rgba(55,62,72,0.28)'; g.lineWidth = 1;
+      g.strokeRect(0.5, 0.5, s - 1, s - 1);
+    });
+
+    mk('building', 32, (g, s) => {
+      g.fillStyle = '#d97b43'; g.fillRect(0, 0, s, s);
+      g.strokeStyle = 'rgba(85,35,12,0.34)'; g.lineWidth = 3;
+      g.beginPath(); g.moveTo(-4, s + 4); g.lineTo(s + 4, -4); g.moveTo(-4, s/2 + 4); g.lineTo(s/2 + 4, -4); g.moveTo(s/2 - 4, s + 4); g.lineTo(s + 4, s/2 - 4); g.stroke();
+    });
+
+    mk('lot', 32, (g, s) => {
+      g.fillStyle = 'rgba(230, 184, 60, 0.34)'; g.fillRect(0, 0, s, s);
+      g.strokeStyle = 'rgba(255, 226, 120, 0.65)'; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(-4, s + 4); g.lineTo(s + 4, -4); g.moveTo(-4, s/2 + 4); g.lineTo(s/2 + 4, -4); g.moveTo(s/2 - 4, s + 4); g.lineTo(s + 4, s/2 - 4); g.stroke();
+    });
+  }
+
+  /* =====================================================================
+     3. FUNCIONES DE TERRENO Y CURVAS (fieles a src/world.js)
+     ===================================================================== */
+  function smoothstep(e0, e1, x) {
+    const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+    return t * t * (3 - 2 * t);
+  }
+  function sdBox(x, z, cx, cz, hx, hz) {
+    const dx = Math.abs(x - cx) - hx, dz = Math.abs(z - cz) - hz;
+    return Math.hypot(Math.max(dx, 0), Math.max(dz, 0)) + Math.min(Math.max(dx, dz), 0);
+  }
+  function smin(a, b, k) {
+    const h = Math.max(k - Math.abs(a - b), 0) / k;
+    return Math.min(a, b) - h * h * k * 0.25;
+  }
+  function explanadaEastX(z) {
+    const t = Math.max(0, Math.min(1, (z + 24) / 144));
+    return 472 + 64 * Math.pow(t, 0.72) + 4.5 * Math.sin(z * 0.055 + 0.4) + 2.2 * Math.cos(z * 0.11);
+  }
+  function ramblaCurveZ(x) {
+    if (x <= -166) return 168;
+    if (x >= 216) return RAMBLA_ROAD_Z;
+    const pts = RAMBLA_GURVICH_CURVE;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const x0 = pts[i][0], x1 = pts[i + 1][0];
+      if (x >= x0 && x <= x1) {
+        const t = (x - x0) / (x1 - x0);
+        const zP = pts[Math.max(0, i - 1)][1], z0 = pts[i][1], z1 = pts[i + 1][1], zN = pts[Math.min(pts.length - 1, i + 2)][1];
+        const t2 = t * t, t3 = t2 * t;
+        const z = 0.5 * ((2*z0) + (-zP + z1)*t + (2*zP - 5*z0 + 4*z1 - zN)*t2 + (-zP + 3*z0 - 3*z1 + zN)*t3);
+        return Math.min(RAMBLA_ROAD_Z, z);
+      }
+    }
+    return RAMBLA_ROAD_Z;
+  }
+  function swBeachParams(x) {
+    const zRoad = ramblaCurveZ(x);
+    const beachFrac = smoothstep(-95, 175, x);
+    const parkStart = zRoad + 15.4;
+    const parkW = 8.0 + 32.6 * smoothstep(135, 224, x);
+    const sandStart = parkStart + parkW;
+    const sandW = 24.0 + 28.0 * beachFrac;
+    return { zRoad, beachFrac, parkStart, sandStart, waterStart: sandStart + sandW };
+  }
+  function islandCoastDist(x, z) {
+    const dCasabo = sdBox(x, z, 18, 2, 206, 186);
+    const dCerro = Math.hypot(x - FORT_X, z - FORT_Z) - 112;
+    const dVilla = sdBox(x, z, 338, 217, 130, 397);
+    const swX = Math.max(-176, Math.min(224, x));
+    const swSouth = z - (ramblaCurveZ(swX) + 14.5);
+    const swNorth = 100 - z, swWest = -176 - x, swEast = x - 224;
+    const swMax = Math.max(swNorth, swSouth, swWest, swEast);
+    const dSwPark = swMax > 0 ? Math.hypot(Math.max(swWest, swEast, 0), Math.max(swNorth, swSouth, 0)) : swMax;
+    const zC = Math.max(-24, Math.min(124, z));
+    const expMaxX = explanadaEastX(zC) + 7;
+    const dExplanada = sdBox(x, z, (452 + expMaxX) * 0.5, 50, (expMaxX - 452) * 0.5, 74);
+    const dBlueU = sdBox(x, z, 509, 144, 57, 34);
+    const dTerm = sdBox(x, z, 504, -228, 114, 78);
+    let d = smin(dCasabo, dCerro, 24);
+    d = smin(d, dSwPark, 16);
+    d = smin(d, dVilla, 18);
+    d = smin(d, dExplanada, 12);
+    d = smin(d, dBlueU, 10);
+    d = smin(d, dTerm, 14);
+    const isBeach = x > -95 && x < 466 && z > ramblaCurveZ(Math.max(-95, Math.min(216, x))) + 10;
+    const amp = isBeach ? 0.12 : 1.0;
+    return d + amp * (6.5 * Math.sin(x * 0.029 + z * 0.021 + 0.7) + 4.2 * Math.cos(x * 0.053 - z * 0.041 + 1.4) + 2.4 * Math.sin(x * 0.097 + z * 0.083));
+  }
+  function terrainHeight(x, z) {
+    const fdx = x - FORT_X, fdz = z - FORT_Z, fd = Math.hypot(fdx, fdz), fang = Math.atan2(fdz, fdx);
+    let cerro = 0;
+    if (fd <= FORT_R) cerro = FORT_Y;
+    else {
+      const ridge = 1 + 0.05 * Math.cos(fang * 3 + 0.6) + 0.03 * Math.sin(fang * 5 - 1.1);
+      const sf = Math.max(0, fdz / Math.max(1, fd));
+      const ds = 1.0 + 0.14 * (fdx > 0 ? 1 : 0.5) + 0.10 * (fdz > 0 ? 1 : 0);
+      const mb = 1.0 + 0.54 * sf * sf;
+      const dOut = fd - FORT_R;
+      cerro = FORT_Y * (0.58 * Math.exp(-Math.pow(dOut / (84 * ridge * ds), 2) * 1.15) + 0.42 * Math.exp(-Math.pow(dOut / (178 * ridge * ds * mb), 2) * 1.05));
+    }
+    const bd = Math.hypot(x - 98, z - 56);
+    const balconRidge = 2.6 * Math.exp(-(bd * bd) / (44 * 44));
+    const westLoma = 6.8 * Math.exp(-(((x + 138) ** 2) / (95 * 95) + ((z + 42) ** 2) / (110 * 110)));
+    const northLoma = 5.4 * Math.exp(-(((x - 28) ** 2) / (115 * 115) + ((z + 152) ** 2) / (62 * 62)));
+    const swLoma = 4.4 * Math.exp(-(((x + 125) ** 2) / (80 * 80) + ((z - 125) ** 2) / (75 * 75)));
+    const waves = 1.15 * Math.sin(x * 0.017 + 0.5) * Math.cos(z * 0.015 - 0.3) + 0.55 * Math.sin((x + z) * 0.026) + 0.35 * Math.cos((x - z) * 0.031 + 1.2);
+    const vDist = Math.abs(x - (-46 + 0.28 * z + 22 * Math.sin(z * 0.018)));
+    const valleyCut = -2.2 * Math.exp(-(vDist * vDist) / (36 * 36)) * smoothstep(75, 130, fd);
+    const villaBlend = smoothstep(200, 275, x);
+    const villaBase = 2.6 + 1.6 * Math.sin(z * 0.011 + 0.4) + 1.2 * Math.exp(-((x - 245) ** 2) / (120 * 120));
+    const barrio = Math.max(0, 1.6 + westLoma + northLoma + swLoma + waves + valleyCut);
+    let h = cerro + (barrio * 0.72 * (1 - villaBlend) + villaBase * villaBlend) * smoothstep(65, 175, fd) + balconRidge * smoothstep(50, 78, fd);
+    if (fd > FORT_R) {
+      const mxH = Math.max(8.5, FORT_Y - (fd - FORT_R) * 0.26);
+      if (h > mxH) h = mxH;
+    }
+    h = Math.max(0, h);
+    if (x > -176 && x < 492) {
+      const bp = swBeachParams(x);
+      const dzS = z - bp.zRoad;
+      if (dzS > -36) {
+        if (x >= 200) {
+          const zc = z - BEACH_DZ;
+          const bl = smoothstep(200, 220, x) * (1 - smoothstep(464, 492, x)) * smoothstep(138, 165, zc);
+          if (bl > 0.001) {
+            let ch = zc <= 181.2 ? RAMBLA_Y : zc <= 183.4 ? RAMBLA_Y + (PARK_Y - RAMBLA_Y) * smoothstep(181.2, 183.4, zc)
+              : zc <= 224 ? PARK_Y : zc <= 276 ? PARK_Y * (1 - (zc - 224) / 52) + 0.12 * ((zc - 224) / 52)
+              : 0.12 - 1.65 * Math.min(1, (zc - 276) / 50);
+            h = h * (1 - bl) + ch * bl;
+          }
+        }
+        if (x < 224) {
+          const bl = (1 - smoothstep(200, 224, x)) * smoothstep(-174, -156, x) * smoothstep(-22, -3, dzS);
+          if (bl > 0.001) {
+            const hb = smoothstep(-108, -78, x);
+            let ch = RAMBLA_Y;
+            if (hb > 0.001 && dzS > 13.2) {
+              let bh = dzS <= 21 ? RAMBLA_Y + (PARK_Y - RAMBLA_Y) * smoothstep(13.2, 21, dzS)
+                : z <= bp.sandStart ? PARK_Y : z <= bp.waterStart ? PARK_Y * (1 - (z - bp.sandStart) / Math.max(1, bp.waterStart - bp.sandStart)) + 0.12 * ((z - bp.sandStart) / Math.max(1, bp.waterStart - bp.sandStart))
+                : 0.12 - 1.65 * Math.min(1, (z - bp.waterStart) / 48);
+              ch = RAMBLA_Y * (1 - hb) + bh * hb;
+            }
+            h = h * (1 - bl) + ch * bl;
+          }
+        }
+      }
+    }
+    const inPlaya = x > -95 && x < 462 && z > ramblaCurveZ(Math.max(-95, Math.min(216, x))) + 13;
+    if (!inPlaya) {
+      const cd = islandCoastDist(x, z);
+      if (cd > 0) {
+        const rock = (1.15 * Math.sin(x * 0.13 + z * 0.11) + 0.72 * Math.cos(x * 0.22 - z * 0.18 + 0.6) + 0.42 * Math.sin((x - z) * 0.31)) * smoothstep(0, 5, cd) * (1 - smoothstep(15, 28, cd));
+        const sea = cd < 20 ? 1.95 * (1 - smoothstep(2, 20, cd)) + 0.26 * (1 - smoothstep(16, 22, cd)) : 0.26 - 2.46 * smoothstep(20, 38, cd);
+        h = h * (1 - smoothstep(0, 14, cd)) + sea * smoothstep(0, 14, cd) + rock;
+      }
+    }
+    return h;
+  }
+
+  function sampleCatmullRom(pts, segs = 8, closed = false) {
+    const n = pts.length;
+    if (n < 2) return pts.map(p => [p[0], p[1]]);
+    const out = [];
+    const spans = closed ? n : n - 1;
+    const get = i => closed ? pts[((i % n) + n) % n] : pts[Math.max(0, Math.min(n - 1, i))];
+    for (let i = 0; i < spans; i++) {
+      const p0 = get(i - 1), p1 = get(i), p2 = get(i + 1), p3 = get(i + 2);
+      for (let s = 0; s < segs; s++) {
+        const t = s / segs, t2 = t * t, t3 = t2 * t;
+        out.push([
+          0.5 * ((2*p1[0]) + (-p0[0] + p2[0])*t + (2*p0[0] - 5*p1[0] + 4*p2[0] - p3[0])*t2 + (-p0[0] + 3*p1[0] - 3*p2[0] + p3[0])*t3),
+          0.5 * ((2*p1[1]) + (-p0[1] + p2[1])*t + (2*p0[1] - 5*p1[1] + 4*p2[1] - p3[1])*t2 + (-p0[1] + 3*p1[1] - 3*p2[1] + p3[1])*t3)
+        ]);
+      }
+    }
+    out.push(closed ? [pts[0][0], pts[0][1]] : [pts[n - 1][0], pts[n - 1][1]]);
+    return out;
+  }
+
+  function roundPolyline(ctrlPts, defaultR = 0, closed = false) {
+    const n = ctrlPts.length;
+    if (n < 3 || defaultR <= 0.15) return closed ? ctrlPts.concat([ctrlPts[0]]) : ctrlPts.slice();
+    const out = [];
+    if (!closed) out.push(ctrlPts[0]);
+    for (let i = closed ? 0 : 1; i <= (closed ? n - 1 : n - 2); i++) {
+      const prev = ctrlPts[(i - 1 + n) % n], curr = ctrlPts[i], next = ctrlPts[(i + 1) % n];
+      const v1x = prev[0] - curr[0], v1z = prev[1] - curr[1], l1 = Math.hypot(v1x, v1z);
+      const v2x = next[0] - curr[0], v2z = next[1] - curr[1], l2 = Math.hypot(v2x, v2z);
+      if (l1 < 0.4 || l2 < 0.4) { out.push(curr); continue; }
+      const u1x = v1x / l1, u1z = v1z / l1, u2x = v2x / l2, u2z = v2z / l2;
+      const dot = Math.max(-0.999, Math.min(0.999, u1x * u2x + u1z * u2z));
+      const ang = Math.acos(dot);
+      if (ang < 0.08 || ang > Math.PI - 0.05) { out.push(curr); continue; }
+      let tDist = defaultR / Math.tan(ang * 0.5);
+      const maxT = Math.min(l1, l2) * 0.46;
+      let effR = defaultR;
+      if (tDist > maxT) { tDist = maxT; effR = tDist * Math.tan(ang * 0.5); }
+      const bx = u1x + u2x, bz = u1z + u2z, bl = Math.hypot(bx, bz) || 1;
+      const cDist = effR / Math.sin(ang * 0.5);
+      const cx = curr[0] + (bx / bl) * cDist, cz = curr[1] + (bz / bl) * cDist;
+      const a0 = Math.atan2(curr[1] + u1z * tDist - cz, curr[0] + u1x * tDist - cx);
+      const a1 = Math.atan2(curr[1] + u2z * tDist - cz, curr[0] + u2x * tDist - cx);
+      let da = a1 - a0;
+      while (da > Math.PI) da -= Math.PI * 2;
+      while (da < -Math.PI) da += Math.PI * 2;
+      const steps = Math.max(4, Math.min(14, Math.ceil(Math.abs(da) * effR / 1.8)));
+      for (let s = 0; s <= steps; s++) out.push([cx + Math.cos(a0 + da * s / steps) * effR, cz + Math.sin(a0 + da * s / steps) * effR]);
+    }
+    out.push(closed ? out[0] : ctrlPts[n - 1]);
+    return out;
+  }
+
+  function buildActiveBaseMap(overrides) {
+    const ovR = (overrides && overrides.routes) || {};
+    const deleted = new Set(ovR.deleted || []);
+    const modified = ovR.modified || {};
+    const list = [];
+    for (const r of RAW_ROUTES) {
+      if (deleted.has(r.name)) continue;
+      const src = modified[r.name] ? { ...r, ...modified[r.name] } : r;
+      const mode = src.curveMode || 'spline';
+      const sampled = mode === 'fillet'
+        ? roundPolyline(src.pts, src.defaultCornerRadius || 0, !!src.closed)
+        : mode === 'straight'
+          ? (src.closed ? src.pts.concat([src.pts[0]]) : src.pts.slice())
+          : sampleCatmullRom(src.pts, Math.min(src.segs || 8, 8), !!src.closed);
+      list.push({ name: src.name, width: src.width || 10.4, closed: !!src.closed, pts: sampled, isCustom: false });
+    }
+    for (const a of (ovR.added || [])) {
+      if (!a || !Array.isArray(a.pts) || a.pts.length < 2) continue;
+      const mode = a.curveMode || 'fillet';
+      const sampled = mode === 'fillet'
+        ? roundPolyline(a.pts, a.defaultCornerRadius || 0, !!a.closed)
+        : mode === 'straight'
+          ? (a.closed ? a.pts.concat([a.pts[0]]) : a.pts.slice())
+          : sampleCatmullRom(a.pts, Math.min(a.segs || 8, 8), !!a.closed);
+      list.push({ name: a.name || 'calle_nueva', width: a.width || 10.4, closed: !!a.closed, pts: sampled, isCustom: true });
+    }
+    return {
+      routes: list,
+      bases: Array.isArray(overrides && overrides.bases) ? overrides.bases : []
+    };
+  }
+
+  let baseMap = buildActiveBaseMap(INITIAL_OVERRIDES);
+
+  /* =====================================================================
+     4. RENDER CACHE DEL TERRENO (offscreen para máxima fluidez)
+     ===================================================================== */
+  let terrainCanvas = null;
+  function buildTerrainCache() {
+    const step = 4; // 4 m por píxel -> súper nítido y rápido
+    const W = Math.ceil((MAP_BOUNDS.maxX - MAP_BOUNDS.minX) / step);
+    const H = Math.ceil((MAP_BOUNDS.maxZ - MAP_BOUNDS.minZ) / step);
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const g = c.getContext('2d');
+    const img = g.createImageData(W, H);
+    const d = img.data;
+
+    for (let py = 0; py < H; py++) {
+      const z = MAP_BOUNDS.minZ + (py + 0.5) * step;
+      for (let px = 0; px < W; px++) {
+        const x = MAP_BOUNDS.minX + (px + 0.5) * step;
+        const h = terrainHeight(x, z);
+        const hX = terrainHeight(x + 3, z);
+        const hZ = terrainHeight(x, z + 3);
+        const shade = Math.max(-0.18, Math.min(0.18, ((h - hX) * 0.55 + (h - hZ) * 0.45) * 0.11));
+
+        let r, gr, b;
+        if (h <= WATER_Y) {
+          const depth = Math.min(1, (WATER_Y - h) / 2.2);
+          r = 46 - depth * 18;
+          gr = 112 - depth * 28;
+          b = 142 - depth * 26;
+        } else if (h < 1.15) {
+          r = 110; gr = 104; b = 92; // costa rocosa
+        } else if (h < 2.15) {
+          r = 128; gr = 121; b = 106;
+        } else if (h > 36) {
+          r = 138; gr = 152; b = 104; // meseta alta
+        } else if (h > 22) {
+          r = 124; gr = 138; b = 92;
+        } else if (h > 10) {
+          r = 106; gr = 129; b = 81;
+        } else {
+          r = 84; gr = 112; b = 68; // pasto llano
+        }
+
+        // Curvas de nivel sutiles cada 6 m en el Cerro
+        if (h > 4 && Math.abs((h % 6) - 3) > 2.72) {
+          r -= 10; gr -= 10; b -= 8;
+        }
+
+        // Sombreado de pendiente
+        const m = 1 + shade;
+        const idx = (py * W + px) * 4;
+        d[idx]     = Math.max(0, Math.min(255, Math.round(r * m)));
+        d[idx + 1] = Math.max(0, Math.min(255, Math.round(gr * m)));
+        d[idx + 2] = Math.max(0, Math.min(255, Math.round(b * m)));
+        d[idx + 3] = 255;
+      }
+    }
+    g.putImageData(img, 0, 0);
+
+    // Franja de playa curva (Playa del Cerro + parque verde)
+    const toPx = x => (x - MAP_BOUNDS.minX) / step;
+    const toPz = z => (z - MAP_BOUNDS.minZ) / step;
+    const samples = [];
+    for (let x = -110; x <= 466; x += 6) {
+      const bp = swBeachParams(x);
+      samples.push({ x, park: bp.parkStart, sand: bp.sandStart, water: bp.waterStart });
+    }
+    g.fillStyle = '#4c8e3d';
+    g.beginPath();
+    samples.forEach((s, i) => i ? g.lineTo(toPx(s.x), toPz(s.park)) : g.moveTo(toPx(s.x), toPz(s.park)));
+    for (let i = samples.length - 1; i >= 0; i--) g.lineTo(toPx(samples[i].x), toPz(samples[i].sand));
+    g.closePath(); g.fill();
+
+    g.fillStyle = '#e5ce9c';
+    g.beginPath();
+    samples.forEach((s, i) => i ? g.lineTo(toPx(s.x), toPz(s.sand)) : g.moveTo(toPx(s.x), toPz(s.sand)));
+    for (let i = samples.length - 1; i >= 0; i--) g.lineTo(toPx(samples[i].x), toPz(samples[i].water));
+    g.closePath(); g.fill();
+
+    g.strokeStyle = 'rgba(235,248,255,0.75)';
+    g.lineWidth = 1.2;
+    g.beginPath();
+    samples.forEach((s, i) => i ? g.lineTo(toPx(s.x), toPz(s.water)) : g.moveTo(toPx(s.x), toPz(s.water)));
+    g.stroke();
+
+    // Parque Débora Céspedes / Explanada / Bowl
+    g.fillStyle = '#4c8c3d';
+    g.beginPath();
+    for (let z = -24; z <= 120; z += 6) {
+      const ex = explanadaEastX(z);
+      z === -24 ? g.moveTo(toPx(456), toPz(z)) : g.lineTo(toPx(456), toPz(z));
+    }
+    for (let z = 120; z >= -24; z -= 6) g.lineTo(toPx(explanadaEastX(z)), toPz(z));
+    g.closePath(); g.fill();
+
+    g.fillStyle = '#c4bfb3';
+    g.fillRect(toPx(463), toPz(97), 58 / step, 17 / step);
+    g.fillRect(toPx(464), toPz(100), 20 / step, 12 / step);
+    g.fillStyle = '#999488';
+    g.beginPath(); g.ellipse(toPx(BOWL_X), toPz(BOWL_Z), BOWL_RX / step, BOWL_RZ / step, 0, 0, Math.PI * 2); g.fill();
+
+    // Canchas Parque Débora Céspedes
+    g.fillStyle = '#2d6e3c';
+    g.fillRect(toPx(465.5), toPz(4), 14 / step, 20 / step);
+    g.fillStyle = '#c4bfb3';
+    g.fillRect(toPx(466), toPz(31), 20 / step, 14 / step);
+
+    // Camino de pedregullo real de Los Diablos Custom
+    const dealSampled = sampleCatmullRom(DEAL_GRAVEL_REF, 6, false);
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    g.strokeStyle = '#6c6354'; g.lineWidth = 5.6 / step;
+    g.beginPath(); dealSampled.forEach((p, i) => i ? g.lineTo(toPx(p[0]), toPz(p[1])) : g.moveTo(toPx(p[0]), toPz(p[1]))); g.stroke();
+    g.strokeStyle = '#a89f8d'; g.lineWidth = 4.6 / step; g.stroke();
+
+    // Nave Los Diablos Custom
+    g.save();
+    g.translate(toPx(DEAL_X), toPz(DEAL_Z));
+    g.rotate(-DEAL_ROT_Y);
+    g.fillStyle = '#363c47';
+    g.fillRect(-4.85 / step, -11.65 / step, 18.7 / step, 11.7 / step);
+    g.fillStyle = '#20242c';
+    g.fillRect(-4.85 / step, 0, 18.7 / step, 18.5 / step);
+    g.restore();
+
+    terrainCanvas = c;
+  }
+
+  /* =====================================================================
+     5. ESTADO DEL PLANO (solo guardado aparte, jamás toca archivos del juego)
+     ===================================================================== */
+  const STORAGE_KEY = 'gtacasabo_plano2d_v1';
+
+  function createEmptyPlan() {
+    return {
+      format: 'gtacasabo-plano-2d',
+      version: 1,
+      name: 'Mi plano GTA Casabó',
+      notes: '',
+      updatedAt: null,
+      roadMaterials: {}, // { routeName: 'gravel' | 'asphalt' | 'dirt_rd' | ... }
+      items: [],         // { id, type: 'stroke'|'road'|'rect'|'poly'|'note', mat, width, pts/x/z/w/h, label }
+      nextId: 1
+    };
+  }
+
+  let plan = createEmptyPlan();
+  let undoStack = [];
+  let redoStack = [];
+  let selectedId = null;     // item.id OR 'route:<name>'
+  let hoveredRoute = null;
+
+  const ui = {
+    tool: 'brush',
+    mat: 'gravel',
+    width: 10.5,
+    snap: 2,
+    paintAlpha: 0.88,
+    baseAlpha: 1.0,
+    showTerrain: true,
+    showBaseRoads: true,
+    showBases: true,
+    showLabels: true,
+    showGrid: true,
+    showLegend: true
+  };
+
+  // Cámara 2D (mundo -> pantalla)
+  const view = { cx: 185, cz: 110, zoom: 1.15 }; // zoom = px por metro
+
+  // Interacción en curso
+  let isPanning = false;
+  let spaceDown = false;
+  let shiftDown = false;
+  let lastMouse = { x: 0, y: 0 };
+  let cursorWorld = { x: 0, z: 0 };
+  let activeStroke = null;
+  let activePoly = [];
+  let activeRectStart = null;
+  let pendingNotePos = null;
+
+  const canvas = document.getElementById('mapCanvas');
+  const ctx = canvas.getContext('2d');
+  const wrap = document.getElementById('canvasWrap');
+
+  /* =====================================================================
+     6. UTILIDADES DE COORDENADAS Y GEOMETRÍA
+     ===================================================================== */
+  const worldToScreen = (x, z) => ({
+    x: (x - view.cx) * view.zoom + canvas.clientWidth * 0.5,
+    y: (z - view.cz) * view.zoom + canvas.clientHeight * 0.5
+  });
+  const screenToWorld = (sx, sy) => ({
+    x: (sx - canvas.clientWidth * 0.5) / view.zoom + view.cx,
+    z: (sy - canvas.clientHeight * 0.5) / view.zoom + view.cz
+  });
+  const snapVal = v => ui.snap > 0 ? Math.round(v / ui.snap) * ui.snap : Math.round(v * 10) / 10;
+  const round2 = v => Math.round(v * 100) / 100;
+
+  function snapPoint(x, z, lockFrom = null) {
+    let sx = snapVal(x), sz = snapVal(z);
+    if (shiftDown && lockFrom) {
+      const dx = sx - lockFrom[0], dz = sz - lockFrom[1];
+      if (Math.abs(dx) > Math.abs(dz) * 1.5) sz = lockFrom[1];
+      else if (Math.abs(dz) > Math.abs(dx) * 1.5) sx = lockFrom[0];
+      else {
+        const m = Math.max(Math.abs(dx), Math.abs(dz));
+        sx = lockFrom[0] + Math.sign(dx || 1) * m;
+        sz = lockFrom[1] + Math.sign(dz || 1) * m;
+      }
+    }
+    return [round2(sx), round2(sz)];
+  }
+
+  function distToSegment(px, pz, ax, az, bx, bz) {
+    const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+    let t = l2 > 1e-6 ? ((px - ax) * dx + (pz - az) * dz) / l2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    return Math.hypot(px - (ax + dx * t), pz - (az + dz * t));
+  }
+
+  function polylineLength(pts, closed = false) {
+    let len = 0;
+    for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    if (closed && pts.length > 2) len += Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]);
+    return len;
+  }
+
+  function polygonArea(pts) {
+    let a = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const p1 = pts[i], p2 = pts[(i + 1) % pts.length];
+      a += p1[0] * p2[1] - p2[0] * p1[1];
+    }
+    return Math.abs(a) * 0.5;
+  }
+
+  function pointInPolygon(px, pz, pts) {
+    let inside = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const xi = pts[i][0], zi = pts[i][1], xj = pts[j][0], zj = pts[j][1];
+      if (((zi > pz) !== (zj > pz)) && (px < (xj - xi) * (pz - zi) / (zj - zi + 1e-9) + xi)) inside = !inside;
+    }
+    return inside;
+  }
+
+  function findRouteAt(wx, wz) {
+    let best = null, bestD = Infinity;
+    for (const r of baseMap.routes) {
+      const tol = Math.max(r.width * 0.55, 6 / view.zoom);
+      for (let i = 1; i < r.pts.length; i++) {
+        const d = distToSegment(wx, wz, r.pts[i - 1][0], r.pts[i - 1][1], r.pts[i][0], r.pts[i][1]);
+        if (d <= tol && d < bestD) { bestD = d; best = r; }
+      }
+    }
+    return best;
+  }
+
+  function findItemAt(wx, wz) {
+    for (let i = plan.items.length - 1; i >= 0; i--) {
+      const it = plan.items[i];
+      if (it.type === 'note') {
+        if (Math.hypot(wx - it.x, wz - it.z) <= Math.max(8, 16 / view.zoom)) return it;
+      } else if (it.type === 'rect') {
+        if (wx >= it.x && wx <= it.x + it.w && wz >= it.z && wz <= it.z + it.h) return it;
+      } else if (it.type === 'poly' && it.pts.length >= 3) {
+        if (pointInPolygon(wx, wz, it.pts)) return it;
+      } else if ((it.type === 'road' || it.type === 'stroke') && it.pts.length >= 2) {
+        const tol = Math.max((it.width || 6) * 0.55, 7 / view.zoom);
+        for (let k = 1; k < it.pts.length; k++) {
+          if (distToSegment(wx, wz, it.pts[k - 1][0], it.pts[k - 1][1], it.pts[k][0], it.pts[k][1]) <= tol) return it;
+        }
+      }
+    }
+    return null;
+  }
+
+  /* =====================================================================
+     7. HISTORIAL (UNDO/REDO) Y GUARDADO LOCAL
+     ===================================================================== */
+  function pushUndo() {
+    undoStack.push(JSON.stringify(plan));
+    if (undoStack.length > 60) undoStack.shift();
+    redoStack = [];
+    updateHistoryButtons();
+  }
+  function updateHistoryButtons() {
+    document.getElementById('btnUndo').disabled = undoStack.length === 0;
+    document.getElementById('btnRedo').disabled = redoStack.length === 0;
+  }
+  function undo() {
+    if (!undoStack.length) return;
+    redoStack.push(JSON.stringify(plan));
+    plan = JSON.parse(undoStack.pop());
+    if (selectedId && !isSelectedValid()) selectedId = null;
+    persistLocal(); refreshUI(); render();
+  }
+  function redo() {
+    if (!redoStack.length) return;
+    undoStack.push(JSON.stringify(plan));
+    plan = JSON.parse(redoStack.pop());
+    if (selectedId && !isSelectedValid()) selectedId = null;
+    persistLocal(); refreshUI(); render();
+  }
+  function isSelectedValid() {
+    if (!selectedId) return false;
+    if (selectedId.startsWith('route:')) return !!plan.roadMaterials[selectedId.slice(6)];
+    return plan.items.some(i => i.id === selectedId);
+  }
+  function persistLocal() {
+    plan.updatedAt = new Date().toISOString();
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(plan));
+      const el = document.getElementById('autoSaveState');
+      el.innerHTML = '<i></i>Guardado ' + new Date().toLocaleTimeString('es-UY', { hour: '2-digit', minute: '2-digit' });
+    } catch (_) {}
+  }
+  function loadLocal() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      const p = JSON.parse(raw);
+      if (p && p.format === 'gtacasabo-plano-2d') {
+        plan = { ...createEmptyPlan(), ...p };
+        document.getElementById('planName').value = plan.name || 'Mi plano GTA Casabó';
+        document.getElementById('planNotes').value = plan.notes || '';
+      }
+    } catch (_) {}
+  }
+
+  let toastTimer = null;
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
+  }
+
+  /* =====================================================================
+     8. RENDERIZADO DEL MAPA 2D Y DEL PLANO
+     ===================================================================== */
+  function resizeCanvas() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = wrap.clientWidth, h = wrap.clientHeight;
+    canvas.width = Math.max(1, Math.round(w * dpr));
+    canvas.height = Math.max(1, Math.round(h * dpr));
+    canvas.style.width = w + 'px';
+    canvas.style.height = h + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    render();
+  }
+
+  function fitMap() {
+    const w = wrap.clientWidth || 900, h = wrap.clientHeight || 600;
+    const spanX = MAP_BOUNDS.maxX - MAP_BOUNDS.minX;
+    const spanZ = MAP_BOUNDS.maxZ - MAP_BOUNDS.minZ;
+    view.cx = (MAP_BOUNDS.minX + MAP_BOUNDS.maxX) * 0.5;
+    view.cz = (MAP_BOUNDS.minZ + MAP_BOUNDS.maxZ) * 0.5;
+    view.zoom = Math.min(w / spanX, h / spanZ) * 0.94;
+    render();
+  }
+
+  function renderToContext(g, W, H, opts = {}) {
+    const z = opts.zoom ?? view.zoom;
+    const cx = opts.cx ?? view.cx;
+    const cz = opts.cz ?? view.cz;
+    const toX = wx => (wx - cx) * z + W * 0.5;
+    const toY = wz => (wz - cz) * z + H * 0.5;
+
+    // Fondo océano
+    g.fillStyle = '#1c4459';
+    g.fillRect(0, 0, W, H);
+
+    // 1. Mapa base: topografía
+    g.save();
+    g.globalAlpha = ui.baseAlpha;
+    if (ui.showTerrain && terrainCanvas) {
+      const bx0 = toX(MAP_BOUNDS.minX), by0 = toY(MAP_BOUNDS.minZ);
+      const bw = (MAP_BOUNDS.maxX - MAP_BOUNDS.minX) * z;
+      const bh = (MAP_BOUNDS.maxZ - MAP_BOUNDS.minZ) * z;
+      g.imageSmoothingEnabled = true;
+      g.drawImage(terrainCanvas, bx0, by0, bw, bh);
+    }
+
+    // 2. Grilla de manzanas (48 m)
+    if (ui.showGrid) {
+      const gStep = 48;
+      const minWX = Math.floor(((0 - W * 0.5) / z + cx) / gStep) * gStep;
+      const maxWX = Math.ceil(((W - W * 0.5) / z + cx) / gStep) * gStep;
+      const minWZ = Math.floor(((0 - H * 0.5) / z + cz) / gStep) * gStep;
+      const maxWZ = Math.ceil(((H - H * 0.5) / z + cz) / gStep) * gStep;
+      g.strokeStyle = 'rgba(255,255,255,0.09)';
+      g.lineWidth = 1;
+      g.beginPath();
+      for (let x = minWX; x <= maxWX; x += gStep) { const px = toX(x); g.moveTo(px, 0); g.lineTo(px, H); }
+      for (let y = minWZ; y <= maxWZ; y += gStep) { const py = toY(y); g.moveTo(0, py); g.lineTo(W, py); }
+      g.stroke();
+
+      // Ejes X=0 / Z=0 suaves
+      g.strokeStyle = 'rgba(240,185,64,0.22)';
+      g.beginPath(); g.moveTo(toX(0), 0); g.lineTo(toX(0), H); g.moveTo(0, toY(0)); g.lineTo(W, toY(0)); g.stroke();
+    }
+
+    // 3. Calles actuales del juego (base)
+    if (ui.showBaseRoads) {
+      g.lineCap = 'round'; g.lineJoin = 'round';
+      // Borde
+      g.strokeStyle = '#5c636e';
+      for (const r of baseMap.routes) {
+        g.lineWidth = Math.max(2, (r.width + 1.8) * z);
+        g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(toX(p[0]), toY(p[1])) : g.moveTo(toX(p[0]), toY(p[1]))); g.stroke();
+      }
+      // Calzada base
+      g.strokeStyle = '#383d46';
+      for (const r of baseMap.routes) {
+        g.lineWidth = Math.max(1.5, r.width * z);
+        g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(toX(p[0]), toY(p[1])) : g.moveTo(toX(p[0]), toY(p[1]))); g.stroke();
+      }
+      // Línea amarilla central sutil
+      if (z >= 0.65) {
+        g.strokeStyle = 'rgba(232,200,74,0.42)';
+        g.lineWidth = Math.max(0.8, 0.7 * z);
+        g.setLineDash([4 * Math.max(0.7, z), 5 * Math.max(0.7, z)]);
+        for (const r of baseMap.routes) {
+          g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(toX(p[0]), toY(p[1])) : g.moveTo(toX(p[0]), toY(p[1]))); g.stroke();
+        }
+        g.setLineDash([]);
+      }
+      // Isla verde de la rotonda
+      g.fillStyle = '#4c8e3d';
+      g.beginPath(); g.arc(toX(ROTONDA_X), toY(ROTONDA_Z), (ROTONDA_R - 5.2) * z, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#b9b4a6'; g.lineWidth = Math.max(1, 0.8 * z); g.stroke();
+    }
+
+    // 4. Bases de cemento de map_overrides
+    if (ui.showBases) {
+      for (const b of baseMap.bases) {
+        g.save();
+        g.translate(toX(b.x), toY(b.z));
+        g.rotate(-(b.rotY || 0));
+        g.fillStyle = b.color || '#a6abb3';
+        g.globalAlpha = ui.baseAlpha * 0.82;
+        g.fillRect(-b.width * 0.5 * z, -b.depth * 0.5 * z, b.width * z, b.depth * z);
+        g.strokeStyle = b.accentColor || '#e0e6f0';
+        g.lineWidth = 1.5;
+        g.strokeRect(-b.width * 0.5 * z, -b.depth * 0.5 * z, b.width * z, b.depth * z);
+        if (z > 0.55) {
+          g.fillStyle = '#182028';
+          g.font = `700 ${Math.max(9, Math.min(13, 10 * z))}px "Segoe UI",sans-serif`;
+          g.textAlign = 'center'; g.textBaseline = 'middle';
+          g.fillText(b.label || 'BASE', 0, 0);
+        }
+        g.restore();
+      }
+    }
+    g.restore();
+
+    // 5. CAPA DEL PLANO: Calles existentes remarcadas con otro material
+    g.save();
+    g.globalAlpha = ui.paintAlpha;
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    for (const r of baseMap.routes) {
+      const mId = plan.roadMaterials[r.name];
+      if (!mId || !MAT_MAP[mId]) continue;
+      const mat = MAT_MAP[mId];
+      const isSel = selectedId === 'route:' + r.name;
+
+      g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(toX(p[0]), toY(p[1])) : g.moveTo(toX(p[0]), toY(p[1])));
+      g.strokeStyle = isSel ? '#f0b940' : mat.border;
+      g.lineWidth = Math.max(3, (r.width + (isSel ? 4.4 : 2.2)) * z);
+      g.stroke();
+
+      g.strokeStyle = PATTERNS[mId] || mat.color;
+      g.lineWidth = Math.max(2, r.width * z);
+      g.stroke();
+
+      if (mat.dash && z >= 0.7) {
+        g.strokeStyle = mat.dash;
+        g.lineWidth = Math.max(0.8, 0.7 * z);
+        g.setLineDash([4 * z, 5 * z]);
+        g.stroke();
+        g.setLineDash([]);
+      }
+    }
+
+    // Highlight hover en modo Pintar calle
+    if (!opts.isExport && ui.tool === 'paintRoad' && hoveredRoute) {
+      g.globalAlpha = 0.75;
+      g.beginPath(); hoveredRoute.pts.forEach((p, i) => i ? g.lineTo(toX(p[0]), toY(p[1])) : g.moveTo(toX(p[0]), toY(p[1])));
+      g.strokeStyle = '#ffd76b';
+      g.lineWidth = Math.max(4, (hoveredRoute.width + 4) * z);
+      g.stroke();
+    }
+
+    // 6. CAPA DEL PLANO: Trazos, calles nuevas, rectángulos y polígonos
+    const drawPlanItem = (it, isPreview = false) => {
+      const mat = MAT_MAP[it.mat] || MAT_MAP.gravel;
+      const isSel = !isPreview && selectedId === it.id;
+      const fillStyle = PATTERNS[it.mat] || mat.color;
+
+      g.save();
+      g.globalAlpha = isPreview ? 0.75 : ui.paintAlpha;
+      if (it.type === 'stroke' || it.type === 'road') {
+        if (!it.pts || it.pts.length < 2) { g.restore(); return; }
+        g.lineCap = 'round'; g.lineJoin = 'round';
+        g.beginPath(); it.pts.forEach((p, i) => i ? g.lineTo(toX(p[0]), toY(p[1])) : g.moveTo(toX(p[0]), toY(p[1])));
+        g.strokeStyle = isSel ? '#f0b940' : mat.border;
+        g.lineWidth = Math.max(2.5, ((it.width || 10) + (isSel ? 4 : 1.8)) * z);
+        g.stroke();
+        g.strokeStyle = fillStyle;
+        g.lineWidth = Math.max(1.8, (it.width || 10) * z);
+        g.stroke();
+        if (mat.roadStyle && mat.dash && z >= 0.7) {
+          g.strokeStyle = mat.dash;
+          g.lineWidth = Math.max(0.8, 0.7 * z);
+          g.setLineDash([4 * z, 5 * z]);
+          g.stroke();
+          g.setLineDash([]);
+        }
+        if (it.label && z > 0.5) {
+          const mid = it.pts[(it.pts.length / 2) | 0];
+          drawTag(g, toX(mid[0]), toY(mid[1]) - 8, it.label, mat.color);
+        }
+      } else if (it.type === 'rect') {
+        const px = toX(it.x), py = toY(it.z), pw = it.w * z, ph = it.h * z;
+        g.fillStyle = fillStyle;
+        g.fillRect(px, py, pw, ph);
+        g.strokeStyle = isSel ? '#f0b940' : mat.border;
+        g.lineWidth = isSel ? 2.8 : 1.8;
+        g.strokeRect(px, py, pw, ph);
+        if (it.label || isPreview) {
+          const txt = it.label || `${Math.abs(it.w).toFixed(1)}×${Math.abs(it.h).toFixed(1)} m`;
+          drawTag(g, px + pw * 0.5, py + ph * 0.5, txt, mat.color);
+        }
+      } else if (it.type === 'poly') {
+        if (!it.pts || it.pts.length < 2) { g.restore(); return; }
+        g.beginPath(); it.pts.forEach((p, i) => i ? g.lineTo(toX(p[0]), toY(p[1])) : g.moveTo(toX(p[0]), toY(p[1])));
+        if (!isPreview || it.pts.length >= 3) g.closePath();
+        g.fillStyle = fillStyle;
+        if (it.pts.length >= 3) g.fill();
+        g.strokeStyle = isSel ? '#f0b940' : mat.border;
+        g.lineWidth = isSel ? 2.8 : 1.8;
+        g.stroke();
+        if (it.label && it.pts.length >= 3) {
+          const cxp = it.pts.reduce((a, p) => a + p[0], 0) / it.pts.length;
+          const czp = it.pts.reduce((a, p) => a + p[1], 0) / it.pts.length;
+          drawTag(g, toX(cxp), toY(czp), it.label, mat.color);
+        }
+      }
+      g.restore();
+    };
+
+    for (const it of plan.items) {
+      if (it.type !== 'note') drawPlanItem(it);
+    }
+
+    // Previsualizaciones en vivo
+    if (!opts.isExport) {
+      if (activeStroke) drawPlanItem(activeStroke, true);
+      if (activeRectStart) {
+        const sp = snapPoint(cursorWorld.x, cursorWorld.z);
+        drawPlanItem({
+          type: 'rect', mat: ui.mat,
+          x: Math.min(activeRectStart[0], sp[0]),
+          z: Math.min(activeRectStart[1], sp[1]),
+          w: Math.abs(sp[0] - activeRectStart[0]),
+          h: Math.abs(sp[1] - activeRectStart[1])
+        }, true);
+      }
+      if ((ui.tool === 'road' || ui.tool === 'poly') && activePoly.length > 0) {
+        const last = activePoly[activePoly.length - 1];
+        const nextPt = snapPoint(cursorWorld.x, cursorWorld.z, last);
+        const pts = activePoly.concat([nextPt]);
+        drawPlanItem({ type: ui.tool === 'road' ? 'road' : 'poly', mat: ui.mat, width: ui.width, pts }, true);
+        // Puntos de control
+        g.fillStyle = '#f0b940';
+        for (const p of activePoly) {
+          g.beginPath(); g.arc(toX(p[0]), toY(p[1]), 4.5, 0, Math.PI * 2); g.fill();
+          g.strokeStyle = '#111'; g.lineWidth = 1.2; g.stroke();
+        }
+      }
+    }
+    g.restore();
+
+    // 7. Etiquetas de lugares reales (base)
+    if (ui.showLabels) {
+      g.font = '700 10.5px "Segoe UI",system-ui,sans-serif';
+      g.textAlign = 'center'; g.textBaseline = 'bottom';
+      for (const l of LANDMARKS) {
+        const px = toX(l.x), py = toY(l.z);
+        if (px < -100 || px > W + 100 || py < -40 || py > H + 40) continue;
+        g.fillStyle = l.cat === 'cerro' ? '#f0b940' : l.cat === 'beach' ? '#7fd6ff' : l.cat === 'park' ? '#8ce08a' : '#ff6b6b';
+        g.beginPath(); g.arc(px, py, 3.2, 0, Math.PI * 2); g.fill();
+        g.strokeStyle = 'rgba(0,0,0,0.88)'; g.lineWidth = 3;
+        g.strokeText(l.n, px, py - 5);
+        g.fillStyle = '#f3f7fb';
+        g.fillText(l.n, px, py - 5);
+      }
+    }
+
+    // 8. Notas / etiquetas del plano (encima de todo)
+    for (const it of plan.items) {
+      if (it.type !== 'note') continue;
+      const mat = MAT_MAP[it.mat] || MAT_MAP.lot;
+      const isSel = !opts.isExport && selectedId === it.id;
+      const px = toX(it.x), py = toY(it.z);
+      g.fillStyle = mat.color;
+      g.strokeStyle = isSel ? '#ffffff' : '#111820';
+      g.lineWidth = isSel ? 2.6 : 1.8;
+      g.beginPath(); g.arc(px, py, 5.5, 0, Math.PI * 2); g.fill(); g.stroke();
+      drawTag(g, px, py - 10, it.label || 'Nota', mat.color, isSel);
+    }
+
+    // Cursor del pincel en vivo
+    if (!opts.isExport && ui.tool === 'brush') {
+      const sp = worldToScreen(cursorWorld.x, cursorWorld.z);
+      g.strokeStyle = 'rgba(255,255,255,0.75)';
+      g.lineWidth = 1.2;
+      g.beginPath(); g.arc(sp.x, sp.y, Math.max(2, ui.width * 0.5 * z), 0, Math.PI * 2); g.stroke();
+    }
+  }
+
+  function drawTag(g, px, py, text, dotColor, highlight = false) {
+    g.save();
+    g.font = '700 11px "Segoe UI",system-ui,sans-serif';
+    const tw = g.measureText(text).width;
+    const bw = tw + 14, bh = 19;
+    g.fillStyle = highlight ? 'rgba(240,185,64,0.96)' : 'rgba(15,20,27,0.86)';
+    g.strokeStyle = highlight ? '#fff' : (dotColor || '#888');
+    g.lineWidth = 1.3;
+    g.beginPath();
+    g.roundRect(px - bw / 2, py - bh, bw, bh, 5);
+    g.fill(); g.stroke();
+    g.fillStyle = highlight ? '#111' : '#f1f5f9';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(text, px, py - bh / 2);
+    g.restore();
+  }
+
+  function render() {
+    const W = canvas.clientWidth, H = canvas.clientHeight;
+    if (!W || !H) return;
+    renderToContext(ctx, W, H);
+    updateScaleAndHud();
+  }
+
+  function updateScaleAndHud() {
+    const alt = terrainHeight(cursorWorld.x, cursorWorld.z);
+    document.getElementById('coordReadout').textContent =
+      `X: ${cursorWorld.x.toFixed(1)}  Z: ${cursorWorld.z.toFixed(1)}  Alt: ${alt.toFixed(1)} m`;
+    document.getElementById('zoomReadout').textContent = `${Math.round(view.zoom * 100)}%`;
+    const r = hoveredRoute;
+    const rMat = r && plan.roadMaterials[r.name] ? ` → [${MAT_MAP[plan.roadMaterials[r.name]].label}]` : '';
+    document.getElementById('roadHoverReadout').textContent = r ? `Calle: ${r.name} (${r.width}m)${rMat}` : '';
+
+    // Barra de escala en metros
+    const nice = [5, 10, 20, 25, 50, 100, 200, 250];
+    let bestM = 50;
+    for (const m of nice) {
+      if (m * view.zoom >= 45 && m * view.zoom <= 130) { bestM = m; break; }
+      bestM = m;
+    }
+    document.getElementById('scaleLabel').textContent = `${bestM} m`;
+    document.getElementById('scaleLine').style.width = `${Math.round(bestM * view.zoom)}px`;
+  }
+
+  /* =====================================================================
+     9. INTERFAZ: PALETA, RESUMEN, LISTA Y PROPIEDADES
+     ===================================================================== */
+  function buildMaterialsUI() {
+    const container = document.getElementById('materialsContainer');
+    container.innerHTML = '';
+    const cats = [...new Set(MATERIALS.map(m => m.cat))];
+    const selMat = document.getElementById('selMat');
+    const noteSel = document.getElementById('noteModalMat');
+    selMat.innerHTML = ''; noteSel.innerHTML = '';
+
+    for (const cat of cats) {
+      const lbl = document.createElement('div');
+      lbl.className = 'mat-cat-label';
+      lbl.textContent = cat;
+      container.appendChild(lbl);
+
+      const grid = document.createElement('div');
+      grid.className = 'mat-grid';
+      for (const m of MATERIALS.filter(x => x.cat === cat)) {
+        const b = document.createElement('button');
+        b.className = 'mat-btn' + (m.id === ui.mat ? ' active' : '');
+        b.dataset.mat = m.id;
+        b.innerHTML = `<span class="swatch" style="background-image:url(${SWATCH_URLS[m.id]})"></span>
+          <span class="mat-meta"><span>${m.label}</span><small>${m.sub}</small></span>`;
+        b.onclick = () => {
+          ui.mat = m.id;
+          document.querySelectorAll('.mat-btn').forEach(x => x.classList.toggle('active', x.dataset.mat === m.id));
+          render();
+        };
+        grid.appendChild(b);
+
+        const o1 = new Option(m.label, m.id); selMat.add(o1);
+        const o2 = new Option(m.label, m.id); noteSel.add(o2);
+      }
+      container.appendChild(grid);
+    }
+
+    // Leyenda compacta
+    const leg = document.getElementById('legendBox');
+    leg.innerHTML = ['asphalt','gravel','dirt_rd','sidewalk','grass','concrete'].map(id => {
+      const m = MAT_MAP[id];
+      return `<div class="legend-item"><span class="legend-dot" style="background:${m.color};border-color:${m.border}"></span><span>${m.label}</span></div>`;
+    }).join('');
+  }
+
+  const TOOL_HINTS = {
+    brush:     '<b>Pincel:</b> arrastrá para pintar libremente con el material elegido.',
+    road:      '<b>Calle:</b> hacé clic para añadir puntos (Shift: ángulo recto). <b>Doble clic o Enter</b> para terminar, <b>Esc</b> cancela.',
+    rect:      '<b>Rectángulo:</b> arrastrá para marcar un lote, losa o edificio con sus medidas en metros.',
+    poly:      '<b>Polígono:</b> hacé clic para marcar vértices. <b>Doble clic o Enter</b> para cerrar el área.',
+    paintRoad: '<b>Pintar calle:</b> hacé clic en cualquier calle actual del juego para marcar su material en el plano (no modifica el juego).',
+    note:      '<b>Nota:</b> hacé clic donde quieras dejar una etiqueta o indicación.',
+    select:    '<b>Seleccionar:</b> hacé clic en un elemento del plano para editar su material, ancho o etiqueta.',
+    pan:       '<b>Mover:</b> arrastrá para recorrer el mapa. Rueda del mouse para zoom.',
+    erase:     '<b>Borrar:</b> hacé clic en un elemento del plano o en una calle remarcada para quitarlo del plano.'
+  };
+
+  function setTool(tool) {
+    ui.tool = tool;
+    activePoly = [];
+    activeRectStart = null;
+    activeStroke = null;
+    document.querySelectorAll('.tool-btn').forEach(b => b.classList.toggle('active', b.dataset.tool === tool));
+    document.getElementById('toolHint').innerHTML = `<span class="hud-tip">${TOOL_HINTS[tool] || ''}</span>`;
+    canvas.style.cursor = tool === 'pan' ? 'grab' : (tool === 'select' || tool === 'paintRoad' ? 'pointer' : 'crosshair');
+    render();
+  }
+
+  function refreshUI() {
+    updateHistoryButtons();
+    // Resumen
+    const roadEntries = Object.entries(plan.roadMaterials);
+    let gravelM = 0, asphaltM = 0;
+    for (const it of plan.items) {
+      if (it.type === 'road' || it.type === 'stroke') {
+        const len = polylineLength(it.pts);
+        if (it.mat === 'gravel') gravelM += len;
+        if (it.mat === 'asphalt') asphaltM += len;
+      }
+    }
+    for (const [rName, mId] of roadEntries) {
+      const rt = baseMap.routes.find(x => x.name === rName);
+      if (!rt) continue;
+      const len = polylineLength(rt.pts, rt.closed);
+      if (mId === 'gravel') gravelM += len;
+      if (mId === 'asphalt') asphaltM += len;
+    }
+    document.getElementById('stRoads').textContent = roadEntries.length;
+    document.getElementById('stItems').textContent = plan.items.length;
+    document.getElementById('stGravelM').textContent = `${Math.round(gravelM)} m`;
+    document.getElementById('stAsphaltM').textContent = `${Math.round(asphaltM)} m`;
+
+    // Lista
+    const list = document.getElementById('itemList');
+    const total = roadEntries.length + plan.items.length;
+    document.getElementById('listCount').textContent = total;
+    list.innerHTML = '';
+    if (!total) {
+      list.innerHTML = '<div class="empty-hint">Todavía no marcaste nada.<br/>Elegí un material y empezá a pintar o hacé clic en una calle con <b>Pintar calle (C)</b>.</div>';
+    } else {
+      for (const [rName, mId] of roadEntries) {
+        const mat = MAT_MAP[mId] || MAT_MAP.gravel;
+        const selKey = 'route:' + rName;
+        const row = document.createElement('div');
+        row.className = 'list-item' + (selectedId === selKey ? ' selected' : '');
+        row.innerHTML = `<span class="dot" style="background:${mat.color}"></span>
+          <span class="info">Calle: ${rName}</span>
+          <span class="sub">${mat.label}</span>
+          <span class="del" title="Quitar">✕</span>`;
+        row.onclick = e => {
+          if (e.target.classList.contains('del')) {
+            pushUndo(); delete plan.roadMaterials[rName];
+            if (selectedId === selKey) selectedId = null;
+            persistLocal(); refreshUI(); render(); return;
+          }
+          selectedId = selKey;
+          const rt = baseMap.routes.find(x => x.name === rName);
+          if (rt && rt.pts.length) {
+            const p = rt.pts[(rt.pts.length / 2) | 0];
+            view.cx = p[0]; view.cz = p[1];
+          }
+          refreshUI(); render();
+        };
+        list.appendChild(row);
+      }
+      for (let i = plan.items.length - 1; i >= 0; i--) {
+        const it = plan.items[i];
+        const mat = MAT_MAP[it.mat] || MAT_MAP.gravel;
+        let desc = '';
+        if (it.type === 'road' || it.type === 'stroke') desc = `${Math.round(polylineLength(it.pts))} m`;
+        else if (it.type === 'rect') desc = `${Math.round(it.w * it.h)} m²`;
+        else if (it.type === 'poly') desc = `${Math.round(polygonArea(it.pts))} m²`;
+        else desc = 'nota';
+        const typeNames = { stroke: 'Pincel', road: 'Calle', rect: 'Rect.', poly: 'Área', note: 'Nota' };
+        const row = document.createElement('div');
+        row.className = 'list-item' + (selectedId === it.id ? ' selected' : '');
+        row.innerHTML = `<span class="dot" style="background:${mat.color}"></span>
+          <span class="info">${it.label || `${typeNames[it.type]} · ${mat.label}`}</span>
+          <span class="sub">${desc}</span>
+          <span class="del" title="Eliminar">✕</span>`;
+        row.onclick = e => {
+          if (e.target.classList.contains('del')) {
+            pushUndo(); plan.items = plan.items.filter(x => x.id !== it.id);
+            if (selectedId === it.id) selectedId = null;
+            persistLocal(); refreshUI(); render(); return;
+          }
+          selectedId = it.id;
+          focusItem(it);
+          refreshUI(); render();
+        };
+        list.appendChild(row);
+      }
+    }
+
+    // Panel de selección
+    const selSec = document.getElementById('selSec');
+    if (!selectedId || !isSelectedValid()) {
+      selSec.style.display = 'none';
+      return;
+    }
+    selSec.style.display = 'flex';
+    const selInfo = document.getElementById('selInfo');
+    const selMat = document.getElementById('selMat');
+    const selWidthRow = document.getElementById('selWidthRow');
+    const selWidth = document.getElementById('selWidth');
+    const selLabel = document.getElementById('selLabel');
+
+    if (selectedId.startsWith('route:')) {
+      const rName = selectedId.slice(6);
+      const rt = baseMap.routes.find(x => x.name === rName);
+      selInfo.textContent = `Calle existente: ${rName}` + (rt ? ` (${rt.width}m, ${Math.round(polylineLength(rt.pts, rt.closed))}m)` : '');
+      selMat.value = plan.roadMaterials[rName];
+      selWidthRow.style.display = 'none';
+      selLabel.style.display = 'none';
+      selLabel.previousElementSibling.style.display = 'none';
+    } else {
+      const it = plan.items.find(x => x.id === selectedId);
+      selMat.value = it.mat;
+      selLabel.style.display = '';
+      selLabel.previousElementSibling.style.display = '';
+      selLabel.value = it.label || '';
+      if (it.type === 'road' || it.type === 'stroke') {
+        selWidthRow.style.display = 'flex';
+        selWidth.value = it.width || 10;
+        selInfo.textContent = `ID: ${it.id} · Largo: ${Math.round(polylineLength(it.pts))} m`;
+      } else if (it.type === 'rect') {
+        selWidthRow.style.display = 'none';
+        selInfo.textContent = `(${it.x}, ${it.z}) · ${it.w.toFixed(1)}×${it.h.toFixed(1)} m (${Math.round(it.w * it.h)} m²)`;
+      } else if (it.type === 'poly') {
+        selWidthRow.style.display = 'none';
+        selInfo.textContent = `${it.pts.length} vértices · ${Math.round(polygonArea(it.pts))} m²`;
+      } else {
+        selWidthRow.style.display = 'none';
+        selInfo.textContent = `Nota en (${it.x}, ${it.z})`;
+      }
+    }
+  }
+
+  function focusItem(it) {
+    if (it.type === 'note') { view.cx = it.x; view.cz = it.z; }
+    else if (it.type === 'rect') { view.cx = it.x + it.w * 0.5; view.cz = it.z + it.h * 0.5; }
+    else if (it.pts && it.pts.length) {
+      const p = it.pts[(it.pts.length / 2) | 0];
+      view.cx = p[0]; view.cz = p[1];
+    }
+  }
+
+  /* =====================================================================
+     10. EVENTOS DE MOUSE, TECLADO Y HERRAMIENTAS
+     ===================================================================== */
+  function finishPoly() {
+    if (ui.tool === 'road' && activePoly.length >= 2) {
+      pushUndo();
+      const it = { id: 'it_' + (plan.nextId++), type: 'road', mat: ui.mat, width: ui.width, pts: activePoly.slice(), label: '' };
+      plan.items.push(it);
+      selectedId = it.id;
+      persistLocal(); refreshUI();
+      showToast(`Calle guardada en plano (${Math.round(polylineLength(it.pts))} m)`);
+    } else if (ui.tool === 'poly' && activePoly.length >= 3) {
+      pushUndo();
+      const it = { id: 'it_' + (plan.nextId++), type: 'poly', mat: ui.mat, pts: activePoly.slice(), label: '' };
+      plan.items.push(it);
+      selectedId = it.id;
+      persistLocal(); refreshUI();
+      showToast(`Área guardada en plano (${Math.round(polygonArea(it.pts))} m²)`);
+    }
+    activePoly = [];
+    render();
+  }
+
+  function openNoteModal(wx, wz) {
+    pendingNotePos = [round2(wx), round2(wz)];
+    document.getElementById('noteModalCoords').textContent = `Coordenadas: X=${pendingNotePos[0]}, Z=${pendingNotePos[1]}`;
+    document.getElementById('noteModalText').value = '';
+    document.getElementById('noteModalMat').value = ui.mat;
+    document.getElementById('noteModal').classList.add('open');
+    setTimeout(() => document.getElementById('noteModalText').focus(), 20);
+  }
+
+  canvas.addEventListener('mousedown', e => {
+    const rect = canvas.getBoundingClientRect();
+    const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+    const w = screenToWorld(sx, sy);
+    cursorWorld = w;
+    lastMouse = { x: e.clientX, y: e.clientY };
+
+    if (e.button === 1 || e.button === 2 || spaceDown || ui.tool === 'pan') {
+      isPanning = true;
+      canvas.style.cursor = 'grabbing';
+      return;
+    }
+    if (e.button !== 0) return;
+
+    if (ui.tool === 'brush') {
+      activeStroke = { type: 'stroke', mat: ui.mat, width: ui.width, pts: [[round2(w.x), round2(w.z)]] };
+    } else if (ui.tool === 'rect') {
+      activeRectStart = snapPoint(w.x, w.z);
+    } else if (ui.tool === 'road' || ui.tool === 'poly') {
+      const prev = activePoly.length ? activePoly[activePoly.length - 1] : null;
+      const pt = snapPoint(w.x, w.z, prev);
+      if (!prev || Math.hypot(pt[0] - prev[0], pt[1] - prev[1]) > 0.5) activePoly.push(pt);
+    } else if (ui.tool === 'paintRoad') {
+      const rt = findRouteAt(w.x, w.z);
+      if (rt) {
+        pushUndo();
+        plan.roadMaterials[rt.name] = ui.mat;
+        selectedId = 'route:' + rt.name;
+        persistLocal(); refreshUI();
+        showToast(`${rt.name} → ${MAT_MAP[ui.mat].label}`);
+      }
+    } else if (ui.tool === 'note') {
+      const sp = snapPoint(w.x, w.z);
+      openNoteModal(sp[0], sp[1]);
+    } else if (ui.tool === 'select') {
+      const it = findItemAt(w.x, w.z);
+      if (it) selectedId = it.id;
+      else {
+        const rt = findRouteAt(w.x, w.z);
+        selectedId = (rt && plan.roadMaterials[rt.name]) ? 'route:' + rt.name : null;
+      }
+      refreshUI();
+    } else if (ui.tool === 'erase') {
+      const it = findItemAt(w.x, w.z);
+      if (it) {
+        pushUndo();
+        plan.items = plan.items.filter(x => x.id !== it.id);
+        if (selectedId === it.id) selectedId = null;
+        persistLocal(); refreshUI();
+      } else {
+        const rt = findRouteAt(w.x, w.z);
+        if (rt && plan.roadMaterials[rt.name]) {
+          pushUndo();
+          delete plan.roadMaterials[rt.name];
+          if (selectedId === 'route:' + rt.name) selectedId = null;
+          persistLocal(); refreshUI();
+        }
+      }
+    }
+    render();
+  });
+
+  window.addEventListener('mousemove', e => {
+    const rect = canvas.getBoundingClientRect();
+    const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+    const w = screenToWorld(sx, sy);
+    cursorWorld = w;
+
+    if (isPanning) {
+      view.cx -= (e.clientX - lastMouse.x) / view.zoom;
+      view.cz -= (e.clientY - lastMouse.y) / view.zoom;
+      lastMouse = { x: e.clientX, y: e.clientY };
+      render();
+      return;
+    }
+
+    if (activeStroke) {
+      const last = activeStroke.pts[activeStroke.pts.length - 1];
+      if (Math.hypot(w.x - last[0], w.z - last[1]) >= Math.max(1.2, 2.2 / view.zoom)) {
+        activeStroke.pts.push([round2(w.x), round2(w.z)]);
+      }
+    }
+
+    hoveredRoute = findRouteAt(w.x, w.z);
+    render();
+  });
+
+  window.addEventListener('mouseup', () => {
+    if (isPanning) {
+      isPanning = false;
+      canvas.style.cursor = ui.tool === 'pan' ? 'grab' : (ui.tool === 'select' || ui.tool === 'paintRoad' ? 'pointer' : 'crosshair');
+    }
+    if (activeStroke) {
+      if (activeStroke.pts.length === 1) activeStroke.pts.push([activeStroke.pts[0][0] + 0.1, activeStroke.pts[0][1] + 0.1]);
+      pushUndo();
+      const it = { id: 'it_' + (plan.nextId++), ...activeStroke, label: '' };
+      plan.items.push(it);
+      activeStroke = null;
+      persistLocal(); refreshUI(); render();
+    }
+    if (activeRectStart) {
+      const sp = snapPoint(cursorWorld.x, cursorWorld.z);
+      const rw = Math.abs(sp[0] - activeRectStart[0]);
+      const rh = Math.abs(sp[1] - activeRectStart[1]);
+      if (rw >= 1 && rh >= 1) {
+        pushUndo();
+        const it = {
+          id: 'it_' + (plan.nextId++), type: 'rect', mat: ui.mat,
+          x: round2(Math.min(activeRectStart[0], sp[0])),
+          z: round2(Math.min(activeRectStart[1], sp[1])),
+          w: round2(rw), h: round2(rh), label: ''
+        };
+        plan.items.push(it);
+        selectedId = it.id;
+        persistLocal(); refreshUI();
+      }
+      activeRectStart = null;
+      render();
+    }
+  });
+
+  canvas.addEventListener('dblclick', () => {
+    if (ui.tool === 'road' || ui.tool === 'poly') finishPoly();
+  });
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+    const before = screenToWorld(sx, sy);
+    const factor = e.deltaY < 0 ? 1.16 : 1 / 1.16;
+    view.zoom = Math.max(0.25, Math.min(12, view.zoom * factor));
+    view.cx = before.x - (sx - canvas.clientWidth * 0.5) / view.zoom;
+    view.cz = before.z - (sy - canvas.clientHeight * 0.5) / view.zoom;
+    render();
+  }, { passive: false });
+
+  window.addEventListener('keydown', e => {
+    const tag = (e.target.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') {
+      if (e.key === 'Escape') {
+        document.getElementById('noteModal').classList.remove('open');
+        e.target.blur();
+      }
+      return;
+    }
+    if (e.code === 'Space') { spaceDown = true; canvas.style.cursor = 'grab'; e.preventDefault(); }
+    if (e.key === 'Shift') shiftDown = true;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); downloadPlanJson(); return; }
+    if (e.key === 'Enter') { if (activePoly.length) finishPoly(); return; }
+    if (e.key === 'Backspace' && activePoly.length) { e.preventDefault(); activePoly.pop(); render(); return; }
+    if (e.key === 'Escape') { activePoly = []; activeRectStart = null; activeStroke = null; selectedId = null; refreshUI(); render(); return; }
+    if (e.key === 'Delete' && selectedId) { deleteSelected(); return; }
+    const keyMap = { b: 'brush', l: 'road', r: 'rect', g: 'poly', c: 'paintRoad', t: 'note', s: 'select', h: 'pan', e: 'erase' };
+    if (keyMap[e.key.toLowerCase()]) setTool(keyMap[e.key.toLowerCase()]);
+    if (e.key.toLowerCase() === 'f') fitMap();
+  });
+  window.addEventListener('keyup', e => {
+    if (e.code === 'Space') { spaceDown = false; canvas.style.cursor = ui.tool === 'pan' ? 'grab' : 'crosshair'; }
+    if (e.key === 'Shift') shiftDown = false;
+  });
+
+  function deleteSelected() {
+    if (!selectedId) return;
+    pushUndo();
+    if (selectedId.startsWith('route:')) delete plan.roadMaterials[selectedId.slice(6)];
+    else plan.items = plan.items.filter(x => x.id !== selectedId);
+    selectedId = null;
+    persistLocal(); refreshUI(); render();
+  }
+
+  /* =====================================================================
+     11. GUARDAR / ABRIR PLANO (.JSON) Y EXPORTAR (.PNG)
+     ===================================================================== */
+  function buildExportPayload() {
+    const roadDetails = Object.entries(plan.roadMaterials).map(([name, material]) => {
+      const rt = baseMap.routes.find(x => x.name === name);
+      return {
+        name,
+        material,
+        materialLabel: MAT_MAP[material]?.label || material,
+        widthM: rt ? rt.width : null,
+        lengthM: rt ? round2(polylineLength(rt.pts, rt.closed)) : null
+      };
+    });
+    return {
+      format: 'gtacasabo-plano-2d',
+      version: 1,
+      onlyBlueprint: true,
+      name: plan.name,
+      notes: plan.notes,
+      updatedAt: new Date().toISOString(),
+      roadMaterials: plan.roadMaterials,
+      roadMaterialsDetailed: roadDetails,
+      items: plan.items.map(it => {
+        const out = { ...it, materialLabel: MAT_MAP[it.mat]?.label || it.mat };
+        if (it.type === 'road' || it.type === 'stroke') out.lengthM = round2(polylineLength(it.pts));
+        if (it.type === 'rect') out.areaM2 = round2(it.w * it.h);
+        if (it.type === 'poly') out.areaM2 = round2(polygonArea(it.pts));
+        return out;
+      })
+    };
+  }
+
+  function slug(s) {
+    return String(s || 'plano').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 32) || 'plano';
+  }
+
+  function downloadPlanJson() {
+    const payload = buildExportPayload();
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+    const a = document.createElement('a');
+    const url = URL.createObjectURL(blob);
+    const stamp = new Date().toISOString().slice(0, 10);
+    a.href = url;
+    a.download = `plano_${slug(plan.name)}_${stamp}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 3000);
+    showToast('Plano guardado (.json) — no modifica el juego');
+  }
+
+  function exportPng() {
+    const W = 2200, H = 2400;
+    const off = document.createElement('canvas');
+    off.width = W; off.height = H;
+    const og = off.getContext('2d');
+    const spanX = MAP_BOUNDS.maxX - MAP_BOUNDS.minX;
+    const spanZ = MAP_BOUNDS.maxZ - MAP_BOUNDS.minZ;
+    const z = Math.min(W / spanX, (H - 120) / spanZ) * 0.96;
+    renderToContext(og, W, H, {
+      zoom: z,
+      cx: (MAP_BOUNDS.minX + MAP_BOUNDS.maxX) * 0.5,
+      cz: (MAP_BOUNDS.minZ + MAP_BOUNDS.maxZ) * 0.5 - 24,
+      isExport: true
+    });
+
+    // Barra superior de plano
+    og.fillStyle = 'rgba(15, 20, 27, 0.9)';
+    og.fillRect(0, 0, W, 86);
+    og.fillStyle = '#f0b940';
+    og.font = '800 32px "Segoe UI",sans-serif';
+    og.textAlign = 'left'; og.textBaseline = 'middle';
+    og.fillText(`PLANO 2D: ${plan.name || 'GTA Casabó'}`, 34, 34);
+    og.fillStyle = '#b4c3d6';
+    og.font = '500 18px "Segoe UI",sans-serif';
+    og.fillText(`GTA Casabó · ${new Date().toLocaleDateString('es-UY')} · Solo plano de referencia`, 34, 66);
+
+    // Leyenda abajo izquierda
+    og.fillStyle = 'rgba(15, 20, 27, 0.88)';
+    og.strokeStyle = 'rgba(255,255,255,0.22)'; og.lineWidth = 2;
+    const usedMats = [...new Set([
+      ...Object.values(plan.roadMaterials),
+      ...plan.items.map(i => i.mat)
+    ])];
+    const legIds = usedMats.length ? usedMats : ['asphalt', 'gravel', 'dirt_rd', 'grass', 'sidewalk', 'concrete'];
+    const cols = 3, rows = Math.ceil(legIds.length / cols);
+    const lx = 28, ly = H - (rows * 34 + 44), lw = cols * 240 + 24, lh = rows * 34 + 24;
+    og.beginPath(); og.roundRect(lx, ly, lw, lh, 12); og.fill(); og.stroke();
+    legIds.forEach((id, idx) => {
+      const m = MAT_MAP[id]; if (!m) return;
+      const col = idx % cols, row = (idx / cols) | 0;
+      const ix = lx + 18 + col * 240, iy = ly + 20 + row * 34;
+      og.fillStyle = m.color; og.fillRect(ix, iy, 22, 22);
+      og.strokeStyle = m.border; og.lineWidth = 2; og.strokeRect(ix, iy, 22, 22);
+      og.fillStyle = '#f1f5f9'; og.font = '600 18px "Segoe UI",sans-serif';
+      og.textAlign = 'left'; og.textBaseline = 'middle';
+      og.fillText(m.label, ix + 30, iy + 11);
+    });
+
+    const a = document.createElement('a');
+    a.download = `plano_${slug(plan.name)}.png`;
+    a.href = off.toDataURL('image/png');
+    document.body.appendChild(a); a.click(); a.remove();
+    showToast('Imagen PNG del plano descargada');
+  }
+
+  function copySummary() {
+    const p = buildExportPayload();
+    const lines = [`# Plano 2D: ${p.name}`];
+    if (p.notes) lines.push(`Notas: ${p.notes}`);
+    if (p.roadMaterialsDetailed.length) {
+      lines.push('', '## Calles existentes cambiadas:');
+      for (const r of p.roadMaterialsDetailed) lines.push(`- ${r.name}: ${r.materialLabel} (${r.lengthM} m, ancho ${r.widthM} m)`);
+    }
+    if (p.items.length) {
+      lines.push('', '## Nuevos trazos / zonas / notas:');
+      for (const it of p.items) {
+        if (it.type === 'note') lines.push(`- [NOTA] "${it.label}" en (${it.x}, ${it.z})`);
+        else if (it.type === 'rect') lines.push(`- [RECT] ${it.materialLabel} ${it.w}×${it.h}m (${it.areaM2}m²) en (${it.x}, ${it.z})${it.label ? ' — ' + it.label : ''}`);
+        else if (it.type === 'poly') lines.push(`- [ÁREA] ${it.materialLabel} (${it.areaM2}m²)${it.label ? ' — ' + it.label : ''}`);
+        else lines.push(`- [${it.type === 'road' ? 'CALLE' : 'PINCEL'}] ${it.materialLabel}, ancho ${it.width}m, largo ${it.lengthM}m${it.label ? ' — ' + it.label : ''}`);
+      }
+    }
+    navigator.clipboard.writeText(lines.join('\n')).then(
+      () => showToast('Resumen copiado al portapapeles'),
+      () => showToast('No se pudo copiar automáticamente')
+    );
+  }
+
+  /* =====================================================================
+     12. CONEXIÓN DE CONTROLES DOM
+     ===================================================================== */
+  document.querySelectorAll('.tool-btn').forEach(b => b.onclick = () => setTool(b.dataset.tool));
+  document.getElementById('btnUndo').onclick = undo;
+  document.getElementById('btnRedo').onclick = redo;
+  document.getElementById('btnSaveJson').onclick = downloadPlanJson;
+  document.getElementById('btnExportPng').onclick = exportPng;
+  document.getElementById('btnCopySummary').onclick = copySummary;
+  document.getElementById('btnToggleRight').onclick = () => {
+    document.getElementById('app').classList.toggle('right-collapsed');
+    setTimeout(resizeCanvas, 20);
+  };
+  document.getElementById('btnZoomIn').onclick = () => { view.zoom = Math.min(12, view.zoom * 1.25); render(); };
+  document.getElementById('btnZoomOut').onclick = () => { view.zoom = Math.max(0.25, view.zoom / 1.25); render(); };
+  document.getElementById('btnFit').onclick = fitMap;
+
+  document.getElementById('btnClearPlan').onclick = () => {
+    if (!plan.items.length && !Object.keys(plan.roadMaterials).length) return;
+    if (!confirm('¿Vaciar todos los trazos y marcas de este plano? (No afecta el juego)')) return;
+    pushUndo();
+    plan.items = [];
+    plan.roadMaterials = {};
+    selectedId = null;
+    persistLocal(); refreshUI(); render();
+    showToast('Plano limpio');
+  };
+
+  document.getElementById('planName').oninput = e => { plan.name = e.target.value; persistLocal(); };
+  document.getElementById('planNotes').oninput = e => { plan.notes = e.target.value; persistLocal(); };
+
+  document.getElementById('rngWidth').oninput = e => {
+    ui.width = parseFloat(e.target.value);
+    document.getElementById('lblWidth').textContent = `${ui.width} m`;
+    render();
+  };
+  document.querySelectorAll('#widthChips .chip').forEach(ch => ch.onclick = () => {
+    ui.width = parseFloat(ch.dataset.w);
+    document.getElementById('rngWidth').value = ui.width;
+    document.getElementById('lblWidth').textContent = `${ui.width} m`;
+    render();
+  });
+  document.getElementById('selSnap').onchange = e => { ui.snap = parseInt(e.target.value, 10) || 0; };
+  document.getElementById('rngPaintAlpha').oninput = e => {
+    ui.paintAlpha = parseFloat(e.target.value);
+    document.getElementById('lblPaintAlpha').textContent = `${Math.round(ui.paintAlpha * 100)}%`;
+    render();
+  };
+  document.getElementById('rngBaseAlpha').oninput = e => {
+    ui.baseAlpha = parseFloat(e.target.value);
+    document.getElementById('lblBaseAlpha').textContent = `${Math.round(ui.baseAlpha * 100)}%`;
+    render();
+  };
+
+  const bindLayer = (id, key, after) => {
+    document.getElementById(id).onchange = e => { ui[key] = e.target.checked; if (after) after(); render(); };
+  };
+  bindLayer('chkTerrain', 'showTerrain');
+  bindLayer('chkBaseRoads', 'showBaseRoads');
+  bindLayer('chkBases', 'showBases');
+  bindLayer('chkLabels', 'showLabels');
+  bindLayer('chkGrid', 'showGrid');
+  bindLayer('chkLegend', 'showLegend', () => {
+    document.getElementById('legendBox').style.display = ui.showLegend ? 'grid' : 'none';
+  });
+
+  // Selección
+  document.getElementById('btnSelDelete').onclick = deleteSelected;
+  document.getElementById('selMat').onchange = e => {
+    if (!selectedId) return;
+    pushUndo();
+    if (selectedId.startsWith('route:')) plan.roadMaterials[selectedId.slice(6)] = e.target.value;
+    else { const it = plan.items.find(x => x.id === selectedId); if (it) it.mat = e.target.value; }
+    persistLocal(); refreshUI(); render();
+  };
+  document.getElementById('selWidth').onchange = e => {
+    if (!selectedId || selectedId.startsWith('route:')) return;
+    const val = Math.max(1, Math.min(80, parseFloat(e.target.value) || 10));
+    pushUndo();
+    const it = plan.items.find(x => x.id === selectedId);
+    if (it) it.width = val;
+    persistLocal(); refreshUI(); render();
+  };
+  document.getElementById('selLabel').onchange = e => {
+    if (!selectedId || selectedId.startsWith('route:')) return;
+    pushUndo();
+    const it = plan.items.find(x => x.id === selectedId);
+    if (it) it.label = e.target.value.trim();
+    persistLocal(); refreshUI(); render();
+  };
+
+  // Modal Nota
+  document.getElementById('noteModalCancel').onclick = () => document.getElementById('noteModal').classList.remove('open');
+  document.getElementById('noteModalOk').onclick = () => {
+    const txt = document.getElementById('noteModalText').value.trim();
+    if (!txt || !pendingNotePos) { document.getElementById('noteModal').classList.remove('open'); return; }
+    pushUndo();
+    const it = {
+      id: 'it_' + (plan.nextId++), type: 'note',
+      mat: document.getElementById('noteModalMat').value,
+      x: pendingNotePos[0], z: pendingNotePos[1], label: txt
+    };
+    plan.items.push(it);
+    selectedId = it.id;
+    document.getElementById('noteModal').classList.remove('open');
+    persistLocal(); refreshUI(); render();
+  };
+  document.getElementById('noteModalText').onkeydown = e => {
+    if (e.key === 'Enter') document.getElementById('noteModalOk').click();
+  };
+
+  // Abrir plano .json
+  document.getElementById('btnOpenJson').onclick = () => document.getElementById('fileOpenPlan').click();
+  document.getElementById('fileOpenPlan').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try {
+      const parsed = JSON.parse(await f.text());
+      if (!parsed || (!Array.isArray(parsed.items) && !parsed.roadMaterials)) throw new Error('Formato inválido');
+      pushUndo();
+      plan = {
+        ...createEmptyPlan(),
+        name: parsed.name || f.name.replace(/\.json$/i, ''),
+        notes: parsed.notes || '',
+        roadMaterials: parsed.roadMaterials || {},
+        items: Array.isArray(parsed.items) ? parsed.items : [],
+        nextId: Math.max(1, ...(parsed.items || []).map(x => parseInt(String(x.id).replace(/\D+/g, ''), 10) || 0)) + 1
+      };
+      document.getElementById('planName').value = plan.name;
+      document.getElementById('planNotes').value = plan.notes;
+      selectedId = null;
+      persistLocal(); refreshUI(); render();
+      showToast(`Plano "${plan.name}" abierto`);
+    } catch (err) {
+      alert('No se pudo abrir el plano: ' + err.message);
+    }
+    e.target.value = '';
+  };
+
+  // Cargar map_overrides.json actualizado solo como referencia visual
+  document.getElementById('btnReloadOverrides').onclick = () => document.getElementById('fileLoadOverrides').click();
+  document.getElementById('fileLoadOverrides').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try {
+      const ov = JSON.parse(await f.text());
+      baseMap = buildActiveBaseMap(ov);
+      refreshUI(); render();
+      showToast('Mapa base actualizado (solo referencia)');
+    } catch (err) {
+      alert('No se pudo leer map_overrides.json: ' + err.message);
+    }
+    e.target.value = '';
+  };
+
+  /* =====================================================================
+     13. INICIALIZACIÓN
+     ===================================================================== */
+  window.addEventListener('resize', resizeCanvas);
+  buildMaterialPatterns(ctx);
+  buildMaterialsUI();
+  buildTerrainCache();
+  loadLocal();
+  resizeCanvas();
+  fitMap();
+  refreshUI();
+})();
+</script>
+</body>
+</html>

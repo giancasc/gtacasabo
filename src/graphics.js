@@ -70,7 +70,6 @@ export const UNIT_SPH = markShared(new THREE.SphereGeometry(1, 8, 6));
 export const UNIT_SPH_HI = markShared(new THREE.SphereGeometry(1, 14, 10));
 export const UNIT_HAIR_HI = markShared(new THREE.SphereGeometry(1, 14, 10, 0, 6.29, 0, 1.12));
 export const UNIT_CONE = markShared(new THREE.ConeGeometry(0.7071, 1, 4).rotateY(Math.PI / 4).translate(0, 0.5, 0));
-export const UNIT_CRATE = markShared(new THREE.BoxGeometry(0.9, 0.9, 0.9));
 export const UNIT_TRACER = markShared(new THREE.BoxGeometry(0.05, 0.05, 1));
 export const UNIT_BAG = markShared(new THREE.SphereGeometry(0.5, 8, 6));
 

@@ -325,10 +325,10 @@ export function updateViceParkingNightGlow(nightFactor) {
   }
 }
 
-/* Construcción y carga del modelo GLB + luces + barreras automáticas */
+/* Construcción y carga del modelo GLB + barreras automáticas */
 export function buildViceParking(ctx) {
   const {
-    baseY, B, addLandmarkPointSource, attachAsyncLandmarkMesh,
+    baseY, B, attachAsyncLandmarkMesh,
     WORLD_ROOT, GraphicsController, updateWorldChunks, LM, sp
   } = ctx;
 
@@ -362,22 +362,6 @@ export function buildViceParking(ctx) {
     halfD: _cfg.halfD,
     entranceZ: cz + 19.0
   };
-
-  // Luces nocturnas (pool compartido de 2 PointLights -> costo FPS mínimo en todo el mapa)
-  const lightSpecs = [
-    [cx,      baseY + 5.2,  cz + 22.0, 0xff2fa6, 1.35, 36], // Neón rosa fachada/entrada
-    [cx - 8,  baseY + 4.0,  cz + 18.0, 0x16e8ff, 1.15, 28], // Neón cian carril IN
-    [cx + 8,  baseY + 4.0,  cz + 18.0, 0xff3b8d, 1.05, 28], // Neón rosa carril OUT
-    [cx - 14, baseY + 3.4,  cz,        0xeef6ff, 1.00, 32], // Interior P1 Oeste
-    [cx + 14, baseY + 3.4,  cz,        0xeef6ff, 1.00, 32], // Interior P1 Este
-    [cx,      baseY + 7.6,  cz,        0xeef6ff, 1.00, 34], // Interior P2
-    [cx,      baseY + 11.8, cz,        0xeef6ff, 1.00, 34], // Interior P3
-    [cx - 26, baseY + 15.2, cz + 13.5, 0xff2fa6, 1.25, 26], // Neón rampa de salto azotea
-    [cx,      baseY + 16.5, cz + 19.8, 0x16e8ff, 1.20, 34], // Cartel PARKING azotea
-  ];
-  for (const [lx, ly, lz, col, inten, dist] of lightSpecs) {
-    addLandmarkPointSource(lx, ly, lz, col, inten * Math.PI, dist, 0, 78);
-  }
 
   // Contenedor 3D del modelo GLB (rotY = 0 -> fachada/entrada hacia +Z Sur = Av. Carlos María Ramírez!)
   const holder = new THREE.Group();
@@ -414,6 +398,20 @@ export function buildViceParking(ctx) {
         const root = gl.scene;
         let barrierIn = null;
         let barrierOut = null;
+
+        // Eliminar artefactos 3D de luz (tubos de techo y luces de azotea) manteniendo neones y carteles
+        const lightFixturesToRemove = [];
+        root.traverse(o => {
+          if (/^(CeilingLights_All|RoofLights_All)(?:_\d+)?$/i.test(o.name)) {
+            lightFixturesToRemove.push(o);
+          }
+        });
+        for (const fixture of lightFixturesToRemove) {
+          if (fixture.parent) fixture.parent.remove(fixture);
+          fixture.traverse(child => {
+            if (child.isMesh && child.geometry) child.geometry.dispose();
+          });
+        }
 
         root.traverse(o => {
           if (o.name === 'Barrier_In') barrierIn = o;

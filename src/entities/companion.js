@@ -227,7 +227,8 @@ export function dapActionNear() {
   for (let i = 0; i < world.npcs.length; i++) {
     const n = world.npcs[i];
     const isRaceRival = !!(n && n.raceRival && !n.raceWon && !n.raceActive && !n.dead && n.hp > 0);
-    if (!isUniqueDapNpc(n) && !isRaceRival) continue;
+    const isOffroadRival = !!(n && n.offroadRival && !n.raceActive && !n.dead && n.hp > 0);
+    if (!isUniqueDapNpc(n) && !isRaceRival && !isOffroadRival) continue;
     if (n.dn > 0 || RagdollSystem.isActive(n.m)) continue;
     const isComp = runtime.companion === n;
     if (!isComp && getNpcInside(n) !== G.inside) continue;
@@ -240,6 +241,13 @@ export function dapActionNear() {
     }
   }
   if (!best) return null;
+  if (best.offroadRival) {
+    return {
+      type: 'dap',
+      label: '🤝 DAP · Carrera Off-Road Lvl ' + (best.offroadLevel || 1) + ' (' + (best.offroadBikeLabel || 'Moto') + ')',
+      run: () => startDap(best)
+    };
+  }
   if (best.raceRival) {
     return {
       type: 'dap',
@@ -263,6 +271,14 @@ export function startDap(n) {
   if (P.ragdollT > 0 || RagdollSystem.isActive(pm)) return false;
   if (n.dn > 0 || RagdollSystem.isActive(n.m)) return false;
 
+  if (n.offroadRival) {
+    if (n.raceActive || n.dead || !(n.hp > 0)) return false;
+    const chk = GameState.hooks.canStartOffroadSoloRace?.(n.offroadLevel);
+    if (chk && !chk.ok) {
+      entCtx._say(chk.reason || '🏍️ Traé una moto o auto cerca para correr');
+      return false;
+    }
+  }
   if (n.raceRival) {
     if (n.raceWon || n.raceActive || n.dead || !(n.hp > 0)) return false;
     const chk = GameState.hooks.canStartStreetRace?.(n.raceId);
@@ -322,7 +338,7 @@ export function startDap(n) {
     t: 0,
     dur: DAP_DURATION,
     slapped: false,
-    mode: n.raceRival ? 'race' : (runtime.companion === n ? 'release' : 'follow'),
+    mode: n.offroadRival ? 'offroad_race' : (n.raceRival ? 'race' : (runtime.companion === n ? 'release' : 'follow')),
     pStartX: P.x,
     pStartZ: P.z,
     pStartA: P.a,
@@ -413,7 +429,7 @@ export function stepDap(dt) {
     n.m.bt = 4.0;
     setF(pm, 1);
 
-    if (!n.raceRival) {
+    if (!n.raceRival && !n.offroadRival) {
       const name = getNpcDisplayName(n);
       if (d.mode === 'follow') {
         entCtx._say('🤝 Dap con ' + name + ' · ¡te sigue!');
@@ -424,6 +440,12 @@ export function stepDap(dt) {
   }
 
   if (u >= 1) {
+    if (n.offroadRival) {
+      runtime.dap = null;
+      entCtx._say('🤝 ¡Trato hecho! Acomodando en la largada del Circuito Off-Road...');
+      GameState.hooks.onOffroadRaceDapComplete?.(n.offroadLevel);
+      return;
+    }
     if (n.raceRival) {
       runtime.dap = null;
       entCtx._say('🤝 ¡Trato hecho! Acomodando los autos en la calle...');

@@ -81,7 +81,6 @@ function scan(scene, vehs) {
       if (c && c.of && c.of.m) skip.add(c.of.m);
     }
     if (world.npcs) for (let i = 0; i < world.npcs.length; i++) if (world.npcs[i] && world.npcs[i].m) skip.add(world.npcs[i].m);
-    if (world.crates) for (let i = 0; i < world.crates.length; i++) if (world.crates[i] && world.crates[i].m) skip.add(world.crates[i].m);
     if (world.gates) for (let i = 0; i < world.gates.length; i++) if (world.gates[i] && world.gates[i].m) skip.add(world.gates[i].m);
     if (world.TUR) for (let i = 0; i < world.TUR.length; i++) {
       const ps = world.TUR[i] && world.TUR[i].ps;

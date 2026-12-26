@@ -11,7 +11,7 @@ import { fireEnemyBullet } from '../ballistics.js';
 import { calcRoadRoute } from '../activities.js';
 import { _idleParams, _punchParams, _runParams, _walkParams, animStep, entCtx } from './shared.js';
 import { NPC_CRASH_SPARK_COL, burst, releaseFirework, spawnSparks } from './fx.js';
-import { callCops, clearWanted, releaseOfficer } from './police.js';
+import { callCops, canOfficerSeePlayer, clearWanted, getPoliceSearchState, releaseOfficer } from './police.js';
 import { hitOfficer, turHit } from './damage.js';
 import { idle, stepEnemyFistHit } from './weapons.js';
 
@@ -118,29 +118,73 @@ export function offTick(o, dt) {
     return;
   }
 
-  /* Persecución a P (modo Wanted) */
+  /* Persecución a P (modo Wanted) con visión real y búsqueda de última posición */
   if (o.chasePlayer) {
-    if (P.want <= 0 || G.inside >= 0 || Math.hypot(P.x - o.x, P.z - o.z) > 65) {
+    if (P.want <= 0 || G.inside >= 0 || (!c && Math.hypot(P.x - o.x, P.z - o.z) > 78)) {
       releaseOfficer(o.m);
       if (c) c.of = null;
       o._remove = true;
       return;
     }
+    const ws = getPoliceSearchState();
+    const sees = canOfficerSeePlayer(o, P);
+    o._seesPlayer = sees;
+    o.hitCd = Math.max(0, (o.hitCd || 0) - dt);
+    o.shotCd = Math.max(0, (o.shotCd || 0) - dt);
+    if (o.punchT > 0) o.punchT = Math.max(0, o.punchT - dt);
+    const wbO = getWorldBounds(5);
+    const copArmed = P.want >= 2;
+
+    if (!sees) {
+      /* Sin visual: ir a revisar el último punto donde te vio y mirar alrededor */
+      o.lostT = (o.lostT || 0) + dt;
+      o.arrestT = Math.max(0, (o.arrestT || 0) - dt);
+      if (!c && o.lostT > 16) {
+        releaseOfficer(o.m);
+        o._remove = true;
+        return;
+      }
+      const hasRadio = !!(ws && ws.spotted);
+      const tx = hasRadio ? ws.x : (o.lastX != null ? o.lastX : (ws ? ws.x : o.x));
+      const tz = hasRadio ? ws.z : (o.lastZ != null ? o.lastZ : (ws ? ws.z : o.z));
+      const sdx = tx - o.x, sdz = tz - o.z;
+      const sl = Math.hypot(sdx, sdz);
+      if (sl > 2.4 && sl < 36 && (hasRadio || o.lostT < 4.0)) {
+        const searchSpd = hasRadio ? 5.2 : 4.1;
+        o.m.rotation.y = Math.atan2(sdx, sdz);
+        o.m.rotation.x = 0;
+        o.x += (sdx / sl) * searchSpd * dt;
+        o.z += (sdz / sl) * searchSpd * dt;
+        hit(o, 0.5);
+        o.x = cl(o.x, wbO.minX, wbO.maxX);
+        o.z = cl(o.z, wbO.minZ, wbO.maxZ);
+        o.ph = (o.ph || 0) + dt * 7.8;
+        animateHumanoid(o.m, 'walk', { ph: o.ph, speed: searchSpd, lockArmL: copArmed, lockArmR: copArmed }, dt);
+      } else {
+        /* Escanear la zona mirando a ambos lados */
+        o.m.rotation.y += Math.sin(o.t * 2.1) * 1.45 * dt;
+        o.m.rotation.x = 0;
+        animateHumanoid(o.m, 'idle', { lockArmL: copArmed, lockArmR: copArmed }, dt);
+      }
+      resetShoulderPositions(o.m, dt);
+      o.m.position.set(o.x, onSlab(o.x, o.z), o.z);
+      return;
+    }
+
+    /* Contacto visual directo con el jugador */
+    o.lostT = 0;
+    o.lastX = P.x;
+    o.lastZ = P.z;
     const dx = P.x - o.x, dz = P.z - o.z;
     const l = Math.hypot(dx, dz) || 1;
     o.m.rotation.y = Math.atan2(dx, dz);
     o.m.rotation.x = 0;
-    o.hitCd = Math.max(0, (o.hitCd || 0) - dt);
-    o.shotCd = Math.max(0, (o.shotCd || 0) - dt);
-    if (o.punchT > 0) o.punchT = Math.max(0, o.punchT - dt);
 
     const stopRange = P.want >= 2 ? 11.5 : 0.96;
-    const copArmed = P.want >= 2;
-    const wbO = getWorldBounds(5);
     const shouldStrafe = copArmed && !P.veh && l <= stopRange && l > 3.5 && !(o.punchT > 0);
     const copMoving = (l > stopRange && !(o.punchT > 0)) || shouldStrafe;
     if (l > stopRange && !(o.punchT > 0)) {
-      const spd = P.want >= 3 ? 6.9 : 6.1;
+      const spd = P.want >= 3 ? 6.4 : 5.8;
       o.x += (dx / l) * spd * dt;
       o.z += (dz / l) * spd * dt;
       hit(o, 0.5);

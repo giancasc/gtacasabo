@@ -581,18 +581,4 @@ export function handleVehicleExplosion(v, ex, ey, ez, radius = 11.5) {
       }
     }
   }
-
-  /* Onda expansiva a cajas empujables */
-  for (let i = 0; i < world.crates.length; i++) {
-    const c = world.crates[i];
-    const dx = c.x - ex, dz = c.z - ez;
-    const d = Math.hypot(dx, dz);
-    if (d < radius) {
-      const k = 1 - d / radius;
-      const ux = d > 0.1 ? dx / d : 1, uz = d > 0.1 ? dz / d : 0;
-      c.vx = (c.vx || 0) + ux * (22 * k);
-      c.vz = (c.vz || 0) + uz * (22 * k);
-      c._placed = false;
-    }
-  }
 }

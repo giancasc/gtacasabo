@@ -31,6 +31,14 @@ import {
   buildViceParking, viceParkingSurfaceY, updateViceParkingNightGlow, VICE_PARKING_CONFIG
 } from './viceParking.js';
 import { initWeather, updateWeather, getWeatherState } from './weather.js';
+import {
+  OFFROAD_PENINSULA_POLY, OFFROAD_GRAVEL_ROAD, OFFROAD_FENCE_PTS,
+  OFFROAD_NPC_ANCHOR, OFFROAD_BOOTH_SPOT, OFFROAD_TRACK_WIDTH,
+  OFFROAD_TRACK_LOOP, OFFROAD_TRACK_LENGTH, OFFROAD_START_LINE,
+  OFFROAD_GRID_SLOTS, OFFROAD_RAMPS,
+  offroadPeninsulaSignedDist, getOffroadReliefOffset, getOffroadRampElevation,
+  getOffroadSurfaceAt, sampleOffroadLoopAtDist
+} from './offroadCircuitData.js';
 
 let _editorMode = false;
 let _inLandmarkGroup = false;
@@ -92,6 +100,8 @@ export const worldRefs = {
   dealershipStar: null,
   dealershipLights: [],
   dealershipGravel: null,
+  offroadCircuitGroup: null,
+  offroadLights: [],
   armoryLights: [],
   armory: null,
   terminalLights: [],
@@ -121,7 +131,7 @@ export const worldRefs = {
 const VC_DZ = 192; /* Desplazamiento base de Villa del Cerro (+Z) */
 const BEACH_DZ = VC_DZ + 144; /* Extensión Sur (+144 m = +3 manzanas): Rambla/Playa en z = 504 */
 const RAMBLA_ROAD_Z = 168 + BEACH_DZ; /* 504: Calle costera Rambla Suiza / Playa del Cerro */
-export const WORLD_BOUNDS = { minX: -215, maxX: 645, minZ: -330, maxZ: 296 + BEACH_DZ };
+export const WORLD_BOUNDS = { minX: -250, maxX: 645, minZ: -330, maxZ: Math.max(296 + BEACH_DZ, 675) };
 let _worldFrame = 0;
 let _labelsTrack = false;
 let _batching = false;
@@ -671,15 +681,21 @@ function islandCoastDist(x, z) {
   /* Expansión Noreste: Terminal del Cerro calibrada + gran playa diagonal de ómnibus + lote reservado del Banco BROU (x = 408..600, z = -288..-168) */
   const dTermCerro = sdBox(x, z, 504, -228, 114, 78);
 
+  /* Expansión Suroeste: Península del Circuito Off-Road (it_1) + cuello de acceso de pedregullo (it_2) */
+  const dOffroad = offroadPeninsulaSignedDist(x, z);
+  const dOffroadNeck = sdBox(x, z, -184, 192, 16, 22);
+
   let d = smin(dCasabo, dCerro, 24);
   d = smin(d, dSwPark, 16);
+  d = smin(d, dOffroad, 16);
+  d = smin(d, dOffroadNeck, 12);
   d = smin(d, dVilla, 18);
   d = smin(d, dExplanada, 12);
   d = smin(d, dBlueU, 10);
   d = smin(d, dTermCerro, 14);
 
   /* Ondulaciones orgánicas en todo el contorno costero (preservando el frente limpio de Playa del Cerro y su extensión curva) */
-  const isBeachFront = x > -95 && x < 466 && z > ramblaCurveZ(Math.max(-95, Math.min(216, x))) + 10;
+  const isBeachFront = x > -95 && x < 466 && dOffroad > 16 && z > ramblaCurveZ(Math.max(-95, Math.min(216, x))) + 10;
   const wobbleAmp = isBeachFront ? 0.12 : 1.0;
   const wobble = wobbleAmp * (
     6.5 * Math.sin(x * 0.029 + z * 0.021 + 0.7) +
@@ -781,11 +797,12 @@ function rawTerrainHeight(x, z) {
       }
       /* Tramo Suroeste: Rambla José Gurvich y playa curva oeste (transición compacta para que el Cerro llegue hasta la calle) */
       if (x < 224) {
+        const dOffSw = offroadPeninsulaSignedDist(x, z);
         const swEastFade = 1 - smoothstep(200, 224, x);
         const swWestFade = smoothstep(-174, -156, x);
         const roadShelfZ = smoothstep(-22, -3, dzShore);
-        const hasBeach = smoothstep(-108, -78, x);
-        const shelfBlend = swEastFade * swWestFade * roadShelfZ;
+        const hasBeach = smoothstep(-108, -78, x) * smoothstep(-4, 22, dOffSw);
+        const shelfBlend = swEastFade * swWestFade * roadShelfZ * (dzShore > 13.2 ? smoothstep(-6, 18, dOffSw) : 1.0);
         if (shelfBlend > 0.001) {
           let ch = RAMBLA_Y;
           if (hasBeach > 0.001 && dzShore > 13.2) {
@@ -846,8 +863,19 @@ function rawTerrainHeight(x, z) {
     }
   }
 
+  /* Expansión Suroeste del Circuito Off-Road: plataforma costera firme (~3.85 m) + dunas suaves + rampas analíticas */
+  const dOffroad = offroadPeninsulaSignedDist(x, z);
+  if (dOffroad < 24) {
+    const offroadMask = (1 - smoothstep(-6, 18, dOffroad)) * smoothstep(192, 232, z);
+    if (offroadMask > 0.001) {
+      const baseOffroadY = 3.85 + 0.35 * Math.sin(x * 0.009) * Math.cos(z * 0.008);
+      h = h * (1 - offroadMask) + baseOffroadY * offroadMask;
+    }
+    h += getOffroadReliefOffset(x, z) + getOffroadRampElevation(x, z);
+  }
+
   /* Borde costero orgánico alrededor de todo el mapa: bajada bajo calles -> terraza rocosa ondulada -> agua */
-  const inPlayaSand = x > -95 && x < 462 && z > ramblaCurveZ(Math.max(-95, Math.min(216, x))) + 13.0;
+  const inPlayaSand = x > -95 && x < 462 && dOffroad > 14 && z > ramblaCurveZ(Math.max(-95, Math.min(216, x))) + 13.0;
   if (!inPlayaSand) {
     const cd = islandCoastDist(x, z);
     if (cd > 0) {
@@ -2765,9 +2793,10 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     if (rockMix > 0.01) tmpCol.lerp(slope > 0.22 ? colCliff : colRock, rockMix * 0.9);
 
     /* Pintar parque verde costero y arena de la Playa del Cerro + extensión curva hacia el oeste */
+    const dOffCol = offroadPeninsulaSignedDist(vx, vz);
     const bpCol = (vx > -105 && vx < 484) ? swBeachParams(vx) : null;
-    if (bpCol && vz > bpCol.zRoad + 13.0) {
-      const cxM = smoothstep(-105, -60, vx) * (1 - smoothstep(462, 484, vx));
+    if (bpCol && dOffCol > 10 && vz > bpCol.zRoad + 13.0) {
+      const cxM = smoothstep(-105, -60, vx) * (1 - smoothstep(462, 484, vx)) * smoothstep(10, 24, dOffCol);
       if (vz <= bpCol.sandStart - 1.0) {
         tmpCol.lerp(colParkGrass, cxM * 0.85);
       } else {
@@ -2779,6 +2808,15 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
         if (seaMix > 0.01) tmpCol.lerp(colSeabed, seaMix);
       }
     } else {
+      if (dOffCol < 6) {
+        const surfOff = getOffroadSurfaceAt(vx, vz);
+        if (surfOff === 'dirt_track') {
+          tmpCol.lerp(colDryGrass, 0.55);
+          tmpCol.setRGB(tmpCol.r * 1.08, tmpCol.g * 0.84, tmpCol.b * 0.62);
+        } else if (surfOff === 'grass') {
+          tmpCol.lerp(colMidGrass, 0.35);
+        }
+      }
       /* Pintar Parque Carlos Vaz Ferreira (césped verde vibrante entre circunvalacion_so y Rambla José Gurvich) */
       if (vx > -162 && vx < 82 && vz > 162 && bpCol && vz < bpCol.zRoad - 6) {
         const pMix = smoothstep(-160, -138, vx) * (1 - smoothstep(48, 82, vx)) *
@@ -4805,7 +4843,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
 
   /* Guardar trazas viales y límites en GameState.world para el minimapa y mapa HD */
   GameState.world.worldBounds = WORLD_BOUNDS;
-  GameState.world.mapBounds = { minX: -255, maxX: 675, minZ: -355, maxZ: 335 + BEACH_DZ };
+  GameState.world.mapBounds = { minX: -270, maxX: 675, minZ: -355, maxZ: Math.max(335 + BEACH_DZ, 695) };
   const swBeachCurve = [];
   for (let bx = -96; bx <= 464; bx += 16) {
     const bpM = swBeachParams(bx);
@@ -5238,6 +5276,895 @@ function buildLosDiablosGravelPath(gravelTex) {
   return grp;
 }
 
+/* ===== CIRCUITO OFF-ROAD CASABÓ: PISTA DE TIERRA, PEDREGULLO, 7 RAMPAS, CERCA DE ALAMBRE, ARCO Y CASETA ===== */
+let _offroadDirtTex = null;
+let _offroadWireTex = null;
+
+function makeOffroadDirtTexture() {
+  if (_offroadDirtTex) return _offroadDirtTex;
+  const rng = createSeededRng(20261226);
+  const rn = () => rng.next();
+  const cv = document.createElement('canvas');
+  cv.width = 512;
+  cv.height = 512;
+  const g = cv.getContext('2d');
+  /* Base de tierra rojiza/ocre uruguaya compactada */
+  g.fillStyle = '#8b5d3b';
+  g.fillRect(0, 0, 512, 512);
+  /* Bandas longitudinales suaves de polvo y humedad */
+  for (let i = 0; i < 28; i++) {
+    const x = rn() * 512;
+    const w = 18 + rn() * 44;
+    g.fillStyle = rn() < 0.5 ? 'rgba(116,74,44,0.22)' : 'rgba(168,124,84,0.18)';
+    g.fillRect(x, 0, w, 512);
+  }
+  /* Huellas paralelas sutiles de neumáticos (rodadas oscuras) */
+  for (const rx of [150, 362]) {
+    const grad = g.createLinearGradient(rx - 44, 0, rx + 44, 0);
+    grad.addColorStop(0, 'rgba(62,38,20,0)');
+    grad.addColorStop(0.5, 'rgba(58,34,18,0.34)');
+    grad.addColorStop(1, 'rgba(62,38,20,0)');
+    g.fillStyle = grad;
+    g.fillRect(rx - 44, 0, 88, 512);
+  }
+  /* Granulado orgánico de tierra, piedritas y marcas de tacos */
+  for (let i = 0; i < 6500; i++) {
+    const x = rn() * 512;
+    const y = rn() * 512;
+    const r = 1 + rn() * 2.6;
+    const pickV = rn();
+    g.fillStyle = pickV < 0.42
+      ? 'rgba(56,34,18,0.28)'
+      : pickV < 0.78
+        ? 'rgba(182,140,98,0.24)'
+        : 'rgba(130,98,70,0.30)';
+    g.fillRect(x, y, r, r * (0.8 + rn() * 0.9));
+  }
+  /* Marcas sutiles de tacos de motocross a lo largo de las rodadas */
+  g.fillStyle = 'rgba(48,28,14,0.22)';
+  for (let y = 0; y < 512; y += 16) {
+    g.fillRect(138 + Math.sin(y * 0.1) * 4, y, 22, 4);
+    g.fillRect(352 + Math.cos(y * 0.1) * 4, y + 8, 22, 4);
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 4;
+  _offroadDirtTex = markShared(tex);
+  return _offroadDirtTex;
+}
+
+function makeWireFenceTexture() {
+  if (_offroadWireTex) return _offroadWireTex;
+  const cv = document.createElement('canvas');
+  cv.width = 256;
+  cv.height = 256;
+  const g = cv.getContext('2d');
+  g.clearRect(0, 0, 256, 256);
+  /* Malla romboidal de alambre tejido galvanizado */
+  g.strokeStyle = 'rgba(188,198,206,0.78)';
+  g.lineWidth = 2.4;
+  const step = 32;
+  for (let k = -256; k <= 512; k += step) {
+    g.beginPath();
+    g.moveTo(k, 0);
+    g.lineTo(k + 256, 256);
+    g.stroke();
+    g.beginPath();
+    g.moveTo(k, 256);
+    g.lineTo(k + 256, 0);
+    g.stroke();
+  }
+  /* Brillo sutil superior/inferior de borde de tejido */
+  g.strokeStyle = 'rgba(218,226,232,0.85)';
+  g.lineWidth = 3.5;
+  g.beginPath();
+  g.moveTo(0, 6); g.lineTo(256, 6);
+  g.moveTo(0, 250); g.lineTo(256, 250);
+  g.stroke();
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  _offroadWireTex = markShared(tex);
+  return _offroadWireTex;
+}
+
+function makeOffroadBannerTexture(title, subtitle, bgTop, bgBot, accent) {
+  const cv = document.createElement('canvas');
+  cv.width = 1024;
+  cv.height = 256;
+  const g = cv.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 0, 256);
+  gr.addColorStop(0, bgTop);
+  gr.addColorStop(1, bgBot);
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 1024, 256);
+  /* Bordes a cuadros de bandera de carrera en ambos extremos */
+  const sq = 32;
+  for (let row = 0; row < 8; row++) {
+    for (let col = 0; col < 3; col++) {
+      g.fillStyle = (row + col) % 2 === 0 ? '#f8fafc' : '#11161e';
+      g.fillRect(col * sq, row * sq, sq, sq);
+      g.fillRect(1024 - (col + 1) * sq, row * sq, sq, sq);
+    }
+  }
+  /* Franjas de acento naranja/rojo */
+  g.fillStyle = accent;
+  g.fillRect(96, 0, 832, 14);
+  g.fillRect(96, 242, 832, 14);
+  /* Tipografía principal */
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = '900 72px Impact, "Arial Black", sans-serif';
+  g.lineWidth = 10;
+  g.strokeStyle = 'rgba(0,0,0,0.82)';
+  g.strokeText(title, 512, 106);
+  g.fillStyle = '#ffffff';
+  g.fillText(title, 512, 106);
+  if (subtitle) {
+    g.font = 'bold 38px sans-serif';
+    g.fillStyle = '#ffcf5c';
+    g.fillText(subtitle, 512, 186);
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeRampSignTexture(labelText, accentHex) {
+  const cv = document.createElement('canvas');
+  cv.width = 256;
+  cv.height = 192;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#181c24';
+  g.fillRect(0, 0, 256, 192);
+  g.strokeStyle = accentHex;
+  g.lineWidth = 14;
+  g.strokeRect(10, 10, 236, 172);
+  /* Doble flecha chevron hacia arriba */
+  g.strokeStyle = '#ffca28';
+  g.lineWidth = 18;
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  for (const cy of [62, 104]) {
+    g.beginPath();
+    g.moveTo(64, cy + 22);
+    g.lineTo(128, cy - 18);
+    g.lineTo(192, cy + 22);
+    g.stroke();
+  }
+  g.fillStyle = '#ffffff';
+  g.font = '900 32px Impact, "Arial Black", sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(labelText, 128, 154);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function buildOffroadCircuitVisuals(gravelTex, addColliders = true) {
+  if (worldRefs.offroadCircuitGroup) {
+    disposeObj(worldRefs.offroadCircuitGroup);
+    worldRefs.offroadCircuitGroup = null;
+  }
+  const grp = new THREE.Group();
+  grp.name = 'offroadCircuitGroup';
+  const colliders = GameState.world.colliders;
+  const dirtTex = makeOffroadDirtTexture();
+  const wireTex = makeWireFenceTexture();
+
+  /* Exponer geometría en GameState.world para utilidades/mapas */
+  GameState.world.offroadCircuit = {
+    peninsulaPoly: OFFROAD_PENINSULA_POLY,
+    gravelRoad: OFFROAD_GRAVEL_ROAD,
+    trackLoop: OFFROAD_TRACK_LOOP,
+    fencePts: OFFROAD_FENCE_PTS,
+    npcAnchor: OFFROAD_NPC_ANCHOR,
+    boothSpot: OFFROAD_BOOTH_SPOT,
+    startLine: OFFROAD_START_LINE,
+    ramps: OFFROAD_RAMPS
+  };
+
+  /* 1. Pista de tierra cerrada de alta resolución (it_6, ~1316 m, muestreo cada ~1.8 m) */
+  {
+    const stepM = 1.8;
+    const N = Math.max(200, Math.round(OFFROAD_TRACK_LENGTH / stepM));
+    const hw = OFFROAD_TRACK_WIDTH * 0.5;
+    const wOffs = [-(hw + 1.15), -hw, -hw * 0.58, 0, hw * 0.58, hw, hw + 1.15];
+    const NW = wOffs.length - 1;
+    const stride = wOffs.length;
+    const pos = [];
+    const uv = [];
+    const col = [];
+    const idx = [];
+
+    for (let i = 0; i <= N; i++) {
+      const d = (i / N) * OFFROAD_TRACK_LENGTH;
+      const s = sampleOffroadLoopAtDist(d);
+      const nx = -s.dirZ;
+      const nz = s.dirX;
+      /* Micro-elevación de 1.5 cm en la pasada NNO sobre los 2 cruces en X para cero z-fighting */
+      const crossLift = 0.015 * smoothstep(1045, 1082, d) * (1 - smoothstep(1138, 1175, d));
+
+      for (let iw = 0; iw <= NW; iw++) {
+        const wOff = wOffs[iw];
+        const isOuter = iw === 0 || iw === NW;
+        const wx = s.x + nx * wOff;
+        const wz = s.z + nz * wOff;
+        const terrY = getTerrainHeight(wx, wz);
+        const rampH = getOffroadRampElevation(wx, wz);
+        const lift = isOuter ? -0.11 : (0.052 + crossLift + (rampH > 0.05 ? 0.015 : 0));
+        pos.push(wx, terrY + lift, wz);
+        uv.push((wOff + hw + 1.15) / (OFFROAD_TRACK_WIDTH + 2.3), d / 11.5);
+
+        const rutD = Math.min(Math.abs(wOff + 2.15), Math.abs(wOff - 2.15));
+        const rutWear = rutD < 1.15 ? Math.exp(-(rutD * rutD) / 0.45) * 0.12 : 0;
+        const rampBright = rampH > 0.15 ? Math.min(0.14, rampH * 0.06) : 0;
+        const edgeTint = isOuter ? 0.80 : (Math.abs(wOff) >= hw - 0.05 ? 0.91 : 1.0);
+        const rC = Math.min(1.12, (0.98 - rutWear + rampBright) * edgeTint);
+        const gC = Math.min(1.08, (0.95 - rutWear + rampBright * 0.85) * edgeTint);
+        const bC = Math.min(1.04, (0.90 - rutWear + rampBright * 0.65) * edgeTint);
+        col.push(rC, gC, bC);
+      }
+    }
+
+    for (let i = 0; i < N; i++) {
+      for (let iw = 0; iw < NW; iw++) {
+        const a = i * stride + iw;
+        const b = a + stride;
+        const c = a + 1;
+        const d = b + 1;
+        idx.push(a, c, b, b, c, d);
+      }
+    }
+
+    const tGeo = new THREE.BufferGeometry();
+    tGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    tGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    tGeo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    tGeo.setIndex(idx);
+    tGeo.computeVertexNormals();
+    tGeo.computeBoundingSphere();
+
+    const tMat = new THREE.MeshLambertMaterial({
+      color: 0xffffff,
+      map: dirtTex,
+      vertexColors: true,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2
+    });
+    const tMesh = new THREE.Mesh(tGeo, tMat);
+    tMesh.receiveShadow = true;
+    tMesh.castShadow = false;
+    tMesh.userData.ignoreBullets = true;
+    grp.add(tMesh);
+  }
+
+  /* 2. Camino de acceso de pedregullo (it_2) + explanada de paddock */
+  {
+    const gSamples = sampleCatmullRom(OFFROAD_GRAVEL_ROAD.pts, 10, false);
+    const hw = OFFROAD_GRAVEL_ROAD.width * 0.5;
+    const wOffs = [-(hw + 0.85), -hw, -hw * 0.52, 0, hw * 0.52, hw, hw + 0.85];
+    const NW = wOffs.length - 1;
+    const stride = wOffs.length;
+    const pos = [];
+    const uv = [];
+    const col = [];
+    const idx = [];
+    let arcLen = 0;
+
+    for (let i = 0; i < gSamples.length; i++) {
+      const p = gSamples[i];
+      if (i > 0) arcLen += Math.hypot(p.x - gSamples[i - 1].x, p.z - gSamples[i - 1].z);
+      const prev = gSamples[Math.max(0, i - 1)];
+      const next = gSamples[Math.min(gSamples.length - 1, i + 1)];
+      let tx = next.x - prev.x;
+      let tz = next.z - prev.z;
+      const tLen = Math.hypot(tx, tz) || 1;
+      tx /= tLen; tz /= tLen;
+      const nx = -tz;
+      const nz = tx;
+
+      for (let iw = 0; iw <= NW; iw++) {
+        const wOff = wOffs[iw];
+        const isOuter = iw === 0 || iw === NW;
+        const wx = p.x + nx * wOff;
+        const wz = p.z + nz * wOff;
+        const baseY = i < 4 ? Math.max(getTerrainHeight(wx, wz), onSlab(wx, wz) - 0.08) : getTerrainHeight(wx, wz);
+        const lift = isOuter ? -0.09 : 0.045;
+        pos.push(wx, baseY + lift, wz);
+        uv.push(arcLen / 3.2, wOff / 3.2);
+        const shade = isOuter ? 0.78 : (Math.abs(wOff) >= hw - 0.05 ? 0.90 : 0.99);
+        col.push(shade, shade * 0.98, shade * 0.94);
+      }
+    }
+
+    for (let i = 0; i < gSamples.length - 1; i++) {
+      for (let iw = 0; iw < NW; iw++) {
+        const a = i * stride + iw;
+        const b = a + stride;
+        const c = a + 1;
+        const d = b + 1;
+        idx.push(a, c, b, b, c, d);
+      }
+    }
+
+    const gGeo = new THREE.BufferGeometry();
+    gGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    gGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    gGeo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    gGeo.setIndex(idx);
+    gGeo.computeVertexNormals();
+    const gMat = new THREE.MeshLambertMaterial({
+      color: 0xffffff,
+      map: gravelTex || null,
+      vertexColors: true,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1
+    });
+    const gMesh = new THREE.Mesh(gGeo, gMat);
+    gMesh.receiveShadow = true;
+    gMesh.userData.ignoreBullets = true;
+    grp.add(gMesh);
+
+    /* Explanada ovalada de pedregullo del paddock (une acceso, caseta de inscripción y los 3 NPCs) */
+    const padCx = -182.5, padCz = 295.5, padRx = 14.8, padRz = 14.0;
+    const rings = 4, segs = 28;
+    const pPos = [padCx, getTerrainHeight(padCx, padCz) + 0.044, padCz];
+    const pUv = [0, 0];
+    const pCol = [0.98, 0.96, 0.92];
+    const pIdx = [];
+    for (let r = 1; r <= rings; r++) {
+      const rf = r / rings;
+      const isEdge = r === rings;
+      const shade = isEdge ? 0.78 : (r === rings - 1 ? 0.91 : 0.97);
+      for (let s = 0; s < segs; s++) {
+        const ang = (s / segs) * Math.PI * 2;
+        const wx = padCx + Math.cos(ang) * padRx * rf;
+        const wz = padCz + Math.sin(ang) * padRz * rf;
+        const wy = getTerrainHeight(wx, wz) + (isEdge ? -0.07 : 0.044);
+        pPos.push(wx, wy, wz);
+        pUv.push((wx - padCx) / 3.4, (wz - padCz) / 3.4);
+        pCol.push(shade, shade * 0.98, shade * 0.94);
+      }
+    }
+    for (let s = 0; s < segs; s++) {
+      const sNext = (s + 1) % segs;
+      pIdx.push(0, 1 + sNext, 1 + s);
+    }
+    for (let r = 1; r < rings; r++) {
+      const base0 = 1 + (r - 1) * segs;
+      const base1 = 1 + r * segs;
+      for (let s = 0; s < segs; s++) {
+        const sNext = (s + 1) % segs;
+        pIdx.push(base0 + s, base0 + sNext, base1 + s, base0 + sNext, base1 + sNext, base1 + s);
+      }
+    }
+    const padGeo = new THREE.BufferGeometry();
+    padGeo.setAttribute('position', new THREE.Float32BufferAttribute(pPos, 3));
+    padGeo.setAttribute('uv', new THREE.Float32BufferAttribute(pUv, 2));
+    padGeo.setAttribute('color', new THREE.Float32BufferAttribute(pCol, 3));
+    padGeo.setIndex(pIdx);
+    padGeo.computeVertexNormals();
+    const padMesh = new THREE.Mesh(padGeo, gMat);
+    padMesh.receiveShadow = true;
+    padMesh.userData.ignoreBullets = true;
+    grp.add(padMesh);
+  }
+
+  /* 3. 7 Rampas de tierra 3D esculpidas + postes rojo-blanco en el labio + carteles chevron de advertencia */
+  {
+    const rampDirtMat = new THREE.MeshLambertMaterial({
+      color: 0xffffff,
+      map: dirtTex,
+      vertexColors: true,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3
+    });
+    const signTexMedium = makeRampSignTexture('SALTO', '#ff9800');
+    const signTexTable = makeRampSignTexture('MESETA', '#29b6f6');
+    const signTexBig = makeRampSignTexture('GRAN SALTO', '#ef5350');
+    const redMat = markShared(new THREE.MeshLambertMaterial({ color: 0xe53935 }));
+    const whiteMat = markShared(new THREE.MeshLambertMaterial({ color: 0xf5f5f5 }));
+    const woodPostMat = markShared(new THREE.MeshLambertMaterial({ color: 0x6d4c41 }));
+    const orangeFlagMat = markShared(new THREE.MeshLambertMaterial({ color: 0xff6d00, side: THREE.DoubleSide }));
+
+    for (let ri = 0; ri < OFFROAD_RAMPS.length; ri++) {
+      const r = OFFROAD_RAMPS[ri];
+      const halfL = r.length * 0.5;
+      const halfW = r.width * 0.5;
+      const outerW = halfW + 2.6;
+      const nx = -r.dirZ;
+      const nz = r.dirX;
+      const segL = 22;
+      const segW = 10;
+      const stride = segW + 1;
+      const rPos = [];
+      const rUv = [];
+      const rCol = [];
+      const rIdx = [];
+
+      const sPeak = r.kind === 'tabletop' && r.flatTop > 0 ? -(r.flatTop * 0.5) : -0.10 * r.length;
+
+      for (let il = 0; il <= segL; il++) {
+        const u = il / segL;
+        const s = -halfL + u * r.length;
+        const isEnd = il === 0 || il === segL;
+        for (let iw = 0; iw <= segW; iw++) {
+          const v = iw / segW;
+          const lat = -outerW + v * (outerW * 2);
+          const absLat = Math.abs(lat);
+          const isOuterSide = iw === 0 || iw === segW;
+          const wx = r.x + r.dirX * s + nx * lat;
+          const wz = r.z + r.dirZ * s + nz * lat;
+          const terrY = getTerrainHeight(wx, wz);
+          const lift = (isEnd || isOuterSide) ? -0.35 : 0.068;
+          rPos.push(wx, terrY + lift, wz);
+          rUv.push((lat + outerW) / (outerW * 2), (s + halfL) / 8.0);
+
+          const nearLip = Math.abs(s - sPeak) < 0.85 && absLat < halfW * 0.92;
+          const onDeck = absLat <= halfW * 0.92;
+          if (nearLip) {
+            rCol.push(1.18, 0.95, 0.72);
+          } else if (onDeck) {
+            const cShade = 1.02 + 0.08 * (1 - Math.abs(s - sPeak) / Math.max(1, halfL));
+            rCol.push(cShade, cShade * 0.92, cShade * 0.82);
+          } else {
+            rCol.push(0.76, 0.68, 0.58);
+          }
+        }
+      }
+      for (let il = 0; il < segL; il++) {
+        for (let iw = 0; iw < segW; iw++) {
+          const a = il * stride + iw;
+          const b = a + stride;
+          const c = a + 1;
+          const d = b + 1;
+          rIdx.push(a, c, b, b, c, d);
+        }
+      }
+      const rGeo = new THREE.BufferGeometry();
+      rGeo.setAttribute('position', new THREE.Float32BufferAttribute(rPos, 3));
+      rGeo.setAttribute('uv', new THREE.Float32BufferAttribute(rUv, 2));
+      rGeo.setAttribute('color', new THREE.Float32BufferAttribute(rCol, 3));
+      rGeo.setIndex(rIdx);
+      rGeo.computeVertexNormals();
+      const rMesh = new THREE.Mesh(rGeo, rampDirtMat);
+      rMesh.receiveShadow = true;
+      rMesh.castShadow = true;
+      rMesh.userData.ignoreBullets = true;
+      grp.add(rMesh);
+
+      /* Postes rojo/blanco en el labio de despegue (y en el labio de bajada si es meseta) */
+      const poleLongs = r.kind === 'tabletop' && r.flatTop > 0 ? [sPeak, r.flatTop * 0.5] : [sPeak];
+      const rampYaw = Math.atan2(r.dirX, r.dirZ);
+      for (const ps of poleLongs) {
+        for (const side of [-1, 1]) {
+          const px = r.x + r.dirX * ps + nx * (side * (halfW + 0.65));
+          const pz = r.z + r.dirZ * ps + nz * (side * (halfW + 0.65));
+          const py = getTerrainHeight(px, pz);
+          for (let band = 0; band < 4; band++) {
+            const bm = new THREE.Mesh(UNIT_CYL_6, band % 2 === 0 ? redMat : whiteMat);
+            bm.scale.set(0.11, 0.55, 0.11);
+            bm.position.set(px, py + 0.275 + band * 0.55, pz);
+            bm.castShadow = true;
+            grp.add(bm);
+          }
+          const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.65, 0.36), orangeFlagMat);
+          flag.position.set(px + nx * side * 0.32, py + 2.02, pz + nz * side * 0.32);
+          flag.rotation.y = rampYaw + Math.PI * 0.5;
+          grp.add(flag);
+        }
+      }
+
+      /* Carteles chevron de advertencia 8 m antes del inicio de cada rampa */
+      const signTex = r.kind === 'big' ? signTexBig : (r.kind === 'tabletop' ? signTexTable : signTexMedium);
+      const signMat = new THREE.MeshLambertMaterial({ map: signTex, side: THREE.DoubleSide });
+      const warnS = -halfL - 7.5;
+      for (const side of [-1, 1]) {
+        const sx = r.x + r.dirX * warnS + nx * (side * (halfW + 1.35));
+        const sz = r.z + r.dirZ * warnS + nz * (side * (halfW + 1.35));
+        const sy = getTerrainHeight(sx, sz);
+        const post = new THREE.Mesh(UNIT_BOX_GROUND, woodPostMat);
+        post.scale.set(0.14, 2.25, 0.14);
+        post.position.set(sx, sy - 0.15, sz);
+        post.castShadow = true;
+        grp.add(post);
+        const board = new THREE.Mesh(new THREE.PlaneGeometry(1.35, 1.0), signMat);
+        board.position.set(sx, sy + 1.78, sz);
+        board.rotation.y = rampYaw + Math.PI;
+        grp.add(board);
+      }
+    }
+  }
+
+  /* 4. Cerca de alambre perimetral (it_4) con postes instanciados, 4 alambres tensores, tejido y portón abierto en it_2 */
+  {
+    const fPts = OFFROAD_FENCE_PTS;
+    const postData = [];
+    const meshPos = [];
+    const meshUv = [];
+    const meshIdx = [];
+    const wirePos = [];
+    const wireIdx = [];
+    const wireHeights = [0.42, 0.88, 1.34, 1.82];
+    const fenceTopH = 1.92;
+    const fenceBotH = 0.06;
+
+    for (let i = 0; i < fPts.length; i++) {
+      const [px, pz] = fPts[i];
+      const py = getTerrainHeight(px, pz);
+      postData.push({ x: px, y: py - 0.30, z: pz, sx: 0.14, sy: 2.32, sz: 0.14, c: i % 3 === 0 ? 0x5d4635 : 0x6e5642 });
+    }
+
+    for (let i = 0; i < fPts.length - 1; i++) {
+      const [ax, az] = fPts[i];
+      const [bx, bz] = fPts[i + 1];
+      const dx = bx - ax;
+      const dz = bz - az;
+      const segLen = Math.hypot(dx, dz);
+      if (segLen < 0.2) continue;
+      const ay = getTerrainHeight(ax, az);
+      const by = getTerrainHeight(bx, bz);
+
+      /* Panel translúcido de tejido romboidal entre postes */
+      const mb = meshPos.length / 3;
+      const uLen = segLen / 2.2;
+      meshPos.push(
+        ax, ay + fenceBotH, az,
+        bx, by + fenceBotH, bz,
+        bx, by + fenceTopH, bz,
+        ax, ay + fenceTopH, az
+      );
+      meshUv.push(0, 0, uLen, 0, uLen, 1, 0, 1);
+      meshIdx.push(mb, mb + 1, mb + 2, mb, mb + 2, mb + 3);
+
+      /* 4 hilos horizontales de alambre galvanizado tensado */
+      for (let wi = 0; wi < wireHeights.length; wi++) {
+        const wh = wireHeights[wi];
+        const wb = wirePos.length / 3;
+        wirePos.push(
+          ax, ay + wh - 0.018, az,
+          bx, by + wh - 0.018, bz,
+          bx, by + wh + 0.018, bz,
+          ax, ay + wh + 0.018, az
+        );
+        wireIdx.push(wb, wb + 1, wb + 2, wb, wb + 2, wb + 3);
+      }
+
+      /* Colisionadores compactos siguiendo exactamente la curva de la cerca (salteando la entrada abierta) */
+      if (addColliders) {
+        const subSteps = Math.max(2, Math.ceil(segLen / 2.2));
+        for (let k = 0; k < subSteps; k++) {
+          const t = (k + 0.5) / subSteps;
+          const cx = ax + dx * t;
+          const cz = az + dz * t;
+          const cy = ay + (by - ay) * t;
+          colliders.push([cx - 0.55, cz - 0.55, cx + 0.55, cz + 0.55, cy + 2.3]);
+        }
+      }
+    }
+
+    if (postData.length) {
+      const pMat = markShared(new THREE.MeshLambertMaterial({ color: 0xffffff }));
+      const pInst = new THREE.InstancedMesh(UNIT_BOX_GROUND, pMat, postData.length);
+      const dm = SCRATCH.dummy;
+      const clTmp = SCRATCH.col;
+      dm.rotation.set(0, 0, 0);
+      for (let i = 0; i < postData.length; i++) {
+        const o = postData[i];
+        dm.position.set(o.x, o.y, o.z);
+        dm.scale.set(o.sx, o.sy, o.sz);
+        dm.updateMatrix();
+        pInst.setMatrixAt(i, dm.matrix);
+        pInst.setColorAt(i, clTmp.set(o.c));
+      }
+      pInst.castShadow = true;
+      pInst.receiveShadow = true;
+      pInst.frustumCulled = false;
+      grp.add(pInst);
+    }
+
+    if (meshPos.length) {
+      const mGeo = new THREE.BufferGeometry();
+      mGeo.setAttribute('position', new THREE.Float32BufferAttribute(meshPos, 3));
+      mGeo.setAttribute('uv', new THREE.Float32BufferAttribute(meshUv, 2));
+      mGeo.setIndex(meshIdx);
+      mGeo.computeVertexNormals();
+      const mMat = new THREE.MeshLambertMaterial({
+        map: wireTex,
+        transparent: true,
+        opacity: 0.72,
+        alphaTest: 0.14,
+        side: THREE.DoubleSide
+      });
+      const mMesh = new THREE.Mesh(mGeo, mMat);
+      mMesh.userData.ignoreBullets = true;
+      grp.add(mMesh);
+    }
+
+    if (wirePos.length) {
+      const wGeo = new THREE.BufferGeometry();
+      wGeo.setAttribute('position', new THREE.Float32BufferAttribute(wirePos, 3));
+      wGeo.setIndex(wireIdx);
+      wGeo.computeVertexNormals();
+      const wMesh = new THREE.Mesh(
+        wGeo,
+        markShared(new THREE.MeshLambertMaterial({ color: 0xa2adb5, side: THREE.DoubleSide }))
+      );
+      wMesh.userData.ignoreBullets = true;
+      grp.add(wMesh);
+    }
+
+    /* Portón rústico abierto en la entrada del camino de pedregullo (16.45 m libres) */
+    const [gx0, gz0] = fPts[0];
+    const [gx1, gz1] = fPts[fPts.length - 1];
+    const gy0 = getTerrainHeight(gx0, gz0);
+    const gy1 = getTerrainHeight(gx1, gz1);
+    const gateSpan = Math.hypot(gx1 - gx0, gz1 - gz0);
+    const gateMidX = (gx0 + gx1) * 0.5;
+    const gateMidZ = (gz0 + gz1) * 0.5;
+    const gateMidY = Math.max(gy0, gy1);
+    const gateAng = Math.atan2(gx1 - gx0, gz1 - gz0);
+    const gatePostMat = markShared(new THREE.MeshLambertMaterial({ color: 0x4e342e }));
+    for (const [px, py, pz] of [[gx0, gy0, gz0], [gx1, gy1, gz1]]) {
+      const pier = new THREE.Mesh(UNIT_BOX_GROUND, gatePostMat);
+      pier.scale.set(0.45, 5.2, 0.45);
+      pier.position.set(px, py - 0.3, pz);
+      pier.castShadow = true;
+      grp.add(pier);
+      if (addColliders) colliders.push([px - 0.35, pz - 0.35, px + 0.35, pz + 0.35, py + 5.0]);
+    }
+    const gateBeam = new THREE.Mesh(UNIT_BOX, gatePostMat);
+    gateBeam.scale.set(0.32, 0.38, gateSpan + 0.9);
+    gateBeam.position.set(gateMidX, gateMidY + 4.75, gateMidZ);
+    gateBeam.rotation.y = gateAng;
+    gateBeam.castShadow = true;
+    grp.add(gateBeam);
+
+    const entTex = makeOffroadBannerTexture('CIRCUITO OFF-ROAD', 'ACCESO LIBRE · CASABÓ', '#261812', '#140c08', '#ff6d00');
+    const entSign = new THREE.Mesh(
+      new THREE.PlaneGeometry(Math.min(12.8, gateSpan - 1.5), 1.65),
+      new THREE.MeshLambertMaterial({ map: entTex, side: THREE.DoubleSide })
+    );
+    entSign.position.set(gateMidX, gateMidY + 4.75, gateMidZ);
+    entSign.rotation.y = gateAng + Math.PI * 0.5;
+    grp.add(entSign);
+  }
+
+  /* 5. Arco de Largada / Meta de madera y cartel ("CIRCUITO OFF-ROAD CASABÓ") + marcas de grilla */
+  {
+    const sl = OFFROAD_START_LINE;
+    const sy = getTerrainHeight(sl.x, sl.z);
+    const archGrp = new THREE.Group();
+    archGrp.position.set(sl.x, sy, sl.z);
+    archGrp.rotation.y = sl.heading;
+
+    const spanHalf = OFFROAD_TRACK_WIDTH * 0.5 + 1.55; /* 6.8 m a cada lado: 100% fuera de la pista */
+    const archH = 6.4;
+    const timberMat = markShared(new THREE.MeshLambertMaterial({ color: 0x5d4037 }));
+    const trussMat = markShared(new THREE.MeshLambertMaterial({ color: 0x263238 }));
+    const lampGlowMat = markShared(new THREE.MeshBasicMaterial({ color: 0xffe082 }));
+
+    for (const side of [-1, 1]) {
+      const lx = side * spanHalf;
+      /* Dos columnas por torre + travesaño de refuerzo */
+      for (const dz of [-0.55, 0.55]) {
+        const colM = new THREE.Mesh(UNIT_BOX_GROUND, timberMat);
+        colM.scale.set(0.36, archH + 0.6, 0.36);
+        colM.position.set(lx, -0.4, dz);
+        colM.castShadow = true;
+        archGrp.add(colM);
+      }
+      const cap = new THREE.Mesh(UNIT_BOX, trussMat);
+      cap.scale.set(0.65, 0.42, 1.55);
+      cap.position.set(lx, archH, 0);
+      archGrp.add(cap);
+
+      /* Pila de cubiertas decorativa en la base de cada torre */
+      const tireMat = markShared(new THREE.MeshLambertMaterial({ color: 0x1b1e22 }));
+      for (let ti = 0; ti < 2; ti++) {
+        const tire = new THREE.Mesh(UNIT_CYL_6, tireMat);
+        tire.scale.set(0.95, 0.34, 0.95);
+        tire.position.set(lx + side * 0.55, 0.17 + ti * 0.34, 0);
+        archGrp.add(tire);
+      }
+
+      if (addColliders) {
+        const cs = Math.cos(sl.heading), sn = Math.sin(sl.heading);
+        const wx = sl.x + lx * cs;
+        const wz = sl.z - lx * sn;
+        colliders.push([wx - 0.55, wz - 0.55, wx + 0.55, wz + 0.55, sy + archH]);
+      }
+    }
+
+    /* Viga superior + gran cartel a doble cara */
+    const topBeam = new THREE.Mesh(UNIT_BOX, trussMat);
+    topBeam.scale.set(spanHalf * 2 + 1.1, 0.44, 0.56);
+    topBeam.position.set(0, archH, 0);
+    topBeam.castShadow = true;
+    archGrp.add(topBeam);
+
+    const archTex = makeOffroadBannerTexture('CIRCUITO OFF-ROAD CASABÓ', '🏁 LARGADA / META · 2 VUELTAS', '#1b1d24', '#0e1015', '#ff5722');
+    const archBoard = new THREE.Mesh(
+      new THREE.BoxGeometry(spanHalf * 2 + 0.4, 1.85, 0.22),
+      [
+        trussMat, trussMat, trussMat, trussMat,
+        new THREE.MeshLambertMaterial({ map: archTex }),
+        new THREE.MeshLambertMaterial({ map: archTex })
+      ]
+    );
+    archBoard.position.set(0, archH - 0.65, 0);
+    archBoard.castShadow = true;
+    archGrp.add(archBoard);
+
+    /* Focos superiores sobre el arco */
+    for (const fx of [-3.6, 0, 3.6]) {
+      const fBody = new THREE.Mesh(UNIT_BOX, trussMat);
+      fBody.scale.set(0.65, 0.22, 0.32);
+      fBody.position.set(fx, archH + 0.32, 0);
+      archGrp.add(fBody);
+      const fBulb = new THREE.Mesh(UNIT_BOX, lampGlowMat);
+      fBulb.scale.set(0.55, 0.12, 0.36);
+      fBulb.position.set(fx, archH + 0.26, 0);
+      archGrp.add(fBulb);
+    }
+
+    /* Franja a cuadros pintada sobre la tierra en la línea de meta */
+    const chkCv = document.createElement('canvas');
+    chkCv.width = 256; chkCv.height = 64;
+    const cg = chkCv.getContext('2d');
+    for (let r = 0; r < 2; r++) {
+      for (let c = 0; c < 16; c++) {
+        cg.fillStyle = (r + c) % 2 === 0 ? 'rgba(245,245,245,0.86)' : 'rgba(22,22,22,0.82)';
+        cg.fillRect(c * 16, r * 32, 16, 32);
+      }
+    }
+    const chkTex = new THREE.CanvasTexture(chkCv);
+    chkTex.colorSpace = THREE.SRGBColorSpace;
+    const chkStrip = new THREE.Mesh(
+      new THREE.PlaneGeometry(OFFROAD_TRACK_WIDTH - 0.4, 1.45),
+      new THREE.MeshLambertMaterial({ map: chkTex, transparent: true, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })
+    );
+    chkStrip.rotation.x = -Math.PI / 2;
+    chkStrip.position.set(0, 0.085, 0);
+    archGrp.add(chkStrip);
+
+    grp.add(archGrp);
+
+    /* Marcas sutiles de grilla de largada en los 8 cajones */
+    const gridMarkMat = markShared(new THREE.MeshBasicMaterial({ color: 0xf5f5f5, transparent: true, opacity: 0.72, side: THREE.DoubleSide }));
+    for (let gi = 0; gi < OFFROAD_GRID_SLOTS.length; gi++) {
+      const gs = OFFROAD_GRID_SLOTS[gi];
+      const gy = getTerrainHeight(gs.x, gs.z) + 0.085;
+      const bar = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 0.26), gridMarkMat);
+      bar.rotation.x = -Math.PI / 2;
+      bar.rotation.z = gs.a;
+      bar.position.set(gs.x + Math.sin(gs.a) * 1.4, gy, gs.z + Math.cos(gs.a) * 1.4);
+      grp.add(bar);
+    }
+
+    if (addColliders) {
+      addLandmarkPointSource(sl.x, sy + 5.8, sl.z, 0xffd180, 1.15 * Math.PI, 26, 1.4, 70);
+    }
+  }
+
+  /* 6. Caseta / Kiosco de inscripción de carreras en OFFROAD_BOOTH_SPOT */
+  {
+    const bs = OFFROAD_BOOTH_SPOT;
+    const by = getTerrainHeight(bs.x, bs.z);
+    const boothGrp = new THREE.Group();
+    boothGrp.position.set(bs.x, by, bs.z);
+    boothGrp.rotation.y = bs.a; /* +Z local mira hacia el frente del kiosco (Oeste hacia el camino de pedregullo) */
+
+    const woodDark = markShared(new THREE.MeshLambertMaterial({ color: 0x4e342e }));
+    const woodMid = markShared(new THREE.MeshLambertMaterial({ color: 0x795548 }));
+    const roofMat = markShared(new THREE.MeshLambertMaterial({ color: 0x37474f }));
+    const accentMat = markShared(new THREE.MeshLambertMaterial({ color: 0xff5722 }));
+    const tireMat = markShared(new THREE.MeshLambertMaterial({ color: 0x1d2024 }));
+    const glowMat = markShared(new THREE.MeshBasicMaterial({ color: 0xffe082 }));
+
+    /* Tarima base */
+    const deck = new THREE.Mesh(UNIT_BOX_GROUND, woodDark);
+    deck.scale.set(3.8, 0.28, 2.6);
+    deck.position.set(0, -0.08, 0);
+    deck.receiveShadow = true;
+    boothGrp.add(deck);
+
+    /* Mostrador frontal + pared trasera */
+    const counter = new THREE.Mesh(UNIT_BOX_GROUND, woodMid);
+    counter.scale.set(3.4, 1.08, 0.55);
+    counter.position.set(0, 0.18, 0.88);
+    counter.castShadow = true;
+    boothGrp.add(counter);
+
+    const counterTop = new THREE.Mesh(UNIT_BOX, accentMat);
+    counterTop.scale.set(3.55, 0.10, 0.72);
+    counterTop.position.set(0, 1.30, 0.90);
+    boothGrp.add(counterTop);
+
+    const backWall = new THREE.Mesh(UNIT_BOX_GROUND, woodMid);
+    backWall.scale.set(3.5, 2.45, 0.18);
+    backWall.position.set(0, 0.18, -1.05);
+    backWall.castShadow = true;
+    boothGrp.add(backWall);
+
+    /* 4 columnas de madera */
+    for (const [px, pz] of [[-1.65, 1.0], [1.65, 1.0], [-1.65, -1.0], [1.65, -1.0]]) {
+      const colM = new THREE.Mesh(UNIT_BOX_GROUND, woodDark);
+      colM.scale.set(0.18, 2.95, 0.18);
+      colM.position.set(px, 0.16, pz);
+      colM.castShadow = true;
+      boothGrp.add(colM);
+    }
+
+    /* Techo inclinado de chapa */
+    const roof = new THREE.Mesh(UNIT_BOX, roofMat);
+    roof.scale.set(4.3, 0.14, 3.2);
+    roof.position.set(0, 3.12, 0.05);
+    roof.rotation.x = -0.10;
+    roof.castShadow = true;
+    boothGrp.add(roof);
+
+    /* Cartel principal de inscripción (estilo Los Diablos / Motorsport) */
+    const bTex = makeOffroadBannerTexture('INSCRIPCIÓN OFF-ROAD', 'SOLO 3 NIVELES · AMIGOS MP · [E]', '#16181f', '#0d0f14', '#ff5722');
+    const bSign = new THREE.Mesh(
+      new THREE.BoxGeometry(4.15, 1.05, 0.14),
+      [
+        roofMat, roofMat, roofMat, roofMat,
+        new THREE.MeshLambertMaterial({ map: bTex }),
+        new THREE.MeshLambertMaterial({ map: bTex })
+      ]
+    );
+    bSign.position.set(0, 3.68, 1.25);
+    bSign.castShadow = true;
+    boothGrp.add(bSign);
+
+    /* Tablero de tiempos y categorías en la pared trasera interior */
+    const boardTex = makeOffroadBannerTexture('CIRCUITO CASABÓ', 'LVL 1 $3K · LVL 2 $7.5K · LVL 3 $15K', '#12151c', '#0b0d12', '#ff9800');
+    const innerBoard = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.1, 1.0),
+      new THREE.MeshLambertMaterial({ map: boardTex })
+    );
+    innerBoard.position.set(0, 1.88, -0.94);
+    boothGrp.add(innerBoard);
+
+    /* Lámpara cálida colgante bajo el techo */
+    const bulb = new THREE.Mesh(UNIT_SPH, glowMat);
+    bulb.scale.setScalar(0.18);
+    bulb.position.set(0, 2.86, 0.65);
+    boothGrp.add(bulb);
+
+    /* Pilas de neumáticos de motocross al costado de la caseta */
+    for (const sx of [-2.25, 2.25]) {
+      for (let ti = 0; ti < 3; ti++) {
+        const tM = new THREE.Mesh(UNIT_CYL_6, tireMat);
+        tM.scale.set(0.82, 0.30, 0.82);
+        tM.position.set(sx, 0.15 + ti * 0.30, 0.35);
+        tM.castShadow = true;
+        boothGrp.add(tM);
+      }
+    }
+
+    grp.add(boothGrp);
+
+    if (addColliders) {
+      colliders.push([bs.x - 1.4, bs.z - 2.0, bs.x + 1.4, bs.z + 2.0, by + 3.4]);
+      addLandmarkPointSource(bs.x - 1.2, by + 3.2, bs.z, 0xffcc80, 1.05 * Math.PI, 22, 1.4, 65);
+    }
+  }
+
+  WORLD_ROOT.add(grp);
+  worldRefs.offroadCircuitGroup = grp;
+  return grp;
+}
+
 export function rebuildRoadsAndTerrain() {
   if (!_cachedRoadTex) return null;
   syncConcreteBasePads();
@@ -5248,6 +6175,7 @@ export function rebuildRoadsAndTerrain() {
     _cachedRoadTex.swTile
   );
   buildLosDiablosGravelPath(_cachedRoadTex.gravel);
+  buildOffroadCircuitVisuals(_cachedRoadTex.gravel, false);
   const ov = getMapOverrides();
   const objMod = (ov && ov.objects && ov.objects.modified) || {};
   const objDel = new Set((ov && ov.objects && ov.objects.deleted) || []);
@@ -5892,6 +6820,8 @@ export function initWorld(deps) {
   initStreetlightsSystem({ getTerrainHeight, onSlab, registerEditableObject });
   const sampledRoutes = buildCurvedRoadsAndTerrain(as, gr, swCurb, swTile);
   buildLosDiablosGravelPath(gravel);
+  buildOffroadCircuitVisuals(gravel, true);
+  LM.push({ n: 'Circuito Off-Road', x: OFFROAD_BOOTH_SPOT.x, z: OFFROAD_BOOTH_SPOT.z });
   rebuildStreetLampMeshes(sampledRoutes.streetLampSites || [], _objModMap, _objDelSet);
   rebuildConcreteBases();
 
@@ -8562,22 +9492,23 @@ export function initWorld(deps) {
       B(1.1, 0.05, 2.1, col, ux + 1.1, uy + 0.02, uzS + 0.5, false, false);
     }
 
-    /* Escollera / rocas costeras en el nuevo extremo oeste de la playa extendida (x = -102..-84) */
+    /* Escollera / rocas costeras en el nuevo extremo oeste de la playa extendida (solo fuera de la península Off-Road) */
     for (let r = 0; r < 10; r++) {
       const rx_ = -102 + rn() * 14;
       const bpR = swBeachParams(rx_);
       const rz_ = bpR.sandStart - 4 + r * 4.4;
+      if (offroadPeninsulaSignedDist(rx_, rz_) < 16) continue;
       const ry_ = getTerrainHeight(rx_, rz_);
       if (ry_ > WATER_Y - 0.5) {
         B(2.6 + rn() * 2.0, 1.3 + rn() * 1.1, 2.8 + rn() * 1.8, 0x6f6a60, rx_, ry_ - 0.3, rz_, true);
       }
     }
 
-    /* Espuma curva continua de orilla siguiendo toda la Playa del Cerro y su extensión hacia el oeste */
+    /* Espuma curva continua de orilla siguiendo toda la Playa del Cerro al Este de la península Off-Road */
     {
       const fPos = [], fIdx = [];
       let fStep = 0;
-      for (let fx = -90; fx <= 466; fx += 8) {
+      for (let fx = 108; fx <= 466; fx += 8) {
         const bpF = swBeachParams(fx);
         const fz = bpF.waterStart - 2.6;
         fPos.push(fx, WATER_Y + 0.035, fz - 1.7, fx, WATER_Y + 0.035, fz + 1.7);
@@ -9592,6 +10523,7 @@ export function initWorld(deps) {
         [-44, swBeachParams(-44).sandStart - 2, 0.96]
       ];
       for (let i = 0; i < beachPalmCoords.length; i++) {
+        if (offroadPeninsulaSignedDist(beachPalmCoords[i][0], beachPalmCoords[i][1]) < 16) continue;
         uPalm(beachPalmCoords[i][0], beachPalmCoords[i][1], beachPalmCoords[i][2]);
       }
 
@@ -9600,6 +10532,7 @@ export function initWorld(deps) {
       for (const ux of [104, 134, 166, 198, 226, 20, -18]) {
         const bpU = swBeachParams(ux);
         const uz = bpU.sandStart + (bpU.waterStart - bpU.sandStart) * 0.45;
+        if (offroadPeninsulaSignedDist(ux, uz) < 16) continue;
         const uy = getTerrainHeight(ux, uz);
         const col = pick(umbWestCols);
         cyl(0.06, 2.3, 0xeeeeee, ux, uy, uz, false, 6);
@@ -9647,7 +10580,9 @@ export function initWorld(deps) {
         grp.add(topTape);
         WORLD_ROOT.add(grp);
       };
-      buildBeachVolleyball(56, swBeachParams(56).sandStart + 18, 0.42);
+      if (offroadPeninsulaSignedDist(56, swBeachParams(56).sandStart + 18) >= 16) {
+        buildBeachVolleyball(56, swBeachParams(56).sandStart + 18, 0.42);
+      }
       buildBeachVolleyball(326, 244 + BEACH_DZ, 0);
 
       /* 5. TERMINAL DEL CERRO CALIBRADA (rotada 90° izq., alineada geográficamente sobre Av. Carlos María Ramírez, Turquía, Pedro Castellino y Ramón Tabárez + lote BROU) */
@@ -10033,7 +10968,6 @@ export function initWorld(deps) {
       () => buildViceParking({
         baseY: VICE_PARKING_Y,
         B,
-        addLandmarkPointSource,
         attachAsyncLandmarkMesh,
         WORLD_ROOT,
         GraphicsController,
@@ -10397,12 +11331,12 @@ export function initWorld(deps) {
         ry: wRnd(0, Math.PI), c: wPick(coastRockCols)
       });
     }
-    for (let gx = -238; gx <= 616; gx += 11) {
-      for (let gz = -310; gz <= 652; gz += 11) {
+    for (let gx = -260; gx <= 616; gx += 11) {
+      for (let gz = -310; gz <= 676; gz += 11) {
         const rx = gx + wRnd(-4.2, 4.2);
         const rz = gz + wRnd(-4.2, 4.2);
         /* Preservar el frente de arena limpia de la Playa del Cerro y su extensión curva hacia el oeste */
-        if (rx > -95 && rx < 462 && rz > ramblaCurveZ(Math.max(-95, Math.min(216, rx))) + 13.0) continue;
+        if (rx > -95 && rx < 462 && offroadPeninsulaSignedDist(rx, rz) > 14 && rz > ramblaCurveZ(Math.max(-95, Math.min(216, rx))) + 13.0) continue;
         const cd = islandCoastDist(rx, rz);
         if (cd < 2.2 || cd > 22.0) continue;
         const rq = queryRoad(rx, rz);

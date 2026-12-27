@@ -1,4 +1,5 @@
 /* ===== src/world2.js — Mundo 2: Casabó en relieve, rutas sinuosas y Fortaleza en la cima del Cerro ===== */
+import { invalidatePerfCull } from './perfCull.js';
 import {
   GameState, SCRATCH, P_, N, O, LIM_EXT, DEALERSHIP_BI, DEALERSHIP_BJ, MANSION_BI, MANSION_BJ, MX, MZ, SX0, SZ0, PERSON_SCALE, DX, DZ,
   rnd, pick, currentWeekday, ownsFlashlight, registerResetHandler
@@ -1659,6 +1660,7 @@ export function setWorldVisible(v) {
     plight.intensity = 0;
   }
   GraphicsController.markDirty();
+  invalidatePerfCull();
 }
 
 function setStadiumLights(on) {
@@ -1789,6 +1791,7 @@ export function enterRoomInstant(d, spawnOverride) {
   P.vy = 0;
   skyU();
   GraphicsController.markDirty();
+  invalidatePerfCull();
 }
 
 export function getHomeDoor() {
@@ -5089,6 +5092,7 @@ export function rebuildConcreteBases() {
     });
   }
   GraphicsController.markDirty();
+  invalidatePerfCull();
   return grp;
 }
 
@@ -6436,6 +6440,7 @@ export function rebuildRoadsAndTerrain() {
     }
   }
   GraphicsController.markDirty();
+  invalidatePerfCull();
   return sampled;
 }
 
@@ -8489,6 +8494,7 @@ export function initWorld(deps) {
           }
           updateWorldChunks(GameState.P.x, GameState.P.z, !!GameState.O.perf, true);
           GraphicsController.markDirty();
+          invalidatePerfCull();
         },
         undefined,
         err => console.warn('Error cargando assets/models/los_diablos_custom.glb:', err)
@@ -8607,6 +8613,7 @@ export function initWorld(deps) {
           }
           updateWorldChunks(GameState.P.x, GameState.P.z, !!GameState.O.perf, true);
           GraphicsController.markDirty();
+          invalidatePerfCull();
         },
         undefined,
         err => console.warn('Error cargando assets/models/armeria.glb:', err)
@@ -10461,6 +10468,7 @@ export function initWorld(deps) {
             }
             updateWorldChunks(GameState.P.x, GameState.P.z, !!GameState.O.perf, true);
             GraphicsController.markDirty();
+            invalidatePerfCull();
           },
           undefined,
           err => console.warn('Error cargando assets/models/casas/quinta_u.glb:', err)
@@ -10499,6 +10507,7 @@ export function initWorld(deps) {
             attachAsyncLandmarkMesh('landmark_u_house', doorGroup, true);
             updateWorldChunks(GameState.P.x, GameState.P.z, !!GameState.O.perf, true);
             GraphicsController.markDirty();
+            invalidatePerfCull();
           },
           undefined,
           err => console.warn('Error cargando assets/models/casas/quinta_u_porton.glb:', err)
@@ -11492,6 +11501,7 @@ export function initWorld(deps) {
               }
               updateWorldChunks(GameState.P.x, GameState.P.z, !!GameState.O.perf, true);
               GraphicsController.markDirty();
+              invalidatePerfCull();
             },
             undefined,
             err => console.warn('Error cargando assets/models/terminal_del_cerro.glb:', err)
@@ -12534,6 +12544,7 @@ export function initWorld(deps) {
           skyU();
           updateWorldChunks(GameState.P.x, GameState.P.z, !!GameState.O.perf, true);
           GraphicsController.markDirty();
+          invalidatePerfCull();
         },
         undefined,
         err => console.warn('Error cargando ' + def.glb + ':', err)
@@ -12716,6 +12727,7 @@ export function initWorld(deps) {
           }
           updateWorldChunks(GameState.P.x, GameState.P.z, !!GameState.O.perf, true);
           GraphicsController.markDirty();
+          invalidatePerfCull();
         },
         undefined,
         err => console.warn('Error cargando ' + def.glb + ':', err)
@@ -13280,6 +13292,7 @@ export function initWorld(deps) {
               });
               grp.add(root);
               GraphicsController.markDirty();
+              invalidatePerfCull();
             },
             undefined,
             err => console.warn('Error cargando ' + cfg.glb + ':', err)
@@ -13881,6 +13894,7 @@ export function removeCustomWorldObject(id) {
   const idx = arr.indexOf(rec);
   if (idx >= 0) arr.splice(idx, 1);
   GraphicsController.markDirty();
+  invalidatePerfCull();
   return true;
 }
 

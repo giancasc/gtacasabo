@@ -453,12 +453,14 @@ export function optimizeGlbMeshes(rootGroup, mergeSolidColors = true) {
     o === rootGroup ||
     o.name === '__wSpin' ||
     o.name === '__wSteer' ||
-    !!(o.userData && o.userData.wheelRig)
+    !!(o.userData && o.userData.wheelRig) ||
+    !!(o.userData && o.userData.keepSeparate)
   );
 
-  const collect = (o, curScope) => {
+  const collect = (o, curScope, skipMerge = false) => {
+    const keepSep = skipMerge || !!(o.userData && o.userData.keepSeparate);
     const nextScope = isScopeNode(o) ? o : curScope;
-    if (o.isMesh && !o.isSkinnedMesh && o.geometry && o.geometry.attributes.position &&
+    if (!keepSep && o.isMesh && !o.isSkinnedMesh && o.geometry && o.geometry.attributes.position &&
         !Array.isArray(o.material) && !(o.userData && o.userData.isShadowProxy)) {
       let arr = scopes.get(nextScope);
       if (!arr) {
@@ -468,9 +470,9 @@ export function optimizeGlbMeshes(rootGroup, mergeSolidColors = true) {
       arr.push(o);
     }
     const ch = o.children;
-    for (let i = 0; i < ch.length; i++) collect(ch[i], nextScope);
+    for (let i = 0; i < ch.length; i++) collect(ch[i], nextScope, keepSep);
   };
-  collect(rootGroup, rootGroup);
+  collect(rootGroup, rootGroup, false);
 
   const scopeInv = new THREE.Matrix4();
   for (const [scopeRoot, list] of scopes.entries()) {

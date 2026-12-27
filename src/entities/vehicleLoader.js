@@ -548,6 +548,15 @@ export function loadVehicleModels() {
         const obj = root.getObjectByName(nm);
         if (obj) busWheels.push({ spin: [obj], radius: 0.503 * busScale, isFront: nm.endsWith('FL') || nm.endsWith('FR') });
       }
+      for (const nm of ['Door_FL_Pivot', 'Door_FR_Pivot', 'Door_Center_Left', 'Door_Center_Right', 'LED_Destination_Sign']) {
+        const obj = root.getObjectByName(nm);
+        if (obj) {
+          obj.traverse(ch => {
+            ch.userData = ch.userData || {};
+            ch.userData.keepSeparate = true;
+          });
+        }
+      }
       rigWheelObjects(w, busWheels);
       optimizeGlbMeshes(w);
       cutcsa.clips = gl.animations || [];

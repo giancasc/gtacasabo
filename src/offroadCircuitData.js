@@ -523,19 +523,20 @@ export const OFFROAD_GRID_SLOTS = Array.from({ length: 8 }, (_, slotIdx) => {
   };
 });
 
-/* 9. 7 rampas de tierra integradas sobre tramos rectos/suaves del circuito (3 medianas, 2 mesetas, 2 grandes) */
+/* 9. 7 rampas de tierra diferenciadas integradas sobre tramos rectos del circuito:
+ *    kicker, tabletop, double (Pro MX), whoops (6 lomos), stepup, big y camelback */
 export const OFFROAD_RAMPS = [
   {
     id: 'ramp_1',
-    name: 'Salto Inicial',
-    kind: 'medium',
+    name: 'Kicker Inicial',
+    kind: 'kicker',
     x: -30.3,
     z: 465.98,
     dirX: 0.7557,
     dirZ: 0.655,
-    length: 14,
+    length: 14.5,
     width: 10.6,
-    height: 1.55,
+    height: 1.85,
     flatTop: 0
   },
   {
@@ -546,49 +547,56 @@ export const OFFROAD_RAMPS = [
     z: 499.86,
     dirX: 0.9712,
     dirZ: 0.2381,
-    length: 20,
+    length: 25,
     width: 10.6,
-    height: 1.85,
-    flatTop: 8.0
+    height: 2.1,
+    flatTop: 11.0
   },
   {
     id: 'ramp_3',
-    name: 'Gran Salto del Sur',
-    kind: 'big',
-    x: -4.77,
-    z: 614.83,
-    dirX: -0.9989,
-    dirZ: 0.047,
-    length: 24,
+    name: 'Doble Pro del Sur',
+    kind: 'double',
+    x: -7.2,
+    z: 614.8,
+    dirX: -0.9996,
+    dirZ: 0.028,
+    length: 34,
     width: 10.8,
-    height: 2.55,
+    height: 2.7,
+    landingHeight: 2.45,
+    takeoffPeak: -7.2,
+    gapStart: -4.6,
+    gapEnd: 1.2,
+    landingPeak: 4.0,
     flatTop: 0
   },
   {
     id: 'ramp_4',
-    name: 'Salto de la Recta Norte',
-    kind: 'medium',
-    x: -50.04,
-    z: 552.11,
+    name: 'Whoops de la Recta Norte',
+    kind: 'whoops',
+    x: -50.0,
+    z: 552.1,
     dirX: 0.0354,
     dirZ: -0.9994,
-    length: 14,
-    width: 10.6,
-    height: 1.65,
+    length: 35,
+    width: 10.8,
+    height: 0.9,
+    bumps: 6,
     flatTop: 0
   },
   {
     id: 'ramp_5',
-    name: 'Meseta del Oeste',
-    kind: 'tabletop',
+    name: 'Step-Up del Oeste',
+    kind: 'stepup',
     x: -184.11,
     z: 537.64,
     dirX: 0.0572,
     dirZ: 0.9984,
-    length: 21,
+    length: 28,
     width: 10.6,
-    height: 1.95,
-    flatTop: 8.5
+    height: 2.85,
+    takeoffHeight: 1.95,
+    flatTop: 5.0
   },
   {
     id: 'ramp_6',
@@ -598,24 +606,35 @@ export const OFFROAD_RAMPS = [
     z: 541.9,
     dirX: -0.1585,
     dirZ: -0.9874,
-    length: 24,
+    length: 28,
     width: 10.8,
-    height: 2.65,
+    height: 2.95,
     flatTop: 0
   },
   {
     id: 'ramp_7',
-    name: 'Salto Final al Paddock',
-    kind: 'medium',
+    name: 'Camello del Paddock',
+    kind: 'camelback',
     x: -140.39,
     z: 378.98,
     dirX: -0.2522,
     dirZ: -0.9677,
-    length: 14,
+    length: 26,
     width: 10.6,
-    height: 1.6,
+    height: 1.75,
+    firstPeakHeight: 1.55,
     flatTop: 0
   }
+];
+
+/* 10. 6 peraltes reales de motocross en las curvas cerradas clave (relieve 3D + apoyo lateral físico) */
+export const OFFROAD_BERMS = [
+  { id: 'berm_1', name: 'Peralte Curva 1 SO',    distStart: 36,   distEnd: 94,   outerSign:  1, height: 1.75 },
+  { id: 'berm_2', name: 'Peralte Horquilla Este', distStart: 334,  distEnd: 392,  outerSign: -1, height: 2.05 },
+  { id: 'berm_3', name: 'Peralte Curva Sur-Oeste',distStart: 516,  distEnd: 560,  outerSign: -1, height: 2.05 },
+  { id: 'berm_4', name: 'Peralte Curva Norte',    distStart: 632,  distEnd: 678,  outerSign:  1, height: 1.85 },
+  { id: 'berm_5', name: 'Peralte Curva Sur Baja', distStart: 932,  distEnd: 990,  outerSign:  1, height: 1.95 },
+  { id: 'berm_6', name: 'Peralte Horquilla Final',distStart: 1240, distEnd: 1292, outerSign:  1, height: 2.10 }
 ];
 
 /* Precomputar bounding boxes rápidos por rampa para consultas O(1) en todo el mapa */
@@ -633,6 +652,39 @@ const _RAMP_CACHE = OFFROAD_RAMPS.map(r => {
     maxX: r.x + reach,
     minZ: r.z - reach,
     maxZ: r.z + reach
+  };
+});
+
+/* Precomputar arcos muestreados y bounding boxes rápidos por peralte (consultas O(1) fuera de cada curva) */
+const _BERM_INNER_START = -3.2;  /* empieza a levantarse suavemente pasado el tercio interno de la pista */
+const _BERM_CREST_START = 5.55;  /* borde exterior de la pista (~18°-22° de apoyo máximo) */
+const _BERM_CREST_END = 6.35;    /* corona natural de tierra del peralte */
+const _BERM_BACK_END = 11.2;     /* talud exterior volviendo al nivel del pasto */
+
+const _BERM_CACHE = OFFROAD_BERMS.map(b => {
+  const span = Math.max(8, b.distEnd - b.distStart);
+  const segCount = Math.max(12, Math.round(span / 3.0));
+  const samples = [];
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (let i = 0; i <= segCount; i++) {
+    const u = i / segCount;
+    const d = b.distStart + u * span;
+    const s = sampleOffroadLoopAtDist(d);
+    samples.push({ x: s.x, z: s.z, dirX: s.dirX, dirZ: s.dirZ, u });
+    if (s.x < minX) minX = s.x;
+    if (s.x > maxX) maxX = s.x;
+    if (s.z < minZ) minZ = s.z;
+    if (s.z > maxZ) maxZ = s.z;
+  }
+  const pad = _BERM_BACK_END + 2.5;
+  return {
+    b,
+    samples,
+    segCount,
+    minX: minX - pad,
+    maxX: maxX + pad,
+    minZ: minZ - pad,
+    maxZ: maxZ + pad
   };
 });
 
@@ -750,6 +802,127 @@ export function getOffroadReliefOffset(x, z) {
   return raw * mask;
 }
 
+/* Perfil longitudinal exacto (en metros, >= 0) de cualquiera de los 7 tipos de rampa en el offset s ∈ [-L/2, +L/2] */
+export function getOffroadRampLongHeight(r, s) {
+  const halfL = r.length * 0.5;
+  if (s <= -halfL || s >= halfL) return 0;
+
+  if (r.kind === 'double') {
+    /* Doble Pro Motocross: kicker firme -> caída trasera al hueco profundo -> cara frontal (casing) -> recepción larga */
+    const sTake = r.takeoffPeak != null ? r.takeoffPeak : -7.2;
+    const sGapA = r.gapStart != null ? r.gapStart : -4.6;
+    const sGapB = r.gapEnd != null ? r.gapEnd : 1.2;
+    const sLand = r.landingPeak != null ? r.landingPeak : 4.0;
+    const hLand = r.landingHeight != null ? r.landingHeight : r.height * 0.9;
+    if (s <= sTake) {
+      const u = (s + halfL) / Math.max(1.0, sTake + halfL);
+      return r.height * Math.pow(u, 1.58);
+    }
+    if (s <= sGapA) {
+      return r.height * (1.0 - smoothstep(sTake, sGapA, s));
+    }
+    if (s < sGapB) {
+      return 0;
+    }
+    if (s <= sLand) {
+      return hLand * smoothstep(sGapB, sLand, s);
+    }
+    return hLand * (1.0 - smoothstep(sLand, halfL, s));
+  }
+
+  if (r.kind === 'whoops') {
+    /* Sección ondulada de 6 lomos de burro de motocross (C1 en entrada/salida, crestas firmes y valles marcados) */
+    const u = (s + halfL) / Math.max(1.0, r.length);
+    const bumps = r.bumps || 6;
+    const wave = 0.5 * (1.0 - Math.cos(Math.PI * 2 * bumps * u));
+    const shaped = Math.pow(wave, 1.15);
+    const env = 0.82 + 0.18 * Math.sin(Math.PI * u);
+    return r.height * shaped * env;
+  }
+
+  if (r.kind === 'stepup') {
+    /* Step-Up: despegue hacia una meseta/recepción más alta que la rampa de salida */
+    const sTake = -5.5;
+    const sDip = -2.2;
+    const sDeckA = 2.0;
+    const sDeckB = 7.0;
+    const hTake = r.takeoffHeight != null ? r.takeoffHeight : r.height * 0.68;
+    const hDip = 0.65;
+    if (s <= sTake) {
+      const u = (s + halfL) / Math.max(1.0, sTake + halfL);
+      return hTake * Math.pow(u, 1.52);
+    }
+    if (s <= sDip) {
+      return hTake + (hDip - hTake) * smoothstep(sTake, sDip, s);
+    }
+    if (s <= sDeckA) {
+      return hDip + (r.height - hDip) * smoothstep(sDip, sDeckA, s);
+    }
+    if (s <= sDeckB) {
+      return r.height;
+    }
+    return r.height * (1.0 - smoothstep(sDeckB, halfL, s));
+  }
+
+  if (r.kind === 'camelback') {
+    /* Camello / doble suave: dos lomas conectadas con valle intermedio fluido */
+    const s1 = -6.2;
+    const sMid = -0.4;
+    const s2 = 5.2;
+    const h1 = r.firstPeakHeight != null ? r.firstPeakHeight : r.height * 0.88;
+    const hMid = 0.55;
+    if (s <= s1) {
+      const u = (s + halfL) / Math.max(1.0, s1 + halfL);
+      return h1 * Math.pow(u, 1.45);
+    }
+    if (s <= sMid) {
+      return h1 + (hMid - h1) * smoothstep(s1, sMid, s);
+    }
+    if (s <= s2) {
+      return hMid + (r.height - hMid) * smoothstep(sMid, s2, s);
+    }
+    return r.height * (1.0 - smoothstep(s2, halfL, s));
+  }
+
+  if (r.kind === 'tabletop' && r.flatTop > 0) {
+    const halfFlat = r.flatTop * 0.5;
+    const rampSpan = Math.max(1.5, halfL - halfFlat);
+    if (s < -halfFlat) {
+      const u = (s + halfL) / rampSpan;
+      return r.height * Math.pow(u, 1.48);
+    }
+    if (s <= halfFlat) {
+      return r.height;
+    }
+    const v = (s - halfFlat) / rampSpan;
+    return r.height * (1.0 - (v * v * (3 - 2 * v)));
+  }
+
+  if (r.kind === 'kicker') {
+    /* Salto asimétrico / kicker rápido: despegue corto y picante (30%) + recepción larga y suave (70%) */
+    const sPeak = -0.20 * r.length;
+    const takeSpan = sPeak + halfL;
+    const landSpan = halfL - sPeak;
+    if (s <= sPeak) {
+      const u = (s + halfL) / Math.max(1.0, takeSpan);
+      return r.height * Math.pow(u, 1.65);
+    }
+    const v = (s - sPeak) / Math.max(1.0, landSpan);
+    return r.height * (1.0 - (v * v * (3 - 2 * v)));
+  }
+
+  /* Gran Salto ('big') y fallback: kicker progresivo largo y aterrizaje tendido */
+  const sPeak = -0.08 * r.length;
+  const takeSpan = sPeak + halfL;
+  const landSpan = halfL - sPeak;
+  if (s <= sPeak) {
+    const u = (s + halfL) / Math.max(1.0, takeSpan);
+    return r.height * Math.pow(u, 1.52);
+  }
+  const v = (s - sPeak) / Math.max(1.0, landSpan);
+  return r.height * (1.0 - (v * v * (3 - 2 * v)));
+}
+
 /* Altura analítica suave (>= 0) de las 7 rampas de tierra sobre el terreno base (100% compartida por malla y física) */
 export function getOffroadRampElevation(x, z) {
   if (x < -206 || x > 96 || z < 355 || z > 638) return 0;
@@ -769,39 +942,122 @@ export function getOffroadRampElevation(x, z) {
     const latFactor = lat <= c.halfW * 0.90 ? 1.0 : (1.0 - smoothstep(c.halfW * 0.90, c.outerW, lat));
     if (latFactor <= 0.0001) continue;
 
-    let longFactor = 0;
-    if (r.kind === 'tabletop' && r.flatTop > 0) {
-      const halfFlat = r.flatTop * 0.5;
-      const rampSpan = Math.max(1.5, c.halfL - halfFlat);
-      if (s < -halfFlat) {
-        /* Despegue kicker progresivo C1 al inicio con labio firme al llegar a la meseta */
-        const u = (s + c.halfL) / rampSpan;
-        longFactor = Math.pow(u, 1.45);
-      } else if (s <= halfFlat) {
-        longFactor = 1.0;
-      } else {
-        /* Recepción suave al bajar de la meseta */
-        const v = (s - halfFlat) / rampSpan;
-        longFactor = 1.0 - (v * v * (3 - 2 * v));
-      }
-    } else {
-      /* Saltos medianos y grandes: kicker firme en los primeros 40% y rampa de recepción suave en los 60% finales */
-      const sPeak = -0.10 * r.length;
-      const takeSpan = sPeak + c.halfL;
-      const landSpan = c.halfL - sPeak;
-      if (s <= sPeak) {
-        const u = (s + c.halfL) / Math.max(1.0, takeSpan);
-        longFactor = Math.pow(u, 1.48);
-      } else {
-        const v = (s - sPeak) / Math.max(1.0, landSpan);
-        longFactor = 1.0 - (v * v * (3 - 2 * v));
-      }
-    }
-
-    const h = r.height * longFactor * latFactor;
+    const h = getOffroadRampLongHeight(r, s) * latFactor;
     if (h > maxH) maxH = h;
   }
   return maxH;
+}
+
+/* Consulta detallada del peralte (elevación, ángulo de apoyo y dirección hacia el interior de la curva) */
+export function getOffroadBermInfo(x, z) {
+  if (x < -222 || x > 98 || z < 306 || z > 632) return null;
+  let best = null;
+  for (let i = 0; i < _BERM_CACHE.length; i++) {
+    const c = _BERM_CACHE[i];
+    if (x < c.minX || x > c.maxX || z < c.minZ || z > c.maxZ) continue;
+    const pts = c.samples;
+    let minD2 = Infinity;
+    let bestSeg = -1;
+    let bestT = 0;
+    for (let j = 0; j < c.segCount; j++) {
+      const a = pts[j];
+      const b = pts[j + 1];
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const l2 = dx * dx + dz * dz;
+      let t = l2 > 1e-8 ? ((x - a.x) * dx + (z - a.z) * dz) / l2 : 0;
+      if (t < 0) t = 0;
+      else if (t > 1) t = 1;
+      const qx = a.x + t * dx;
+      const qz = a.z + t * dz;
+      const ex = x - qx;
+      const ez = z - qz;
+      const d2 = ex * ex + ez * ez;
+      if (d2 < minD2) {
+        minD2 = d2;
+        bestSeg = j;
+        bestT = t;
+      }
+    }
+    if (bestSeg < 0 || minD2 > _BERM_BACK_END * _BERM_BACK_END) continue;
+
+    const a = pts[bestSeg];
+    const b = pts[bestSeg + 1];
+    const u = a.u + (b.u - a.u) * bestT;
+    const longFade = smoothstep(0.0, 0.22, u) * (1.0 - smoothstep(0.76, 1.0, u));
+    if (longFade <= 0.0005) continue;
+
+    const cx = a.x + (b.x - a.x) * bestT;
+    const cz = a.z + (b.z - a.z) * bestT;
+    let dirX = a.dirX + (b.dirX - a.dirX) * bestT;
+    let dirZ = a.dirZ + (b.dirZ - a.dirZ) * bestT;
+    const dLen = Math.hypot(dirX, dirZ) || 1;
+    dirX /= dLen;
+    dirZ /= dLen;
+
+    /* Normal lateral n = (-dirZ, dirX); outerSign (+1/-1) apunta hacia el borde exterior de la curva */
+    const nx = -dirZ;
+    const nz = dirX;
+    const lat = (x - cx) * nx + (z - cz) * nz;
+    const outerLat = lat * c.b.outerSign;
+    if (outerLat <= _BERM_INNER_START || outerLat >= _BERM_BACK_END) continue;
+
+    const maxH = c.b.height * longFade;
+    let elev = 0;
+    let slope = 0;
+    const spanW = _BERM_CREST_START - _BERM_INNER_START;
+
+    if (outerLat <= _BERM_CREST_START) {
+      const w = (outerLat - _BERM_INNER_START) / spanW;
+      elev = maxH * Math.pow(w, 1.55);
+      /* Derivada analítica dh/d(outerLat) para el apoyo lateral en física (tan del ángulo de peralte) */
+      slope = maxH * 1.55 * Math.pow(Math.max(0.0001, w), 0.55) / spanW;
+    } else if (outerLat <= _BERM_CREST_END) {
+      elev = maxH;
+      slope = 0.08 * longFade;
+    } else {
+      elev = maxH * (1.0 - smoothstep(_BERM_CREST_END, _BERM_BACK_END, outerLat));
+      slope = 0;
+    }
+
+    if (elev > (best ? best.elevation : 0)) {
+      /* Vector hacia el INTERIOR de la curva (dirección en que el peralte empuja/sostiene al vehículo) */
+      best = {
+        id: c.b.id,
+        elevation: elev,
+        slope,
+        outerLat,
+        longFade,
+        inwardX: -nx * c.b.outerSign,
+        inwardZ: -nz * c.b.outerSign
+      };
+    }
+  }
+  return best;
+}
+
+/* Altura analítica (>= 0) de los 6 peraltes de motocross (compartida por terreno, pista, mallas y física) */
+export function getOffroadBermElevation(x, z) {
+  const info = getOffroadBermInfo(x, z);
+  return info ? info.elevation : 0;
+}
+
+/* Devuelve true si (x, z) cae bajo la huella de una rampa o peralte esculpido de alta resolución
+ * (usado por la malla gruesa de terreno para no atravesar huecos de doble/whoops ni concavidades de peraltes) */
+export function isPointInOffroadSculptFootprint(x, z) {
+  if (x < -224 || x > 100 || z < 304 || z > 640) return false;
+  for (let i = 0; i < _RAMP_CACHE.length; i++) {
+    const c = _RAMP_CACHE[i];
+    if (x < c.minX - 3.5 || x > c.maxX + 3.5 || z < c.minZ - 3.5 || z > c.maxZ + 3.5) continue;
+    const r = c.r;
+    const rx = x - r.x;
+    const rz = z - r.z;
+    const s = rx * r.dirX + rz * r.dirZ;
+    const lat = Math.abs(rx * (-r.dirZ) + rz * r.dirX);
+    if (Math.abs(s) <= c.halfL + 3.0 && lat <= c.outerW + 2.5) return true;
+  }
+  if (getOffroadBermElevation(x, z) > 0.02) return true;
+  return false;
 }
 
 /* Consulta rápida de tipo de superficie en la zona Off-Road */

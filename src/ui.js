@@ -1802,20 +1802,12 @@ function vehNear() {
   let b = null, bd = 4.5;
   for (let i = 0; i < world.vehs.length; i++) {
     const v = world.vehs[i];
-    if ((v.npcDriven && !v._raceLocked) || v._mpHiddenBy) continue;
+    if (v.type === 'bus' || (v.npcDriven && !v._raceLocked) || v._mpHiddenBy) continue;
     if (v._inTrailer) {
       if (!trailerOpen || !inTrailer) continue;
     }
-    let d;
-    if (v.type === 'bus') {
-      const sn = Math.sin(v.a), cs = Math.cos(v.a);
-      const proj = cl((P.x - v.x) * sn + (P.z - v.z) * cs, -4.2, 4.2);
-      d = Math.hypot(v.x + sn * proj - P.x, v.z + cs * proj - P.z);
-      if (d > 3.5) continue;
-    } else {
-      d = Math.hypot(v.x - P.x, v.z - P.z);
-      if (v._inTrailer && d > 2.4) continue;
-    }
+    const d = Math.hypot(v.x - P.x, v.z - P.z);
+    if (v._inTrailer && d > 2.4) continue;
     if (d < bd) { bd = d; b = v; }
   }
   return b;
@@ -1846,6 +1838,38 @@ export function getContextAction() {
       return { type: 'exitPassenger', label: 'BAJAR', run: exitLocalPassenger };
     }
     return { type: 'busyPassenger', label: '...', run: null };
+  }
+  if (P.busRide) {
+    const ride = P.busRide;
+    if (ride.seatedIdx >= 0) {
+      return {
+        type: 'busStand',
+        label: 'PARARSE · [F] TIMBRE',
+        run: () => GameState.hooks?.standUpBusSeat?.()
+      };
+    }
+    if (ride.nearOpenDoor) {
+      return {
+        type: 'busExit',
+        label: '🚪 BAJAR DEL ÓMNIBUS',
+        run: () => GameState.hooks?.exitBusRide?.()
+      };
+    }
+    if (ride.nearSeatIdx >= 0) {
+      if (ride.nearSeatOccupied) {
+        return {
+          type: 'busSeatBusy',
+          label: '🚫 ASIENTO OCUPADO',
+          run: () => say('🚫 Este asiento está ocupado por otro pasajero')
+        };
+      }
+      return {
+        type: 'busSit',
+        label: '💺 SENTARSE (Asiento ' + (ride.nearSeatIdx + 1) + ')',
+        run: () => GameState.hooks?.sitInBusSeat?.(ride.nearSeatIdx)
+      };
+    }
+    return { type: 'busAisle', label: 'CAMINÁ A UN ASIENTO · [F] TIMBRE', run: null };
   }
   if (P.carjack) {
     return { type: 'carjackBusy', label: '...', run: null };
@@ -1951,6 +1975,14 @@ export function getContextAction() {
   }
   const trailerRampAct = GameState.hooks?.offroadTrailerActionNear?.();
   if (trailerRampAct) return trailerRampAct;
+  const busBoard = GameState.hooks?.getNearbyBoardableBus?.();
+  if (busBoard) {
+    return {
+      type: 'boardBus',
+      label: '🚌 SUBIR LÍNEA ' + (busBoard.busLine || '') + ' ($50)',
+      run: () => GameState.hooks?.tryBoardBus?.(busBoard)
+    };
+  }
   const npcV = npcVehNear();
   const remoteVeh = findNearbyRemoteDriverVehicle();
   const copTarget = patrolNear();
@@ -3254,9 +3286,23 @@ export function drawMM() {
     if (!v.hid && !v._mpHiddenBy) {
       mapPt(v.x, v.z, _pt);
       if (_pt.x < -8 || _pt.x > wLim || _pt.y < -8 || _pt.y > hLim) continue;
-      c.fillStyle = v.npcDriven ? '#e040fb' : v.isGsxr ? '#f48fb1' : v.type === 'bus' ? '#4caf50' : v.type === 'lambo' ? '#ff6d00' : v.type === 'huracan' ? '#ffd54f' : v.type === 'pagani' ? '#9e9e9e' : v.type === 'bmw_m1' ? '#ec407a' : v.type === 'sl_r129' ? '#f06292' : v.type === 'corvette' ? '#d8dee9' : v.type === 'saveiro' ? '#ffffff' : v.type === 'rolls' ? '#e2e8f0' : v.type === 'cle53' ? '#cbd5e1' : v.type === 'electric' ? '#00e5ff' : v.type === 'patrol' ? '#2979ff' : '#fdd835';
-      const sz = (v.type === 'bus' || v.npcDriven) ? 5 : 4;
+      const isBus = v.type === 'bus';
+      const busRaging = isBus && GameState.hooks?.isBusRaging?.(v);
+      c.fillStyle = busRaging
+        ? ((Math.floor(performance.now() / 160) & 1) ? '#ff1744' : '#ffea00')
+        : isBus
+          ? (v.busColor || '#4caf50')
+          : v.npcDriven ? '#e040fb' : v.isGsxr ? '#f48fb1' : v.type === 'lambo' ? '#ff6d00' : v.type === 'huracan' ? '#ffd54f' : v.type === 'pagani' ? '#9e9e9e' : v.type === 'bmw_m1' ? '#ec407a' : v.type === 'sl_r129' ? '#f06292' : v.type === 'corvette' ? '#d8dee9' : v.type === 'saveiro' ? '#ffffff' : v.type === 'rolls' ? '#e2e8f0' : v.type === 'cle53' ? '#cbd5e1' : v.type === 'electric' ? '#00e5ff' : v.type === 'patrol' ? '#2979ff' : '#fdd835';
+      const sz = (isBus || v.npcDriven) ? (isBus ? 6 : 5) : 4;
       c.fillRect(_pt.x - sz / 2, _pt.y - sz / 2, sz, sz);
+      if (isBus && v.busLine) {
+        c.font = 'bold 8px sans-serif';
+        c.textAlign = 'center';
+        c.fillStyle = '#000';
+        c.fillText(v.busLine, _pt.x + 1, _pt.y - 5);
+        c.fillStyle = busRaging ? '#ff5252' : '#fff';
+        c.fillText(v.busLine, _pt.x, _pt.y - 6);
+      }
     }
   }
   /* Zona de búsqueda y conos de visión policial en minimapa (solo cuando estás buscado) */
@@ -3887,9 +3933,24 @@ export function drawMap() {
   g.drawImage(HM, mapPanX, mapPanY, mapW * mapZoom, mapH * mapZoom);
   for (const v of world.vehs) {
     if (!v.hid && !v._mpHiddenBy) {
-      g.fillStyle = v.npcDriven ? '#e040fb' : v.isGsxr ? '#f48fb1' : v.type === 'bus' ? '#4caf50' : v.type === 'lambo' ? '#ff6d00' : v.type === 'huracan' ? '#ffd54f' : v.type === 'pagani' ? '#9e9e9e' : v.type === 'bmw_m1' ? '#ec407a' : v.type === 'sl_r129' ? '#f06292' : v.type === 'corvette' ? '#d8dee9' : v.type === 'saveiro' ? '#ffffff' : v.type === 'rolls' ? '#e2e8f0' : v.type === 'cle53' ? '#cbd5e1' : v.type === 'electric' ? '#00e5ff' : v.type === 'patrol' ? '#2979ff' : '#fdd835';
-      const sz = (v.type === 'bus' || v.npcDriven) ? 6 : 4;
-      g.fillRect(X(v.x) - sz / 2, Z(v.z) - sz / 2, sz, sz);
+      const isBus = v.type === 'bus';
+      const busRaging = isBus && GameState.hooks?.isBusRaging?.(v);
+      const px = X(v.x), pz = Z(v.z);
+      g.fillStyle = busRaging
+        ? ((Math.floor(performance.now() / 160) & 1) ? '#ff1744' : '#ffea00')
+        : isBus
+          ? (v.busColor || '#4caf50')
+          : v.npcDriven ? '#e040fb' : v.isGsxr ? '#f48fb1' : v.type === 'lambo' ? '#ff6d00' : v.type === 'huracan' ? '#ffd54f' : v.type === 'pagani' ? '#9e9e9e' : v.type === 'bmw_m1' ? '#ec407a' : v.type === 'sl_r129' ? '#f06292' : v.type === 'corvette' ? '#d8dee9' : v.type === 'saveiro' ? '#ffffff' : v.type === 'rolls' ? '#e2e8f0' : v.type === 'cle53' ? '#cbd5e1' : v.type === 'electric' ? '#00e5ff' : v.type === 'patrol' ? '#2979ff' : '#fdd835';
+      const sz = (isBus || v.npcDriven) ? (isBus ? 8 : 6) : 4;
+      g.fillRect(px - sz / 2, pz - sz / 2, sz, sz);
+      if (isBus && v.busLine) {
+        g.font = 'bold 10px sans-serif';
+        g.textAlign = 'center';
+        g.fillStyle = 'rgba(0,0,0,0.85)';
+        g.fillRect(px - 14, pz - 19, 28, 13);
+        g.fillStyle = busRaging ? '#ff5252' : '#ffdf6b';
+        g.fillText(v.busLine, px, pz - 9);
+      }
     }
   }
   /* Zona de búsqueda y conos de visión policial en mapa completo */
@@ -4371,6 +4432,7 @@ export function initUI() {
   GameState.hooks.onDamage = triggerDamageOverlay;
   GameState.hooks.onFaint = triggerFaintTransition;
   GameState.hooks.fade = fade;
+  GameState.hooks.say = say;
 
   /* Cachear nodos principales */
   Object.assign(D, {
@@ -4662,7 +4724,19 @@ export function initUI() {
     if (e.code === 'KeyE') {
       if (!e.repeat) executeContextAction();
     } else if (e.code === 'KeyF') {
-      if (!e.repeat && P.veh) exitVehicle();
+      if (!e.repeat) {
+        if (P.veh) {
+          exitVehicle();
+        } else if (P.busRide) {
+          GameState.hooks?.ringBusBell?.();
+        } else if (!P.passenger && !P.enteringVeh && !P.carjack && G.inside < 0 && !runtime.phO && P.ragdollT <= 0) {
+          P.hailingBus = !P.hailingBus;
+          if (P.hailingBus) {
+            if (P.cur) { P.cur = null; P.hold = 'fist'; }
+            say('✋ Haciendo seña al ómnibus ([F] bajar brazo)');
+          }
+        }
+      }
     } else if (e.code === 'Space') {
       e.preventDefault();
       if (P.veh) {
@@ -5537,7 +5611,7 @@ export function updateUI(dt) {
   const inIntro = !!(GameState.intro && GameState.intro.active);
   setClass(document.body, 'intro-active', inIntro);
   const playing = G.started && !G.paused && !G.busy && !SH.open && !runtime.mOpen && !inIntro;
-  const isPass = isLocalRidingPassenger();
+  const isPass = isLocalRidingPassenger() || !!P.busRide;
   const armedReticle = (typeof fx.reticle === 'boolean' ? fx.reticle : !!P.cur) && !P.veh && !isPass;
   setDisplay(D.reticle, playing ? 'block' : 'none');
   setClass(D.reticle, 'dot-only', true);
@@ -5558,10 +5632,21 @@ export function updateUI(dt) {
       act.type === 'enterGate' || act.type === 'shop' || act.type === 'dap' || act.type === 'uGarage' || act.type === 'offroadBooth' ||
       act.type === 'offroadTrailerRamp' || act.type === 'stealTrailerBike' ||
       act.type === 'enterPassenger' || act.type === 'exitPassenger' || act.type === 'vehFull' ||
-      act.type === 'carjack' || act.type === 'stealPatrol'
+      act.type === 'carjack' || act.type === 'stealPatrol' ||
+      act.type === 'boardBus' || act.type === 'busSit' || act.type === 'busStand' ||
+      act.type === 'busExit' || act.type === 'busSeatBusy' || act.type === 'busAisle'
     );
-    setDisplay(D.ctxHint, showHint ? 'block' : 'none');
-    if (showHint) setText(D.ctxHint, '[E] ' + act.label);
+    const busHud = playing && !runtime.phO ? GameState.hooks?.getBusHudInfo?.() : null;
+    if (showHint) {
+      setDisplay(D.ctxHint, 'block');
+      const prefix = (act.type === 'busAisle' || act.type === 'busSeatBusy') ? '' : '[E] ';
+      setText(D.ctxHint, prefix + act.label);
+    } else if (busHud) {
+      setDisplay(D.ctxHint, 'block');
+      setText(D.ctxHint, busHud);
+    } else {
+      setDisplay(D.ctxHint, 'none');
+    }
   } else if (!playing || runtime.phO) {
     setDisplay(D.ctxHint, 'none');
   }

@@ -36,9 +36,10 @@ import {
   OFFROAD_PENINSULA_POLY, OFFROAD_GRAVEL_ROAD, OFFROAD_FENCE_PTS,
   OFFROAD_NPC_ANCHOR, OFFROAD_BOOTH_SPOT, OFFROAD_TRACK_WIDTH,
   OFFROAD_TRACK_LOOP, OFFROAD_TRACK_LENGTH, OFFROAD_START_LINE,
-  OFFROAD_GRID_SLOTS, OFFROAD_RAMPS,
+  OFFROAD_GRID_SLOTS, OFFROAD_RAMPS, OFFROAD_BERMS,
   offroadPeninsulaSignedDist, getOffroadReliefOffset, getOffroadRampElevation,
-  getOffroadSurfaceAt, sampleOffroadLoopAtDist
+  getOffroadRampLongHeight, getOffroadBermElevation, getOffroadBermInfo,
+  isPointInOffroadSculptFootprint, getOffroadSurfaceAt, sampleOffroadLoopAtDist
 } from './offroadCircuitData.js';
 
 let _editorMode = false;
@@ -877,7 +878,7 @@ function rawTerrainHeight(x, z) {
       const baseOffroadY = 3.85 + 0.35 * Math.sin(x * 0.009) * Math.cos(z * 0.008);
       h = h * (1 - offroadMask) + baseOffroadY * offroadMask;
     }
-    h += getOffroadReliefOffset(x, z) + getOffroadRampElevation(x, z);
+    h += getOffroadReliefOffset(x, z) + getOffroadRampElevation(x, z) + getOffroadBermElevation(x, z);
   }
 
   /* Borde costero orgánico alrededor de todo el mapa: bajada bajo calles -> terraza rocosa ondulada -> agua */
@@ -2813,7 +2814,12 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
   for (let i = 0; i < vCount; i++) {
     const vx = posAttr.getX(i);
     const vz = posAttr.getZ(i);
-    posAttr.setY(i, getTerrainHeight(vx, vz));
+    let ty = getTerrainHeight(vx, vz);
+    /* Evitar que triángulos gruesos (~5 m) del terreno atraviesen huecos del Doble, valles de Whoops o concavidades de peraltes */
+    if (isPointInOffroadSculptFootprint(vx, vz)) {
+      ty -= (getOffroadRampElevation(vx, vz) + getOffroadBermElevation(vx, vz));
+    }
+    posAttr.setY(i, ty);
   }
   tGeo.computeVertexNormals();
   const normAttr = tGeo.attributes.normal;
@@ -5493,15 +5499,20 @@ function buildOffroadCircuitVisuals(gravelTex, addColliders = true) {
     npcAnchor: OFFROAD_NPC_ANCHOR,
     boothSpot: OFFROAD_BOOTH_SPOT,
     startLine: OFFROAD_START_LINE,
-    ramps: OFFROAD_RAMPS
+    ramps: OFFROAD_RAMPS,
+    berms: OFFROAD_BERMS
   };
 
-  /* 1. Pista de tierra cerrada de alta resolución (it_6, ~1316 m, muestreo cada ~1.8 m) */
+  /* 1. Pista de tierra cerrada de alta resolución (it_6, ~1316 m, muestreo fino cada ~1.0 m para whoops, doble y peraltes) */
   {
-    const stepM = 1.8;
-    const N = Math.max(200, Math.round(OFFROAD_TRACK_LENGTH / stepM));
+    const stepM = 1.0;
+    const N = Math.max(400, Math.round(OFFROAD_TRACK_LENGTH / stepM));
     const hw = OFFROAD_TRACK_WIDTH * 0.5;
-    const wOffs = [-(hw + 1.15), -hw, -hw * 0.58, 0, hw * 0.58, hw, hw + 1.15];
+    const wOffs = [
+      -(hw + 1.15), -hw, -hw * 0.78, -hw * 0.52, -hw * 0.26,
+      0,
+      hw * 0.26, hw * 0.52, hw * 0.78, hw, hw + 1.15
+    ];
     const NW = wOffs.length - 1;
     const stride = wOffs.length;
     const pos = [];
@@ -5524,17 +5535,28 @@ function buildOffroadCircuitVisuals(gravelTex, addColliders = true) {
         const wz = s.z + nz * wOff;
         const terrY = getTerrainHeight(wx, wz);
         const rampH = getOffroadRampElevation(wx, wz);
+        const bermInfo = getOffroadBermInfo(wx, wz);
+        const bermH = bermInfo ? bermInfo.elevation : 0;
         const lift = isOuter ? -0.11 : (0.052 + crossLift + (rampH > 0.05 ? 0.015 : 0));
         pos.push(wx, terrY + lift, wz);
         uv.push((wOff + hw + 1.15) / (OFFROAD_TRACK_WIDTH + 2.3), d / 11.5);
 
         const rutD = Math.min(Math.abs(wOff + 2.15), Math.abs(wOff - 2.15));
-        const rutWear = rutD < 1.15 ? Math.exp(-(rutD * rutD) / 0.45) * 0.12 : 0;
+        let rutWear = rutD < 1.15 ? Math.exp(-(rutD * rutD) / 0.45) * 0.12 : 0;
+        /* Rodada alta oscura marcada sobre la línea rápida de apoyo en los peraltes */
+        let bermTint = 0;
+        if (bermInfo && bermH > 0.12) {
+          const highRutD = Math.abs(bermInfo.outerLat - 3.65);
+          if (highRutD < 1.35) {
+            rutWear = Math.max(rutWear, Math.exp(-(highRutD * highRutD) / 0.55) * 0.17 * bermInfo.longFade);
+          }
+          bermTint = Math.min(0.11, bermH * 0.055);
+        }
         const rampBright = rampH > 0.15 ? Math.min(0.14, rampH * 0.06) : 0;
         const edgeTint = isOuter ? 0.80 : (Math.abs(wOff) >= hw - 0.05 ? 0.91 : 1.0);
-        const rC = Math.min(1.12, (0.98 - rutWear + rampBright) * edgeTint);
-        const gC = Math.min(1.08, (0.95 - rutWear + rampBright * 0.85) * edgeTint);
-        const bC = Math.min(1.04, (0.90 - rutWear + rampBright * 0.65) * edgeTint);
+        const rC = Math.min(1.12, (0.98 - rutWear + rampBright + bermTint) * edgeTint);
+        const gC = Math.min(1.08, (0.95 - rutWear + (rampBright + bermTint) * 0.84) * edgeTint);
+        const bC = Math.min(1.04, (0.90 - rutWear + (rampBright + bermTint) * 0.64) * edgeTint);
         col.push(rC, gC, bC);
       }
     }
@@ -5685,7 +5707,7 @@ function buildOffroadCircuitVisuals(gravelTex, addColliders = true) {
     grp.add(padMesh);
   }
 
-  /* 3. 7 Rampas de tierra 3D esculpidas + postes rojo-blanco en el labio */
+  /* 3. 7 Rampas de tierra 3D diferenciadas de alta resolución + postes rojo/blanco + 6 Peraltes esculpidos */
   {
     const rampDirtMat = new THREE.MeshLambertMaterial({
       color: 0xffffff,
@@ -5694,6 +5716,14 @@ function buildOffroadCircuitVisuals(gravelTex, addColliders = true) {
       polygonOffset: true,
       polygonOffsetFactor: -3,
       polygonOffsetUnits: -3
+    });
+    const bermDirtMat = new THREE.MeshLambertMaterial({
+      color: 0xffffff,
+      map: dirtTex,
+      vertexColors: true,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1
     });
     const redMat = markShared(new THREE.MeshLambertMaterial({ color: 0xe53935 }));
     const whiteMat = markShared(new THREE.MeshLambertMaterial({ color: 0xf5f5f5 }));
@@ -5706,20 +5736,43 @@ function buildOffroadCircuitVisuals(gravelTex, addColliders = true) {
       const outerW = halfW + 2.6;
       const nx = -r.dirZ;
       const nz = r.dirX;
-      const segL = 22;
-      const segW = 10;
+      const segL = r.kind === 'whoops' ? 96 : (r.kind === 'double' ? 68 : (r.kind === 'stepup' || r.kind === 'camelback' ? 56 : 36));
+      const segW = 12;
       const stride = segW + 1;
       const rPos = [];
       const rUv = [];
       const rCol = [];
       const rIdx = [];
 
-      const sPeak = r.kind === 'tabletop' && r.flatTop > 0 ? -(r.flatTop * 0.5) : -0.10 * r.length;
+      const sTake = r.kind === 'double'
+        ? (r.takeoffPeak != null ? r.takeoffPeak : -7.2)
+        : r.kind === 'tabletop' && r.flatTop > 0
+          ? -(r.flatTop * 0.5)
+          : r.kind === 'kicker'
+            ? -0.20 * r.length
+            : r.kind === 'stepup'
+              ? -5.5
+              : r.kind === 'camelback'
+                ? -6.2
+                : -0.08 * r.length;
+
+      const sLand = r.kind === 'double'
+        ? (r.landingPeak != null ? r.landingPeak : 4.0)
+        : r.kind === 'stepup'
+          ? 2.0
+          : r.kind === 'camelback'
+            ? 5.2
+            : r.kind === 'tabletop' && r.flatTop > 0
+              ? (r.flatTop * 0.5)
+              : null;
 
       for (let il = 0; il <= segL; il++) {
         const u = il / segL;
         const s = -halfL + u * r.length;
         const isEnd = il === 0 || il === segL;
+        const longH = getOffroadRampLongHeight(r, s);
+        const hNorm = r.height > 0.01 ? Math.min(1, longH / r.height) : 0;
+
         for (let iw = 0; iw <= segW; iw++) {
           const v = iw / segW;
           const lat = -outerW + v * (outerW * 2);
@@ -5732,15 +5785,36 @@ function buildOffroadCircuitVisuals(gravelTex, addColliders = true) {
           rPos.push(wx, terrY + lift, wz);
           rUv.push((lat + outerW) / (outerW * 2), (s + halfL) / 8.0);
 
-          const nearLip = Math.abs(s - sPeak) < 0.85 && absLat < halfW * 0.92;
           const onDeck = absLat <= halfW * 0.92;
-          if (nearLip) {
-            rCol.push(1.18, 0.95, 0.72);
-          } else if (onDeck) {
-            const cShade = 1.02 + 0.08 * (1 - Math.abs(s - sPeak) / Math.max(1, halfL));
-            rCol.push(cShade, cShade * 0.92, cShade * 0.82);
-          } else {
+          if (!onDeck) {
             rCol.push(0.76, 0.68, 0.58);
+          } else if (r.kind === 'whoops') {
+            /* Contraste cresta iluminada / valle sombreado para leer los 6 lomos a velocidad */
+            const crestK = 0.80 + 0.34 * hNorm;
+            rCol.push(crestK, crestK * 0.91, crestK * 0.80);
+          } else if (r.kind === 'double') {
+            const nearTake = Math.abs(s - sTake) < 0.85;
+            const nearLand = Math.abs(s - sLand) < 0.85;
+            const inGap = s > (r.gapStart != null ? r.gapStart : -4.6) - 0.5 && s < (r.gapEnd != null ? r.gapEnd : 1.2) + 0.5;
+            if (nearTake) {
+              rCol.push(1.22, 0.96, 0.70);
+            } else if (nearLand) {
+              rCol.push(1.14, 0.94, 0.74);
+            } else if (inGap) {
+              rCol.push(0.72, 0.64, 0.55);
+            } else {
+              const cShade = 0.94 + 0.16 * hNorm;
+              rCol.push(cShade, cShade * 0.91, cShade * 0.81);
+            }
+          } else {
+            const nearTake = Math.abs(s - sTake) < 0.85;
+            const nearSecond = sLand != null && Math.abs(s - sLand) < 0.85;
+            if (nearTake || nearSecond) {
+              rCol.push(1.18, 0.95, 0.72);
+            } else {
+              const cShade = 0.96 + 0.14 * hNorm;
+              rCol.push(cShade, cShade * 0.92, cShade * 0.82);
+            }
           }
         }
       }
@@ -5765,8 +5839,10 @@ function buildOffroadCircuitVisuals(gravelTex, addColliders = true) {
       rMesh.userData.ignoreBullets = true;
       grp.add(rMesh);
 
-      /* Postes rojo/blanco en el labio de despegue (y en el labio de bajada si es meseta) */
-      const poleLongs = r.kind === 'tabletop' && r.flatTop > 0 ? [sPeak, r.flatTop * 0.5] : [sPeak];
+      /* Postes rojo/blanco en los labios clave según cada tipo de obstáculo */
+      const poleLongs = r.kind === 'whoops'
+        ? [-halfL + 0.6, halfL - 0.6]
+        : (sLand != null ? [sTake, sLand] : [sTake]);
       const rampYaw = Math.atan2(r.dirX, r.dirZ);
       for (const ps of poleLongs) {
         for (const side of [-1, 1]) {
@@ -5786,6 +5862,77 @@ function buildOffroadCircuitVisuals(gravelTex, addColliders = true) {
           grp.add(flag);
         }
       }
+    }
+
+    /* 3b. Mallas 3D de tierra esculpida para los 6 Peraltes (cubren la pared exterior y talud trasero sin objetos extra) */
+    const baseOuterOffs = [-3.6, -1.8, 0.0, 1.8, 3.2, 4.4, 5.25, 5.85, 6.45, 7.5, 8.8, 10.2, 11.6];
+    for (let bi = 0; bi < OFFROAD_BERMS.length; bi++) {
+      const b = OFFROAD_BERMS[bi];
+      const span = Math.max(8, b.distEnd - b.distStart);
+      const segL = Math.max(24, Math.round(span / 1.15));
+      /* Ordenar offsets laterales siempre en sentido +n para garantizar normales hacia arriba (+Y) */
+      const latList = b.outerSign > 0
+        ? baseOuterOffs
+        : baseOuterOffs.slice().reverse().map(v => -v);
+      const segW = latList.length - 1;
+      const stride = latList.length;
+      const bPos = [];
+      const bUv = [];
+      const bCol = [];
+      const bIdx = [];
+
+      for (let il = 0; il <= segL; il++) {
+        const u = il / segL;
+        const d = b.distStart + u * span;
+        const s = sampleOffroadLoopAtDist(d);
+        const nx = -s.dirZ;
+        const nz = s.dirX;
+        const isEnd = il === 0 || il === segL;
+
+        for (let iw = 0; iw <= segW; iw++) {
+          const lat = latList[iw];
+          const outerLat = lat * b.outerSign;
+          const isEdge = isEnd || iw === 0 || iw === segW;
+          const wx = s.x + nx * lat;
+          const wz = s.z + nz * lat;
+          const terrY = getTerrainHeight(wx, wz);
+          /* Debajo de la pista (outerLat <= 5.2) queda 1 cm por debajo de la cinta principal; en el paredón exterior sobresale limpio */
+          const lift = isEdge ? -0.35 : (outerLat <= 5.15 ? 0.036 : 0.062);
+          bPos.push(wx, terrY + lift, wz);
+          bUv.push((outerLat + 3.6) / 15.2, (d - b.distStart) / 9.5);
+
+          if (outerLat > 6.4) {
+            /* Talud exterior de tierra compactada fundiéndose al pasto */
+            const backK = 0.78 - 0.10 * smoothstep(6.4, 11.6, outerLat);
+            bCol.push(backK, backK * 0.90, backK * 0.78);
+          } else if (outerLat > 4.6) {
+            /* Corona y borde superior del peralte: arcilla/tierra más clara y visible */
+            bCol.push(1.06, 0.95, 0.82);
+          } else {
+            bCol.push(0.92, 0.86, 0.78);
+          }
+        }
+      }
+      for (let il = 0; il < segL; il++) {
+        for (let iw = 0; iw < segW; iw++) {
+          const a = il * stride + iw;
+          const b0 = a + stride;
+          const c = a + 1;
+          const d0 = b0 + 1;
+          bIdx.push(a, c, b0, b0, c, d0);
+        }
+      }
+      const bGeo = new THREE.BufferGeometry();
+      bGeo.setAttribute('position', new THREE.Float32BufferAttribute(bPos, 3));
+      bGeo.setAttribute('uv', new THREE.Float32BufferAttribute(bUv, 2));
+      bGeo.setAttribute('color', new THREE.Float32BufferAttribute(bCol, 3));
+      bGeo.setIndex(bIdx);
+      bGeo.computeVertexNormals();
+      const bMesh = new THREE.Mesh(bGeo, bermDirtMat);
+      bMesh.receiveShadow = true;
+      bMesh.castShadow = true;
+      bMesh.userData.ignoreBullets = true;
+      grp.add(bMesh);
     }
   }
 

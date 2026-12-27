@@ -3,7 +3,7 @@ import { GUN, GameState, O, PERSON_SCALE, P_, SCRATCH, SZ0, after, cl, isMatchDa
 import { BlobShadows, FrustumCull, R, W2 } from '../graphics.js';
 import { onSlab, out, worldRefs } from '../world.js';
 import { hit } from '../physics.js';
-import { animateHumanoid, applyBoxingGuard, applyWeaponAim, resetShoulderPositions, resetWeaponRecoil, stepWeaponRecoil } from '../humanoid.js';
+import { animateHumanoid, applyBoxingGuard, applyBusHailPose, applyWeaponAim, resetShoulderPositions, resetWeaponRecoil, stepWeaponRecoil } from '../humanoid.js';
 import { RagdollSystem } from '../ragdoll.js';
 import { updateBallistics, updateCrosshairAim } from '../ballistics.js';
 import {
@@ -25,6 +25,7 @@ import { isNpcOnCall, stepNpcCalls } from './npcCall.js';
 import { idle, punchAnim, shoot, stepEnemyFistHit } from './weapons.js';
 import { catTick, fwTick, mood, stadTick, thief, turTick } from './npcs.js';
 import { stepNpcBmx, stepTrafficVehicles } from './traffic.js';
+import { stepBusSystem } from './busSystem.js';
 import { cancelCarjack, stepEjectedDriver, updateCarjack } from './carjack.js';
 import { updateVehicleLights } from './vehicleLights.js';
 
@@ -39,7 +40,7 @@ export function updateEntities(dt) {
   const pm = runtime.pm;
   const v = P.veh;
   const isRidingPass = !!(P.passenger && (P.passenger.phase === 'seated' || P.passenger.phase === 'exitOpenDoor'));
-  const sit = !!((v || isRidingPass) && !SH.open);
+  const sit = !!((v || isRidingPass || P.busRide) && !SH.open);
   const out2 = G.inside < 0;
   const perf = !!GameState.O.perf;
 
@@ -123,7 +124,7 @@ export function updateEntities(dt) {
   updateBallistics(dt);
 
   /* Retícula 3D exacta al crosshair + asalto a recepcionista + fuego continuo */
-  const gunReady = !!P.cur && !P.veh && !P.passenger && !P.carjack && !SH.open && !G.busy && !runtime.mOpen && !GameState.hooks?.isOffroadConfrontationActive?.();
+  const gunReady = !!P.cur && !P.veh && !P.passenger && !P.busRide && !P.carjack && !SH.open && !G.busy && !runtime.mOpen && !GameState.hooks?.isOffroadConfrontationActive?.();
   fx.reticle = gunReady;
   if (gunReady) {
     const g = GUN[P.cur];
@@ -479,17 +480,23 @@ export function updateEntities(dt) {
     if (P.cur && P.hold !== P.cur) { P.hold = P.cur; runtime.eqT = 0.4; }
     if (!P.cur && GUN[P.hold]) P.hold = 'fist';
     if (P.hold === 'palanca' && !(P.inv.palanca > 0) && !(runtime.palancaSmokeT > 0)) P.hold = 'fist';
-    if (!sit && !SEAT.on && !pRag && !P.enteringVeh && !P.passenger && !inDap && !inCarjack && !GameState.hooks?.isOffroadConfrontationActive?.() && !(GameState.intro && GameState.intro.active)) {
+    if (!sit && !SEAT.on && !pRag && !P.enteringVeh && !P.passenger && !P.busRide && !inDap && !inCarjack && !GameState.hooks?.isOffroadConfrontationActive?.() && !(GameState.intro && GameState.intro.active)) {
+      const movingNow = mvg || Math.hypot(P.vx || 0, P.vz || 0) > 0.35;
+      // Auto-bajar brazo derecho si corre, saca arma, golpea o entra en algún estado incompatible
+      if (P.hailingBus && (P.cur || P.pc > 0 || runtime.phO || (input.run && movingNow) || G.inside >= 0)) {
+        P.hailingBus = false;
+      }
+      P.hailArmT = cl((P.hailArmT || 0) + (P.hailingBus ? dt * 6.5 : -dt * 6.5), 0, 1);
+      const hailLockL = !!(P.hailingBus || P.hailArmT > 0.01);
       const wantAimPose = !!(P.cur && input.aiming && !SH.open && !G.busy && !runtime.mOpen && !runtime.phO);
       entCtx._aimPoseT += ((wantAimPose ? 1 : 0) - entCtx._aimPoseT) * (1 - Math.exp(-13 * dt));
       if (entCtx._aimPoseT < 1e-4) entCtx._aimPoseT = 0;
-      const lockL = !!P.cur;
+      const lockL = !!P.cur || hailLockL;
       const lockR = !!(
         P.cur === 'esc' || P.cur === 'ak' ||
         ((P.cur === 'pist' || P.cur === 'smg') && (wantAimPose || entCtx._aimPoseT > 0.02)) ||
         runtime.eqT > 0 || runtime.phO || P.pc > 0 || runtime.palancaSmokeT > 0
       );
-      const movingNow = mvg || Math.hypot(P.vx || 0, P.vz || 0) > 0.35;
       if (!mvg && P.pc <= 0 && !(P._landT > 0) && !(P._pivotT > 0) && Math.hypot(P.vx || 0, P.vz || 0) <= 0.25 && P.y <= onSlab(P.x, P.z, P.y) + 0.08) {
         idle(pm, dt, false, lockL, lockR);
       } else if (Math.abs(P._turnAnim || 0) < 0.05 && !(P._pivotT > 0)) {
@@ -588,7 +595,12 @@ export function updateEntities(dt) {
         if (Math.abs(b.neck.rotation.z) > 1e-4) b.neck.rotation.z *= headResetK;
         if (Math.abs(b.head.rotation.z) > 1e-4) b.head.rotation.z *= headResetK;
       }
+      if (P.hailArmT > 0.001 && !P.cur && !pRag) {
+        applyBusHailPose(pm, P.hailArmT);
+      }
     } else {
+      P.hailingBus = false;
+      P.hailArmT = 0;
       resetWeaponRecoil(pm);
       resetShoulderPositions(pm, dt);
       entCtx._recoilWeapon = null;
@@ -617,6 +629,9 @@ export function updateEntities(dt) {
             SEAT.on = 0;
             P.enteringVeh = null;
             GameState.hooks?.cancelPassengerImmediate?.(false);
+            GameState.hooks?.cancelBusRideImmediate?.(false);
+            P.hailingBus = false;
+            P.hailArmT = 0;
             if (P.veh) {
               if (GameState.hooks?.forceDetachPlayerVehicle) {
                 GameState.hooks.forceDetachPlayerVehicle();
@@ -730,6 +745,7 @@ export function updateEntities(dt) {
   /* Tráfico NPC recorriendo el mapa (Peugeot, Honda Acty, civiles) + BMX NPC en Explanada/Plaza */
   if (isAuth && !(GameState.intro && GameState.intro.active)) {
     stepTrafficVehicles(dt);
+    stepBusSystem(dt);
     if (runtime.npcBmx) stepNpcBmx(runtime.npcBmx, dt);
   }
 
@@ -803,7 +819,7 @@ export function updateEntities(dt) {
   if (P.hp <= 0 && !fx.fainting) {
     if (P.carjack) cancelCarjack(false);
     fx.fainting = true;
-    if (pm && !P.veh && !P.passenger && !RagdollSystem.isActive(pm)) {
+    if (pm && !P.veh && !P.passenger && !P.busRide && !RagdollSystem.isActive(pm)) {
       ragdollPlayer(-Math.sin(P.a) * 2.5, 1.8, -Math.cos(P.a) * 2.5, 'chest', 99, true);
     }
     const doRespawn = () => {
@@ -826,7 +842,7 @@ export function updateEntities(dt) {
     const nShadow = 0.95 * PERSON_SCALE;
     const maxBlobD = perf ? 45 : (R.shadowMap.enabled ? 45 : 70);
     const maxBlobD2 = maxBlobD * maxBlobD;
-    if (!P.veh && !P.passenger && !P._introSeated && pm && pm.visible) BlobShadows.add(P.x, onSlab(P.x, P.z, P.y), P.z, pShadow, pShadow);
+    if (!P.veh && !P.passenger && !P.busRide && !P._introSeated && pm && pm.visible) BlobShadows.add(P.x, onSlab(P.x, P.z, P.y), P.z, pShadow, pShadow);
     for (let i = 0; i < world.vehs.length; i++) {
       const w = world.vehs[i];
       if (!w.m.visible) continue;

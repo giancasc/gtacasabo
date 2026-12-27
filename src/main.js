@@ -33,6 +33,9 @@ function handlePlayerFaint() {
   P.hp = 100;
   P.money = Math.floor(P.money / 2);
   P.enteringVeh = null;
+  P.hailingBus = false;
+  P.hailArmT = 0;
+  GameState.hooks?.cancelBusRideImmediate?.(false);
   GameState.hooks?.cancelPassengerImmediate?.(false);
   if (GameState.hooks?.forceDetachPlayerVehicle) {
     GameState.hooks.forceDetachPlayerVehicle({ stopVehicle: true, showPlayer: true });

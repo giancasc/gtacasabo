@@ -980,6 +980,13 @@ export const SFX = {
     tn(95, 1.4, 'sawtooth', 0.09, 0, 58);
     nz(1.2, 0.07, 620, 0.05, 'lowpass');
   },
+  busBell: () => {
+    /* Timbre clásico STM "ding-dong" de parada solicitada */
+    tn(1318.5, 0.22, 'sine', 0.24, 0, 1300);
+    tn(2637.0, 0.14, 'triangle', 0.09, 0, 2600);
+    tn(987.8, 0.34, 'sine', 0.22, 0.16, 975);
+    tn(1975.5, 0.18, 'triangle', 0.07, 0.16, 1950);
+  },
   whistle: () => {
     if (playSample('whistle', { gain: 0.7, jitter: 0.04 })) return;
     if (!AC || !unl) return;
@@ -2057,6 +2064,9 @@ export function initAudio(deps = {}) {
     onElectricGate: (opening) => { if (unl) SFX.electricGate(opening); },
     onGarageMotor: (opening) => { if (unl) SFX.garageMotor(opening); },
     onHorn: () => { if (unl) SFX.horn(); },
+    onBusBell: () => { if (unl) SFX.busBell(); },
+    onLocked: () => { if (unl) SFX.locked(); },
+    onCash: () => { if (unl) SFX.cash(); },
     onShoot: (weaponId) => {
       if (!unl) return;
       if (weaponId === 'smg') SFX.smg();

@@ -201,6 +201,9 @@ export const GameState = {
     want: 0,
     enteringVeh: null,
     passenger: null,
+    hailingBus: false,
+    hailArmT: 0,
+    busRide: null,
     ragdollT: 0,
     ragdollImmunity: 0
   },

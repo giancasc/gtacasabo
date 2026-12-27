@@ -2474,6 +2474,7 @@ export function useBus(g) {
   if (!cutcsa.tpl || g.userData.bus) return;
   g.userData.bus = 1;
   attachGlbDetail(g, cutcsa.tpl.clone(), 1.52, 1.8, cutcsa.clips);
+  GameState.hooks?.onBusGlbAttached?.(g);
 }
 
 function busAdd(g) {

@@ -161,9 +161,9 @@ export function getVehicleDisplayName(v) {
 
 export function canCarjackVehicle(v) {
   const { G, P, SH, SEAT, runtime } = GameState;
-  if (!v || !v.npcDriven || v._raceLocked || v._mpHiddenBy || v.destroyed || v._hijackActive) return false;
+  if (!v || v.type === 'bus' || !v.npcDriven || v._raceLocked || v._mpHiddenBy || v.destroyed || v._hijackActive) return false;
   if (G.paused || G.busy || G.inside >= 0 || SH.open || SEAT.on || runtime.dap) return false;
-  if (P.veh || P.passenger || P.carjack || P.enteringVeh || P.exitingVeh) return false;
+  if (P.veh || P.passenger || P.busRide || P.carjack || P.enteringVeh || P.exitingVeh) return false;
   if (P.ragdollT > 0 || (runtime.pm && RagdollSystem.isActive(runtime.pm))) return false;
   if (isFlipped(v)) return false;
   if (Math.hypot(v.vx || 0, v.vz || 0) > MAX_CARJACK_SPEED) return false;
@@ -173,17 +173,16 @@ export function canCarjackVehicle(v) {
 /* Busca el vehículo NPC robable más cercano al jugador */
 export function npcVehNear(maxDist = MAX_CARJACK_DIST) {
   const { G, P, world } = GameState;
-  if (G.inside >= 0 || P.veh || P.passenger || P.carjack) return null;
+  if (G.inside >= 0 || P.veh || P.passenger || P.busRide || P.carjack) return null;
   const vehs = world.vehs || [];
   let best = null;
   let bestD = maxDist;
   for (let i = 0; i < vehs.length; i++) {
     const v = vehs[i];
-    if (!v || !v.npcDriven || v._raceLocked || v._heistRecoveryDrive || v._mpHiddenBy || v.destroyed || isFlipped(v)) continue;
+    if (!v || v.type === 'bus' || !v.npcDriven || v._raceLocked || v._heistRecoveryDrive || v._mpHiddenBy || v.destroyed || isFlipped(v)) continue;
     if (Math.hypot(v.vx || 0, v.vz || 0) > MAX_CARJACK_SPEED) continue;
     const d = Math.hypot(v.x - P.x, v.z - P.z);
-    const reach = v.type === 'bus' ? Math.max(maxDist, 6.8) : maxDist;
-    if (d < reach && d < bestD) {
+    if (d < maxDist && d < bestD) {
       bestD = d;
       best = v;
     }

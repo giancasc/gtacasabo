@@ -42,6 +42,7 @@ import {
   resetNpcBmx, resetNpcPeugeot, resetTrafficVehicles, spawnCirculatingTraffic
 } from './traffic.js';
 import { getVehicleSeatSpec } from '../physics.js';
+import { initBusSystem, resetBusSystem } from './busSystem.js';
 
 /* ---------- Inicialización de entidades ---------- */
 export function initEntities(deps) {
@@ -481,6 +482,11 @@ export function initEntities(deps) {
       const v = spawnVeh(spObj.vehType || 'car', +spObj.x || 0, +spObj.z || 0, +spObj.rotY || 0);
       if (v) { v._editorId = spObj.id; v._netId = spObj.id; }
     }
+  }
+
+  /* Sistema integral de ómnibus STM (6 recorridos distintos hacia Terminal del Cerro + pasajeros NPC + puertas + cartelera) */
+  if (Array.isArray(runtime.buses) && runtime.buses.length) {
+    initBusSystem(runtime.buses);
   }
 
   /* NPC único en la plaza lejana (Plaza del Estadio, suroeste) que suelta la llave de la Mansión */
@@ -929,15 +935,7 @@ export function initEntities(deps) {
       runtime.yk.seen = 0;
     }
     if (runtime.buses) {
-      for (const b of runtime.buses) {
-        if (!b._spawnPose) continue;
-        b.x = b._spawnPose.x;
-        b.z = b._spawnPose.z;
-        b.a = b._spawnPose.a;
-        b.v = 0;
-        b.vx = 0;
-        b.vz = 0;
-      }
+      resetBusSystem();
     }
     if (runtime.offroadPaddockVehs) {
       for (const ov of runtime.offroadPaddockVehs) {

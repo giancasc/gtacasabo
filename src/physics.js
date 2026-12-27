@@ -2,6 +2,7 @@
 import { GameState, SCRATCH, MX, MZ, PERSON_SCALE, cl, es_, rnd, registerResetHandler } from './state.js';
 import { Cam, R, FrustumCull } from './graphics.js';
 import { onSlab } from './world.js';
+import { getOffroadBermInfo } from './offroadCircuitData.js';
 import { collideViceParking } from './viceParking.js';
 import { collideTerminalCerroComplex } from './terminalCerroComplex.js';
 import { hitStreetlights, collideVehicleWithStreetlights } from './streetlights.js';
@@ -192,49 +193,49 @@ const VEH_STATS = {
     steerMax: 0.62, steerRate: 6.1, steerReturn: 7.8,
     wheelbase: 1.55, latGrip: 17.0, driftGrip: 4.8, gripPeak: 10.2,
     yawDamp: 6.7, hbYawBoost: 1.22, drag: 0.0085, rollRes: 0.55,
-    rollScale: 0.48, pitchScale: 0.0032, motoLean: true
+    rollScale: 0.48, pitchScale: 0.0032, motoLean: true, raceLeanMax: 0.78
   },
   kamikaze: {
     mass: 195, mxs: 64, ac: 38, brake: 46, rev: -6,
     steerMax: 0.60, steerRate: 6.8, steerReturn: 8.6,
     wheelbase: 1.43, latGrip: 20.5, driftGrip: 5.5, gripPeak: 12.0,
     yawDamp: 7.2, hbYawBoost: 1.20, drag: 0.0062, rollRes: 0.42,
-    rollScale: 0.56, pitchScale: 0.0036, motoLean: true
+    rollScale: 0.56, pitchScale: 0.0036, motoLean: true, raceLeanMax: 0.94
   },
   dragon: {
     mass: 205, mxs: 66, ac: 39, brake: 46, rev: -6,
     steerMax: 0.60, steerRate: 6.8, steerReturn: 8.5,
     wheelbase: 1.45, latGrip: 20.8, driftGrip: 5.4, gripPeak: 12.2,
     yawDamp: 7.2, hbYawBoost: 1.20, drag: 0.0060, rollRes: 0.42,
-    rollScale: 0.54, pitchScale: 0.0035, motoLean: true
+    rollScale: 0.54, pitchScale: 0.0035, motoLean: true, raceLeanMax: 0.94
   },
   gsxr: {
     mass: 192, mxs: 65, ac: 38.5, brake: 47, rev: -6,
     steerMax: 0.60, steerRate: 6.9, steerReturn: 8.6,
     wheelbase: 1.40, latGrip: 21.0, driftGrip: 5.4, gripPeak: 12.2,
     yawDamp: 7.2, hbYawBoost: 1.20, drag: 0.0060, rollRes: 0.41,
-    rollScale: 0.55, pitchScale: 0.0035, motoLean: true
+    rollScale: 0.55, pitchScale: 0.0035, motoLean: true, raceLeanMax: 0.95
   },
   supermoto: {
     mass: 118, mxs: 56, ac: 42.0, brake: 50, rev: -6,
     steerMax: 0.64, steerRate: 7.4, steerReturn: 9.0,
     wheelbase: 1.47, latGrip: 22.0, driftGrip: 5.8, gripPeak: 12.6,
     yawDamp: 7.4, hbYawBoost: 1.25, drag: 0.0068, rollRes: 0.40,
-    rollScale: 0.60, pitchScale: 0.0040, motoLean: true
+    rollScale: 0.60, pitchScale: 0.0040, motoLean: true, raceLeanMax: 0.90
   },
   ktm_450_sxf: {
     mass: 112, mxs: 50, ac: 41.0, brake: 48, rev: -6,
     steerMax: 0.66, steerRate: 7.6, steerReturn: 9.2,
     wheelbase: 1.48, latGrip: 21.5, driftGrip: 5.6, gripPeak: 12.4,
     yawDamp: 7.5, hbYawBoost: 1.26, drag: 0.0072, rollRes: 0.40,
-    rollScale: 0.62, pitchScale: 0.0042, motoLean: true
+    rollScale: 0.62, pitchScale: 0.0042, motoLean: true, raceLeanMax: 0.86
   },
   honda_crf450_rally: {
     mass: 145, mxs: 54, ac: 39.0, brake: 46, rev: -6,
     steerMax: 0.64, steerRate: 7.2, steerReturn: 8.8,
     wheelbase: 1.52, latGrip: 22.0, driftGrip: 5.8, gripPeak: 12.6,
     yawDamp: 7.4, hbYawBoost: 1.24, drag: 0.0066, rollRes: 0.40,
-    rollScale: 0.58, pitchScale: 0.0040, motoLean: true
+    rollScale: 0.58, pitchScale: 0.0040, motoLean: true, raceLeanMax: 0.84
   },
   porsche_911_dakar: {
     mass: 1560, mxs: 55, ac: 33.0, brake: 44, rev: -14,
@@ -492,6 +493,7 @@ function resetVehState(v) {
   v._steerInput = 0;
   v.roll = 0;
   v.rollVel = 0;
+  v.raceLean = 0;
   v.tumbling = false;
   v.spinT = 0;
   v.pitch = 0;
@@ -1270,7 +1272,7 @@ function isEnclosedVehicle(v) {
 /* Entrada con caminata hacia la puerta del conductor */
 export function enterVehicle(v) {
   const { G, P, SH, SEAT, runtime } = GameState;
-  if (!v || v.npcDriven || P.veh || P.passenger || G.inside >= 0 || G.paused || G.busy || SH.open || SEAT.on || runtime.dap || GameState.hooks?.isTuningOpen?.()) return;
+  if (!v || v.type === 'bus' || v.npcDriven || P.veh || P.passenger || P.busRide || G.inside >= 0 || G.paused || G.busy || SH.open || SEAT.on || runtime.dap || GameState.hooks?.isTuningOpen?.()) return;
   if (v.destroyed) {
     _sayFn('💥 Este vehículo está destruido');
     return;
@@ -1842,7 +1844,7 @@ function applyRaceControl(v, st, race, vLong, vLat, simDt) {
 /* Salto con coyote time ~100ms */
 export function jump() {
   const { G, P, SH, runtime } = GameState;
-  if (G.paused || G.busy || runtime.mOpen || runtime.dap || P.veh || P.passenger || SH.open) return;
+  if (G.paused || G.busy || runtime.mOpen || runtime.dap || P.veh || P.passenger || P.busRide || SH.open) return;
   if (P.ragdollT > 0 || RagdollSystem.isActive(runtime.pm)) return;
   if (P.y <= onSlab(P.x, P.z, P.y) + 0.04 || _coyoteT > 0) {
     P.vy = 8.5;
@@ -2245,14 +2247,16 @@ export function updatePhysics(dt) {
       let newLong = worldVx * nFwdX + worldVz * nFwdZ;
       let newLat = worldVx * nRightX + worldVz * nRightZ;
 
-      /* 6. Fuerza lateral de neumáticos (solo en contacto con el suelo y derecho) */
+      /* 6. Fuerza lateral de neumáticos + apoyo real en peraltes del Circuito Off-Road */
+      const bermInfo = (!v.airborne && !isFlipped && !raceCtrl) ? getOffroadBermInfo(v.x, v.z) : null;
+      const bermGripBoost = (bermInfo && bermInfo.slope > 0.04) ? (1 + cl(bermInfo.slope * 0.90, 0, 0.45)) : 1.0;
       const absLat = Math.abs(newLat);
       if (raceCtrl && !v.airborne && !isFlipped) {
         newLat *= Math.exp(-(raceCtrl.hold || raceCtrl.microDamp ? 18 : 10) * simDt);
         if (Math.abs(newLat) < 0.06) newLat = 0;
       } else if (!v.airborne && !isFlipped) {
         const isDrifting = shiftDrift || hb;
-        const flatGripMul = (flatCnt > 0 ? Math.max(0.45, 1 - flatCnt * 0.22) : 1.0) * (v.spinT > 0 ? 0.35 : 1.0) * tun.gripMul;
+        const flatGripMul = (flatCnt > 0 ? Math.max(0.45, 1 - flatCnt * 0.22) : 1.0) * (v.spinT > 0 ? 0.35 : 1.0) * tun.gripMul * bermGripBoost;
         let baseGrip = (shiftDrift ? st.driftGrip * 0.92 : hb ? st.driftGrip : st.latGrip * cl(rearLoad, 0.80, 1.25) * fastTurnMul) * flatGripMul;
         const saturation = 1 / (1 + Math.pow(absLat / st.gripPeak, 1.55));
         const effectiveGrip = isDrifting
@@ -2277,6 +2281,18 @@ export function updatePhysics(dt) {
       /* Reconstruir velocidad global */
       v.vx = newLong * nFwdX + newLat * nRightX;
       v.vz = newLong * nFwdZ + newLat * nRightZ;
+      /* Empuje centrípeto del peralte hacia el interior de la curva (permite doblar apoyado a fondo) */
+      if (bermInfo && bermInfo.slope > 0.04) {
+        const preSpd = Math.hypot(v.vx, v.vz);
+        if (preSpd > 2.5) {
+          const sinBank = bermInfo.slope / Math.hypot(1, bermInfo.slope);
+          const bankEngage = cl((preSpd - 2.5) / 8.0, 0, 1);
+          const bankAccel = 18.0 * sinBank * bankEngage;
+          v.vx += bermInfo.inwardX * bankAccel * simDt;
+          v.vz += bermInfo.inwardZ * bankAccel * simDt;
+          newLong = v.vx * nFwdX + v.vz * nFwdZ;
+        }
+      }
       v.v = newLong;
 
       const spd2d = Math.hypot(v.vx, v.vz);
@@ -2365,13 +2381,38 @@ export function updatePhysics(dt) {
         }
       } else {
         const suspSpec = getChassisSuspSpec(v);
-        const targetRoll = st.motoLean
-          ? cl(-v.steerAngle * cl(spd2d / 14, 0, 1) * st.rollScale * 1.45, -0.52, 0.52)
-          : cl(latAccel * 0.0085 * (st.rollScale / 0.095), -0.16, 0.16);
+        let targetRoll;
+        if (st.motoLean && !v.bike) {
+          /* Inclinación progresiva de carrera (MotoGP) en motos al doblar a alta velocidad */
+          const fwdSpd = Math.max(0, newLong);
+          const steerNorm = -(v._steerInput || 0); // +1 derecha (-X), -1 izquierda (+X)
+          const wheelieLeanMul = cl(1 - (v.wp || 0) * 1.45, 0.18, 1);
+          const airLeanMul = v.airborne ? 0.28 : 1;
+          const raceMax = st.raceLeanMax || 0.82;
+          const raceSpdT = es_(cl((fwdSpd - 10) / 24, 0, 1));
+          const centrip = -v.yawVel * fwdSpd;
+          const turnDemand = cl(steerNorm * 0.72 + cl(centrip / 24, -1, 1) * 0.42, -1, 1);
+          const lowLean = newLong < -0.5
+            ? cl(v.steerAngle * cl(spd2d / 10, 0, 1) * 0.22, -0.22, 0.22)
+            : cl(-v.steerAngle * cl(spd2d / 12, 0, 1) * st.rollScale * 1.35, -0.44, 0.44);
+          const raceLeanRoll = turnDemand * raceMax;
+          targetRoll = (lowLean * (1 - raceSpdT) + raceLeanRoll * raceSpdT) * wheelieLeanMul * airLeanMul;
+
+          /* Descolgue del cuerpo del piloto hacia el interior de la curva a media/alta velocidad */
+          const bodySpdT = es_(cl((fwdSpd - 9) / 21, 0, 1));
+          const rollNorm = cl((v.roll || 0) / Math.max(raceMax, 0.4), -1, 1);
+          const targetBodyLean = cl((rollNorm * 0.68 + steerNorm * 0.42) * bodySpdT * wheelieLeanMul * airLeanMul, -1, 1);
+          v.raceLean = (v.raceLean || 0) + (targetBodyLean - (v.raceLean || 0)) * (1 - Math.exp(-11 * simDt));
+        } else {
+          targetRoll = st.motoLean
+            ? cl(-v.steerAngle * cl(spd2d / 14, 0, 1) * st.rollScale * 1.45, -0.52, 0.52)
+            : cl(latAccel * 0.0085 * (st.rollScale / 0.095), -0.16, 0.16);
+          v.raceLean = 0;
+        }
         const targetPitch = cl(-longAccel * st.pitchScale, -0.09, 0.105);
 
-        const springK = st.motoLean ? ((v.wp || 0) > 0.22 ? 16 : suspSpec.springK) : suspSpec.springK;
-        const dampK = st.motoLean ? ((v.wp || 0) > 0.22 ? 4.2 : suspSpec.dampK) : suspSpec.dampK;
+        const springK = st.motoLean ? ((v.wp || 0) > 0.22 ? 16 : (!v.bike ? 36 : suspSpec.springK)) : suspSpec.springK;
+        const dampK = st.motoLean ? ((v.wp || 0) > 0.22 ? 4.2 : (!v.bike ? 11.8 : suspSpec.dampK)) : suspSpec.dampK;
 
         const prevPitch = v.pitch;
         const prevRoll = v.roll;
@@ -2549,7 +2590,21 @@ export function updatePhysics(dt) {
             v.vy -= 22.0 * simDt;
             v.y += v.vy * simDt;
             if (v.y <= groundY) {
-              const impactVy = -v.vy;
+              const rawImpactVy = -v.vy;
+              /* Pendiente del suelo en el sentido de avance: distingue recepción limpia en bajada vs "casing" (quedar corto contra la subida del Doble) */
+              let landSlope = 0;
+              if (spd2d > 3.0) {
+                const lux = v.vx / spd2d;
+                const luz = v.vz / spd2d;
+                const yAhead = onSlab(v.x + lux * 1.1, v.z + luz * 1.1, groundY);
+                const yBehind = onSlab(v.x - lux * 1.1, v.z - luz * 1.1, groundY);
+                landSlope = (yAhead - yBehind) / 2.2;
+              }
+              const isCasing = landSlope > 0.34 && rawImpactVy > 4.2 && spd2d > 8.0;
+              const isDownslopeLand = landSlope < -0.06;
+              const impactVy = isDownslopeLand
+                ? Math.max(0.5, rawImpactVy + landSlope * spd2d * 0.78)
+                : rawImpactVy;
               v.y = groundY;
               v.vy = 0;
               v.airborne = false;
@@ -2569,8 +2624,28 @@ export function updatePhysics(dt) {
                 }
                 if (impactVy > 15.5) _dmgFn(cl((impactVy - 14.5) * 1.2, 3, 22));
               } else {
-                /* Aterrizaje limpio: cobrar salto acrobático si superó el umbral de tiempo en el aire */
-                if (_stunt.airT >= 0.45 && _stunt.score >= 75) {
+                /* Golpe frontal contra la cara de subida ("casing" en Doble Pro): frenado fuerte + compresión de suspensión */
+                if (isCasing) {
+                  const caseSev = cl((landSlope - 0.26) * (rawImpactVy / 7.5), 0.18, 1.0);
+                  const keepSpd = cl(1.0 - caseSev * 0.50, 0.44, 0.86);
+                  v.vx *= keepSpd;
+                  v.vz *= keepSpd;
+                  v.v *= keepSpd;
+                  v._landSuspBump = cl(0.68 + caseSev * 0.67, 0.55, 1.35);
+                  v.squatVel = cl((v.squatVel || 0) - (1.15 + caseSev * 1.25), -2.5, 2.5);
+                  v.pitchVel = cl((v.pitchVel || 0) - caseSev * 2.3, -7.2, 7.2);
+                  hooks.onCrash?.(Math.min(16, 4.5 + caseSev * 10.5));
+                  fx.shake = Math.min(1, (fx.shake || 0) + cl(0.18 + caseSev * 0.36, 0.18, 0.58));
+                  hooks.spawnSparks?.(v.x, groundY + 0.22, v.z, cl((7 + caseSev * 11) | 0, 6, 18), 0x8d6e4c);
+                  if (caseSev > 0.52) {
+                    failStunt('💥 Quedaste corto');
+                  } else {
+                    _stunt.airT = 0;
+                    _stunt.airMaxH = 0;
+                    if (_stunt.kind === 'jump') { _stunt.kind = ''; _stunt.score = 0; syncStuntFx(''); }
+                  }
+                } else if (_stunt.airT >= 0.45 && _stunt.score >= 75) {
+                  /* Aterrizaje limpio: cobrar salto acrobático si superó el umbral de tiempo en el aire */
                   completeStunt('🚀 SALTO');
                 } else {
                   _stunt.airT = 0;
@@ -2580,7 +2655,7 @@ export function updatePhysics(dt) {
                 /* Aterrizaje sobre ruedas: compresión vertical pesada del chasis + caída seca de la punta opuesta */
                 const pLand = wrapAngle(v.pitch || 0);
                 const rLand = wrapAngle(v.roll || 0);
-                if (impactVy > 1.2) {
+                if (!isCasing && impactVy > 1.2) {
                   v._landSuspBump = cl(impactVy * 0.16, 0.22, 1.35);
                   v.squatVel = cl((v.squatVel || 0) - cl(impactVy * 0.18, 0.25, 2.3), -2.5, 2.5);
                 }
@@ -2589,7 +2664,7 @@ export function updatePhysics(dt) {
                   const whipP = cl(impactVy * 0.54 * Math.min(1, Math.abs(pLand) / 0.28), 1.0, 5.8);
                   v.pitchVel = cl(v.pitchVel - Math.sign(pLand) * whipP, -7.8, 7.8);
                   v._slamPitch = Math.sign(pLand);
-                } else {
+                } else if (!isCasing) {
                   /* Aterrizaje parejo: frenar cabeceo residual en seco para no hamacar el chasis */
                   v.pitchVel *= 0.15;
                 }
@@ -2600,7 +2675,7 @@ export function updatePhysics(dt) {
                 } else {
                   v.rollVel *= 0.15;
                 }
-                if (impactVy > 4.25) {
+                if (!isCasing && impactVy > 4.25) {
                   hooks.onCrash?.(Math.min(18, impactVy * 0.85));
                   fx.shake = Math.min(1, (fx.shake || 0) + cl(impactVy / 28, 0.08, 0.55));
                   hooks.spawnSparks?.(v.x, groundY + 0.2, v.z, cl((impactVy * 1.1) | 0, 4, 16), 0xffcc44);
@@ -2772,6 +2847,12 @@ export function updatePhysics(dt) {
         P.enteringVeh = null;
         P.pc = 0;
         GameState.hooks?.stepLocalPassenger?.(simDt, ix, iy);
+      } else if (P.busRide) {
+        P.enteringVeh = null;
+        P.hailingBus = false;
+        P.hailArmT = 0;
+        P.pc = 0;
+        GameState.hooks?.stepBusRide?.(simDt, ix, iy);
       } else if (P.enteringVeh) {
         const ent = P.enteringVeh;
         const tv = ent.v;
@@ -3118,7 +3199,7 @@ export function updatePhysics(dt) {
           pm.position.set(P.x, P.y, P.z);
           pm.rotation.y = P.a;
           pm.rotation.x = 0;
-          const lockArmL = !!P.cur;
+          const lockArmL = !!P.cur || !!(P.hailingBus || (P.hailArmT || 0) > 0.01);
           const lockArmR = !!(
             P.cur === 'esc' || P.cur === 'ak' ||
             ((P.cur === 'pist' || P.cur === 'smg') && input.aiming) ||
@@ -3225,6 +3306,10 @@ export function updatePhysics(dt) {
           w.roll = wrapAngle(r + wrapAngle(face - r) * tiltResetK);
           w.rollVel = 0;
         }
+        if (w.raceLean) {
+          w.raceLean *= (1 - tiltResetK);
+          if (Math.abs(w.raceLean) < 1e-3) w.raceLean = 0;
+        }
         w.pitch = wrapAngle((w.pitch || 0) * (1 - tiltResetK));
         w.pitchVel = 0;
         if (w.squat) {
@@ -3272,7 +3357,7 @@ export function updatePhysics(dt) {
       const vVis = inRange && (dist < 25 || w === v || FrustumCull.intersects(w.x, vy + 1.1, w.z, w.r + 1.8));
       if (w.m.visible !== vVis) w.m.visible = vVis;
 
-      if (hooks.updateVehicleDetail) hooks.updateVehicleDetail(w, dist, w === v);
+      if (hooks.updateVehicleDetail) hooks.updateVehicleDetail(w, dist, w === v || !!(P.busRide && P.busRide.bus === w));
 
       /* Animar puertas siempre, incluso en vehículos estacionados (antes de idleParked) */
 
@@ -3307,8 +3392,8 @@ export function updatePhysics(dt) {
         const yB = onSlab(w.x - sf * halfL, w.z - cf * halfL, vy);
         const yR = onSlab(w.x + cf * halfW, w.z - sf * halfW, vy);
         const yL = onSlab(w.x - cf * halfW, w.z + sf * halfW, vy);
-        tgtSlopeP = cl(-Math.atan2(yF - yB, 2 * halfL), -0.38, 0.38);
-        tgtSlopeR = cl(Math.atan2(yR - yL, 2 * halfW), -0.28, 0.28);
+        tgtSlopeP = cl(-Math.atan2(yF - yB, 2 * halfL), -0.44, 0.44);
+        tgtSlopeR = cl(Math.atan2(yR - yL, 2 * halfW), -0.42, 0.42);
         w._tgtSlopeP = tgtSlopeP;
         w._tgtSlopeR = tgtSlopeR;
       } else if (w !== v && (!vVis || dist >= 55)) {
@@ -3319,7 +3404,7 @@ export function updatePhysics(dt) {
       w._slopeP = (w._slopeP || 0) + (tgtSlopeP - (w._slopeP || 0)) * slK;
       w._slopeR = (w._slopeR || 0) + (tgtSlopeR - (w._slopeR || 0)) * slK;
 
-      const effRoll = (w.roll || 0) + (isTwoWheel ? 0 : w._slopeR);
+      const effRoll = (w.roll || 0) + (isTwoWheel ? w._slopeR * 0.42 : w._slopeR);
       w.m.rotation.z = effRoll;
 
       /* Wheelie en moto/bici + pitch del chasis + compensación de centro de masa al volcar */
@@ -3348,10 +3433,10 @@ export function updatePhysics(dt) {
     }
 
     /* Vehículos en movimiento golpeando al jugador a pie -> ragdoll */
-    if (!v && !P.passenger && G.inside < 0 && !SH.open && !SEAT.on) {
+    if (!v && !P.passenger && !P.busRide && G.inside < 0 && !SH.open && !SEAT.on) {
       for (let i = 0; i < vehs.length; i++) {
         const w = vehs[i];
-        if (w._mpHiddenBy) continue;
+        if (w._mpHiddenBy || hooks.isBusRaging?.(w)) continue;
         const wSpd = Math.hypot(w.vx || 0, w.vz || 0);
         if (wSpd > 4.2 && Math.hypot(P.x - w.x, P.z - w.z) < w.r + 0.55) {
           if (!(w._hitPlayerCd > 0)) {
@@ -3365,9 +3450,10 @@ export function updatePhysics(dt) {
       }
     }
 
-    /* Jugador sentado en vehículo (conductor o pasajero) */
+    /* Jugador sentado en vehículo (conductor o pasajero) o a bordo de un ómnibus */
     const isRidingPass = !!(P.passenger && (P.passenger.phase === 'seated' || P.passenger.phase === 'exitOpenDoor'));
-    const sit = !!((P.veh || isRidingPass) && !SH.open);
+    const isBusRide = !!P.busRide;
+    const sit = !!((P.veh || isRidingPass || isBusRide) && !SH.open);
     if (pm) {
       if (!SH.open && !(G.inside === 4 && SEAT.on)) {
         /* Primera persona a pie: mostrar cuerpo completo y arma, ocultando solo la cabeza */
@@ -3387,8 +3473,9 @@ export function updatePhysics(dt) {
         pm.scale.setScalar(baseScale * PERSON_SCALE);
         pm.position.set(seatPose.x, seatPose.y, seatPose.z);
         pm.rotation.set(seatPose.pitch, seatPose.yaw, seatPose.roll);
-        animateHumanoid(pm, seatPose.spec.isMoto ? 'sit_moto' : 'sit_car', { steer: v.steerAngle || 0, sport: !!seatPose.spec.isSportMoto }, dt);
-      } else if (!P.passenger && !RagdollSystem.isActive(pm) && !P.enteringVeh && !P.exitingVeh && !hooks.isOffroadConfrontationActive?.()) {
+        const riderLean = (seatPose.spec.isMoto && !v.bike && !seatPose.spec.isQuad) ? (v.raceLean || 0) : 0;
+        animateHumanoid(pm, seatPose.spec.isMoto ? 'sit_moto' : 'sit_car', { steer: v.steerAngle || 0, sport: !!seatPose.spec.isSportMoto, lean: riderLean }, dt);
+      } else if (!P.passenger && !P.busRide && !RagdollSystem.isActive(pm) && !P.enteringVeh && !P.exitingVeh && !hooks.isOffroadConfrontationActive?.()) {
         pm.scale.setScalar(pm.rig?.baseScale || PERSON_SCALE);
         pm.rotation.x = 0;
         pm.rotation.z = 0;
@@ -3441,9 +3528,10 @@ export function updatePhysics(dt) {
 
   /* Cámara con spring follow, anti-muros contra HG, shake y FOV dinámico */
   const isRidingPassCam = !!(P.passenger && (P.passenger.phase === 'seated' || P.passenger.phase === 'exitOpenDoor') && P.passenger.veh);
-  const camVeh = v || (isRidingPassCam ? P.passenger.veh : null);
+  const isBusRideCam = !!(P.busRide && P.busRide.bus);
+  const camVeh = v || (isRidingPassCam ? P.passenger.veh : (isBusRideCam ? P.busRide.bus : null));
   const vehSpd = camVeh ? Math.hypot(camVeh.vx || 0, camVeh.vz || 0) : 0;
-  if (isRidingPassCam && !input.fp && input.dragCooldown <= 0 && !input.did && vehSpd > 2) {
+  if ((isRidingPassCam || isBusRideCam) && !input.fp && input.dragCooldown <= 0 && !input.did && vehSpd > 2) {
     let dPassAng = (camVeh.a || 0) - input.camYaw;
     dPassAng = Math.atan2(Math.sin(dPassAng), Math.cos(dPassAng));
     input.camYaw += dPassAng * (1 - Math.exp(-3.1 * dt));
@@ -3466,6 +3554,7 @@ export function updatePhysics(dt) {
     _camAnchorValid = false;
   }
   runtime.fpCamReady = false;
+  Cam.up.set(0, 1, 0);
 
   if (G.inside === 4 && SEAT.on) {
     SCRATCH.camTarget.set(P.x, SEAT.y + 1.85, P.z + 2.3);
@@ -3487,15 +3576,27 @@ export function updatePhysics(dt) {
         const passSpec = getVehicleSeatSpec(camVeh);
         const passEyeOff = passSpec.isMoto ? 1.14 : 1.51 * passSpec.baseScale * PERSON_SCALE;
         Cam.position.set(P.x, P.y + passEyeOff, P.z);
+      } else if (isBusRideCam) {
+        const eyeOff = P.busRide.seatedIdx >= 0 ? (1.38 * PERSON_SCALE) : (1.56 * PERSON_SCALE);
+        Cam.position.set(P.x, P.y + eyeOff, P.z);
       } else {
+        const isMotoFp = camVeh.type === 'moto' && !camVeh.bike;
+        const fpRoll = isMotoFp ? (camVeh.roll || 0) : 0;
+        const fpRaceLean = isMotoFp ? (camVeh.raceLean || 0) : 0;
         const fpFwd = isActyCam ? 0.78 : camVeh.type === 'moto' ? 0.16 : camVeh.type === 'bus' ? 3.55 : camVeh.type === 'truck' ? 0.35 : 0.32;
-        const fpLat = isActyCam ? -0.33 : 0;
+        const fpLat = isActyCam ? -0.33 : (isMotoFp ? (-Math.sin(fpRoll) * 0.50 - fpRaceLean * 0.24) : 0);
+        const fpYDrop = isMotoFp ? ((1 - Math.cos(fpRoll)) * 0.42 + Math.abs(fpRaceLean) * 0.14) : 0;
         const ca = Math.cos(camVeh.a), sa = Math.sin(camVeh.a);
         Cam.position.set(
           camVeh.x + sa * fpFwd + ca * fpLat,
-          P.y + fpY,
+          P.y + fpY - fpYDrop,
           camVeh.z + ca * fpFwd - sa * fpLat
         );
+        if (isMotoFp && Math.abs(fpRoll) > 0.005) {
+          const camTilt = fpRoll * 0.38;
+          const cy = Math.cos(input.camYaw), sy = Math.sin(input.camYaw);
+          Cam.up.set(-cy * Math.sin(camTilt), Math.cos(camTilt), sy * Math.sin(camTilt));
+        }
       }
       SCRATCH.lk.set(
         Cam.position.x + Math.sin(input.camYaw) * 14 * cosPitch,
@@ -3695,7 +3796,7 @@ export function updatePhysics(dt) {
   const baseFov = camVeh ? (62 + _vehZoomT * 11) : (62 - (input.fp ? 16 : 15) * aimCamK);
   const targetFov = baseFov - 24 * e + (P.fx > 0 ? Math.sin(time.last / 600) * 2.5 : 0);
   _curFov += (targetFov - _curFov) * (1 - Math.exp(-8 * dt));
-  const targetNear = (input.fp && !camVeh && !SH.open && SH.t <= 0 && P.cur === 'ak' && _aimT > 0.05) ? 0.045 : 0.1;
+  const targetNear = (isBusRideCam && input.fp) ? 0.08 : ((input.fp && !camVeh && !SH.open && SH.t <= 0 && P.cur === 'ak' && _aimT > 0.05) ? 0.045 : 0.1);
   if (Math.abs(_curFov - Cam.fov) > 0.03 || Math.abs(targetNear - Cam.near) > 1e-4) {
     Cam.fov = _curFov;
     Cam.near = targetNear;

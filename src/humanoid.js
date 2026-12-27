@@ -2861,39 +2861,96 @@ export function animateHumanoid(g, mode, params, dt = 0.016) {
   } else if (mode === 'sit_moto') {
     const steer = p.steer || 0;
     const sport = !!p.sport;
-    hipY = 0.72;
+    const lean = cl(p.lean || 0, -1, 1); // +1 descolgue hacia la derecha (-X), -1 hacia la izquierda (+X)
+    const absLean = Math.abs(lean);
+    const inR = Math.max(0, lean);
+    const inL = Math.max(0, -lean);
+
+    hipX = -lean * (sport ? 0.15 : 0.13);
+    hipY = 0.72 - absLean * (sport ? 0.05 : 0.04);
+    hipZ = (sport ? -0.02 : -0.04) - absLean * 0.02;
+
     if (sport) {
-      hipZ = -0.02;
-      lerpR(b.hips, 0.22, 0, 0);
-      lerpR(b.spine, 0.54, 0, 0);
-      lerpR(b.chest, 0.42, 0, 0);
-      lerpR(b.neck, -0.54, steer * 0.3, 0);
-      lerpR(b.head, -0.48, 0, 0);
-      lerpR(b.thighL, -1.12, 0.16, -0.24);
-      lerpR(b.thighR, -1.12, -0.16, 0.24);
-      lerpR(b.shinL, 1.38, 0, 0);
-      lerpR(b.shinR, 1.38, 0, 0);
-      lerpR(b.footL, 0.12, 0, 0);
-      lerpR(b.footR, 0.12, 0, 0);
-      lerpR(b.upperArmL, -1.80 - steer * 0.25, 0, -0.14);
-      lerpR(b.upperArmR, -1.80 + steer * 0.25, 0, 0.14);
-      lerpR(b.lowerArmL, -0.50, 0, 0);
-      lerpR(b.lowerArmR, -0.50, 0, 0);
+      lerpR(b.hips,  0.22 + absLean * 0.08, -lean * 0.10, lean * 0.13);
+      lerpR(b.spine, 0.54 + absLean * 0.14,  lean * 0.10, lean * 0.22);
+      lerpR(b.chest, 0.42 + absLean * 0.10,  lean * 0.24, lean * 0.16);
+      lerpR(b.neck, -0.54 - absLean * 0.26, steer * 0.30 - lean * 0.26, -lean * 0.30);
+      lerpR(b.head, -0.48 - absLean * 0.22, -lean * 0.22, -lean * 0.28);
+      /* Pierna derecha anatómica (thighL, -X): abre rodilla al doblar a la derecha; izquierda (thighR, +X): al doblar a la izquierda */
+      lerpR(b.thighL, -1.12 - inR * 0.12 - inL * 0.04,  0.16 - inR * 0.34 - inL * 0.22, -0.24 - inR * 0.26 - inL * 0.10);
+      lerpR(b.thighR, -1.12 - inL * 0.12 - inR * 0.04, -0.16 + inL * 0.34 + inR * 0.22,  0.24 + inL * 0.26 + inR * 0.10);
+      lerpR(b.shinL, 1.38 + inR * 0.10 + inL * 0.04, 0, 0);
+      lerpR(b.shinR, 1.38 + inL * 0.10 + inR * 0.04, 0, 0);
+      lerpR(b.footL, 0.12 + inR * 0.16, 0, -inR * 0.14);
+      lerpR(b.footR, 0.12 + inL * 0.16, 0,  inL * 0.14);
     } else {
-      hipZ = -0.04;
-      lerpR(b.hips, 0.12, 0, 0);
-      lerpR(b.spine, 0.44, 0, 0);
-      lerpR(b.chest, 0.32, 0, 0);
-      lerpR(b.neck, -0.44, steer * 0.3, 0);
-      lerpR(b.head, -0.34, 0, 0);
-      lerpR(b.thighL, -1.00, 0.18, -0.24);
-      lerpR(b.thighR, -1.00, -0.18, 0.24);
-      lerpR(b.shinL, 1.24, 0, 0);
-      lerpR(b.shinR, 1.24, 0, 0);
-      lerpR(b.upperArmL, -1.45 - steer * 0.25, 0, -0.12);
-      lerpR(b.upperArmR, -1.45 + steer * 0.25, 0, 0.12);
-      lerpR(b.lowerArmL, -0.58, 0, 0);
-      lerpR(b.lowerArmR, -0.58, 0, 0);
+      lerpR(b.hips,  0.12 + absLean * 0.08, -lean * 0.08, lean * 0.11);
+      lerpR(b.spine, 0.44 + absLean * 0.18,  lean * 0.08, lean * 0.19);
+      lerpR(b.chest, 0.32 + absLean * 0.14,  lean * 0.18, lean * 0.14);
+      lerpR(b.neck, -0.44 - absLean * 0.28, steer * 0.30 - lean * 0.26, -lean * 0.30);
+      lerpR(b.head, -0.34 - absLean * 0.22, -lean * 0.22, -lean * 0.28);
+      lerpR(b.thighL, -1.00 - inR * 0.12 - inL * 0.04,  0.18 - inR * 0.34 - inL * 0.22, -0.24 - inR * 0.26 - inL * 0.10);
+      lerpR(b.thighR, -1.00 - inL * 0.12 - inR * 0.04, -0.18 + inL * 0.34 + inR * 0.22,  0.24 + inL * 0.26 + inR * 0.10);
+      lerpR(b.shinL, 1.24 + inR * 0.10 + inL * 0.04, 0, 0);
+      lerpR(b.shinR, 1.24 + inL * 0.10 + inR * 0.04, 0, 0);
+      lerpR(b.footL, inR * 0.14, 0, -inR * 0.12);
+      lerpR(b.footR, inL * 0.14, 0,  inL * 0.12);
+    }
+
+    if (absLean > 0.01) {
+      /* Mantener ambas manos firmes en los puños del manubrio mediante IK mientras el torso se descuelga */
+      b.hips.position.x += (hipX - b.hips.position.x) * k;
+      b.hips.position.y += (hipY - b.hips.position.y) * k;
+      b.hips.position.z += (hipZ - b.hips.position.z) * k;
+      b.hips.updateMatrix();
+      b.spine.updateMatrix();
+      b.chest.updateMatrix();
+      _ikChestMat.multiplyMatrices(b.hips.matrix, b.spine.matrix).multiply(b.chest.matrix);
+      _ikInvChest.copy(_ikChestMat).invert();
+
+      const armBlend = 1 - Math.exp(-20 * Math.min(dt, 0.05));
+      const hw = sport ? 0.375 : 0.365;
+      const barY = sport ? 0.826 : 0.892;
+      const barZ = sport ? 0.742 : 0.632;
+      const csSt = Math.cos(steer * 0.55);
+      const snSt = Math.sin(steer * 0.55);
+
+      /* Mano izquierda anatómica (upperArmR/lowerArmR/handR, +X) -> puño izquierdo (+X) */
+      _ikTarget.set(hw * csSt, barY, barZ - hw * snSt).applyMatrix4(_ikInvChest);
+      solveArmIKInChestSpace(
+        b.upperArmR, b.lowerArmR, b.handR, _ikTarget,
+        0.65 - inR * 0.22 + inL * 0.22,
+        -0.70 - inR * 0.08 + inL * 0.16,
+        -0.35,
+        armBlend
+      );
+
+      /* Mano derecha anatómica (upperArmL/lowerArmL/handL, -X) -> puño derecho (-X) */
+      _ikTarget.set(-hw * csSt, barY, barZ + hw * snSt).applyMatrix4(_ikInvChest);
+      solveArmIKInChestSpace(
+        b.upperArmL, b.lowerArmL, b.handL, _ikTarget,
+        -0.65 + inL * 0.22 - inR * 0.22,
+        -0.70 - inL * 0.08 + inR * 0.16,
+        -0.35,
+        armBlend
+      );
+      return;
+    }
+
+    if (sport) {
+      slerpEulerBone(b.upperArmL, -1.80 - steer * 0.25, 0, -0.14, k);
+      slerpEulerBone(b.upperArmR, -1.80 + steer * 0.25, 0, 0.14, k);
+      slerpEulerBone(b.lowerArmL, -0.50, 0, 0, k);
+      slerpEulerBone(b.lowerArmR, -0.50, 0, 0, k);
+      slerpEulerBone(b.handL, 0, 0, 0, k);
+      slerpEulerBone(b.handR, 0, 0, 0, k);
+    } else {
+      slerpEulerBone(b.upperArmL, -1.45 - steer * 0.25, 0, -0.12, k);
+      slerpEulerBone(b.upperArmR, -1.45 + steer * 0.25, 0, 0.12, k);
+      slerpEulerBone(b.lowerArmL, -0.58, 0, 0, k);
+      slerpEulerBone(b.lowerArmR, -0.58, 0, 0, k);
+      slerpEulerBone(b.handL, 0, 0, 0, k);
+      slerpEulerBone(b.handR, 0, 0, 0, k);
     }
   } else if (mode === 'sit_stadium') {
     hipY = 0.66;
@@ -3646,4 +3703,16 @@ export function applyBoxingGuard(g, guardW, pitch = 0, timeSec = 0, isMoving = f
     slerpEulerBone(b.footL, -0.18, 0, 0, lw);
     b.hips.position.y += ((0.835 + bob * 0.6) - b.hips.position.y) * lw;
   }
+}
+
+/* Superpone la pose de seña para parar el ómnibus: solo el brazo derecho anatómico (upperArmL, -X) en T-pose horizontal */
+export function applyBusHailPose(g, hailW) {
+  if (!g || !g.rig || g.rig.ragdoll || hailW <= 1e-4) return;
+  const u = cl(hailW, 0, 1);
+  const w = u * u * (3 - 2 * u);
+  const b = g.rig.bones;
+  if (!b || !b.upperArmL || !b.lowerArmL || !b.handL) return;
+  slerpEulerBone(b.upperArmL, 0, 0, -Math.PI * 0.5, w);
+  slerpEulerBone(b.lowerArmL, 0, 0, 0, w);
+  slerpEulerBone(b.handL, 0, 0, 0, w);
 }

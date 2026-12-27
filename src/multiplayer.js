@@ -3746,7 +3746,11 @@ export function updateMultiplayer(dt) {
         if (rp.gunM) rp.gunM.visible = false;
         if (rp.batM) rp.batM.visible = false;
         const isMoto = v.type === 'moto' || !!v.bike || !!v.isQuad;
-        animateHumanoid(rp.m, isMoto ? 'sit_moto' : 'sit_car', { steer: v.steerAngle || 0, wheelie: v.wp || 0, sport: !!(v.isKamikaze || v.isDragon || v.isGsxr) }, dt);
+        const isTwoWheelMoto = v.type === 'moto' && !v.bike && !v.isQuad;
+        const remoteLean = isTwoWheelMoto
+          ? cl((v.roll || 0) / 0.85, -1, 1) * es_(cl((Math.abs(v.v || 0) - 9) / 21, 0, 1))
+          : 0;
+        animateHumanoid(rp.m, isMoto ? 'sit_moto' : 'sit_car', { steer: v.steerAngle || 0, wheelie: v.wp || 0, sport: !!(v.isKamikaze || v.isDragon || v.isGsxr), lean: remoteLean }, dt);
         if (rp.tag) {
           rp.tag.visible = true;
           rp.tag.position.set(v.x, drawY + (v.type === 'bus' ? 3.7 : isMoto ? 2.3 : 2.55), v.z);

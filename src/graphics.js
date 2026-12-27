@@ -1,7 +1,18 @@
 /* ===== src/graphics.js — Renderer, escena, geometrías unitarias, GraphicsController y BlobShadows ===== */
 import { GameState, SCRATCH, $, cl } from './state.js';
 
-export const R = new THREE.WebGLRenderer({ canvas: $('c'), antialias: true, powerPreference: 'high-performance' });
+export const GPU = !!globalThis.__WEBGPU;
+export const R = new (GPU ? THREE.WebGPURenderer : THREE.WebGLRenderer)({ canvas: $('c'), antialias: true, powerPreference: 'high-performance' });
+if (GPU) {
+  let ok = false;
+  try { await R.init(); ok = !!R.backend.isWebGPUBackend; } catch (e) { console.error(e); }
+  if (!ok) {
+    /* El equipo no puede con WebGPU: volver a WebGL */
+    localStorage.removeItem('gtac_webgpu');
+    location.reload();
+    await new Promise(() => {});
+  }
+}
 R.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
 R.shadowMap.enabled = true;
 R.shadowMap.autoUpdate = false;
@@ -38,6 +49,36 @@ sun.shadow.normalBias = 0.03;
   c.far = 260;
 }
 S.add(hemi, sun, sun.target, plight);
+
+/* WebGPURenderer controla la actualización de sombras por luz */
+if (GPU) {
+  sun.shadow.autoUpdate = false;
+  sun.shadow.needsUpdate = true;
+  Object.defineProperty(R.shadowMap, 'needsUpdate', {
+    get: () => sun.shadow.needsUpdate,
+    set: v => { if (v) sun.shadow.needsUpdate = true; }
+  });
+}
+
+/* Partículas: WebGPU solo dibuja puntos de 1 px, así que ahí se usan sprites instanciados */
+export function mkPoints(geo, opts) {
+  if (!GPU) return new THREE.Points(geo, new THREE.PointsMaterial(opts));
+  const { instancedBufferAttribute, texture, uv, vec4 } = globalThis.TSL;
+  const inst = name => {
+    const a = new THREE.InstancedBufferAttribute(geo.getAttribute(name).array, 3);
+    geo.setAttribute(name, a);
+    return a;
+  };
+  const pos = inst('position');
+  const { vertexColors, ...rest } = opts;
+  const m = new THREE.PointsNodeMaterial(rest);
+  m.positionNode = instancedBufferAttribute(pos);
+  if (vertexColors) m.colorNode = vec4(instancedBufferAttribute(inst('color')), 1).mul(texture(opts.map, uv()));
+  const s = new THREE.Sprite(m);
+  s.count = pos.count;
+  s.raycast = () => {};
+  return s;
+}
 
 /* Raíces de mundo e interiores */
 export const WORLD_ROOT = new THREE.Group();
@@ -307,7 +348,7 @@ export const GraphicsController = {
     }
     if (wantShadow && this._lastShadowSize !== wantSize) {
       sun.shadow.mapSize.set(wantSize, wantSize);
-      if (sun.shadow.map) {
+      if (!GPU && sun.shadow.map) {
         sun.shadow.map.dispose();
         sun.shadow.map = null;
       }

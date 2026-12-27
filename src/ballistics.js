@@ -1,6 +1,6 @@
 /* ===== src/ballistics.js — Motor balístico 3D físico, raycast espacial, impactos por material, decals, casquillos y daño vehicular ===== */
 import { GameState, PERSON_SCALE, cl, rnd, pick, registerResetHandler } from './state.js';
-import { S, Cam, WORLD_ROOT, INTERIORS_ROOT, W2, markShared } from './graphics.js';
+import { S, Cam, WORLD_ROOT, INTERIORS_ROOT, W2, markShared, mkPoints } from './graphics.js';
 import { onSlab, queryRoad, worldRefs } from './world.js';
 import { RagdollSystem, testCapsuleVsHumanoid } from './ragdoll.js';
 import { getRemotePlayersForCombat, reportHitRemotePlayer } from './multiplayer.js';
@@ -1542,14 +1542,15 @@ const puffTex = (() => {
 const pfGeo = new THREE.BufferGeometry();
 pfGeo.setAttribute('position', new THREE.BufferAttribute(PF_POS, 3));
 pfGeo.setAttribute('color', new THREE.BufferAttribute(PF_COL, 3));
-const pfPts = new THREE.Points(pfGeo, markShared(new THREE.PointsMaterial({
+const pfPts = mkPoints(pfGeo, {
   map: puffTex,
   size: 1.05,
   vertexColors: true,
   transparent: true,
   opacity: 0.78,
   depthWrite: false
-})));
+});
+markShared(pfPts.material);
 pfPts.frustumCulled = false;
 pfPts.visible = false;
 pfPts.userData.isBallisticFx = true;

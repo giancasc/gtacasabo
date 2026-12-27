@@ -7,7 +7,7 @@ import {
   R, S, Cam, WORLD_ROOT, INTERIORS_ROOT, hemi, sun, plight, iL, sk, cD, cN, cS,
   M, winMat, lampMat, hl, peuGlow, rg, markShared, disposeObj,
   UNIT_BOX, UNIT_BOX_GROUND, UNIT_CYL, UNIT_CYL_6, UNIT_SPH, UNIT_CONE,
-  GraphicsController, FrustumCull, onGraphicsApply
+  GraphicsController, FrustumCull, onGraphicsApply, mkPoints, GPU
 } from './graphics.js';
 import { HOUSE_DEFS, HOUSE_BY_ID, HOUSE_INTERIOR_DEFS } from './housesData.js';
 import { TREE_DEFS, TREE_BY_ID, resolveTreeDef, pickWeightedTreeId } from './treesData.js';
@@ -2999,7 +2999,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     uFogNear:  { value: 50 },
     uFogFar:   { value: 250 }
   };
-  const seaWaterMat = markShared(new THREE.ShaderMaterial({
+  const seaWaterMat = markShared(GPU ? seaNodeMaterial(seaWaterUniforms) : new THREE.ShaderMaterial({
     uniforms: seaWaterUniforms,
     transparent: true,
     depthWrite: false,
@@ -6740,7 +6740,7 @@ function buildSkyAndHills() {
     uSunGlow:      { value: 0.0 }
   };
   const skyGeo = markShared(new THREE.SphereGeometry(100, 24, 14));
-  const skyMat = markShared(new THREE.ShaderMaterial({
+  const skyMat = markShared(GPU ? skyNodeMaterial(skyUniforms) : new THREE.ShaderMaterial({
     uniforms: skyUniforms,
     side: THREE.BackSide,
     depthWrite: false,
@@ -6807,7 +6807,7 @@ function buildSkyAndHills() {
   }
   const sg = new THREE.BufferGeometry();
   sg.setAttribute('position', new THREE.Float32BufferAttribute(sa, 3));
-  const st = new THREE.Points(sg, new THREE.PointsMaterial({ size: 2, sizeAttenuation: false, fog: false, transparent: true, depthWrite: false }));
+  const st = mkPoints(sg, { size: 2, sizeAttenuation: false, fog: false, transparent: true, depthWrite: false });
   st.frustumCulled = false;
   WORLD_ROOT.add(st);
   worldRefs.st = st;
@@ -13880,4 +13880,63 @@ export function removeCustomWorldObject(id) {
   if (idx >= 0) arr.splice(idx, 1);
   GraphicsController.markDirty();
   return true;
+}
+
+/* Versiones WebGPU (TSL) de los shaders de cielo y agua. Reemplazan cada uniform por un nodo con el mismo .value */
+function toNodes(u) {
+  for (const k in u) u[k] = globalThis.TSL.uniform(u[k].value);
+  return u;
+}
+
+function skyNodeMaterial(u) {
+  const { positionLocal, mix, pow, clamp, max, dot, abs, step, vec3, vec4, float } = globalThis.TSL;
+  toNodes(u);
+  const dir = positionLocal.normalize();
+  const h = dir.y;
+  const up = mix(u.uHorizonColor, u.uTopColor, pow(clamp(h, 0, 1), 0.55));
+  const down = mix(u.uHorizonColor, u.uGroundColor, clamp(h.mul(-4), 0, 1));
+  const glow = pow(max(dot(dir, u.uSunDir.normalize()), 0), 5)
+    .mul(float(1).sub(clamp(abs(h).mul(2.5), 0, 1))).mul(u.uSunGlow);
+  const col = mix(down, up, step(0, h)).add(vec3(1, 0.48, 0.22).mul(glow));
+  const m = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false });
+  m.colorNode = vec4(col, 1);
+  return m;
+}
+
+function seaNodeMaterial(u) {
+  const { positionWorld, cameraPosition, sin, cos, mix, pow, clamp, max, dot, exp, smoothstep, length, vec3, float } = globalThis.TSL;
+  toNodes(u);
+  const p = positionWorld.xz;
+  const t = u.uTime.mul(u.uWind.mul(1.15).add(0.85));
+  const w1 = sin(p.x.mul(0.17).add(p.y.mul(0.11)).add(t.mul(1.65)));
+  const w2 = cos(p.x.mul(0.09).sub(p.y.mul(0.21)).add(t.mul(1.25)));
+  const w3 = sin(p.x.sub(p.y).mul(0.31).sub(t.mul(2.15))).mul(0.55);
+  const w4 = cos(p.x.mul(0.42).add(p.y.mul(0.36)).add(t.mul(2.7))).mul(0.35);
+  const amp = u.uWind.mul(0.055).add(0.045);
+  const nrm = vec3(
+    w1.mul(0.6).add(w3.mul(0.7)).add(w4.mul(0.4)).mul(amp),
+    1,
+    w2.mul(0.65).sub(w3.mul(0.55)).add(w4.mul(0.45)).mul(amp)
+  ).normalize();
+  const viewDir = cameraPosition.sub(positionWorld).normalize();
+  const fresnel = pow(float(1).sub(max(dot(nrm, viewDir), 0)), 3.2);
+  const crest = clamp(w1.add(w2).mul(0.25).add(0.5), 0, 1);
+  let water = mix(vec3(0.11, 0.27, 0.34), vec3(0.22, 0.44, 0.50), crest.mul(0.65));
+  water = mix(water, vec3(0.10, 0.15, 0.20), u.uStorm.mul(0.62));
+  water = mix(water, vec3(0.02, 0.05, 0.11), u.uNight.mul(0.86));
+  let col = mix(water, u.uSkyColor.mul(float(0.92).sub(u.uStorm.mul(0.22))), clamp(fresnel.mul(0.68).add(0.16), 0, 0.85));
+  const halfV = u.uSunDir.normalize().add(viewDir).normalize();
+  const spec = pow(max(dot(nrm, halfV), 0), mix(72, 36, u.uWind));
+  const strength = mix(1.15, 0.42, u.uNight).mul(float(1).sub(u.uStorm.mul(0.75)));
+  col = col.add(u.uSunColor.mul(spec).mul(strength));
+  const d = p.y.sub(558).div(16);
+  const shore = exp(d.mul(d).negate()).mul(smoothstep(-140, -40, p.x)).mul(float(1).sub(smoothstep(420, 520, p.x)));
+  const wave = smoothstep(0.45, 0.92, sin(p.y.mul(0.38).sub(t.mul(2.2)).add(w1.mul(1.4))).mul(0.5).add(0.5));
+  const foam = shore.mul(wave).mul(u.uWind.mul(0.28).add(0.38)).mul(float(1).sub(u.uNight.mul(0.45)));
+  col = mix(col, vec3(0.86, 0.93, 0.96), clamp(foam, 0, 0.55));
+  const fogF = smoothstep(u.uFogNear, u.uFogFar, length(cameraPosition.sub(positionWorld)));
+  const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false });
+  m.colorNode = mix(col, u.uFogColor, fogF);
+  m.opacityNode = clamp(fresnel.mul(0.13).add(foam.mul(0.12)).add(0.84), 0.82, 0.97);
+  return m;
 }

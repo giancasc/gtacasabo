@@ -2356,6 +2356,10 @@ export function view(v, a) {
       }
     });
     seg('Calidad de gráficos', 'q', [0, 1, 2, 3], ['Baja', 'Media', 'Alta', 'Ultra']);
+    seg('Motor gráfico (se aplica al reabrir el juego)', 'gpu', ['0', '1'], ['WebGL', 'WebGPU (beta)'], {
+      get: () => { try { return localStorage.getItem('gtac_webgpu') === '1' ? '1' : '0'; } catch (e) { return '0'; } },
+      set: val => { try { localStorage.setItem('gtac_webgpu', val); } catch (e) {} }
+    });
     seg('Resolución', 'res', [0.5, 0.75, 1], ['50%', '75%', '100%']);
     seg('Cuadros por segundo', 'fps', [30, 45, 60, 0], ['30', '45', '60', 'Máx']);
     seg('Controles táctiles', 'touch', ['auto', 'show', 'hide'], ['Auto', 'Mostrar', 'Ocultar'], {

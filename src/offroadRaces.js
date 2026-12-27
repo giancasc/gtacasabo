@@ -16,6 +16,7 @@ import {
   OFFROAD_TRACK_LENGTH,
   OFFROAD_CHECKPOINTS,
   OFFROAD_START_LINE,
+  OFFROAD_TRACK_WIDTH,
   OFFROAD_GRID_SLOTS,
   OFFROAD_NPC_SPOTS,
   OFFROAD_BOOTH_SPOT,
@@ -749,7 +750,9 @@ function hideCheckpointMeshes() {
 }
 
 function updateCheckpointMeshes(dt) {
-  const show = _race.active && (_race.phase === 'countdown' || _race.phase === 'racing') && GameState.G.inside < 0;
+  /* La contrarreloj reutiliza los mismos marcadores */
+  const st = _tt.on ? { cpIdx: _tt.cpIdx, lap: 1, totalLaps: 1 } : _race;
+  const show = (_tt.on || (_race.active && (_race.phase === 'countdown' || _race.phase === 'racing'))) && GameState.G.inside < 0;
   if (!show) {
     hideCheckpointMeshes();
     return;
@@ -762,10 +765,10 @@ function updateCheckpointMeshes(dt) {
   }
 
   _cpAnimT += dt;
-  const activeIdx = cl(_race.cpIdx | 0, 0, cps.length - 1);
+  const activeIdx = cl(st.cpIdx | 0, 0, cps.length - 1);
   const cp = cps[activeIdx];
   const isLapFinish = activeIdx === cps.length - 1;
-  const isFinalFinish = isLapFinish && _race.lap >= _race.totalLaps;
+  const isFinalFinish = isLapFinish && st.lap >= st.totalLaps;
 
   if (cp && Number.isFinite(cp.x) && Number.isFinite(cp.z)) {
     const cy = groundY(cp.x, cp.z);
@@ -789,7 +792,7 @@ function updateCheckpointMeshes(dt) {
   let nextIdx = -1;
   if (activeIdx + 1 < cps.length) {
     nextIdx = activeIdx + 1;
-  } else if (_race.lap < _race.totalLaps) {
+  } else if (st.lap < st.totalLaps) {
     nextIdx = 0;
   }
   const preview = nextIdx >= 0 ? cps[nextIdx] : null;
@@ -2085,8 +2088,104 @@ export function initOffroadRaces(deps = {}) {
   }
 }
 
+/* ===== Contrarreloj de 1 vuelta (se activa al cruzar el arco de largada) ===== */
+const TT_KEY = 'gtac_offroad_tt_best';
+const _tt = { on: false, cpIdx: 0, time: 0, veh: null, px: 0, pz: 0, has: false, cooldown: 0 };
+let _ttBest = 0;
+try { _ttBest = +localStorage.getItem(TT_KEY) || 0; } catch (_) {}
+
+function stopTimeTrial(msg) {
+  if (!_tt.on) return;
+  _tt.on = false;
+  _tt.veh = null;
+  _tt.cooldown = 2;
+  activityHudState.jobActive = false;
+  hideCheckpointMeshes();
+  if (msg) _say(msg);
+}
+
+function updateTimeTrial(dt) {
+  const { G, P, input } = GameState;
+  if (_race.active || isOffroadStagingActive() || isStreetRaceActive() || G.inside >= 0) {
+    if (_tt.on) {
+      _tt.on = false;
+      _tt.veh = null;
+      if (!_race.active && !isOffroadStagingActive()) { activityHudState.jobActive = false; hideCheckpointMeshes(); }
+    }
+    _tt.has = false;
+    return;
+  }
+  if (G.paused) return;
+  const v = P.veh;
+  if (!v || !isEligiblePlayerOffroadVeh(v) || (_tt.on && v !== _tt.veh)) {
+    stopTimeTrial('⏱ Contrarreloj cancelada');
+    _tt.has = false;
+    return;
+  }
+
+  const x = v.x, z = v.z;
+  const px = _tt.has ? _tt.px : x, pz = _tt.has ? _tt.pz : z;
+  _tt.px = x;
+  _tt.pz = z;
+  _tt.has = true;
+  if (Math.hypot(x - px, z - pz) > 12) { /* teletransporte / reaparición */
+    stopTimeTrial('⏱ Contrarreloj cancelada');
+    return;
+  }
+  if (_tt.cooldown > 0) _tt.cooldown -= dt;
+
+  /* Cruce de la línea del arco, en el sentido de la pista y entre sus dos torres */
+  const sl = OFFROAD_START_LINE;
+  const d0 = (px - sl.x) * sl.dirX + (pz - sl.z) * sl.dirZ;
+  const d1 = (x - sl.x) * sl.dirX + (z - sl.z) * sl.dirZ;
+  const side = Math.abs((x - sl.x) * sl.dirZ - (z - sl.z) * sl.dirX);
+  const crossed = d0 < 0 && d1 >= 0 && side <= OFFROAD_TRACK_WIDTH * 0.5 + 1.55;
+
+  if (!_tt.on) {
+    if (crossed && _tt.cooldown <= 0) {
+      _tt.on = true;
+      _tt.veh = v;
+      _tt.cpIdx = 0;
+      _tt.time = 0;
+      _snd('notif');
+      _say('⏱ ¡Contrarreloj! 1 vuelta');
+    }
+    return;
+  }
+
+  _tt.time += dt;
+  const cps = getCpList();
+  const last = cps.length - 1;
+  if (_tt.cpIdx < last) {
+    const cp = cps[_tt.cpIdx];
+    if (didCrossCircle(px, pz, x, z, cp.x, cp.z, (cp.radius || 13) + 2.5)) _tt.cpIdx++;
+  } else if (crossed) {
+    const t = _tt.time;
+    const record = !_ttBest || t < _ttBest;
+    if (record) {
+      _ttBest = t;
+      try { localStorage.setItem(TT_KEY, String(t)); } catch (_) {}
+    }
+    _snd('notif');
+    stopTimeTrial((record ? '🏆 ¡Nuevo récord! ' : '🏁 Tiempo: ') + formatTime(t) + (record ? '' : ' · Récord ' + formatTime(_ttBest)));
+    return;
+  }
+
+  const tgt = cps[_tt.cpIdx];
+  activityHudState.jobActive = true;
+  activityHudState.jobLine1 = '⏱ Contrarreloj · PC ' + (_tt.cpIdx + 1) + '/' + cps.length;
+  activityHudState.jobLine2 = formatTime(_tt.time) + (_ttBest ? ' · Récord ' + formatTime(_ttBest) : '');
+  activityHudState.jobAngle = -(Math.atan2(tgt.x - x, tgt.z - z) - input.camYaw);
+  updateCheckpointMeshes(dt);
+}
+
 /* ===== Tick por frame ===== */
 export function updateOffroadRaces(dt) {
+  updateOffroadRacesCore(dt);
+  updateTimeTrial(dt);
+}
+
+function updateOffroadRacesCore(dt) {
   const { G, P, SH, input } = GameState;
 
   /* Asegurar NPCs del paddock si aún no existían */

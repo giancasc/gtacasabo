@@ -265,6 +265,22 @@ export const OFFROAD_BOOTH_SPOT = {
   a: -Math.PI / 2
 };
 
+/* 8 vehículos Off-Road estacionados en el Paddock (2 autos, 2 camionetas, 2 quads, 2 motos), libres de cercas, caseta, trailer, NPCs y pista */
+export const OFFROAD_PADDOCK_VEHICLES = [
+  /* Autos Off-Road — bahía oeste junto al camino de acceso, mirando al Este (+X) */
+  { id: 'porsche_911_dakar',    type: 'porsche_911_dakar',    x: -208.2, z: 279.5, a: Math.PI / 2 },
+  { id: 'buggy_baja',           type: 'buggy_baja',           x: -208.2, z: 285.0, a: Math.PI / 2 },
+  /* Camionetas Off-Road — bahía oeste frente a la caseta de inscripción, mirando al Este (+X) */
+  { id: 'ford_f150_raptor',     type: 'ford_f150_raptor',     x: -208.8, z: 291.5, a: Math.PI / 2 },
+  { id: 'toyota_hilux_dakar',   type: 'toyota_hilux_dakar',   x: -208.8, z: 297.5, a: Math.PI / 2 },
+  /* Quads / ATVs — explanada norte del paddock, al norte de la caseta, mirando al camino/pista */
+  { id: 'yamaha_raptor_700',    type: 'yamaha_raptor_700',    x: -187.5, z: 284.8, a: -Math.PI * 0.55 },
+  { id: 'canam_outlander_1000', type: 'canam_outlander_1000', x: -187.5, z: 288.2, a: -Math.PI * 0.55 },
+  /* Motos Off-Road — fila contigua a los quads en la explanada norte del paddock */
+  { id: 'ktm_450_sxf',          type: 'ktm_450_sxf',          x: -183.2, z: 284.8, a: -Math.PI * 0.55 },
+  { id: 'honda_crf450_rally',   type: 'honda_crf450_rally',   x: -183.2, z: 288.2, a: -Math.PI * 0.55 }
+];
+
 /* 5. Circuito cerrado de tierra suavizado y remuestreado (~8.97 m entre puntos, índice 0 = línea de largada/llegada) */
 export const OFFROAD_TRACK_WIDTH = 10.5;
 
@@ -703,6 +719,11 @@ export function getOffroadReliefOffset(x, z) {
 
   const dBooth = Math.hypot(x - OFFROAD_BOOTH_SPOT.x, z - OFFROAD_BOOTH_SPOT.z);
   mask *= smoothstep(14, 28, dBooth);
+  if (mask <= 0.001) return 0;
+
+  /* Aplanar bahía oeste de exhibición de vehículos Off-Road del paddock */
+  const dWestBay = Math.hypot(x - (-208.5), z - 288.5);
+  mask *= smoothstep(14, 26, dWestBay);
   if (mask <= 0.001) return 0;
 
   const dStart = Math.hypot(x - (-199.8), z - 353.0);

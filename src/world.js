@@ -522,6 +522,10 @@ const BEACH_STAIRS_X = [298, 360, 422];
 const TERM_CERRO_X = 472;
 const TERM_CERRO_Z = -226;
 const TERM_CERRO_Y = 2.6;
+const VAZ_PLAZA_X = -68;
+const VAZ_PLAZA_Z = 268;
+const VAZ_PLAZA_R = 8.4;
+let _vazPlazaY = NaN;
 const RAMBLA_GURVICH_CURVE = [
   [-166, 168], [-156, 236], [-126, 304], [-72, 368],
   [-4, 422], [74, 468], [148, 498], [216, RAMBLA_ROAD_Z]
@@ -1111,6 +1115,16 @@ export function getTerrainHeight(x, z) {
       }
       continue;
     }
+    if (p.circular) {
+      const d = Math.hypot(x - p.x, z - p.z) - p.rx;
+      if (d <= 0) {
+        if (p.blend > 0) h = p.y;
+      } else if (d < p.blend) {
+        const w = 1 - smoothstep(0, p.blend, d);
+        h = h * (1 - w) + p.y * w;
+      }
+      continue;
+    }
     const ax = Math.abs(x - p.x);
     const az = Math.abs(z - p.z);
     if (ax <= p.rx && az <= p.rz) {
@@ -1420,6 +1434,17 @@ export function onSlab(x, z, refY = null) {
         if (rqBlend < 1 && p.blend > 0) h = p.y;
       } else if (rqBlend < 1 && sd < p.blend) {
         const w = 1 - smoothstep(0, p.blend, sd);
+        h = h * (1 - w) + p.y * w;
+      }
+      continue;
+    }
+    if (p.circular) {
+      const d = Math.hypot(x - p.x, z - p.z) - p.rx;
+      if (d <= 0) {
+        if (Number.isNaN(insidePadY)) insidePadY = p.y;
+        if (rqBlend < 1 && p.blend > 0) h = p.y;
+      } else if (rqBlend < 1 && d < p.blend) {
+        const w = 1 - smoothstep(0, p.blend, d);
         h = h * (1 - w) + p.y * w;
       }
       continue;
@@ -2685,6 +2710,14 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
         }
         continue;
       }
+      if (p.circular) {
+        const d = Math.max(0, Math.hypot(x - p.x, z - p.z) - p.rx);
+        if (d < p.blend) {
+          const w = 1 - smoothstep(0, p.blend, d);
+          h = h * (1 - w) + p.y * w;
+        }
+        continue;
+      }
       const ex = Math.max(0, Math.abs(x - p.x) - p.rx);
       const ez = Math.max(0, Math.abs(z - p.z) - p.rz);
       const d = Math.hypot(ex, ez);
@@ -2822,11 +2855,21 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
           tmpCol.lerp(colMidGrass, 0.35);
         }
       }
-      /* Pintar Parque Carlos Vaz Ferreira (césped verde vibrante entre circunvalacion_so y Rambla José Gurvich) */
-      if (vx > -162 && vx < 82 && vz > 162 && bpCol && vz < bpCol.zRoad - 6) {
-        const pMix = smoothstep(-160, -138, vx) * (1 - smoothstep(48, 82, vx)) *
-          smoothstep(162, 182, vz) * (1 - smoothstep(bpCol.zRoad - 18, bpCol.zRoad - 6, vz));
-        if (pMix > 0.01) tmpCol.lerp(colParkGrass, pMix * 0.72);
+      /* Pintar Parque Carlos Vaz Ferreira (césped verde continuo entre circunvalacion_so y Rambla José Gurvich, sin corte en x=-105) */
+      if (vx > -166 && vx < 96 && vz > 120) {
+        const zRamblaVaz = ramblaCurveZ(vx);
+        const zNorthVaz = vx < -118
+          ? 162 - ((-118 - vx) / 46) * 34
+          : (vx < -44 ? 162 + ((vx + 118) / 74) * 12 : (vx < 24 ? 174 - ((vx + 44) / 68) * 18 : 156));
+        if (vz > zNorthVaz - 2 && vz < zRamblaVaz - 5) {
+          const dCerroVaz = Math.hypot(vx - FORT_X, vz - FORT_Z);
+          const pMix = smoothstep(-164, -142, vx) *
+            (1 - smoothstep(66, 96, vx)) *
+            smoothstep(zNorthVaz - 2, zNorthVaz + 14, vz) *
+            (1 - smoothstep(zRamblaVaz - 18, zRamblaVaz - 5, vz)) *
+            smoothstep(68, 92, dCerroVaz);
+          if (pMix > 0.01) tmpCol.lerp(colParkGrass, pMix * 0.74);
+        }
       }
       /* Pintar Parque Débora Céspedes (césped verde) y Explanada del Cerro / Skatepark (hormigón al sur) */
       if (vx > 458 && vz > -24 && vz < 118) {
@@ -4850,11 +4893,21 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
   GameState.world.worldBounds = WORLD_BOUNDS;
   GameState.world.mapBounds = { minX: -270, maxX: 675, minZ: -355, maxZ: Math.max(335 + BEACH_DZ, 695) };
   const swBeachCurve = [];
-  for (let bx = -96; bx <= 464; bx += 16) {
+  for (let bx = -96; bx <= 464; bx += 8) {
     const bpM = swBeachParams(bx);
+    if (
+      offroadPeninsulaSignedDist(bx, bpM.parkStart) < 13.5 ||
+      offroadPeninsulaSignedDist(bx, bpM.sandStart) < 13.5 ||
+      offroadPeninsulaSignedDist(bx, bpM.waterStart) < 13.5
+    ) continue;
     swBeachCurve.push({ x: bx, zRoad: bpM.zRoad, parkStart: bpM.parkStart, sandStart: bpM.sandStart, waterStart: bpM.waterStart });
   }
   const westVolleyZ = swBeachParams(56).sandStart + 18;
+  const mapVolleyCourts = [];
+  if (offroadPeninsulaSignedDist(56, westVolleyZ) >= 16) {
+    mapVolleyCourts.push({ x: 56, z: westVolleyZ, w: 16, d: 8, rot: 0.42 });
+  }
+  mapVolleyCourts.push({ x: 326, z: 244 + BEACH_DZ, w: 16, d: 8, rot: 0 });
   GameState.world.mapBeach = {
     x0: 210, x1: 464,
     promZ0: 173.4 + BEACH_DZ, promZ1: 181.6 + BEACH_DZ,
@@ -4863,10 +4916,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     waterZ0: 274 + BEACH_DZ, waterZ1: 335 + BEACH_DZ,
     court: { x: 276, z: 203 + BEACH_DZ, w: 28, d: 16 },
     swCurve: swBeachCurve,
-    volleyballCourts: [
-      { x: 56, z: westVolleyZ, w: 16, d: 8, rot: 0.42 },
-      { x: 326, z: 244 + BEACH_DZ, w: 16, d: 8, rot: 0 }
-    ]
+    volleyballCourts: mapVolleyCourts
   };
   GameState.world.mapTerminalCerro = {
     x: TERM_CERRO_X, z: TERM_CERRO_Z, y: TERM_CERRO_Y,
@@ -4932,7 +4982,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     /* Lote reservado real del Banco BROU (Ramón Tabárez esq. Av. Carlos María Ramírez, lado Este de Ramón Tabárez) */
     brouLot: { x0: 543.7, x1: 592.3, z0: -280.3, z1: -175.7 }
   };
-  GameState.world.mapVazPlaza = { x: -68, z: 268, r: 7.4 };
+  GameState.world.mapVazPlaza = { x: VAZ_PLAZA_X, z: VAZ_PLAZA_Z, r: VAZ_PLAZA_R };
   /* Polígono de la zona de Las Explanadas (para minimapa y mapa HD) */
   const expPoly = [[461, -24]];
   for (let ez = -24; ez <= 116; ez += 10) {
@@ -5418,38 +5468,6 @@ function makeOffroadBannerTexture(title, subtitle, bgTop, bgBot, accent) {
   return tex;
 }
 
-function makeRampSignTexture(labelText, accentHex) {
-  const cv = document.createElement('canvas');
-  cv.width = 256;
-  cv.height = 192;
-  const g = cv.getContext('2d');
-  g.fillStyle = '#181c24';
-  g.fillRect(0, 0, 256, 192);
-  g.strokeStyle = accentHex;
-  g.lineWidth = 14;
-  g.strokeRect(10, 10, 236, 172);
-  /* Doble flecha chevron hacia arriba */
-  g.strokeStyle = '#ffca28';
-  g.lineWidth = 18;
-  g.lineCap = 'round';
-  g.lineJoin = 'round';
-  for (const cy of [62, 104]) {
-    g.beginPath();
-    g.moveTo(64, cy + 22);
-    g.lineTo(128, cy - 18);
-    g.lineTo(192, cy + 22);
-    g.stroke();
-  }
-  g.fillStyle = '#ffffff';
-  g.font = '900 32px Impact, "Arial Black", sans-serif';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.fillText(labelText, 128, 154);
-  const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
 function buildOffroadCircuitVisuals(gravelTex, addColliders = true) {
   if (worldRefs.offroadCircuitGroup) {
     disposeObj(worldRefs.offroadCircuitGroup);
@@ -5663,7 +5681,7 @@ function buildOffroadCircuitVisuals(gravelTex, addColliders = true) {
     grp.add(padMesh);
   }
 
-  /* 3. 7 Rampas de tierra 3D esculpidas + postes rojo-blanco en el labio + carteles chevron de advertencia */
+  /* 3. 7 Rampas de tierra 3D esculpidas + postes rojo-blanco en el labio */
   {
     const rampDirtMat = new THREE.MeshLambertMaterial({
       color: 0xffffff,
@@ -5673,12 +5691,8 @@ function buildOffroadCircuitVisuals(gravelTex, addColliders = true) {
       polygonOffsetFactor: -3,
       polygonOffsetUnits: -3
     });
-    const signTexMedium = makeRampSignTexture('SALTO', '#ff9800');
-    const signTexTable = makeRampSignTexture('MESETA', '#29b6f6');
-    const signTexBig = makeRampSignTexture('GRAN SALTO', '#ef5350');
     const redMat = markShared(new THREE.MeshLambertMaterial({ color: 0xe53935 }));
     const whiteMat = markShared(new THREE.MeshLambertMaterial({ color: 0xf5f5f5 }));
-    const woodPostMat = markShared(new THREE.MeshLambertMaterial({ color: 0x6d4c41 }));
     const orangeFlagMat = markShared(new THREE.MeshLambertMaterial({ color: 0xff6d00, side: THREE.DoubleSide }));
 
     for (let ri = 0; ri < OFFROAD_RAMPS.length; ri++) {
@@ -5767,25 +5781,6 @@ function buildOffroadCircuitVisuals(gravelTex, addColliders = true) {
           flag.rotation.y = rampYaw + Math.PI * 0.5;
           grp.add(flag);
         }
-      }
-
-      /* Carteles chevron de advertencia 8 m antes del inicio de cada rampa */
-      const signTex = r.kind === 'big' ? signTexBig : (r.kind === 'tabletop' ? signTexTable : signTexMedium);
-      const signMat = new THREE.MeshLambertMaterial({ map: signTex, side: THREE.DoubleSide });
-      const warnS = -halfL - 7.5;
-      for (const side of [-1, 1]) {
-        const sx = r.x + r.dirX * warnS + nx * (side * (halfW + 1.35));
-        const sz = r.z + r.dirZ * warnS + nz * (side * (halfW + 1.35));
-        const sy = getTerrainHeight(sx, sz);
-        const post = new THREE.Mesh(UNIT_BOX_GROUND, woodPostMat);
-        post.scale.set(0.14, 2.25, 0.14);
-        post.position.set(sx, sy - 0.15, sz);
-        post.castShadow = true;
-        grp.add(post);
-        const board = new THREE.Mesh(new THREE.PlaneGeometry(1.35, 1.0), signMat);
-        board.position.set(sx, sy + 1.78, sz);
-        board.rotation.y = rampYaw + Math.PI;
-        grp.add(board);
       }
     }
   }
@@ -7012,6 +7007,11 @@ export function initWorld(deps) {
     14,
     false
   );
+
+  /* Plazoleta circular nivelada de Parque Carlos Vaz Ferreira (meseta circular suave en la ladera) */
+  _vazPlazaY = +(rawTerrainHeight(VAZ_PLAZA_X, VAZ_PLAZA_Z)).toFixed(3);
+  const _vazPlazaPad = addPad(VAZ_PLAZA_X, VAZ_PLAZA_Z, VAZ_PLAZA_R, VAZ_PLAZA_R, _vazPlazaY, 12, false);
+  if (_vazPlazaPad) _vazPlazaPad.circular = true;
 
   /* Guardar snapshot de pads base y anexar pads de bases de cemento editables */
   _baseTerrainPads = _terrainPads.slice();
@@ -10568,96 +10568,592 @@ export function initWorld(deps) {
 
     /* ===== 4C. PARQUE CARLOS VAZ FERREIRA, RAMBLA JOSÉ GURVICH, EXTENSIÓN PLAYA DEL CERRO Y TERMINAL PLAYA DEL CERRO ===== */
     {
-      /* 1. Senderos curvos continuos de Parque Carlos Vaz Ferreira */
+      const pcx = VAZ_PLAZA_X;
+      const pcz = VAZ_PLAZA_Z;
+      const pcr = VAZ_PLAZA_R;
+      const pcy = getTerrainHeight(pcx, pcz);
+      const plazaTopY = pcy + 0.20;
+
+      /* Textura procedural de senderos de granitullo/adoquín de parque con cordones claros */
+      const makeVazPathTex = () => {
+        const cv = document.createElement('canvas');
+        cv.width = 256;
+        cv.height = 256;
+        const g = cv.getContext('2d');
+        g.fillStyle = '#c8c0ae';
+        g.fillRect(0, 0, 256, 256);
+        /* Cordones claros en ambos bordes laterales (u = 0..0.11 y 0.89..1.0) */
+        g.fillStyle = '#dad4c6';
+        g.fillRect(0, 0, 28, 256);
+        g.fillRect(228, 0, 28, 256);
+        g.fillStyle = 'rgba(70,65,55,0.22)';
+        g.fillRect(27, 0, 2, 256);
+        g.fillRect(227, 0, 2, 256);
+        /* Adoquines / losetas sutiles con leve variación tonal */
+        const rows = 16;
+        const rowH = 256 / rows;
+        for (let r = 0; r < rows; r++) {
+          const y0 = r * rowH;
+          const cols = 6;
+          const colW = 198 / cols;
+          const off = (r & 1) ? colW * 0.5 : 0;
+          for (let c = -1; c <= cols; c++) {
+            const x0 = 29 + c * colW + off;
+            const shade = ((r * 13 + c * 7) % 5) * 4 - 8;
+            g.fillStyle = `rgb(${200 + shade}, ${192 + shade}, ${175 + shade})`;
+            g.fillRect(Math.max(29, x0 + 1), y0 + 1, Math.min(227, x0 + colW - 1) - Math.max(29, x0 + 1), rowH - 2);
+          }
+          g.fillStyle = 'rgba(90,84,72,0.16)';
+          g.fillRect(29, y0, 198, 1);
+          g.fillStyle = 'rgba(110,104,92,0.18)';
+          g.fillRect(0, y0, 27, 1);
+          g.fillRect(229, y0, 27, 1);
+        }
+        const t = markShared(new THREE.CanvasTexture(cv));
+        t.colorSpace = THREE.SRGBColorSpace;
+        t.wrapS = THREE.ClampToEdgeWrapping;
+        t.wrapT = THREE.RepeatWrapping;
+        return t;
+      };
+
+      /* Textura radial de baldosas para la plazoleta circular central */
+      const makeVazPlazaTex = () => {
+        const cv = document.createElement('canvas');
+        cv.width = 512;
+        cv.height = 512;
+        const g = cv.getContext('2d');
+        const cx = 256, cy = 256;
+        g.fillStyle = '#c9c2b2';
+        g.fillRect(0, 0, 512, 512);
+        const rings = [
+          { r0: 0,   r1: 92,  col: '#b8b1a2', segs: 16 },
+          { r0: 92,  r1: 148, col: '#cfc8b8', segs: 24 },
+          { r0: 148, r1: 204, col: '#c4bdb0', segs: 32 },
+          { r0: 204, r1: 242, col: '#d2cbbd', segs: 36 },
+          { r0: 242, r1: 256, col: '#9e998e', segs: 40 }
+        ];
+        for (let ri = 0; ri < rings.length; ri++) {
+          const rg = rings[ri];
+          g.beginPath();
+          g.arc(cx, cy, rg.r1, 0, Math.PI * 2);
+          g.fillStyle = rg.col;
+          g.fill();
+          g.strokeStyle = 'rgba(72,68,60,0.22)';
+          g.lineWidth = 2;
+          g.stroke();
+          for (let s = 0; s < rg.segs; s++) {
+            const a = (s / rg.segs) * Math.PI * 2;
+            g.beginPath();
+            g.moveTo(cx + Math.cos(a) * rg.r0, cy + Math.sin(a) * rg.r0);
+            g.lineTo(cx + Math.cos(a) * rg.r1, cy + Math.sin(a) * rg.r1);
+            g.strokeStyle = 'rgba(78,74,64,0.18)';
+            g.lineWidth = 1.5;
+            g.stroke();
+          }
+        }
+        /* Grano mineral sutil */
+        for (let i = 0; i < 4500; i++) {
+          const rx = (i * 73) % 512;
+          const ry = (i * 197 + ((i >> 4) * 31)) % 512;
+          g.fillStyle = (i & 1) ? 'rgba(255,255,255,0.05)' : 'rgba(50,45,38,0.05)';
+          g.fillRect(rx, ry, 2, 2);
+        }
+        const t = markShared(new THREE.CanvasTexture(cv));
+        t.colorSpace = THREE.SRGBColorSpace;
+        return t;
+      };
+
+      const vazPathMat = markShared(new THREE.MeshLambertMaterial({
+        map: makeVazPathTex(),
+        side: THREE.DoubleSide
+      }));
+      const vazPlazaMat = markShared(new THREE.MeshLambertMaterial({ map: makeVazPlazaTex() }));
+
+      /* 1. Senderos curvos continuos de Parque Carlos Vaz Ferreira (con falda lateral enterrada y corona suave, sin clipear ni hacer z-fighting en la plazoleta) */
       const vazPaths = [];
-      const addVazWalkway = (ctrlPts, width = 2.8, col = 0xc9c2b2, segs = 10) => {
-        const samples = sampleCatmullRom(ctrlPts, segs, false);
-        if (samples.length < 2) return samples;
-        vazPaths.push({ width, pts: samples.map(p => [p.x, p.z]) });
+      const addVazWalkway = (ctrlPts, width = 2.8, segs = 14, clipPlaza = true) => {
+        const rawSamples = sampleCatmullRom(ctrlPts, segs, false);
+        if (rawSamples.length < 2) return rawSamples;
+        vazPaths.push({ width, pts: rawSamples.map(p => [p.x, p.z]) });
+
+        /* Dividir en sub-tramos fuera del interior de la plazoleta (terminan bajo el borde r = pcr - 0.35 para cero z-fighting) */
+        const clipR = pcr - 0.35;
+        const segments = [];
+        let cur = [];
+        const pushPoint = (pt) => {
+          if (!cur.length || Math.hypot(pt.x - cur[cur.length - 1].x, pt.z - cur[cur.length - 1].z) > 0.15) {
+            cur.push(pt);
+          }
+        };
+        if (!clipPlaza) {
+          segments.push(rawSamples);
+        } else {
+          for (let i = 0; i < rawSamples.length; i++) {
+            const p = rawSamples[i];
+            const d = Math.hypot(p.x - pcx, p.z - pcz);
+            const inside = d < clipR;
+            if (i > 0) {
+              const prev = rawSamples[i - 1];
+              const dPrev = Math.hypot(prev.x - pcx, prev.z - pcz);
+              const prevIn = dPrev < clipR;
+              if (prevIn !== inside) {
+                const denom = Math.abs(d - dPrev) || 1;
+                const t = Math.max(0, Math.min(1, (clipR - dPrev) / (d - dPrev || 1e-5)));
+                const bx = prev.x + (p.x - prev.x) * t;
+                const bz = prev.z + (p.z - prev.z) * t;
+                if (denom > 1e-4) {
+                  if (!prevIn && inside) {
+                    pushPoint({ x: bx, z: bz });
+                    if (cur.length >= 2) segments.push(cur);
+                    cur = [];
+                  } else if (prevIn && !inside) {
+                    cur = [{ x: bx, z: bz }];
+                  }
+                }
+              }
+            }
+            if (!inside) pushPoint(p);
+          }
+          if (cur.length >= 2) segments.push(cur);
+        }
 
         const hw = width * 0.5;
-        const pos = [];
-        const idx = [];
-        for (let i = 0; i < samples.length; i++) {
+        const skirtOff = hw + 0.30;
+        for (let si = 0; si < segments.length; si++) {
+          const pts = segments[si];
+          const pos = [];
+          const uv = [];
+          const idx = [];
+          let accLen = 0;
+          for (let i = 0; i < pts.length; i++) {
+            const p = pts[i];
+            const prev = pts[Math.max(0, i - 1)];
+            const next = pts[Math.min(pts.length - 1, i + 1)];
+            if (i > 0) accLen += Math.hypot(p.x - prev.x, p.z - prev.z);
+            const tx = next.x - prev.x;
+            const tz = next.z - prev.z;
+            const len = Math.hypot(tx, tz) || 1;
+            const nx = -tz / len;
+            const nz = tx / len;
+
+            const lox = p.x + nx * skirtOff, loz = p.z + nz * skirtOff;
+            const lx  = p.x + nx * hw,       lz  = p.z + nz * hw;
+            const cx_ = p.x,                 cz_ = p.z;
+            const rx  = p.x - nx * hw,       rz  = p.z - nz * hw;
+            const rox = p.x - nx * skirtOff, roz = p.z - nz * skirtOff;
+
+            const distP = Math.hypot(cx_ - pcx, cz_ - pcz);
+            const nearPlaza = Math.max(0, 1 - Math.max(0, distP - clipR) / 2.2);
+            const topLift = 0.11 + nearPlaza * 0.065;
+            const midLift = 0.135 + nearPlaza * 0.045;
+
+            const loy = getTerrainHeight(lox, loz) - 0.16;
+            const ly  = getTerrainHeight(lx, lz) + topLift;
+            const cy_ = getTerrainHeight(cx_, cz_) + midLift;
+            const ry  = getTerrainHeight(rx, rz) + topLift;
+            const roy = getTerrainHeight(rox, roz) - 0.16;
+
+            const vCoord = accLen * 0.32;
+            pos.push(
+              lox, loy, loz,
+              lx,  ly,  lz,
+              cx_, cy_, cz_,
+              rx,  ry,  rz,
+              rox, roy, roz
+            );
+            uv.push(
+              0.0,  vCoord,
+              0.11, vCoord,
+              0.50, vCoord,
+              0.89, vCoord,
+              1.0,  vCoord
+            );
+            if (i < pts.length - 1) {
+              const b = i * 5;
+              for (let k = 0; k < 4; k++) {
+                idx.push(b + k, b + k + 5, b + k + 1, b + k + 1, b + k + 5, b + k + 6);
+              }
+            }
+          }
+          const geo = new THREE.BufferGeometry();
+          geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+          geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+          geo.setIndex(idx);
+          geo.computeVertexNormals();
+          const mesh = new THREE.Mesh(geo, vazPathMat);
+          mesh.receiveShadow = true;
+          WORLD_ROOT.add(mesh);
+        }
+        return rawSamples;
+      };
+
+      const vazMain = addVazWalkway([
+        [-140, 174], [-118, 216], [-92, 249], [pcx, pcz],
+        [-28, 304], [14, 354], [48, 404], [76, 456]
+      ], 3.0, 14, true);
+      const vazBranchNE = addVazWalkway([[pcx, pcz], [-50, 224], [-38, 183]], 2.5, 10, true);
+      const vazBranchSW = addVazWalkway([[pcx, pcz], [-96, 290], [-114, 302]], 2.5, 10, true);
+      const vazBranchS  = addVazWalkway([[-28, 304], [-34, 352], [-32, 390]], 2.4, 10, false);
+      const vazBranchE  = addVazWalkway([[14, 354], [30, 272], [28, 165]], 2.4, 10, false);
+      world.mapVazFerreiraPaths = vazPaths;
+
+      /* Helper de distancia a cualquier sendero o a la plazoleta de Parque Carlos Vaz Ferreira */
+      const minDistToVazPaths = (qx, qz, excludeMain = false) => {
+        let best = Infinity;
+        for (let pi = excludeMain ? 1 : 0; pi < vazPaths.length; pi++) {
+          const pts = vazPaths[pi].pts;
+          const hw = (vazPaths[pi].width || 2.5) * 0.5;
+          for (let j = 0; j < pts.length - 1; j++) {
+            const x0 = pts[j][0], z0 = pts[j][1];
+            const x1 = pts[j + 1][0], z1 = pts[j + 1][1];
+            const dx = x1 - x0, dz = z1 - z0;
+            const l2 = dx * dx + dz * dz;
+            const t = l2 > 1e-6 ? Math.max(0, Math.min(1, ((qx - x0) * dx + (qz - z0) * dz) / l2)) : 0;
+            const d = Math.hypot(qx - (x0 + t * dx), qz - (z0 + t * dz)) - hw;
+            if (d < best) best = d;
+          }
+        }
+        return best;
+      };
+      world._isOnVazFeature = (qx, qz, margin = 2.0) => {
+        if (Math.hypot(qx - pcx, qz - pcz) < pcr + margin + 1.2) return true;
+        return minDistToVazPaths(qx, qz, false) < margin;
+      };
+
+      /* Helper de banco de parque montevideano (hierro fundido + listones de madera cálida + respaldo inclinado + apoyabrazos + rotación real) */
+      const benchWoodMat = markShared(new THREE.MeshLambertMaterial({ color: 0x8b5a36 }));
+      const benchWoodTrimMat = markShared(new THREE.MeshLambertMaterial({ color: 0x764a2b }));
+      const benchIronMat = markShared(new THREE.MeshLambertMaterial({ color: 0x263238 }));
+      const benchPadMat = markShared(new THREE.MeshLambertMaterial({ color: 0xbcb5a7 }));
+      const benchPart = (grp, geo, mat, sx, sy, sz, x, y, z, rx = 0, cast = true) => {
+        const m = new THREE.Mesh(geo, mat);
+        m.scale.set(sx, sy, sz);
+        m.position.set(x, y, z);
+        if (rx) m.rotation.x = rx;
+        m.castShadow = cast;
+        m.receiveShadow = true;
+        grp.add(m);
+      };
+      const addParkBench = (bx, bz, yaw, yBase, withPad = false) => {
+        const grp = new THREE.Group();
+        grp.position.set(bx, yBase, bz);
+        grp.rotation.y = yaw;
+        if (withPad) {
+          /* Loseta de piedra nivelada con base enterrada para que los bancos en ladera jamás floten */
+          benchPart(grp, UNIT_BOX, benchPadMat, 2.75, 0.42, 1.48, 0, -0.18, 0.04, 0, false);
+        }
+        /* Patas, soportes laterales y apoyabrazos de hierro fundido */
+        for (const sx of [-0.86, 0.86]) {
+          benchPart(grp, UNIT_BOX, benchIronMat, 0.065, 0.46, 0.065, sx, 0.21, 0.20, 0, true);
+          benchPart(grp, UNIT_BOX, benchIronMat, 0.065, 0.46, 0.065, sx, 0.21, -0.20, 0, true);
+          benchPart(grp, UNIT_BOX, benchIronMat, 0.075, 0.055, 0.50, sx, 0.42, 0.0, 0, true);
+          benchPart(grp, UNIT_BOX, benchIronMat, 0.055, 0.48, 0.055, sx, 0.65, -0.25, -0.22, true);
+          benchPart(grp, UNIT_BOX, benchIronMat, 0.055, 0.045, 0.45, sx, 0.61, 0.0, 0, true);
+          benchPart(grp, UNIT_BOX, benchIronMat, 0.05, 0.18, 0.05, sx, 0.51, 0.20, 0, true);
+        }
+        /* Travesaño inferior estructural */
+        benchPart(grp, UNIT_BOX, benchIronMat, 1.72, 0.04, 0.04, 0, 0.19, -0.18, 0, false);
+        /* 3 listones de madera del asiento */
+        benchPart(grp, UNIT_BOX, benchWoodMat,     2.12, 0.045, 0.135, 0, 0.46,  0.165, 0.04, true);
+        benchPart(grp, UNIT_BOX, benchWoodTrimMat, 2.12, 0.045, 0.135, 0, 0.455, 0.0,   0,    true);
+        benchPart(grp, UNIT_BOX, benchWoodMat,     2.12, 0.045, 0.135, 0, 0.45, -0.165, 0,    true);
+        /* 2 listones inclinados del respaldo */
+        benchPart(grp, UNIT_BOX, benchWoodMat,     2.12, 0.125, 0.04,  0, 0.65, -0.235, -0.22, true);
+        benchPart(grp, UNIT_BOX, benchWoodTrimMat, 2.12, 0.125, 0.04,  0, 0.81, -0.275, -0.22, true);
+        WORLD_ROOT.add(grp);
+
+        /* Collider ajustado a la orientación real del banco */
+        const ca = Math.abs(Math.cos(yaw));
+        const sa = Math.abs(Math.sin(yaw));
+        const hx = ca * 1.08 + sa * 0.36;
+        const hz = sa * 1.08 + ca * 0.36;
+        colliders.push([bx - hx, bz - hz, bx + hx, bz + hz, yBase + 0.92]);
+        return grp;
+      };
+
+      const binMetalMat = markShared(new THREE.MeshLambertMaterial({ color: 0x354742 }));
+      const binRimMat = markShared(new THREE.MeshLambertMaterial({ color: 0x212c29 }));
+      const addParkBin = (tx, tz, ty) => {
+        const g = new THREE.Group();
+        g.position.set(tx, ty, tz);
+        const body = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.21, 0.72, 10), binMetalMat);
+        body.position.y = 0.36;
+        body.castShadow = true;
+        body.receiveShadow = true;
+        g.add(body);
+        const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.25, 0.08, 10), binRimMat);
+        rim.position.y = 0.74;
+        g.add(rim);
+        WORLD_ROOT.add(g);
+      };
+
+      /* 2. Plazoleta circular central de Parque Carlos Vaz Ferreira (nivelada sobre la ladera + cantero + monolito + 4 bancos radiales + 4 faroles) */
+      {
+        /* Zócalo de contención de piedra enterrado (evita cualquier hueco en el borde de la meseta) */
+        const plinth = new THREE.Mesh(
+          new THREE.CylinderGeometry(pcr + 0.16, pcr + 0.62, 1.40, 32),
+          markShared(new THREE.MeshLambertMaterial({ color: 0x9b968c }))
+        );
+        plinth.position.set(pcx, plazaTopY - 0.72, pcz);
+        plinth.receiveShadow = true;
+        WORLD_ROOT.add(plinth);
+
+        /* Piso circular con textura de baldosas radiales a cota exacta de onSlab (plazaTopY) */
+        const disc = new THREE.Mesh(
+          new THREE.CylinderGeometry(pcr - 0.02, pcr + 0.04, 0.08, 32),
+          vazPlazaMat
+        );
+        disc.position.set(pcx, plazaTopY - 0.04, pcz);
+        disc.receiveShadow = true;
+        WORLD_ROOT.add(disc);
+
+        /* Cantero circular central de granito + césped + flores + monolito conmemorativo */
+        const planterMat = markShared(new THREE.MeshLambertMaterial({ color: 0xb5afa4 }));
+        const planterRimMat = markShared(new THREE.MeshLambertMaterial({ color: 0xc9c3b8 }));
+        const planterWall = new THREE.Mesh(new THREE.CylinderGeometry(2.52, 2.68, 0.50, 24), planterMat);
+        planterWall.position.set(pcx, plazaTopY + 0.25, pcz);
+        planterWall.castShadow = true;
+        planterWall.receiveShadow = true;
+        WORLD_ROOT.add(planterWall);
+
+        const planterRim = new THREE.Mesh(new THREE.CylinderGeometry(2.62, 2.60, 0.09, 24), planterRimMat);
+        planterRim.position.set(pcx, plazaTopY + 0.50, pcz);
+        planterRim.receiveShadow = true;
+        WORLD_ROOT.add(planterRim);
+
+        const planterLawn = new THREE.Mesh(
+          new THREE.CylinderGeometry(2.26, 2.28, 0.12, 20),
+          markShared(new THREE.MeshLambertMaterial({ color: 0x457d36 }))
+        );
+        planterLawn.position.set(pcx, plazaTopY + 0.46, pcz);
+        planterLawn.receiveShadow = true;
+        WORLD_ROOT.add(planterLawn);
+        colliders.push([pcx - 2.6, pcz - 2.6, pcx + 2.6, pcz + 2.6, plazaTopY + 2.8]);
+
+        /* Flores y matas ornamentales bajas rodeando el monolito */
+        const flowerCols = [0x9c6ade, 0xe8b931, 0xd9534f, 0x4e9442];
+        for (let f = 0; f < 8; f++) {
+          const fa = f * (Math.PI * 0.25) + 0.2;
+          const fx = pcx + Math.cos(fa) * 1.68;
+          const fz = pcz + Math.sin(fa) * 1.68;
+          const bush = new THREE.Mesh(
+            new THREE.DodecahedronGeometry(0.36, 0),
+            markShared(new THREE.MeshLambertMaterial({ color: (f & 1) ? 0x3b7832 : 0x49883b }))
+          );
+          bush.scale.set(1.15, 0.65, 1.15);
+          bush.position.set(fx, plazaTopY + 0.62, fz);
+          bush.castShadow = true;
+          WORLD_ROOT.add(bush);
+          const bloom = new THREE.Mesh(
+            new THREE.DodecahedronGeometry(0.18, 0),
+            markShared(new THREE.MeshLambertMaterial({ color: flowerCols[f % flowerCols.length] }))
+          );
+          bloom.position.set(fx, plazaTopY + 0.80, fz);
+          WORLD_ROOT.add(bloom);
+        }
+
+        /* Monolito de granito con placa conmemorativa "Parque Carlos Vaz Ferreira" */
+        const monoGrp = new THREE.Group();
+        monoGrp.position.set(pcx, plazaTopY + 0.50, pcz);
+        monoGrp.rotation.y = -Math.PI * 0.25;
+        const mStep = new THREE.Mesh(UNIT_BOX, markShared(new THREE.MeshLambertMaterial({ color: 0x8f8a81 })));
+        mStep.scale.set(1.42, 0.28, 1.02);
+        mStep.position.y = 0.14;
+        mStep.castShadow = true;
+        mStep.receiveShadow = true;
+        monoGrp.add(mStep);
+        const mBody = new THREE.Mesh(UNIT_BOX, markShared(new THREE.MeshLambertMaterial({ color: 0xa6a198 })));
+        mBody.scale.set(1.06, 1.85, 0.46);
+        mBody.position.y = 1.20;
+        mBody.castShadow = true;
+        mBody.receiveShadow = true;
+        monoGrp.add(mBody);
+        const mCap = new THREE.Mesh(UNIT_BOX, markShared(new THREE.MeshLambertMaterial({ color: 0xbfb9ae })));
+        mCap.scale.set(1.16, 0.14, 0.56);
+        mCap.position.y = 2.18;
+        mCap.castShadow = true;
+        monoGrp.add(mCap);
+
+        const pqCv = document.createElement('canvas');
+        pqCv.width = 256; pqCv.height = 144;
+        const pqG = pqCv.getContext('2d');
+        pqG.fillStyle = '#3b3328';
+        pqG.fillRect(0, 0, 256, 144);
+        pqG.strokeStyle = '#d4af5a';
+        pqG.lineWidth = 6;
+        pqG.strokeRect(8, 8, 240, 128);
+        pqG.fillStyle = '#efd287';
+        pqG.textAlign = 'center';
+        pqG.font = 'bold 20px Georgia, serif';
+        pqG.fillText('PARQUE', 128, 48);
+        pqG.font = 'bold 24px Georgia, serif';
+        pqG.fillText('CARLOS VAZ', 128, 84);
+        pqG.fillText('FERREIRA', 128, 114);
+        const pqTex = markShared(new THREE.CanvasTexture(pqCv));
+        pqTex.colorSpace = THREE.SRGBColorSpace;
+        const pqMat = markShared(new THREE.MeshLambertMaterial({ map: pqTex }));
+        for (const side of [-1, 1]) {
+          const plaque = new THREE.Mesh(UNIT_BOX, pqMat);
+          plaque.scale.set(0.84, 0.48, 0.04);
+          plaque.position.set(0, 1.38, side * 0.24);
+          monoGrp.add(plaque);
+        }
+        WORLD_ROOT.add(monoGrp);
+
+        /* 4 bancos radiales y 4 faroles ornamentales ubicados en los 4 cuadrantes LIBRES entre los senderos diagonales (0°, 90°, 180°, 270°) */
+        const plazaSectors = [0, Math.PI * 0.5, Math.PI, Math.PI * 1.5];
+        for (let k = 0; k < plazaSectors.length; k++) {
+          const ang = plazaSectors[k];
+          const ca = Math.cos(ang), sa = Math.sin(ang);
+          const bx = pcx + ca * 6.05;
+          const bz = pcz + sa * 6.05;
+          /* Frente del banco (+Z local) apuntando exactamente al centro del cantero */
+          const yaw = Math.atan2(-ca, -sa);
+          addParkBench(bx, bz, yaw, plazaTopY, false);
+
+          /* Papelera junto a dos bancos alternados */
+          if ((k & 1) === 0) {
+            const ta = ang + 0.24;
+            addParkBin(pcx + Math.cos(ta) * 6.15, pcz + Math.sin(ta) * 6.15, plazaTopY);
+          }
+
+          /* Farol ornamental sobre el borde nivelado detrás del banco, 100% fuera de los senderos */
+          const lx = pcx + ca * 7.75;
+          const lz = pcz + sa * 7.75;
+          pl.push({ x: lx, y: plazaTopY, z: lz, sx: 0.18, sy: 4.15, sz: 0.18, c: 0x263038, style: 'plaza', tone: 'sodium' });
+          lp.push({ x: lx, y: plazaTopY + 4.05, z: lz, sx: 0.36, sy: 0.36, sz: 0.36, c: 0xfff3c0 });
+        }
+
+        /* Arbustos ornamentales enmarcando suavemente el entorno exterior de la plazoleta */
+        for (const a of [0.16, 1.42, 1.72, 2.98, 3.30, 4.55, 4.88, 6.12]) {
+          const sx = pcx + Math.cos(a) * (pcr + 2.4);
+          const sz = pcz + Math.sin(a) * (pcr + 2.4);
+          if (minDistToVazPaths(sx, sz, false) > 1.6) {
+            placeTree('arbusto_arbolito', sx, sz, { scale: 0.78 });
+          }
+        }
+      }
+
+      /* 3. Luminarias peatonales bien espaciadas y perpendiculares a los senderos (sin meterse en la plazoleta ni chocar con calles) */
+      const vazLampPts = [];
+      for (const ang of [0, Math.PI * 0.5, Math.PI, Math.PI * 1.5]) {
+        vazLampPts.push([pcx + Math.cos(ang) * 7.75, pcz + Math.sin(ang) * 7.75]);
+      }
+      const placeWalkwayLamps = (samples, halfW, spacing = 26, startDist = 18) => {
+        let acc = 0;
+        let nextD = startDist;
+        let toggle = 0;
+        for (let i = 1; i < samples.length - 1; i++) {
+          const prev = samples[i - 1];
           const p = samples[i];
-          const prev = samples[Math.max(0, i - 1)];
-          const next = samples[Math.min(samples.length - 1, i + 1)];
+          const next = samples[i + 1];
+          acc += Math.hypot(p.x - prev.x, p.z - prev.z);
+          if (acc < nextD) continue;
           const tx = next.x - prev.x;
           const tz = next.z - prev.z;
           const len = Math.hypot(tx, tz) || 1;
           const nx = -tz / len;
           const nz = tx / len;
-          const lx = p.x + nx * hw, lz = p.z + nz * hw;
-          const rx = p.x - nx * hw, rz = p.z - nz * hw;
-          const ly = getTerrainHeight(lx, lz) + 0.08;
-          const ry = getTerrainHeight(rx, rz) + 0.08;
-          pos.push(lx, ly, lz, rx, ry, rz);
-          if (i < samples.length - 1) {
-            const b = i * 2;
-            idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
+          const side = (toggle & 1) ? 1 : -1;
+          const off = halfW + 1.25;
+          const lx = p.x + nx * side * off;
+          const lz = p.z + nz * side * off;
+          if (Math.hypot(lx - pcx, lz - pcz) < pcr + 5.8) continue;
+          const rqL = queryRoad(lx, lz);
+          if (rqL.dist < rqL.halfW + 7.5) continue;
+          if (minDistToVazPaths(lx, lz, false) < 0.75) continue;
+          let tooClose = false;
+          for (let k = 0; k < vazLampPts.length; k++) {
+            if (Math.hypot(lx - vazLampPts[k][0], lz - vazLampPts[k][1]) < 18.0) { tooClose = true; break; }
           }
-        }
-        const geo = new THREE.BufferGeometry();
-        geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-        geo.setIndex(idx);
-        geo.computeVertexNormals();
-        const mesh = new THREE.Mesh(
-          geo,
-          markShared(new THREE.MeshLambertMaterial({ color: col, side: THREE.DoubleSide }))
-        );
-        mesh.receiveShadow = true;
-        WORLD_ROOT.add(mesh);
-        return samples;
-      };
-
-      const vazMain = addVazWalkway([
-        [-144, 174], [-118, 218], [-92, 250], [-68, 268],
-        [-28, 304], [14, 354], [48, 404], [82, 462]
-      ], 3.0, 0xcac3b2, 10);
-      addVazWalkway([[-68, 268], [-50, 224], [-36, 180]], 2.5, 0xc7c0af, 8);
-      addVazWalkway([[-68, 268], [-98, 294], [-120, 304]], 2.5, 0xc7c0af, 8);
-      addVazWalkway([[-28, 304], [-34, 356], [-32, 396]], 2.4, 0xc7c0af, 8);
-      addVazWalkway([[14, 354], [30, 272], [28, 166]], 2.4, 0xc7c0af, 8);
-      world.mapVazFerreiraPaths = vazPaths;
-
-      /* Plazoleta circular central de Parque Carlos Vaz Ferreira */
-      {
-        const pcx = -68, pcz = 268;
-        const pcy = getTerrainHeight(pcx, pcz);
-        const disc = new THREE.Mesh(
-          new THREE.CylinderGeometry(7.2, 7.6, 0.24, 20),
-          markShared(new THREE.MeshLambertMaterial({ color: 0xc2bbb0 }))
-        );
-        disc.position.set(pcx, pcy + 0.04, pcz);
-        disc.receiveShadow = true;
-        WORLD_ROOT.add(disc);
-        /* Bancos y faroles alrededor de la plazoleta */
-        for (let k = 0; k < 4; k++) {
-          const ang = k * (Math.PI * 0.5) + 0.4;
-          const bx = pcx + Math.cos(ang) * 5.6;
-          const bz = pcz + Math.sin(ang) * 5.6;
-          const by = getTerrainHeight(bx, bz);
-          B(2.2, 0.45, 0.72, 0x795548, bx, by + 0.08, bz, true);
-          const lx = pcx + Math.cos(ang + 0.45) * 7.8;
-          const lz = pcz + Math.sin(ang + 0.45) * 7.8;
+          if (tooClose) continue;
           const ly = getTerrainHeight(lx, lz);
-          pl.push({ x: lx, y: ly, z: lz, sx: 0.2, sy: 5.0, sz: 0.2, c: 0x37474f });
-          lp.push({ x: lx, y: ly + 5.25, z: lz, sx: 0.42, sy: 0.42, sz: 0.42, c: 0xfff3c0 });
+          pl.push({ x: lx, y: ly, z: lz, sx: 0.18, sy: 4.15, sz: 0.18, c: 0x263038, style: 'plaza', tone: 'sodium' });
+          lp.push({ x: lx, y: ly + 4.05, z: lz, sx: 0.36, sy: 0.36, sz: 0.36, c: 0xfff3c0 });
+          vazLampPts.push([lx, lz]);
+          nextD = acc + spacing;
+          toggle++;
         }
-      }
+      };
+      placeWalkwayLamps(vazMain, 1.5, 26, 17);
+      placeWalkwayLamps(vazBranchNE, 1.25, 28, 22);
+      placeWalkwayLamps(vazBranchSW, 1.25, 28, 22);
+      placeWalkwayLamps(vazBranchS, 1.2, 30, 24);
+      placeWalkwayLamps(vazBranchE, 1.2, 32, 26);
 
-      /* Luminarias y bancos a lo largo del sendero principal del parque */
-      for (let i = 4; i < vazMain.length - 3; i += 9) {
-        const pt = vazMain[i];
-        const lx = pt.x + 2.8, lz = pt.z - 1.8;
-        const ly = getTerrainHeight(lx, lz);
-        pl.push({ x: lx, y: ly, z: lz, sx: 0.18, sy: 4.8, sz: 0.18, c: 0x37474f });
-        lp.push({ x: lx, y: ly + 5.05, z: lz, sx: 0.4, sy: 0.4, sz: 0.4, c: 0xfff3c0 });
-      }
-      for (const [bx, bz] of [[-112, 224], [-22, 312], [22, 362], [44, 408]]) {
-        const by = getTerrainHeight(bx, bz);
-        B(2.6, 0.46, 0.76, 0x795548, bx, by + 0.05, bz, true);
-        B(2.6, 0.40, 0.16, 0x5d4037, bx, by + 0.48, bz - 0.3, false);
+      /* 4. Bancos orientados paralelamente a los senderos con loseta nivelada (nunca flotan en pendiente) */
+      const placeBenchOnPath = (samples, frac, halfW, side) => {
+        const idx = Math.max(1, Math.min(samples.length - 2, Math.round(frac * (samples.length - 1))));
+        const prev = samples[idx - 1];
+        const p = samples[idx];
+        const next = samples[idx + 1];
+        const tx = next.x - prev.x;
+        const tz = next.z - prev.z;
+        const len = Math.hypot(tx, tz) || 1;
+        const nx = -tz / len;
+        const nz = tx / len;
+        const off = halfW + 1.45;
+        const bx = p.x + nx * side * off;
+        const bz = p.z + nz * side * off;
+        if (Math.hypot(bx - pcx, bz - pcz) < pcr + 5.0) return;
+        const rqB = queryRoad(bx, bz);
+        if (rqB.dist < rqB.halfW + 6.0) return;
+        const by = getTerrainHeight(bx, bz) + 0.08;
+        /* Frente del banco (+Z local) mirando hacia el sendero */
+        const yaw = Math.atan2(-nx * side, -nz * side);
+        addParkBench(bx, bz, yaw, by, true);
+      };
+      placeBenchOnPath(vazMain, 0.16, 1.5,  1);
+      placeBenchOnPath(vazMain, 0.56, 1.5, -1);
+      placeBenchOnPath(vazMain, 0.72, 1.5,  1);
+      placeBenchOnPath(vazMain, 0.86, 1.5, -1);
+      placeBenchOnPath(vazBranchNE, 0.55, 1.25, 1);
+      placeBenchOnPath(vazBranchE,  0.48, 1.20, -1);
+
+      /* Cartel de entrada de Parque Carlos Vaz Ferreira junto al acceso NO (a un costado del sendero, sin invadirlo) */
+      {
+        const sx = -128.5, sz = 183.5;
+        const sy = getTerrainHeight(sx, sz);
+        const signGrp = new THREE.Group();
+        signGrp.position.set(sx, sy, sz);
+        signGrp.rotation.y = -0.58;
+        const postMat = markShared(new THREE.MeshLambertMaterial({ color: 0x5c3d28 }));
+        const stoneMat = markShared(new THREE.MeshLambertMaterial({ color: 0x9b958a }));
+        const base = new THREE.Mesh(UNIT_BOX, stoneMat);
+        base.scale.set(2.9, 0.72, 0.68);
+        base.position.y = -0.02;
+        base.receiveShadow = true;
+        signGrp.add(base);
+        for (const px of [-1.15, 1.15]) {
+          const post = new THREE.Mesh(UNIT_BOX, postMat);
+          post.scale.set(0.16, 2.25, 0.16);
+          post.position.set(px, 1.12, 0);
+          post.castShadow = true;
+          signGrp.add(post);
+        }
+        const sCv = document.createElement('canvas');
+        sCv.width = 512; sCv.height = 160;
+        const sG = sCv.getContext('2d');
+        sG.fillStyle = '#2d4a2d';
+        sG.fillRect(0, 0, 512, 160);
+        sG.strokeStyle = '#dfd6be';
+        sG.lineWidth = 8;
+        sG.strokeRect(10, 10, 492, 140);
+        sG.fillStyle = '#f5efe0';
+        sG.textAlign = 'center';
+        sG.font = 'bold 34px Georgia, serif';
+        sG.fillText('PARQUE', 256, 62);
+        sG.font = 'bold 40px Georgia, serif';
+        sG.fillText('CARLOS VAZ FERREIRA', 256, 118);
+        const sTex = markShared(new THREE.CanvasTexture(sCv));
+        sTex.colorSpace = THREE.SRGBColorSpace;
+        const board = new THREE.Mesh(UNIT_BOX, markShared(new THREE.MeshLambertMaterial({ map: sTex })));
+        board.scale.set(2.45, 0.82, 0.12);
+        board.position.set(0, 1.68, 0);
+        board.castShadow = true;
+        signGrp.add(board);
+        WORLD_ROOT.add(signGrp);
+        colliders.push([sx - 1.3, sz - 1.3, sx + 1.3, sz + 1.3, sy + 2.3]);
       }
 
       /* Arboleda variada de Parque Carlos Vaz Ferreira + ladera Sur expandida del Cerro hasta z=504 */
@@ -10687,6 +11183,7 @@ export function initWorld(deps) {
         const [tx, tz, kind, sc] = vazTreePlan[i];
         const rqT = queryRoad(tx, tz);
         if (rqT.dist < rqT.halfW + 4.0) continue;
+        if (world._isOnVazFeature(tx, tz, 2.2)) continue;
         if (kind === 'pine') uPine(tx, tz, sc);
         else if (kind === 'jacaranda') uJacaranda(tx, tz, sc, false);
         else if (kind === 'pink') uJacaranda(tx, tz, sc, true);
@@ -10696,20 +11193,9 @@ export function initWorld(deps) {
         else if (kind === 'palm') uPalm(tx, tz, sc);
       }
 
-      LM.push({ n: 'Parque Carlos Vaz Ferreira', x: -64, z: 274 });
+      LM.push({ n: 'Parque Carlos Vaz Ferreira', x: pcx, z: pcz });
 
-      /* 2. Faroles costeros IM a lo largo de Rambla José Gurvich (brazo hacia la calzada Norte) */
-      for (let gx = -152; gx <= 198; gx += 26) {
-        const gz = ramblaCurveZ(gx) + 7.5;
-        const gy = getTerrainHeight(gx, gz);
-        if (gy > WATER_Y + 0.5) {
-          const dzDx = (ramblaCurveZ(gx + 2) - ramblaCurveZ(gx - 2)) * 0.25;
-          const nLen = Math.hypot(dzDx, -1) || 1;
-          const yaw = Math.atan2(dzDx / nLen, -1 / nLen);
-          pl.push({ x: gx, y: gy, z: gz, sx: 0.22, sy: 6.2, sz: 0.22, c: 0x37474f, style: 'im', tone: 'led', yaw });
-          lp.push({ x: gx, y: gy + 6.5, z: gz, sx: 0.44, sy: 0.44, sz: 0.44, c: 0xfff3c0 });
-        }
-      }
+      /* Nota: Rambla José Gurvich ya cuenta con alumbrado automático IM perpendicular en ambas veredas vía streetLampSites */
 
       /* 3. Extensión de Playa del Cerro: palmeras, sombrillas oeste y 2 canchas de vóley playero */
       const beachPalmCoords = [
@@ -11513,6 +11999,7 @@ export function initWorld(deps) {
     const tz = wRnd(190, 468);
     const rq = queryRoad(tx, tz);
     if (rq.dist < rq.halfW + 4.2) continue;
+    if (world._isOnVazFeature && world._isOnVazFeature(tx, tz, 2.8)) continue;
     const ty = getTerrainHeight(tx, tz);
     if (ty < WATER_Y + 1.8) continue;
     tree(tx, tz, ty, 'cerro_scrub');
@@ -11527,6 +12014,7 @@ export function initWorld(deps) {
       const rz = wRnd(314, 480);
       const rq = queryRoad(rx, rz);
       if (rq.dist < rq.halfW + 3.5) continue;
+      if (world._isOnVazFeature && world._isOnVazFeature(rx, rz, 2.8)) continue;
       const ry = getTerrainHeight(rx, rz);
       if (ry < 8.5) continue;
       rocks.push({

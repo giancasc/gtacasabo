@@ -5,7 +5,9 @@ import { _nightBackMats, _nightFrontMats, entCtx } from './shared.js';
 import { attachGlbDetail, optimizeGlbMeshes, rigWheelObjects, splitMeshByPredicate } from './builders.js';
 import {
   BENTLEY_MODEL_URL, BMW_M1_MODEL_URL, CLE53_MODEL_URL, SL_R129_MODEL_URL, CORVETTE_MODEL_URL, DRAGON_MODEL_URL, ELECTRIC_MODEL_URL, GSXR_MODEL_URL, SUPERMOTO_MODEL_URL, HONDA_ACTY_MODEL_URL, HONDA_ACTY_SPEC, HURACAN_MODEL_URL, KAMIKAZE_MODEL_URL, LAMBO_MODEL_URL, PAGANI_MODEL_URL, ROLLS_MODEL_URL, SAVEIRO_MODEL_URL,
-  applyBentleyModel, applyBmwM1Model, applyCle53Model, applySlR129Model, applyCorvetteModel, applyDragonModel, applyElectricCarModel, applyGsxrModel, applySupermotoModel, applyHuracanModel, applyKamikazeModel, applyLamboModel, applyPaganiModel, applyRollsModel, applySaveiroModel, bmx,
+  PORSCHE_DAKAR_MODEL_URL, BUGGY_BAJA_MODEL_URL, FORD_RAPTOR_MODEL_URL, TOYOTA_HILUX_MODEL_URL, YAMAHA_RAPTOR_MODEL_URL, CANAM_OUTLANDER_MODEL_URL, KTM_450_MODEL_URL, HONDA_CRF450_MODEL_URL,
+  applyBentleyModel, applyBmwM1Model, applyCle53Model, applySlR129Model, applyCorvetteModel, applyDragonModel, applyElectricCarModel, applyGsxrModel, applySupermotoModel, applyHuracanModel, applyKamikazeModel, applyLamboModel, applyPaganiModel, applyRollsModel, applySaveiroModel,
+  applyPorscheDakarModel, applyBuggyBajaModel, applyFordRaptorModel, applyToyotaHiluxModel, applyYamahaRaptorModel, applyCanamOutlanderModel, applyKtm450Model, applyHondaCrf450Model, bmx,
   cutcsa, hondaActy, peu, pickup, setVehGlbTemplate, useBikeModel, useBus, useHondaActy, usePeu, usePickup, useVespa, vespa
 } from './vehicleModels.js';
 
@@ -341,6 +343,16 @@ export function loadVehicleModels() {
     if (SUPERMOTO_MODEL_URL) {
       applySupermotoModel(SUPERMOTO_MODEL_URL);
     }
+
+    /* 8 Vehículos Off-Road (Paddock Circuito Off-Road Casabó) */
+    if (PORSCHE_DAKAR_MODEL_URL) applyPorscheDakarModel(PORSCHE_DAKAR_MODEL_URL);
+    if (BUGGY_BAJA_MODEL_URL) applyBuggyBajaModel(BUGGY_BAJA_MODEL_URL);
+    if (FORD_RAPTOR_MODEL_URL) applyFordRaptorModel(FORD_RAPTOR_MODEL_URL);
+    if (TOYOTA_HILUX_MODEL_URL) applyToyotaHiluxModel(TOYOTA_HILUX_MODEL_URL);
+    if (YAMAHA_RAPTOR_MODEL_URL) applyYamahaRaptorModel(YAMAHA_RAPTOR_MODEL_URL);
+    if (CANAM_OUTLANDER_MODEL_URL) applyCanamOutlanderModel(CANAM_OUTLANDER_MODEL_URL);
+    if (KTM_450_MODEL_URL) applyKtm450Model(KTM_450_MODEL_URL);
+    if (HONDA_CRF450_MODEL_URL) applyHondaCrf450Model(HONDA_CRF450_MODEL_URL);
 
     /* Lifan Dynamic 125 (todas las motos del mundo; reemplaza vespa_scooter_optimized.glb) */
     loader.load('assets/models/lifan_dynamic_125.glb', gl => {

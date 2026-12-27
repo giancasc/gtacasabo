@@ -2504,6 +2504,306 @@ export function bus() {
 }
 
 export const HONDA_ACTY_MODEL_URL = 'assets/models/honda_acty.glb';
+
+/* ---------- 8 Vehículos Off-Road (Autos, Camionetas, Quads y Motos — Paddock Circuito Off-Road Casabó) ---------- */
+export const PORSCHE_DAKAR_MODEL_URL = 'assets/models/porsche_911_dakar.glb';
+export const BUGGY_BAJA_MODEL_URL = 'assets/models/buggy_baja.glb';
+export const FORD_RAPTOR_MODEL_URL = 'assets/models/ford_f150_raptor.glb';
+export const TOYOTA_HILUX_MODEL_URL = 'assets/models/toyota_hilux_dakar.glb';
+export const YAMAHA_RAPTOR_MODEL_URL = 'assets/models/yamaha_raptor_700.glb';
+export const CANAM_OUTLANDER_MODEL_URL = 'assets/models/canam_outlander_1000.glb';
+export const KTM_450_MODEL_URL = 'assets/models/ktm_450_sxf.glb';
+export const HONDA_CRF450_MODEL_URL = 'assets/models/honda_crf450_rally.glb';
+
+function applyOffroadGlbModel(key, url, targetLength, isTwoWheel = false) {
+  if (!url || !THREE.GLTFLoader || getVehGlbStore(key).tpl) return;
+  const loader = new THREE.GLTFLoader();
+  loader.load(url, gl => {
+    const root = gl.scene;
+    const matMap = new Map();
+    const convertMat = sm => {
+      if (!sm) return M(0x3a4048);
+      if (matMap.has(sm)) return matMap.get(sm);
+      const nm = sm.name || '';
+      const nml = nm.toLowerCase();
+      if (sm.map) { sm.map.colorSpace = THREE.SRGBColorSpace; markShared(sm.map); }
+      if (sm.emissiveMap) { sm.emissiveMap.colorSpace = THREE.SRGBColorSpace; markShared(sm.emissiveMap); }
+
+      const em = sm.emissive;
+      const emSum = em ? (em.r + em.g + em.b) : 0;
+      const isGlass = !!sm.transparent || (sm.opacity != null && sm.opacity < 0.96) ||
+        /glass|window|windscreen/.test(nml);
+      const isTailEm = emSum > 0.05 && (/tail|led_red|emissivered/.test(nml) || (em.r > 0.4 && em.g < 0.25 && em.b < 0.25));
+      const isHeadEm = emSum > 0.05 && !isTailEm &&
+        (/headlight|lightbar|led_white|emissivewhite|rally_warm/.test(nml));
+      const isOtherEm = emSum > 0.05 && !isTailEm && !isHeadEm;
+
+      let m;
+      if (isHeadEm) {
+        m = new THREE.MeshPhongMaterial({
+          color: sm.color ? sm.color.getHex() : 0xf6f8ff,
+          emissive: em.getHex(),
+          emissiveIntensity: 0.0,
+          specular: 0xffffff,
+          shininess: 125,
+          side: THREE.FrontSide
+        });
+        m.name = nm;
+        m.userData = { nc: false };
+        markShared(m);
+        _nightFrontMats.push(m);
+        matMap.set(sm, m);
+        return m;
+      }
+      if (isTailEm) {
+        m = new THREE.MeshPhongMaterial({
+          color: sm.color ? sm.color.getHex() : 0xc81014,
+          emissive: em.getHex(),
+          emissiveIntensity: 0.0,
+          specular: 0xff7070,
+          shininess: 110,
+          side: THREE.FrontSide
+        });
+        m.name = nm;
+        m.userData = { nc: false };
+        markShared(m);
+        _nightBackMats.push(m);
+        matMap.set(sm, m);
+        return m;
+      }
+      if (isGlass) {
+        const isClearScreen = /windscreen/.test(nml);
+        m = new THREE.MeshPhongMaterial({
+          color: isClearScreen ? 0xd0e4f4 : 0x0a131c,
+          specular: isClearScreen ? 0xffffff : 0x8eb8d8,
+          shininess: 125,
+          transparent: true,
+          opacity: isClearScreen ? 0.34 : 0.46,
+          depthWrite: false,
+          side: THREE.DoubleSide
+        });
+        m.name = nm;
+        m.userData = { nc: true };
+        markShared(m);
+        matMap.set(sm, m);
+        return m;
+      }
+      if (isOtherEm) {
+        const isLcd = /dash|gauge|lcd|gps|ico/.test(nml);
+        m = new THREE.MeshPhongMaterial({
+          map: sm.map || null,
+          color: sm.color ? sm.color.getHex() : em.getHex(),
+          emissive: em.getHex(),
+          emissiveIntensity: isLcd ? 0.85 : 0.65,
+          specular: 0xffe4b0,
+          shininess: 95,
+          side: THREE.FrontSide
+        });
+        m.name = nm;
+        m.userData = { nc: false };
+        markShared(m);
+        matMap.set(sm, m);
+        return m;
+      }
+
+      const rough = sm.roughness != null ? sm.roughness : 0.55;
+      const metal = sm.metalness != null ? sm.metalness : 0.1;
+      const isRubber = /tire|rubber|seat|grip|webbing|fabric|vinyl/.test(nml);
+      const isChrome = /chrome|polished|stanchion/.test(nml);
+      const shininess = isRubber ? 16 : isChrome ? 145 : Math.round(18 + (1 - Math.min(1, rough)) * 95 + metal * 25);
+      const specVal = isRubber ? 0x22262c : isChrome ? 0xffffff : metal > 0.55 ? 0xc8d2de : rough > 0.62 ? 0x383d46 : 0x6c7482;
+      const colHex = sm.map ? 0xffffff : (sm.color ? sm.color.getHex() : 0x3a4048);
+
+      m = new THREE.MeshPhongMaterial({
+        map: sm.map || null,
+        color: colHex,
+        specular: specVal,
+        shininess,
+        side: isTwoWheel ? THREE.DoubleSide : THREE.FrontSide
+      });
+      m.name = nm;
+      m.userData = { nc: false };
+      markShared(m);
+      matMap.set(sm, m);
+      return m;
+    };
+
+    root.traverse(o => {
+      if (!o.isMesh) return;
+      markShared(o.geometry);
+      o.material = Array.isArray(o.material) ? o.material.map(convertMat) : convertMat(o.material);
+      const isGlass = !Array.isArray(o.material) && o.material.userData && o.material.userData.nc;
+      o.castShadow = !isGlass;
+      o.receiveShadow = true;
+    });
+
+    root.updateMatrixWorld(true);
+    let bb = new THREE.Box3().setFromObject(root);
+    const sz = bb.getSize(new THREE.Vector3());
+    const refLen = sz.z > 0.01 ? sz.z : Math.max(sz.x, 0.01);
+    root.scale.multiplyScalar(targetLength / refLen);
+    root.updateMatrixWorld(true);
+    bb = new THREE.Box3().setFromObject(root);
+    root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+
+    const w = new THREE.Group();
+    w.add(root);
+    const wheelNames = isTwoWheel
+      ? ['Wheel_F', 'Wheel_R']
+      : ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'];
+    const entries = [];
+    for (let i = 0; i < wheelNames.length; i++) {
+      const wn = wheelNames[i];
+      const obj = root.getObjectByName(wn);
+      if (obj) {
+        entries.push({
+          spin: [obj],
+          isFront: wn === 'Wheel_F' || wn === 'Wheel_FL' || wn === 'Wheel_FR'
+        });
+      }
+    }
+    if (entries.length) rigWheelObjects(w, entries);
+    optimizeGlbMeshes(w);
+    w._doorClips = gl.animations || [];
+    setVehGlbTemplate(key, w, gl.animations || []);
+  }, undefined, e => console.warn(key + ' GLB load error:', e));
+}
+
+export function porscheDakarCar() {
+  const g = new THREE.Group();
+  g.userData.vehicleType = 'porsche_911_dakar';
+  bx(g, 1.88, 0.56, 4.52, 0x5c6b60, 0, 0.62, 0, null, true);
+  bx(g, 1.54, 0.48, 2.02, 0x161b20, 0, 1.12, -0.18, evCabinGlass, false);
+  bx(g, 1.38, 0.08, 1.45, 0x1e2226, 0, 1.40, -0.15, null, false);
+  for (const s of [-1, 1]) {
+    bx(g, 0.32, 0.16, 0.08, 0, s * 0.64, 0.72, 2.25, hl, false);
+    bx(g, 0.36, 0.14, 0.08, 0, s * 0.64, 0.72, -2.25, tailMat, false);
+    wheel(g, s * 0.92, 1.36, 0.39);
+    wheel(g, s * 0.92, -1.36, 0.39);
+  }
+  return registerVehGlb('porsche_911_dakar', wrapLowPoly(g));
+}
+export function applyPorscheDakarModel(url = PORSCHE_DAKAR_MODEL_URL, targetLength = 4.57) {
+  applyOffroadGlbModel('porsche_911_dakar', url, targetLength, false);
+}
+
+export function buggyBajaCar() {
+  const g = new THREE.Group();
+  g.userData.vehicleType = 'buggy_baja';
+  bx(g, 1.66, 0.44, 3.88, 0xe85a1a, 0, 0.66, 0, null, true);
+  bx(g, 1.44, 0.62, 1.75, 0x262a30, 0, 1.20, -0.12, null, false);
+  bx(g, 1.10, 0.12, 0.10, 0, 0, 1.52, 0.62, hl, false);
+  for (const s of [-1, 1]) {
+    wheel(g, s * 0.98, 1.38, 0.46);
+    wheel(g, s * 0.98, -1.36, 0.48);
+  }
+  return registerVehGlb('buggy_baja', wrapLowPoly(g));
+}
+export function applyBuggyBajaModel(url = BUGGY_BAJA_MODEL_URL, targetLength = 3.96) {
+  applyOffroadGlbModel('buggy_baja', url, targetLength, false);
+}
+
+export function fordRaptorCar() {
+  const g = new THREE.Group();
+  g.userData.vehicleType = 'ford_f150_raptor';
+  bx(g, 2.16, 0.78, 5.52, 0x525a64, 0, 0.86, 0, null, true);
+  bx(g, 1.98, 0.72, 2.35, 0x16202c, 0, 1.58, 0.35, evCabinGlass, false);
+  for (const s of [-1, 1]) {
+    bx(g, 0.40, 0.24, 0.10, 0, s * 0.78, 0.96, 2.75, hl, false);
+    bx(g, 0.34, 0.30, 0.10, 0, s * 0.82, 0.98, -2.75, tailMat, false);
+    wheel(g, s * 1.04, 1.76, 0.48);
+    wheel(g, s * 1.04, -1.68, 0.48);
+  }
+  return registerVehGlb('ford_f150_raptor', wrapLowPoly(g));
+}
+export function applyFordRaptorModel(url = FORD_RAPTOR_MODEL_URL, targetLength = 5.58) {
+  applyOffroadGlbModel('ford_f150_raptor', url, targetLength, false);
+}
+
+export function toyotaHiluxCar() {
+  const g = new THREE.Group();
+  g.userData.vehicleType = 'toyota_hilux_dakar';
+  bx(g, 2.04, 0.72, 5.22, 0xc81822, 0, 0.82, 0, null, true);
+  bx(g, 1.84, 0.66, 2.15, 0x161c24, 0, 1.48, 0.22, evCabinGlass, false);
+  for (const s of [-1, 1]) {
+    bx(g, 0.36, 0.20, 0.10, 0, s * 0.72, 0.92, 2.60, hl, false);
+    bx(g, 0.32, 0.26, 0.10, 0, s * 0.76, 0.92, -2.60, tailMat, false);
+    wheel(g, s * 0.98, 1.62, 0.46);
+    wheel(g, s * 0.98, -1.58, 0.46);
+  }
+  return registerVehGlb('toyota_hilux_dakar', wrapLowPoly(g));
+}
+export function applyToyotaHiluxModel(url = TOYOTA_HILUX_MODEL_URL, targetLength = 5.29) {
+  applyOffroadGlbModel('toyota_hilux_dakar', url, targetLength, false);
+}
+
+export function yamahaRaptorQuad() {
+  const g = new THREE.Group();
+  g.userData.vehicleType = 'yamaha_raptor_700';
+  g.userData.isQuad = true;
+  bx(g, 0.88, 0.42, 1.78, 0x1852b8, 0, 0.56, 0, null, true);
+  bx(g, 0.36, 0.16, 0.68, 0x16181c, 0, 0.80, -0.14, null, false);
+  bx(g, 0.78, 0.06, 0.08, 0x1e2228, 0, 1.04, 0.36, null, false);
+  bx(g, 0.36, 0.12, 0.08, 0, 0, 0.74, 0.88, hl, false);
+  for (const s of [-1, 1]) {
+    wheel(g, s * 0.52, 0.62, 0.29);
+    wheel(g, s * 0.54, -0.62, 0.28);
+  }
+  return registerVehGlb('yamaha_raptor_700', wrapLowPoly(g));
+}
+export function applyYamahaRaptorModel(url = YAMAHA_RAPTOR_MODEL_URL, targetLength = 1.89) {
+  applyOffroadGlbModel('yamaha_raptor_700', url, targetLength, false);
+}
+
+export function canamOutlanderQuad() {
+  const g = new THREE.Group();
+  g.userData.vehicleType = 'canam_outlander_1000';
+  g.userData.isQuad = true;
+  bx(g, 1.08, 0.48, 2.10, 0xebb614, 0, 0.60, 0, null, true);
+  bx(g, 0.42, 0.18, 0.76, 0x16181c, 0, 0.86, -0.18, null, false);
+  bx(g, 0.82, 0.06, 0.08, 0x1e2228, 0, 1.12, 0.34, null, false);
+  bx(g, 0.52, 0.14, 0.08, 0, 0, 0.80, 1.04, hl, false);
+  for (const s of [-1, 1]) {
+    wheel(g, s * 0.58, 0.72, 0.33);
+    wheel(g, s * 0.58, -0.72, 0.33);
+  }
+  return registerVehGlb('canam_outlander_1000', wrapLowPoly(g));
+}
+export function applyCanamOutlanderModel(url = CANAM_OUTLANDER_MODEL_URL, targetLength = 2.20) {
+  applyOffroadGlbModel('canam_outlander_1000', url, targetLength, false);
+}
+
+export function ktm450Moto() {
+  const g = new THREE.Group();
+  g.userData.vehicleType = 'moto';
+  g.userData.isKtm450 = true;
+  bx(g, 0.34, 0.52, 1.92, 0xf26410, 0, 0.74, 0, null, true);
+  bx(g, 0.22, 0.14, 0.72, 0x141518, 0, 0.94, -0.10, null, false);
+  bx(g, 0.82, 0.06, 0.08, 0x181a1e, 0, 1.16, 0.36, null, false);
+  bx(g, 0.18, 0.14, 0.08, 0, 0, 0.96, 0.74, hl, false);
+  wheel(g, 0, 0.74, 0.36);
+  wheel(g, 0, -0.74, 0.34);
+  return registerVehGlb('ktm_450_sxf', wrapLowPoly(g));
+}
+export function applyKtm450Model(url = KTM_450_MODEL_URL, targetLength = 2.18) {
+  applyOffroadGlbModel('ktm_450_sxf', url, targetLength, true);
+}
+
+export function hondaCrf450Moto() {
+  const g = new THREE.Group();
+  g.userData.vehicleType = 'moto';
+  g.userData.isCrf450 = true;
+  bx(g, 0.38, 0.58, 1.98, 0xd81c22, 0, 0.76, 0, null, true);
+  bx(g, 0.24, 0.14, 0.74, 0xb8181e, 0, 0.94, -0.14, null, false);
+  bx(g, 0.82, 0.06, 0.08, 0x181a1e, 0, 1.16, 0.34, null, false);
+  bx(g, 0.22, 0.22, 0.08, 0, 0, 1.02, 0.82, hl, false);
+  wheel(g, 0, 0.76, 0.36);
+  wheel(g, 0, -0.76, 0.34);
+  return registerVehGlb('honda_crf450_rally', wrapLowPoly(g));
+}
+export function applyHondaCrf450Model(url = HONDA_CRF450_MODEL_URL, targetLength = 2.22) {
+  applyOffroadGlbModel('honda_crf450_rally', url, targetLength, true);
+}
 export const HONDA_ACTY_SPEC = {
   targetLength: 3.340,
   driverSide: 'right',
@@ -2649,35 +2949,67 @@ export function spawnVeh(t, x, z, a, opts = null) {
   const isDragon = t === 'dragon';
   const isGsxr = t === 'gsxr';
   const isSupermoto = t === 'supermoto';
+  const isKtm450 = t === 'ktm_450_sxf';
+  const isCrf450 = t === 'honda_crf450_rally';
   const isActy = t === 'honda_acty';
-  const effType = (isKamikaze || isDragon || isGsxr || isSupermoto) ? 'moto' : t;
-  const g = isSupermoto ? supermotoMoto() : isGsxr ? gsxrMoto() : isDragon ? dragonMoto() : isKamikaze ? kamikazeMoto() : isActy ? hondaActyCar() : t === 'moto' ? moto() : t === 'truck' ? truck() : t === 'bus' ? bus() : t === 'electric' ? electricCar() : t === 'lambo' ? lamboCar() : t === 'bentley' ? bentleyCar() : t === 'rolls' ? rollsCar() : t === 'saveiro' ? saveiroCar() : t === 'cle53' ? cle53Car() : t === 'sl_r129' ? slR129Car() : t === 'pagani' ? paganiCar() : t === 'bmw_m1' ? bmwM1Car() : t === 'corvette' ? corvetteCar() : t === 'huracan' ? huracanCar() : car(opts);
+  const isQuad = t === 'yamaha_raptor_700' || t === 'canam_outlander_1000';
+  const isMotoVariant = isKamikaze || isDragon || isGsxr || isSupermoto || isKtm450 || isCrf450;
+  const effType = isMotoVariant ? 'moto' : t;
+  const g = isKtm450 ? ktm450Moto()
+    : isCrf450 ? hondaCrf450Moto()
+    : isSupermoto ? supermotoMoto()
+    : isGsxr ? gsxrMoto()
+    : isDragon ? dragonMoto()
+    : isKamikaze ? kamikazeMoto()
+    : isActy ? hondaActyCar()
+    : t === 'porsche_911_dakar' ? porscheDakarCar()
+    : t === 'buggy_baja' ? buggyBajaCar()
+    : t === 'ford_f150_raptor' ? fordRaptorCar()
+    : t === 'toyota_hilux_dakar' ? toyotaHiluxCar()
+    : t === 'yamaha_raptor_700' ? yamahaRaptorQuad()
+    : t === 'canam_outlander_1000' ? canamOutlanderQuad()
+    : t === 'moto' ? moto()
+    : t === 'truck' ? truck()
+    : t === 'bus' ? bus()
+    : t === 'electric' ? electricCar()
+    : t === 'lambo' ? lamboCar()
+    : t === 'bentley' ? bentleyCar()
+    : t === 'rolls' ? rollsCar()
+    : t === 'saveiro' ? saveiroCar()
+    : t === 'cle53' ? cle53Car()
+    : t === 'sl_r129' ? slR129Car()
+    : t === 'pagani' ? paganiCar()
+    : t === 'bmw_m1' ? bmwM1Car()
+    : t === 'corvette' ? corvetteCar()
+    : t === 'huracan' ? huracanCar()
+    : car(opts);
   g.rotation.order = 'YXZ';
   WORLD_ROOT.add(g);
   const v = {
     m: g, x, z, a, v: 0, vx: 0, vz: 0, roll: 0, pitch: 0,
-    type: effType, r: (isKamikaze || isDragon || isGsxr || isSupermoto) ? 1.05 : ({ car: 1.7, moto: 1, truck: 2.1, bus: 2.2, electric: 1.85, lambo: 1.85, bentley: 1.9, rolls: 2.0, saveiro: 1.8, cle53: 1.9, sl_r129: 1.86, pagani: 1.85, bmw_m1: 1.86, corvette: 1.88, huracan: 1.92, honda_acty: 1.55 }[effType] || 1.7)
+    type: effType,
+    r: isMotoVariant ? 1.05 : ({
+      car: 1.7, moto: 1, truck: 2.1, bus: 2.2, electric: 1.85, lambo: 1.85, bentley: 1.9, rolls: 2.0,
+      saveiro: 1.8, cle53: 1.9, sl_r129: 1.86, pagani: 1.85, bmw_m1: 1.86, corvette: 1.88, huracan: 1.92,
+      honda_acty: 1.55, porsche_911_dakar: 1.85, buggy_baja: 1.75, ford_f150_raptor: 2.15,
+      toyota_hilux_dakar: 2.05, yamaha_raptor_700: 1.12, canam_outlander_1000: 1.22
+    }[effType] || 1.7)
   };
   if (isActy) {
     v.model = 'honda_acty';
     v.isHondaActy = true;
     v.driverSide = 'right';
   }
-  if (isKamikaze) {
-    v.isKamikaze = true;
-    v.model = 'kamikaze';
-  }
-  if (isDragon) {
-    v.isDragon = true;
-    v.model = 'dragon';
-  }
-  if (isGsxr) {
-    v.isGsxr = true;
-    v.model = 'gsxr';
-  }
-  if (isSupermoto) {
-    v.isSupermoto = true;
-    v.model = 'supermoto';
+  if (isKamikaze) { v.isKamikaze = true; v.model = 'kamikaze'; }
+  if (isDragon) { v.isDragon = true; v.model = 'dragon'; }
+  if (isGsxr) { v.isGsxr = true; v.model = 'gsxr'; }
+  if (isSupermoto) { v.isSupermoto = true; v.model = 'supermoto'; }
+  if (isKtm450) { v.isKtm450 = true; v.model = 'ktm_450_sxf'; }
+  if (isCrf450) { v.isCrf450 = true; v.model = 'honda_crf450_rally'; }
+  if (isQuad) { v.isQuad = true; v.model = t; }
+  if (t === 'porsche_911_dakar' || t === 'buggy_baja' || t === 'ford_f150_raptor' || t === 'toyota_hilux_dakar') {
+    v.model = t;
+    if (t === 'buggy_baja') v.isOpenCockpit = true;
   }
   if (opts && opts.locked) v.locked = 1;
   GameState.world.vehs.push(v);

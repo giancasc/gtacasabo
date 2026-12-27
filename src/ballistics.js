@@ -852,9 +852,15 @@ const _VEH_HIT_SPECS = {
   pagani:   { hw: 1.04, hLow: 0.16, hBody: 0.74, hTop: 1.16, hl: 2.27, cabZ0: -0.84, cabZ1: 0.92, engZ: -1.35, maxHp: 125 },
   bmw_m1:   { hw: 0.96, hLow: 0.15, hBody: 0.76, hTop: 1.24, hl: 2.25, cabZ0: -0.82, cabZ1: 0.84, engZ: -1.30, maxHp: 120 },
   corvette: { hw: 1.04, hLow: 0.14, hBody: 0.84, hTop: 1.23, hl: 2.32, cabZ0: -1.05, cabZ1: 0.72, engZ: 1.45,  maxHp: 120 },
-  huracan:    { hw: 1.06, hLow: 0.12, hBody: 0.76, hTop: 1.17, hl: 2.25, cabZ0: -0.82, cabZ1: 0.90, engZ: -1.35, maxHp: 120 },
-  honda_acty: { hw: 0.72, hLow: 0.20, hBody: 0.96, hTop: 1.72, hl: 1.68, cabZ0:  0.36, cabZ1: 1.56, engZ: -0.55, maxHp: 95  },
-  moto:       { hw: 0.44, hLow: 0.22, hBody: 0.98, hTop: 1.08, hl: 1.05, cabZ0: 0,     cabZ1: 0,    engZ: 0.1,   maxHp: 55  },
+  huracan:              { hw: 1.06, hLow: 0.12, hBody: 0.76, hTop: 1.17, hl: 2.25, cabZ0: -0.82, cabZ1: 0.90, engZ: -1.35, maxHp: 120 },
+  honda_acty:           { hw: 0.72, hLow: 0.20, hBody: 0.96, hTop: 1.72, hl: 1.68, cabZ0:  0.36, cabZ1: 1.56, engZ: -0.55, maxHp: 95  },
+  porsche_911_dakar:    { hw: 0.98, hLow: 0.28, hBody: 0.94, hTop: 1.48, hl: 2.28, cabZ0: -0.95, cabZ1: 0.75, engZ: -1.40, maxHp: 130 },
+  buggy_baja:           { hw: 1.02, hLow: 0.34, hBody: 0.92, hTop: 1.56, hl: 1.98, cabZ0: -0.80, cabZ1: 0.65, engZ: -1.25, maxHp: 120 },
+  ford_f150_raptor:     { hw: 1.14, hLow: 0.40, hBody: 1.32, hTop: 2.08, hl: 2.79, cabZ0: -0.65, cabZ1: 1.25, engZ:  1.90, maxHp: 160 },
+  toyota_hilux_dakar:   { hw: 1.06, hLow: 0.38, hBody: 1.24, hTop: 1.96, hl: 2.64, cabZ0: -0.70, cabZ1: 1.10, engZ:  1.75, maxHp: 155 },
+  yamaha_raptor_700:    { hw: 0.60, hLow: 0.24, hBody: 0.88, hTop: 1.12, hl: 0.95, cabZ0:  0,    cabZ1: 0,    engZ:  0.10, maxHp: 75  },
+  canam_outlander_1000: { hw: 0.64, hLow: 0.26, hBody: 0.96, hTop: 1.24, hl: 1.10, cabZ0:  0,    cabZ1: 0,    engZ:  0.15, maxHp: 90  },
+  moto:                 { hw: 0.44, hLow: 0.22, hBody: 0.98, hTop: 1.08, hl: 1.05, cabZ0:  0,    cabZ1: 0,    engZ:  0.1,  maxHp: 55  },
   default:    { hw: 0.95, hLow: 0.26, hBody: 0.96, hTop: 1.50, hl: 2.25, cabZ0: -1.15, cabZ1: 0.75, engZ: 1.45,  maxHp: 105 }
 };
 function getVehHitSpec(v) {

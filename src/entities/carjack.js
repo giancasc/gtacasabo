@@ -45,7 +45,7 @@ function lerp(a, b, t) {
 }
 
 function isTwoWheel(v) {
-  return !v || !!v.bike || v.type === 'moto';
+  return !v || !!v.bike || v.type === 'moto' || !!v.isQuad || v.type === 'yamaha_raptor_700' || v.type === 'canam_outlander_1000' || v.type === 'buggy_baja';
 }
 
 function isFlipped(v) {
@@ -180,6 +180,15 @@ function setCarDoorProgress(v, doorSide, t, playSfx = false, targetOpen = null) 
 export function getVehicleDisplayName(v) {
   if (!v) return 'auto';
   if (v.displayName) return v.displayName;
+  const key = v.model || v.modelId || v.type;
+  if (key === 'porsche_911_dakar') return 'Porsche 911 Dakar';
+  if (key === 'buggy_baja') return 'Buggy Baja Tubular';
+  if (key === 'ford_f150_raptor') return 'Ford F-150 Raptor';
+  if (key === 'toyota_hilux_dakar') return 'Toyota Hilux 4x4 Dakar';
+  if (key === 'yamaha_raptor_700') return 'Yamaha Raptor 700R';
+  if (key === 'canam_outlander_1000') return 'Can-Am Outlander 1000';
+  if (key === 'ktm_450_sxf' || v.isKtm450) return 'KTM 450 SX-F';
+  if (key === 'honda_crf450_rally' || v.isCrf450) return 'Honda CRF450 Rally';
   if (v.type === 'honda_acty' || v.type === 'acty' || v.isActy || v.modelId === 'honda_acty') return 'Honda Acty';
   if (v.type === 'bus') return 'ómnibus';
   if (v.type === 'truck') return 'camioneta';

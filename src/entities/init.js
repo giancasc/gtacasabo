@@ -10,6 +10,7 @@ import {
 } from '../graphics.js';
 import { label, onSlab, spot } from '../world.js';
 import { VICE_PARKING_SPAWNS } from '../viceParking.js';
+import { OFFROAD_PADDOCK_VEHICLES } from '../offroadCircuitData.js';
 import { getMapOverrides } from '../mapOverrides.js';
 import {
   animateHumanoid, attachAuto, attachToBone, disposeHumanoid, resetHumanoidPose, resetShirtColor,
@@ -328,6 +329,14 @@ export function initEntities(deps) {
   /* Chevrolet Corvette C5 estacionado en Villa del Cerro (av. principal vc_ns_1) */
   const corvette = spawnVeh('corvette', CORVETTE_X, CORVETTE_Z, CORVETTE_ANG);
   runtime.corvette = corvette;
+
+  /* 8 Vehículos Off-Road estacionados en el Paddock del Circuito Off-Road Casabó */
+  runtime.offroadPaddockVehs = OFFROAD_PADDOCK_VEHICLES.map(cfg => {
+    const ov = spawnVeh(cfg.type, cfg.x, cfg.z, cfg.a);
+    ov._spawnPose = { x: cfg.x, z: cfg.z, a: cfg.a };
+    ov._paddockId = cfg.id;
+    return ov;
+  });
   for (let n = 0; n < 14; n++) {
     const t = pick(['car', 'car', 'car', 'moto', 'truck', 'car']);
     const k = 1 + ((Math.random() * 6) | 0), h = Math.random() < 0.5;
@@ -434,6 +443,12 @@ export function initEntities(deps) {
     if (Array.isArray(runtime.buses)) {
       for (let bi = 0; bi < runtime.buses.length; bi++) {
         namedVehs.push(['veh_bus_' + bi, runtime.buses[bi]]);
+      }
+    }
+    if (Array.isArray(runtime.offroadPaddockVehs)) {
+      for (let oi = 0; oi < runtime.offroadPaddockVehs.length; oi++) {
+        const ov = runtime.offroadPaddockVehs[oi];
+        namedVehs.push(['veh_offroad_' + (ov._paddockId || oi), ov]);
       }
     }
     for (let ni = 0; ni < namedVehs.length; ni++) {
@@ -922,6 +937,29 @@ export function initEntities(deps) {
         b.v = 0;
         b.vx = 0;
         b.vz = 0;
+      }
+    }
+    if (runtime.offroadPaddockVehs) {
+      for (const ov of runtime.offroadPaddockVehs) {
+        if (!ov || !ov._spawnPose) continue;
+        const gyO = onSlab(ov._spawnPose.x, ov._spawnPose.z);
+        ov.x = ov._spawnPose.x;
+        ov.z = ov._spawnPose.z;
+        ov.y = gyO;
+        ov._vy = gyO;
+        ov.vy = 0;
+        ov.a = ov._spawnPose.a;
+        ov.v = 0;
+        ov.vx = 0;
+        ov.vz = 0;
+        ov.roll = 0;
+        ov.pitch = 0;
+        ov.airborne = false;
+        ov._placed = false;
+        if (ov.m) {
+          ov.m.position.set(ov.x, gyO, ov.z);
+          ov.m.rotation.set(0, ov.a, 0);
+        }
       }
     }
     if (runtime.npcPeugeot) {

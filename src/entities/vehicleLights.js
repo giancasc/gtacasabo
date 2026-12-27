@@ -25,6 +25,12 @@ function getVehicleHeadlightSpec(w) {
   if (!w || w.bike) return null;
   const t = w.type || 'car';
   if (t === 'moto') {
+    if (w.isKtm450) {
+      return { single: true, frontZ: 0.78, headX: 0, headY: 0.96, xenon: true };
+    }
+    if (w.isCrf450) {
+      return { single: true, frontZ: 0.86, headX: 0, headY: 1.02, xenon: true };
+    }
     if (w.isSupermoto) {
       return { single: true, frontZ: 0.72, headX: 0, headY: 0.90, xenon: true };
     }
@@ -83,6 +89,24 @@ function getVehicleHeadlightSpec(w) {
   }
   if (t === 'honda_acty') {
     return { single: false, frontZ: 1.66, headX: 0.56, headY: 0.66, xenon: false };
+  }
+  if (t === 'porsche_911_dakar') {
+    return { single: false, frontZ: 2.24, headX: 0.64, headY: 0.74, xenon: true };
+  }
+  if (t === 'buggy_baja') {
+    return { single: false, frontZ: 1.84, headX: 0.48, headY: 0.92, xenon: true };
+  }
+  if (t === 'ford_f150_raptor') {
+    return { single: false, frontZ: 2.74, headX: 0.78, headY: 1.02, xenon: true };
+  }
+  if (t === 'toyota_hilux_dakar') {
+    return { single: false, frontZ: 2.58, headX: 0.72, headY: 0.96, xenon: true };
+  }
+  if (t === 'yamaha_raptor_700') {
+    return { single: false, frontZ: 0.90, headX: 0.24, headY: 0.76, xenon: true };
+  }
+  if (t === 'canam_outlander_1000') {
+    return { single: false, frontZ: 1.06, headX: 0.34, headY: 0.82, xenon: true };
   }
   return { single: false, frontZ: 2.12, headX: 0.65, headY: 0.74, xenon: false };
 }

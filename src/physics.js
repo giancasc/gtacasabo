@@ -222,6 +222,62 @@ const VEH_STATS = {
     yawDamp: 7.4, hbYawBoost: 1.25, drag: 0.0068, rollRes: 0.40,
     rollScale: 0.60, pitchScale: 0.0040, motoLean: true
   },
+  ktm_450_sxf: {
+    mass: 112, mxs: 50, ac: 41.0, brake: 48, rev: -6,
+    steerMax: 0.66, steerRate: 7.6, steerReturn: 9.2,
+    wheelbase: 1.48, latGrip: 21.5, driftGrip: 5.6, gripPeak: 12.4,
+    yawDamp: 7.5, hbYawBoost: 1.26, drag: 0.0072, rollRes: 0.40,
+    rollScale: 0.62, pitchScale: 0.0042, motoLean: true
+  },
+  honda_crf450_rally: {
+    mass: 145, mxs: 54, ac: 39.0, brake: 46, rev: -6,
+    steerMax: 0.64, steerRate: 7.2, steerReturn: 8.8,
+    wheelbase: 1.52, latGrip: 22.0, driftGrip: 5.8, gripPeak: 12.6,
+    yawDamp: 7.4, hbYawBoost: 1.24, drag: 0.0066, rollRes: 0.40,
+    rollScale: 0.58, pitchScale: 0.0040, motoLean: true
+  },
+  porsche_911_dakar: {
+    mass: 1560, mxs: 55, ac: 33.0, brake: 44, rev: -14,
+    steerMax: 0.60, steerRate: 6.2, steerReturn: 7.8,
+    wheelbase: 2.52, latGrip: 22.0, driftGrip: 6.2, gripPeak: 12.2,
+    yawDamp: 6.8, hbYawBoost: 1.32, drag: 0.0048, rollRes: 0.34,
+    rollScale: 0.072, pitchScale: 0.0024, motoLean: false
+  },
+  buggy_baja: {
+    mass: 980, mxs: 50, ac: 35.0, brake: 42, rev: -13,
+    steerMax: 0.64, steerRate: 6.8, steerReturn: 8.4,
+    wheelbase: 2.48, latGrip: 21.5, driftGrip: 6.0, gripPeak: 12.0,
+    yawDamp: 6.9, hbYawBoost: 1.36, drag: 0.0058, rollRes: 0.36,
+    rollScale: 0.088, pitchScale: 0.0030, motoLean: false
+  },
+  ford_f150_raptor: {
+    mass: 2650, mxs: 47, ac: 26.0, brake: 34, rev: -13,
+    steerMax: 0.54, steerRate: 4.8, steerReturn: 6.4,
+    wheelbase: 3.45, latGrip: 18.2, driftGrip: 5.4, gripPeak: 10.6,
+    yawDamp: 5.6, hbYawBoost: 1.24, drag: 0.0068, rollRes: 0.44,
+    rollScale: 0.118, pitchScale: 0.0036, motoLean: false
+  },
+  toyota_hilux_dakar: {
+    mass: 2220, mxs: 49, ac: 28.0, brake: 36, rev: -13,
+    steerMax: 0.56, steerRate: 5.2, steerReturn: 6.8,
+    wheelbase: 3.18, latGrip: 19.6, driftGrip: 5.8, gripPeak: 11.2,
+    yawDamp: 6.0, hbYawBoost: 1.28, drag: 0.0062, rollRes: 0.42,
+    rollScale: 0.105, pitchScale: 0.0034, motoLean: false
+  },
+  yamaha_raptor_700: {
+    mass: 215, mxs: 44, ac: 36.0, brake: 44, rev: -9,
+    steerMax: 0.66, steerRate: 7.4, steerReturn: 9.0,
+    wheelbase: 1.28, latGrip: 20.5, driftGrip: 5.8, gripPeak: 11.8,
+    yawDamp: 7.2, hbYawBoost: 1.34, drag: 0.0082, rollRes: 0.44,
+    rollScale: 0.105, pitchScale: 0.0038, motoLean: false
+  },
+  canam_outlander_1000: {
+    mass: 385, mxs: 42, ac: 32.0, brake: 40, rev: -10,
+    steerMax: 0.62, steerRate: 6.8, steerReturn: 8.4,
+    wheelbase: 1.48, latGrip: 21.0, driftGrip: 6.0, gripPeak: 12.0,
+    yawDamp: 6.8, hbYawBoost: 1.28, drag: 0.0086, rollRes: 0.46,
+    rollScale: 0.112, pitchScale: 0.0036, motoLean: false
+  },
   car: {
     mass: 1350, mxs: 34, ac: 16.5, brake: 29, rev: -11,
     steerMax: 0.56, steerRate: 5.0, steerReturn: 6.7,
@@ -345,6 +401,8 @@ const VEH_STATS = {
 
 function getVehStats(v) {
   if (v.bike) return VEH_STATS.bike;
+  if (v.isKtm450) return VEH_STATS.ktm_450_sxf;
+  if (v.isCrf450) return VEH_STATS.honda_crf450_rally;
   if (v.isSupermoto) return VEH_STATS.supermoto;
   if (v.isGsxr) return VEH_STATS.gsxr;
   if (v.isDragon) return VEH_STATS.dragon;
@@ -356,21 +414,22 @@ function getVehStats(v) {
 export function getVehicleSeatSpec(v) {
   v = v || {}; /* evita el error si el vehículo ya no existe */
   const isActy = v.type === 'honda_acty' || !!v.isHondaActy;
-  const isMoto = v.type === 'moto' || !!v.bike;
+  const isQuad = !!(v.isQuad || v.type === 'yamaha_raptor_700' || v.type === 'canam_outlander_1000');
+  const isMoto = v.type === 'moto' || !!v.bike || isQuad;
   const isSportMoto = !!(v.isKamikaze || v.isDragon || v.isGsxr);
   const isBus = v.type === 'bus';
-  const isCarLike = v.type === 'car' || v.type === 'electric' || v.type === 'patrol' || v.type === 'lambo' || v.type === 'huracan' || v.type === 'bentley' || v.type === 'rolls' || v.type === 'saveiro' || v.type === 'cle53' || v.type === 'sl_r129' || v.type === 'pagani' || v.type === 'bmw_m1' || v.type === 'corvette';
-  const lx = isActy ? -0.33 : isMoto ? 0 : isBus ? 0.58 : v.type === 'saveiro' ? 0.36 : v.type === 'pagani' ? 0.32 : v.type === 'bmw_m1' ? 0.35 : (v.type === 'corvette' || v.type === 'huracan') ? 0.36 : isCarLike ? 0.38 : v.type === 'yukon' ? 0.42 : -0.45;
-  const lz = isActy ? 0.78 : v.bike ? -0.12 : v.isSupermoto ? -0.14 : v.isKamikaze ? -0.22 : v.isDragon ? -0.22 : v.isGsxr ? -0.22 : isMoto ? -0.22 : isBus ? 3.45 : v.type === 'saveiro' ? 0.05 : v.type === 'rolls' ? -0.15 : v.type === 'pagani' ? 0.05 : v.type === 'bmw_m1' ? -0.04 : v.type === 'huracan' ? -0.05 : (v.type === 'lambo' || v.type === 'bentley' || v.type === 'cle53' || v.type === 'sl_r129' || v.type === 'corvette') ? -0.10 : v.type === 'electric' ? -0.1 : (v.type === 'car' || v.type === 'patrol') ? -0.05 : v.type === 'yukon' ? 0.3 : -0.1;
+  const isCarLike = v.type === 'car' || v.type === 'electric' || v.type === 'patrol' || v.type === 'lambo' || v.type === 'huracan' || v.type === 'bentley' || v.type === 'rolls' || v.type === 'saveiro' || v.type === 'cle53' || v.type === 'sl_r129' || v.type === 'pagani' || v.type === 'bmw_m1' || v.type === 'corvette' || v.type === 'porsche_911_dakar' || v.type === 'buggy_baja' || v.type === 'ford_f150_raptor' || v.type === 'toyota_hilux_dakar';
+  const lx = isActy ? -0.33 : isMoto ? 0 : isBus ? 0.58 : v.type === 'ford_f150_raptor' ? 0.44 : v.type === 'toyota_hilux_dakar' ? 0.40 : v.type === 'buggy_baja' ? 0.34 : v.type === 'porsche_911_dakar' ? 0.36 : v.type === 'saveiro' ? 0.36 : v.type === 'pagani' ? 0.32 : v.type === 'bmw_m1' ? 0.35 : (v.type === 'corvette' || v.type === 'huracan') ? 0.36 : isCarLike ? 0.38 : v.type === 'yukon' ? 0.42 : -0.45;
+  const lz = isActy ? 0.78 : v.bike ? -0.12 : v.type === 'yamaha_raptor_700' ? -0.14 : v.type === 'canam_outlander_1000' ? -0.18 : v.isKtm450 ? -0.14 : v.isCrf450 ? -0.16 : v.isSupermoto ? -0.14 : v.isKamikaze ? -0.22 : v.isDragon ? -0.22 : v.isGsxr ? -0.22 : isMoto ? -0.22 : isBus ? 3.45 : v.type === 'ford_f150_raptor' ? 0.22 : v.type === 'toyota_hilux_dakar' ? 0.14 : v.type === 'buggy_baja' ? -0.18 : v.type === 'porsche_911_dakar' ? -0.10 : v.type === 'saveiro' ? 0.05 : v.type === 'rolls' ? -0.15 : v.type === 'pagani' ? 0.05 : v.type === 'bmw_m1' ? -0.04 : v.type === 'huracan' ? -0.05 : (v.type === 'lambo' || v.type === 'bentley' || v.type === 'cle53' || v.type === 'sl_r129' || v.type === 'corvette') ? -0.10 : v.type === 'electric' ? -0.1 : (v.type === 'car' || v.type === 'patrol') ? -0.05 : v.type === 'yukon' ? 0.3 : -0.1;
   /* Escala completa en los vehículos para no achicar personajes (corvette tiene techo de 0.88m) */
   const baseScale = isActy ? 0.96 : v.type === 'corvette' ? 0.82 : 1.0;
   /* Altura local deseada de la base de la pelvis sobre el suelo del vehículo (calibrada contra los asientos/ventanillas de cada GLB) */
-  const seatY = isActy ? 0.894 : v.bike ? 0.68 : v.isSupermoto ? 0.86 : v.isKamikaze ? 0.90 : v.isDragon ? 0.87 : v.isGsxr ? 0.85 : isMoto ? 0.86 : isBus ? 0.92 : v.type === 'truck' ? 0.94 : v.type === 'yukon' ? 0.80 : v.type === 'rolls' ? 0.60 : v.type === 'cle53' ? 0.50 : v.type === 'saveiro' ? 0.47 : v.type === 'bentley' ? 0.46 : v.type === 'lambo' ? 0.43 : v.type === 'electric' ? 0.42 : (v.type === 'patrol' || v.type === 'car') ? 0.49 : v.type === 'sl_r129' ? 0.36 : v.type === 'huracan' ? 0.27 : v.type === 'bmw_m1' ? 0.28 : v.type === 'pagani' ? 0.25 : v.type === 'corvette' ? 0.14 : 0.48;
+  const seatY = isActy ? 0.894 : v.bike ? 0.68 : v.type === 'yamaha_raptor_700' ? 0.83 : v.type === 'canam_outlander_1000' ? 0.88 : (v.isKtm450 || v.isCrf450) ? 0.95 : v.isSupermoto ? 0.86 : v.isKamikaze ? 0.90 : v.isDragon ? 0.87 : v.isGsxr ? 0.85 : isMoto ? 0.86 : isBus ? 0.92 : v.type === 'ford_f150_raptor' ? 1.02 : v.type === 'toyota_hilux_dakar' ? 0.94 : v.type === 'buggy_baja' ? 0.62 : v.type === 'porsche_911_dakar' ? 0.56 : v.type === 'truck' ? 0.94 : v.type === 'yukon' ? 0.80 : v.type === 'rolls' ? 0.60 : v.type === 'cle53' ? 0.50 : v.type === 'saveiro' ? 0.47 : v.type === 'bentley' ? 0.46 : v.type === 'lambo' ? 0.43 : v.type === 'electric' ? 0.42 : (v.type === 'patrol' || v.type === 'car') ? 0.49 : v.type === 'sl_r129' ? 0.36 : v.type === 'huracan' ? 0.27 : v.type === 'bmw_m1' ? 0.28 : v.type === 'pagani' ? 0.25 : v.type === 'corvette' ? 0.14 : 0.48;
   const buttLocalY = isMoto ? 0.62 : 0.58;
   const baseYOff = seatY - buttLocalY * baseScale * PERSON_SCALE;
-  const doorLx = isActy ? -1.18 : isMoto ? 0.95 : isBus ? -1.85 : (lx < 0 ? -1.75 : v.type === 'yukon' ? 1.58 : v.type === 'rolls' ? 1.48 : v.type === 'saveiro' ? 1.38 : 1.44);
+  const doorLx = isActy ? -1.18 : v.type === 'canam_outlander_1000' ? 1.02 : isMoto ? 0.95 : isBus ? -1.85 : (lx < 0 ? -1.75 : v.type === 'ford_f150_raptor' ? 1.62 : v.type === 'toyota_hilux_dakar' ? 1.54 : v.type === 'buggy_baja' ? 1.38 : v.type === 'yukon' ? 1.58 : v.type === 'rolls' ? 1.48 : v.type === 'saveiro' ? 1.38 : 1.44);
   const doorLz = isActy ? 0.88 : isMoto ? -0.15 : isBus ? 3.85 : lz;
-  return { isMoto, isSportMoto, isRhd: isActy || lx < -0.1, lx, lz, baseScale, baseYOff, doorLx, doorLz };
+  return { isMoto, isQuad, isSportMoto, isRhd: isActy || lx < -0.1, lx, lz, baseScale, baseYOff, doorLx, doorLz };
 }
 
 const _seatPosTmp = new THREE.Vector3();
@@ -526,7 +585,9 @@ function wrapAngle(a) {
 function getVehicleCgHeight(w) {
   if (!w) return 0.78;
   if (w.type === 'bus') return 1.38;
-  if (w.type === 'truck' || w.type === 'yukon') return 0.96;
+  if (w.type === 'truck' || w.type === 'yukon' || w.type === 'ford_f150_raptor' || w.type === 'toyota_hilux_dakar') return 0.98;
+  if (w.type === 'yamaha_raptor_700' || w.type === 'canam_outlander_1000') return 0.58;
+  if (w.type === 'buggy_baja' || w.type === 'porsche_911_dakar') return 0.80;
   if (w.type === 'electric' || w.type === 'lambo' || w.type === 'huracan') return 0.68;
   return 0.78;
 }
@@ -535,9 +596,15 @@ function getChassisSuspSpec(w) {
   const t = w && w.type;
   if (t === 'saveiro') return { springK: 62, dampK: 18.5, squatMax: 0.05, squatK: 64, squatDamp: 18.5 };
   if (t === 'electric' || t === 'lambo' || t === 'huracan') return { springK: 54, dampK: 17.0, squatMax: 0.11, squatK: 58, squatDamp: 17.5 };
+  if (t === 'ford_f150_raptor' || t === 'toyota_hilux_dakar') return { springK: 32, dampK: 12.2, squatMax: 0.24, squatK: 34, squatDamp: 12.8 };
+  if (t === 'buggy_baja' || t === 'porsche_911_dakar') return { springK: 38, dampK: 13.5, squatMax: 0.21, squatK: 40, squatDamp: 14.0 };
+  if (t === 'yamaha_raptor_700' || t === 'canam_outlander_1000') return { springK: 42, dampK: 13.0, squatMax: 0.16, squatK: 46, squatDamp: 14.2 };
   if (t === 'truck' || t === 'yukon') return { springK: 36, dampK: 13.5, squatMax: 0.18, squatK: 38, squatDamp: 14.0 };
   if (t === 'bus') return { springK: 30, dampK: 12.2, squatMax: 0.17, squatK: 32, squatDamp: 12.6 };
-  if (t === 'moto' || (w && w.bike)) return { springK: 42, dampK: 12.5, squatMax: 0.09, squatK: 52, squatDamp: 15.5 };
+  if (t === 'moto' || (w && w.bike)) {
+    if (w && (w.isKtm450 || w.isCrf450)) return { springK: 38, dampK: 11.8, squatMax: 0.16, squatK: 44, squatDamp: 13.5 };
+    return { springK: 42, dampK: 12.5, squatMax: 0.09, squatK: 52, squatDamp: 15.5 };
+  }
   return { springK: 44, dampK: 15.0, squatMax: 0.145, squatK: 46, squatDamp: 15.4 };
 }
 
@@ -562,8 +629,9 @@ export function updateVehicleWheels(w, dt, isNear = true, isPlayer = false) {
   if (!g || !g.wheels || !g.wheels.length) return;
   const wheels = g.wheels;
   const isTwoWheel = (w.type === 'moto' || !!w.bike);
-  const maxTravel = w.type === 'truck' ? 0.16 : w.type === 'bus' ? 0.14 : w.type === 'saveiro' ? 0.055 : isTwoWheel ? 0.10 : 0.135;
-  const droopY = isTwoWheel ? -0.075 : w.type === 'saveiro' ? -0.055 : -0.105;
+  const isOffroadLongTravel = w.type === 'buggy_baja' || w.type === 'ford_f150_raptor' || w.type === 'toyota_hilux_dakar' || w.type === 'porsche_911_dakar' || w.type === 'yamaha_raptor_700' || w.type === 'canam_outlander_1000' || !!w.isKtm450 || !!w.isCrf450;
+  const maxTravel = isOffroadLongTravel ? (isTwoWheel ? 0.18 : 0.24) : w.type === 'truck' ? 0.16 : w.type === 'bus' ? 0.14 : w.type === 'saveiro' ? 0.055 : isTwoWheel ? 0.10 : 0.135;
+  const droopY = isOffroadLongTravel ? (isTwoWheel ? -0.14 : -0.18) : isTwoWheel ? -0.075 : w.type === 'saveiro' ? -0.055 : -0.105;
 
   const rawSteer = cl(w.steerAngle || 0, -0.62, 0.62);
   const absRoll = Math.abs(wrapAngle(w.roll || 0));
@@ -920,6 +988,12 @@ function collidePlayerVehicles(P, r) {
     else if (w.type === 'corvette') { hx = 1.04; hz = 2.32; hTop = 1.23; }
     else if (w.type === 'huracan') { hx = 1.06; hz = 2.25; hTop = 1.17; }
     else if (w.type === 'honda_acty' || w.isHondaActy) { hx = 0.72; hz = 1.67; hTop = 1.68; }
+    else if (w.type === 'porsche_911_dakar') { hx = 0.98; hz = 2.28; hTop = 1.48; }
+    else if (w.type === 'buggy_baja') { hx = 1.02; hz = 1.98; hTop = 1.56; }
+    else if (w.type === 'ford_f150_raptor') { hx = 1.14; hz = 2.79; hTop = 2.08; }
+    else if (w.type === 'toyota_hilux_dakar') { hx = 1.06; hz = 2.64; hTop = 1.96; }
+    else if (w.type === 'yamaha_raptor_700') { hx = 0.60; hz = 0.95; hTop = 1.12; }
+    else if (w.type === 'canam_outlander_1000') { hx = 0.64; hz = 1.10; hTop = 1.24; }
     resolvePlayerVehicleOBB(P, r, w.x, w.z, w.a, hx, hz, hTop);
   }
   const cops = world.cops;
@@ -1217,7 +1291,7 @@ function sampleDoorQuatTrack(tr, t, outQ) {
 }
 
 function isEnclosedVehicle(v) {
-  return !!v && !v.bike && v.type !== 'moto';
+  return !!v && !v.bike && v.type !== 'moto' && !v.isQuad && v.type !== 'yamaha_raptor_700' && v.type !== 'canam_outlander_1000' && v.type !== 'buggy_baja';
 }
 
 export function ensureVehicleDoors(v) {
@@ -1515,7 +1589,7 @@ export function exitVehicle() {
       break;
     }
   }
-  const enclosed = !v.bike && v.type !== 'moto';
+  const enclosed = isEnclosedVehicle(v);
   const ejectVx = v.vx || 0;
   const ejectVz = v.vz || 0;
   const ejectSpd = Math.hypot(ejectVx, ejectVz);
@@ -1995,11 +2069,26 @@ export function updatePhysics(dt) {
   const tuningOpen = !!hooks.isTuningOpen?.();
 
   if (GameState.intro && GameState.intro.active) {
-    if (pm) {
-      pm.visible = true;
-      pm.position.set(P.x, P.y, P.z);
-      pm.rotation.set(0, P.a, 0);
+    /* Mantener portones (garage de la Quinta en U) y vehículos cercanos visibles/sincronizados durante la intro */
+    const maxVehDIntro = GameState.O.perf ? 95 : 155;
+    const introVehs = world.vehs || [];
+    for (let i = 0; i < introVehs.length; i++) {
+      const w = introVehs[i];
+      if (!w || !w.m) continue;
+      const dist = Math.hypot(w.x - P.x, w.z - P.z);
+      if (!w._introControlled) {
+        const vy = onSlab(w.x, w.z, w.y);
+        w._vy = vy;
+        if (w.y == null) w.y = vy;
+        w.m.position.set(w.x, vy + (w._liftY || 0), w.z);
+        w.m.rotation.set(w.pitch || 0, w.a || 0, w.roll || 0);
+      }
+      const vVis = dist < maxVehDIntro && (dist < 28 || w._introControlled || FrustumCull.intersects(w.x, (w._vy || 0) + 1.1, w.z, (w.r || 2) + 1.8));
+      if (w.m.visible !== vVis) w.m.visible = vVis;
+      if (hooks.updateVehicleDetail) hooks.updateVehicleDetail(w, dist, !!w._introControlled);
+      updateVehicleDoors(w, dt);
     }
+    updateGates(simDt, hooks);
     _camInited = false;
     _camDist = null;
     _camY = null;
@@ -2382,14 +2471,14 @@ export function updatePhysics(dt) {
         if (_skidVfxT <= 0) {
           _skidVfxT = 0.038;
           const wy = onSlab(v.x, v.z) + 0.16;
-          const rearDist = v.type === 'moto' ? 0.85 : v.type === 'bus' ? 2.4 : v.type === 'rolls' ? 1.62 : (v.type === 'electric' || v.type === 'lambo' || v.type === 'huracan') ? 1.4 : (v.type === 'honda_acty' || v.isHondaActy) ? 1.05 : 1.35;
+          const rearDist = v.type === 'moto' ? 0.85 : v.type === 'yamaha_raptor_700' ? 0.62 : v.type === 'canam_outlander_1000' ? 0.72 : v.type === 'ford_f150_raptor' ? 1.72 : v.type === 'toyota_hilux_dakar' ? 1.60 : v.type === 'bus' ? 2.4 : v.type === 'rolls' ? 1.62 : (v.type === 'electric' || v.type === 'lambo' || v.type === 'huracan') ? 1.4 : (v.type === 'honda_acty' || v.isHondaActy) ? 1.05 : 1.35;
           const rx = v.x - nFwdX * rearDist;
           const rz = v.z - nFwdZ * rearDist;
           const smokeCol = hb ? 0xdde2e6 : 0xc2c9cf;
           if (v.type === 'moto') {
             hooks.spawnSparks?.(rx, wy, rz, 3, smokeCol);
           } else {
-            const trackHalf = v.type === 'bus' ? 0.92 : v.type === 'truck' ? 0.95 : (v.type === 'lambo' || v.type === 'cle53') ? 0.95 : (v.type === 'pagani' || v.type === 'corvette' || v.type === 'huracan') ? 0.86 : (v.type === 'bmw_m1' || v.type === 'sl_r129') ? 0.78 : (v.type === 'electric' || v.type === 'rolls') ? 0.86 : v.type === 'saveiro' ? 0.74 : (v.type === 'honda_acty' || v.isHondaActy) ? 0.62 : 0.72;
+            const trackHalf = v.type === 'bus' ? 0.92 : (v.type === 'truck' || v.type === 'ford_f150_raptor') ? 0.98 : (v.type === 'toyota_hilux_dakar' || v.type === 'buggy_baja') ? 0.92 : v.type === 'porsche_911_dakar' ? 0.86 : v.type === 'yamaha_raptor_700' ? 0.52 : v.type === 'canam_outlander_1000' ? 0.56 : (v.type === 'lambo' || v.type === 'cle53') ? 0.95 : (v.type === 'pagani' || v.type === 'corvette' || v.type === 'huracan') ? 0.86 : (v.type === 'bmw_m1' || v.type === 'sl_r129') ? 0.78 : (v.type === 'electric' || v.type === 'rolls') ? 0.86 : v.type === 'saveiro' ? 0.74 : (v.type === 'honda_acty' || v.isHondaActy) ? 0.62 : 0.72;
             hooks.spawnSparks?.(rx + nRightX * trackHalf, wy, rz + nRightZ * trackHalf, 2, smokeCol);
             hooks.spawnSparks?.(rx - nRightX * trackHalf, wy, rz - nRightZ * trackHalf, 2, smokeCol);
           }
@@ -3579,7 +3668,7 @@ export function updatePhysics(dt) {
     const sinPitch = Math.sin(pitch);
     if (camVeh) {
       const isActyCam = camVeh.type === 'honda_acty' || !!camVeh.isHondaActy;
-      const fpY = isActyCam ? 1.48 : camVeh.type === 'moto' ? 1.38 : camVeh.type === 'bus' ? 1.72 : camVeh.type === 'truck' ? 1.62 : camVeh.type === 'yukon' ? 1.65 : camVeh.type === 'huracan' ? 1.00 : (camVeh.type === 'lambo' || camVeh.type === 'electric' || camVeh.type === 'sl_r129') ? 1.08 : camVeh.type === 'saveiro' ? 1.18 : 1.28;
+      const fpY = isActyCam ? 1.48 : (camVeh.isKtm450 || camVeh.isCrf450) ? 1.50 : camVeh.type === 'canam_outlander_1000' ? 1.44 : camVeh.type === 'yamaha_raptor_700' ? 1.38 : camVeh.type === 'ford_f150_raptor' ? 1.72 : camVeh.type === 'toyota_hilux_dakar' ? 1.64 : camVeh.type === 'buggy_baja' ? 1.36 : camVeh.type === 'porsche_911_dakar' ? 1.32 : camVeh.type === 'moto' ? 1.38 : camVeh.type === 'bus' ? 1.72 : camVeh.type === 'truck' ? 1.62 : camVeh.type === 'yukon' ? 1.65 : camVeh.type === 'huracan' ? 1.00 : (camVeh.type === 'lambo' || camVeh.type === 'electric' || camVeh.type === 'sl_r129') ? 1.08 : camVeh.type === 'saveiro' ? 1.18 : 1.28;
       if (isRidingPassCam) {
         const passSpec = getVehicleSeatSpec(camVeh);
         const passEyeOff = passSpec.isMoto ? 1.14 : 1.51 * passSpec.baseScale * PERSON_SCALE;

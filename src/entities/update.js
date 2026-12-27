@@ -208,7 +208,7 @@ export function updateEntities(dt) {
   for (let i = 0; i < npcs.length; i++) {
     if (!isAuth) break;
     const n = npcs[i];
-    if (runtime.dap?.npc === n || runtime.companion === n || isNpcOnCall(n) || n._offroadControlled) continue;
+    if (runtime.dap?.npc === n || runtime.companion === n || isNpcOnCall(n) || n._offroadControlled || n._introControlled) continue;
     if (n.raceRival) {
       if (n.raceActive || (n.raceWon && !n.m.visible)) {
         if (n.m.visible) n.m.visible = false;
@@ -479,7 +479,7 @@ export function updateEntities(dt) {
     if (P.cur && P.hold !== P.cur) { P.hold = P.cur; runtime.eqT = 0.4; }
     if (!P.cur && GUN[P.hold]) P.hold = 'fist';
     if (P.hold === 'palanca' && !(P.inv.palanca > 0) && !(runtime.palancaSmokeT > 0)) P.hold = 'fist';
-    if (!sit && !SEAT.on && !pRag && !P.enteringVeh && !P.passenger && !inDap && !inCarjack && !GameState.hooks?.isOffroadConfrontationActive?.()) {
+    if (!sit && !SEAT.on && !pRag && !P.enteringVeh && !P.passenger && !inDap && !inCarjack && !GameState.hooks?.isOffroadConfrontationActive?.() && !(GameState.intro && GameState.intro.active)) {
       const wantAimPose = !!(P.cur && input.aiming && !SH.open && !G.busy && !runtime.mOpen && !runtime.phO);
       entCtx._aimPoseT += ((wantAimPose ? 1 : 0) - entCtx._aimPoseT) * (1 - Math.exp(-13 * dt));
       if (entCtx._aimPoseT < 1e-4) entCtx._aimPoseT = 0;
@@ -728,7 +728,7 @@ export function updateEntities(dt) {
   }
 
   /* Tráfico NPC recorriendo el mapa (Peugeot, Honda Acty, civiles) + BMX NPC en Explanada/Plaza */
-  if (isAuth) {
+  if (isAuth && !(GameState.intro && GameState.intro.active)) {
     stepTrafficVehicles(dt);
     if (runtime.npcBmx) stepNpcBmx(runtime.npcBmx, dt);
   }
@@ -826,14 +826,14 @@ export function updateEntities(dt) {
     const nShadow = 0.95 * PERSON_SCALE;
     const maxBlobD = perf ? 45 : (R.shadowMap.enabled ? 45 : 70);
     const maxBlobD2 = maxBlobD * maxBlobD;
-    if (!P.veh && !P.passenger && pm && pm.visible) BlobShadows.add(P.x, onSlab(P.x, P.z, P.y), P.z, pShadow, pShadow);
+    if (!P.veh && !P.passenger && !P._introSeated && pm && pm.visible) BlobShadows.add(P.x, onSlab(P.x, P.z, P.y), P.z, pShadow, pShadow);
     for (let i = 0; i < world.vehs.length; i++) {
       const w = world.vehs[i];
       if (!w.m.visible) continue;
       const dxB = w.x - P.x, dzB = w.z - P.z;
       if (dxB * dxB + dzB * dzB > maxBlobD2) continue;
-      const sx = w.type === 'bus' ? 3.0 : w.type === 'truck' ? 2.6 : w.type === 'yukon' ? 2.8 : (w.type === 'electric' || w.type === 'lambo' || w.type === 'huracan' || w.type === 'rolls' || w.type === 'cle53' || w.type === 'sl_r129' || w.type === 'pagani' || w.type === 'bmw_m1' || w.type === 'corvette') ? 2.6 : w.type === 'saveiro' ? 2.2 : w.bike ? 0.6 : w.type === 'moto' ? 1.0 : 2.4;
-      const sz = w.type === 'bus' ? 10.8 : w.type === 'truck' ? 5.6 : w.type === 'yukon' ? 5.6 : w.type === 'rolls' ? 5.4 : (w.type === 'electric' || w.type === 'lambo' || w.type === 'saveiro' || w.type === 'cle53') ? 4.8 : (w.type === 'pagani' || w.type === 'bmw_m1' || w.type === 'sl_r129' || w.type === 'corvette' || w.type === 'huracan') ? 4.6 : w.bike ? 1.3 : w.type === 'moto' ? 2.1 : 4.6;
+      const sx = w.type === 'bus' ? 3.0 : (w.type === 'truck' || w.type === 'ford_f150_raptor' || w.type === 'toyota_hilux_dakar') ? 2.6 : w.type === 'yukon' ? 2.8 : (w.type === 'electric' || w.type === 'lambo' || w.type === 'huracan' || w.type === 'rolls' || w.type === 'cle53' || w.type === 'sl_r129' || w.type === 'pagani' || w.type === 'bmw_m1' || w.type === 'corvette' || w.type === 'porsche_911_dakar') ? 2.6 : (w.type === 'saveiro' || w.type === 'buggy_baja') ? 2.2 : w.type === 'canam_outlander_1000' ? 1.45 : w.type === 'yamaha_raptor_700' ? 1.32 : w.bike ? 0.6 : w.type === 'moto' ? 1.0 : 2.4;
+      const sz = w.type === 'bus' ? 10.8 : (w.type === 'truck' || w.type === 'ford_f150_raptor' || w.type === 'toyota_hilux_dakar') ? 5.6 : w.type === 'yukon' ? 5.6 : w.type === 'rolls' ? 5.4 : (w.type === 'electric' || w.type === 'lambo' || w.type === 'saveiro' || w.type === 'cle53') ? 4.8 : (w.type === 'pagani' || w.type === 'bmw_m1' || w.type === 'sl_r129' || w.type === 'corvette' || w.type === 'huracan' || w.type === 'porsche_911_dakar') ? 4.6 : w.type === 'buggy_baja' ? 4.1 : w.type === 'canam_outlander_1000' ? 2.3 : w.type === 'yamaha_raptor_700' ? 2.0 : w.bike ? 1.3 : w.type === 'moto' ? 2.1 : 4.6;
       BlobShadows.add(w.x, (w._vy != null ? w._vy : onSlab(w.x, w.z, w.y)) + (w._liftY || 0), w.z, sx, sz, w.a);
     }
     for (let i = 0; i < world.cops.length; i++) {
@@ -844,7 +844,7 @@ export function updateEntities(dt) {
     for (let i = 0; i < npcs.length; i++) {
       const n = npcs[i];
       if (!n.m.visible) continue;
-      if (n._comp && (n._comp.state === 'seated' || n._comp.state === 'board' || n._comp.state === 'exit' || n._comp.state === 'exitOpenDoor')) continue;
+      if (n._introSeated || (n._comp && (n._comp.state === 'seated' || n._comp.state === 'board' || n._comp.state === 'exit' || n._comp.state === 'exitOpenDoor'))) continue;
       const dxB = n.x - P.x, dzB = n.z - P.z;
       if (dxB * dxB + dzB * dzB < maxBlobD2) {
         BlobShadows.add(n.x, n.m.position.y, n.z, nShadow, nShadow);

@@ -198,22 +198,36 @@ function ensureAssets() {
   lensPlate.translate(0, IM_LAMP_Y, IM_ARM_REACH);
   const imLensGeo = markShared(lensPlate);
 
-  /* 4. Farol ornamental de plaza / Rambla vieja / Fortaleza (columna oscura + tulipa clásica) */
-  const pBase = new THREE.CylinderGeometry(0.14, 0.21, 0.85, 6);
-  pBase.translate(0, 0.12, 0); /* -0.30..+0.55 */
-  const pRing = new THREE.CylinderGeometry(0.145, 0.145, 0.09, 6);
-  pRing.translate(0, 0.58, 0);
-  const pShaft = new THREE.CylinderGeometry(0.058, 0.102, 3.60, 6);
-  pShaft.translate(0, 2.38, 0);
-  const pCradle = new THREE.CylinderGeometry(0.19, 0.08, 0.18, 6);
-  pCradle.translate(0, 4.24, 0);
-  const pHat = new THREE.ConeGeometry(0.32, 0.28, 6);
+  /* 4. Farol ornamental de plaza / parque (columna estilizada de hierro + jaula de 4 varillas + tulipa clásica) */
+  const pFoot = new THREE.CylinderGeometry(0.16, 0.21, 0.34, 10);
+  pFoot.translate(0, -0.10, 0); /* -0.27..+0.07 (anclado bajo el suelo para nunca flotar en laderas) */
+  const pBase = new THREE.CylinderGeometry(0.105, 0.155, 0.62, 10);
+  pBase.translate(0, 0.38, 0); /* 0.07..0.69 */
+  const pRing = new THREE.CylinderGeometry(0.125, 0.125, 0.07, 10);
+  pRing.translate(0, 0.72, 0);
+  const pShaft = new THREE.CylinderGeometry(0.048, 0.085, 3.36, 10);
+  pShaft.translate(0, 2.43, 0); /* 0.75..4.11 */
+  const pNeck = new THREE.CylinderGeometry(0.085, 0.055, 0.10, 10);
+  pNeck.translate(0, 4.14, 0);
+  const pCradle = new THREE.CylinderGeometry(0.20, 0.085, 0.16, 10);
+  pCradle.translate(0, 4.25, 0); /* 4.17..4.33 */
+  const pRim = new THREE.CylinderGeometry(0.24, 0.21, 0.06, 10);
+  pRim.translate(0, 4.78, 0);
+  const pHat = new THREE.ConeGeometry(0.29, 0.24, 10);
   pHat.translate(0, 4.92, 0);
-  const pFinial = new THREE.ConeGeometry(0.045, 0.22, 6);
-  pFinial.translate(0, 5.14, 0);
-  const plazaPoleGeo = markShared(mergeGeometries([pBase, pRing, pShaft, pCradle, pHat, pFinial]));
+  const pFinial = new THREE.ConeGeometry(0.042, 0.19, 8);
+  pFinial.translate(0, 5.11, 0);
+  const plazaParts = [pFoot, pBase, pRing, pShaft, pNeck, pCradle, pRim, pHat, pFinial];
+  /* 4 finas varillas verticales que enmarcan la tulipa y sostienen el sombrero */
+  for (let s = 0; s < 4; s++) {
+    const a = s * Math.PI * 0.5 + Math.PI * 0.25;
+    const strut = new THREE.CylinderGeometry(0.014, 0.014, 0.50, 5);
+    strut.translate(Math.cos(a) * 0.195, 4.55, Math.sin(a) * 0.195);
+    plazaParts.push(strut);
+  }
+  const plazaPoleGeo = markShared(mergeGeometries(plazaParts));
 
-  const plazaLensGeo = markShared(new THREE.CylinderGeometry(0.22, 0.15, 0.48, 6).translate(0, PLAZA_LAMP_Y, 0));
+  const plazaLensGeo = markShared(new THREE.CylinderGeometry(0.185, 0.135, 0.44, 10).translate(0, PLAZA_LAMP_Y, 0));
 
   /* 5. Halo estrella liviano en el foco (2 planos cruzados) + charco de luz en el suelo */
   const h1 = new THREE.PlaneGeometry(1, 1);

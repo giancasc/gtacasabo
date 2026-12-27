@@ -490,7 +490,9 @@ body.is-touch:not(.touch-hide) #mm{width:160px;height:94px}
 body.shopping #bt,body.shopping #js,body.shopping #drv-left,body.shopping #drv-right,body.shopping #inv,body.shopping #mm,body.shopping #radar-wrap,body.shopping #hud-bottom-left,body.shopping #hud-top-right,body.shopping #pz,body.shopping #bMute,body.shopping #top-ctrl,body.shopping #bW,body.shopping #bP,body.shopping #job,body.shopping #ph,body.shopping #bWl,body.shopping #bRd,body.shopping #bFp,body.shopping #msg,body.shopping #bMap,body.shopping #center-stack,body.shopping #stunt-badge,body.shopping #reticle,body.shopping #race-prompt,body.shopping #race-countdown,body.shopping #race-result{display:none !important}
 
 /* ===== Mapa HD + leyenda HTML ===== */
-#fm{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:60;display:none;border:2px solid rgba(255,255,255,.35);box-shadow:0 0 0 1px #000,0 16px 40px rgba(0,0,0,.88);background:#000;cursor:crosshair}
+#fm{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:60;display:none;border:2px solid rgba(255,255,255,.35);box-shadow:0 0 0 1px #000,0 16px 40px rgba(0,0,0,.88);background:#000;cursor:crosshair;touch-action:none}
+#fm.is-zoomed{cursor:grab}
+#fm.is-panning{cursor:grabbing}
 #mapx{position:fixed;z-index:62;right:14px;top:calc(env(safe-area-inset-top,0px) + 12px);display:none;background:var(--gta-bg-solid);color:#fff;border:1px solid var(--gta-border);border-radius:3px;padding:7px 14px;font:700 13px var(--ui-font);cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.75)}
 #mapx:hover{border-color:var(--gta-red);color:#ff8a80}
 #map-legend{position:fixed;z-index:61;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 10px);transform:translateX(-50%);display:none;background:var(--gta-bg-solid);backdrop-filter:blur(6px);border:1px solid var(--gta-border);border-radius:3px;padding:5px 14px;font:600 12px/1.3 var(--ui-font);color:#e6eaf0;box-shadow:0 4px 14px rgba(0,0,0,.75);text-align:center;max-width:94vw;pointer-events:none}
@@ -1430,7 +1432,7 @@ body.loading-active #mp-chat,body.loading-active #mp-pill,body.loading-active #b
 <div id="mp-panel" role="dialog" aria-label="Panel Multijugador"></div>
 <canvas id="fm"></canvas>
 <div id="mapx">✕ Cerrar (M)</div>
-<div id="map-legend">Clic: marcar/quitar destino · <span style="color:#f0c850">🏁</span> Carrera 1v1 · <span style="color:#22d3ee">●</span> NPC único · <span style="color:#ffd54a">●</span> El Reja · <span class="lg-o">◆</span> Objetivo · <b>M</b> cerrar</div>
+<div id="map-legend">Clic: destino · Rueda / 2 dedos: zoom · <span style="color:#f0c850">🏁</span> Carrera 1v1 · <span style="color:#22d3ee">●</span> NPC único · <span style="color:#ffd54a">●</span> El Reja · <span class="lg-o">◆</span> Objetivo · <b>M</b> cerrar</div>
 <div id="menu"><canvas id="sk"></canvas><button id="menu-fs-btn" type="button" aria-label="Pantalla completa" aria-pressed="false" title="Pantalla completa"><svg class="fs-ico-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg><svg class="fs-ico-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14h6v6"/><path d="M20 10h-6V4"/><path d="M14 10l7-7"/><path d="M3 21l7-7"/></svg><span id="menu-fs-lbl">Pantalla completa</span></button><div id="tt"></div><div id="mb"></div></div>
 <div id="gta-loading" aria-label="Cargando">
   <div class="ls-stage"><div class="ls-layers"></div></div>

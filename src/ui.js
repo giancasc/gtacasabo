@@ -447,6 +447,16 @@ let _mb = { minX: -260, maxX: 260, minZ: -260, maxZ: 260 };
 const mx = x => (x - _mb.minX) * MS;
 const mz = z => (z - _mb.minZ) * MS;
 let HM = null, mapW = 0, mapH = 0, mmFrame = 0, _mmAcc = 0;
+const MAP_MIN_ZOOM = 1, MAP_MAX_ZOOM = 6;
+let mapZoom = 1, mapPanX = 0, mapPanY = 0;
+let _mapZoomBadgeRect = null;
+const _mapPtrs = new Map();
+const _mapGesture = {
+  downX: 0, downY: 0, lastX: 0, lastY: 0,
+  moved: false, wasPinch: false,
+  pinchDist: 0, pinchMidX: 0, pinchMidY: 0,
+  primaryId: null
+};
 let _mmW = 216, _mmH = 128, _mmPr = 1;
 let _lastMmX = 1e9, _lastMmZ = 1e9, _lastMmA = 1e9;
 let _mmZoom = 1, _lastMmZoom = 1, _lastMmRot = 1e9;
@@ -3706,7 +3716,8 @@ function buildHDMapBase() {
   const pois = dedupeLandmarks(LM);
   const spanX = b.maxX - b.minX;
   const spanZ = b.maxZ - b.minZ;
-  const W_ = 1480;
+  const W_ = 2048;
+  const baseScale = W_ / 1480;
   const k = W_ / spanX;
   const H_ = Math.round(spanZ * k);
   const c = document.createElement('canvas');
@@ -3755,24 +3766,80 @@ function buildHDMapBase() {
     g.fill();
   }
   g.textAlign = 'center';
-  g.font = '16px Pricedown,Impact,sans-serif';
-  g.lineWidth = 4;
+  g.font = Math.round(16 * baseScale) + 'px Pricedown,Impact,sans-serif';
+  g.lineWidth = 4 * baseScale;
   g.strokeStyle = '#000';
   for (const l of pois) {
     const labelName = l.n === 'ESTADIO' ? 'Estadio' : l.n === 'SUPERMERCADO' ? 'Supermercado' : l.n;
     g.fillStyle = '#e53935';
     g.beginPath();
-    g.arc(X(l.x), Z(l.z), 4, 0, 7);
+    g.arc(X(l.x), Z(l.z), 4 * baseScale, 0, 7);
     g.fill();
-    g.strokeText(labelName, X(l.x), Z(l.z) - 9);
+    g.strokeText(labelName, X(l.x), Z(l.z) - 9 * baseScale);
     g.fillStyle = '#fff';
-    g.fillText(labelName, X(l.x), Z(l.z) - 9);
+    g.fillText(labelName, X(l.x), Z(l.z) - 9 * baseScale);
   }
   return c;
 }
 
+function clampMapView() {
+  mapZoom = cl(mapZoom, MAP_MIN_ZOOM, MAP_MAX_ZOOM);
+  const minPanX = Math.min(0, mapW * (1 - mapZoom));
+  const minPanY = Math.min(0, mapH * (1 - mapZoom));
+  mapPanX = cl(mapPanX, minPanX, 0);
+  mapPanY = cl(mapPanY, minPanY, 0);
+}
+
+function updateMapCursor(panning) {
+  if (!D.fm) return;
+  const zoomed = mapZoom > 1.01;
+  D.fm.classList.toggle('is-zoomed', zoomed);
+  D.fm.classList.toggle('is-panning', !!(panning && zoomed));
+}
+
+function resetMapView() {
+  mapZoom = 1;
+  mapPanX = 0;
+  mapPanY = 0;
+  _mapZoomBadgeRect = null;
+  updateMapCursor(false);
+}
+
+function clearMapPointers() {
+  _mapPtrs.clear();
+  _mapGesture.moved = false;
+  _mapGesture.wasPinch = false;
+  _mapGesture.pinchDist = 0;
+  _mapGesture.primaryId = null;
+  updateMapCursor(false);
+}
+
+function canvasClientToMapPx(clientX, clientY) {
+  const r = D.fm.getBoundingClientRect();
+  const cw = Math.max(1, r.width - 4);
+  const ch = Math.max(1, r.height - 4);
+  return {
+    x: (clientX - r.left - 2) * (mapW / cw),
+    y: (clientY - r.top - 2) * (mapH / ch)
+  };
+}
+
+function zoomMapAt(newZoom, fx, fy) {
+  const prevZoom = mapZoom || 1;
+  const targetZoom = cl(newZoom, MAP_MIN_ZOOM, MAP_MAX_ZOOM);
+  if (Math.abs(targetZoom - prevZoom) < 1e-4) return;
+  const bx = (fx - mapPanX) / prevZoom;
+  const by = (fy - mapPanY) / prevZoom;
+  mapZoom = targetZoom;
+  mapPanX = fx - bx * mapZoom;
+  mapPanY = fy - by * mapZoom;
+  clampMapView();
+  drawMap();
+}
+
 function sizeHDMapCanvas() {
   const b = syncMapBounds();
+  const prevW = mapW, prevH = mapH;
   const curDpr = Math.min(window.devicePixelRatio || 1, 2);
   const availW = Math.max(240, (innerWidth - 28) * 0.94);
   const availH = Math.max(220, (innerHeight - 84) * 0.92);
@@ -3784,6 +3851,11 @@ function sizeHDMapCanvas() {
     mapW = Math.floor(availW);
     mapH = Math.floor(mapW / aspect);
   }
+  if (prevW > 0 && prevH > 0 && mapZoom > 1) {
+    mapPanX *= mapW / prevW;
+    mapPanY *= mapH / prevH;
+  }
+  clampMapView();
   D.fm.width = Math.round(mapW * curDpr);
   D.fm.height = Math.round(mapH * curDpr);
   D.fm.style.width = mapW + 'px';
@@ -3795,17 +3867,21 @@ export function drawMap() {
   if (!fmCtx || !HM) return;
   const b = syncMapBounds();
   const { G, P, runtime, world } = GameState;
+  clampMapView();
+  updateMapCursor(_mapPtrs.size > 0 && _mapGesture.moved);
   const curDpr = D.fm.width / (mapW || 1);
-  const kx = mapW / (b.maxX - b.minX);
-  const kz = mapH / (b.maxZ - b.minZ);
-  const X = x => (x - b.minX) * kx;
-  const Z = z => (z - b.minZ) * kz;
+  const kx = (mapW / (b.maxX - b.minX)) * mapZoom;
+  const kz = (mapH / (b.maxZ - b.minZ)) * mapZoom;
+  const X = x => (x - b.minX) * kx + mapPanX;
+  const Z = z => (z - b.minZ) * kz + mapPanY;
+  const raceTxtK = Math.min(1.65, 1 + (mapZoom - 1) * 0.16);
   const g = fmCtx;
 
   g.setTransform(curDpr, 0, 0, curDpr, 0, 0);
+  g.clearRect(0, 0, mapW, mapH);
   g.imageSmoothingEnabled = true;
   g.imageSmoothingQuality = 'high';
-  g.drawImage(HM, 0, 0, mapW, mapH);
+  g.drawImage(HM, mapPanX, mapPanY, mapW * mapZoom, mapH * mapZoom);
   for (const v of world.vehs) {
     if (!v.hid && !v._mpHiddenBy) {
       g.fillStyle = v.npcDriven ? '#e040fb' : v.isGsxr ? '#f48fb1' : v.type === 'bus' ? '#4caf50' : v.type === 'lambo' ? '#ff6d00' : v.type === 'huracan' ? '#ffd54f' : v.type === 'pagani' ? '#9e9e9e' : v.type === 'bmw_m1' ? '#ec407a' : v.type === 'sl_r129' ? '#f06292' : v.type === 'corvette' ? '#d8dee9' : v.type === 'saveiro' ? '#ffffff' : v.type === 'rolls' ? '#e2e8f0' : v.type === 'cle53' ? '#cbd5e1' : v.type === 'electric' ? '#00e5ff' : v.type === 'patrol' ? '#2979ff' : '#fdd835';
@@ -3905,14 +3981,14 @@ export function drawMap() {
       g.lineWidth = 2.2; g.strokeStyle = 'rgba(255,255,255,0.62)'; g.stroke();
       g.beginPath(); g.arc(fx, fz, 2.5, 0, 7); g.fillStyle = 'rgba(255,255,255,0.68)'; g.fill();
     }
-    g.font = 'bold 11px "Segoe UI", sans-serif';
+    g.font = 'bold ' + (5.5 * raceTxtK).toFixed(2) + 'px "Segoe UI", sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'bottom';
-    g.lineWidth = 3;
+    g.lineWidth = 1.5 * raceTxtK;
     g.strokeStyle = '#000';
-    g.strokeText('META', fx, fz - 12);
+    g.strokeText('META', fx, fz - 10.5);
     g.fillStyle = finishUnlockedMap ? '#38d6ff' : 'rgba(180,235,255,0.75)';
-    g.fillText('META', fx, fz - 12);
+    g.fillText('META', fx, fz - 10.5);
 
     /* Puntos de control obligatorios pendientes con número de orden */
     g.textBaseline = 'middle';
@@ -3967,13 +4043,13 @@ export function drawMap() {
       g.fillRect(0, -4.2, 4.2, 4.2);
       g.fillRect(-4.2, 0, 4.2, 4.2);
       g.restore();
-      g.font = 'bold 10px "Segoe UI", sans-serif';
-      g.lineWidth = 3;
+      g.font = 'bold ' + (5 * raceTxtK).toFixed(2) + 'px "Segoe UI", sans-serif';
+      g.lineWidth = 1.5 * raceTxtK;
       g.strokeStyle = '#000';
       const lbl = '🏁 ' + (r.carLabel || 'Carrera');
-      g.strokeText(lbl, rx, rz + 10);
+      g.strokeText(lbl, rx, rz + 9.5);
       g.fillStyle = '#f0c850';
-      g.fillText(lbl, rx, rz + 10);
+      g.fillText(lbl, rx, rz + 9.5);
     }
     g.restore();
   }
@@ -3989,12 +4065,12 @@ export function drawMap() {
         g.fillStyle = srNext >= srCps.length ? '#f0c850' : 'rgba(56,214,255,0.28)';
         g.fill();
         g.lineWidth = 2.6; g.strokeStyle = '#fff'; g.stroke();
-        g.font = 'bold 11px "Segoe UI", sans-serif';
+        g.font = 'bold ' + (5.5 * raceTxtK).toFixed(2) + 'px "Segoe UI", sans-serif';
         g.textAlign = 'center'; g.textBaseline = 'bottom';
-        g.lineWidth = 3; g.strokeStyle = '#000';
-        g.strokeText('META', fx, fz - 12);
+        g.lineWidth = 1.5 * raceTxtK; g.strokeStyle = '#000';
+        g.strokeText('META', fx, fz - 10.5);
         g.fillStyle = '#f0c850';
-        g.fillText('META', fx, fz - 12);
+        g.fillText('META', fx, fz - 10.5);
       }
       g.textAlign = 'center'; g.textBaseline = 'middle';
       for (let i = srNext; i < srCps.length; i++) {
@@ -4015,12 +4091,12 @@ export function drawMap() {
       g.beginPath(); g.arc(rvx, rvz, 7, 0, Math.PI * 2);
       g.fillStyle = '#ff5252'; g.fill();
       g.lineWidth = 2.4; g.strokeStyle = '#f0c850'; g.stroke();
-      g.font = 'bold 10px "Segoe UI", sans-serif';
+      g.font = 'bold ' + (5 * raceTxtK).toFixed(2) + 'px "Segoe UI", sans-serif';
       g.textAlign = 'center'; g.textBaseline = 'bottom';
-      g.lineWidth = 3; g.strokeStyle = '#000';
-      g.strokeText('RIVAL', rvx, rvz - 10);
+      g.lineWidth = 1.5 * raceTxtK; g.strokeStyle = '#000';
+      g.strokeText('RIVAL', rvx, rvz - 9);
       g.fillStyle = '#ff8a80';
-      g.fillText('RIVAL', rvx, rvz - 10);
+      g.fillText('RIVAL', rvx, rvz - 9);
     }
     g.restore();
   }
@@ -4044,14 +4120,14 @@ export function drawMap() {
     g.fillStyle = '#f97316';
     g.fillRect(0, -5, 5, 5);
     g.fillRect(-5, 0, 5, 5);
-    g.font = 'bold 11px "Segoe UI", sans-serif';
+    g.font = 'bold ' + (5.5 * raceTxtK).toFixed(2) + 'px "Segoe UI", sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'bottom';
-    g.lineWidth = 3.2;
+    g.lineWidth = 1.6 * raceTxtK;
     g.strokeStyle = '#000';
-    g.strokeText('🏁 CIRCUITO OFF-ROAD', 0, -13);
+    g.strokeText('🏁 CIRCUITO OFF-ROAD', 0, -11.5);
     g.fillStyle = '#fb923c';
-    g.fillText('🏁 CIRCUITO OFF-ROAD', 0, -13);
+    g.fillText('🏁 CIRCUITO OFF-ROAD', 0, -11.5);
     g.restore();
 
     if (!(orMap && orMap.active) && Array.isArray(OFFROAD_NPC_SPOTS)) {
@@ -4094,12 +4170,12 @@ export function drawMap() {
       g.beginPath(); g.arc(rvx, rvz, 7, 0, Math.PI * 2);
       g.fillStyle = '#ef4444'; g.fill();
       g.lineWidth = 2.4; g.strokeStyle = '#facc15'; g.stroke();
-      g.font = 'bold 10px "Segoe UI", sans-serif';
+      g.font = 'bold ' + (5 * raceTxtK).toFixed(2) + 'px "Segoe UI", sans-serif';
       g.textAlign = 'center'; g.textBaseline = 'bottom';
-      g.lineWidth = 3; g.strokeStyle = '#000';
-      g.strokeText('RIVAL', rvx, rvz - 10);
+      g.lineWidth = 1.5 * raceTxtK; g.strokeStyle = '#000';
+      g.strokeText('RIVAL', rvx, rvz - 9);
       g.fillStyle = '#fca5a5';
-      g.fillText('RIVAL', rvx, rvz - 10);
+      g.fillText('RIVAL', rvx, rvz - 9);
     }
     g.restore();
   }
@@ -4202,12 +4278,35 @@ export function drawMap() {
   g.fillStyle = '#ffffff'; g.strokeStyle = '#111'; g.lineWidth = 2;
   g.beginPath(); g.moveTo(0, -11); g.lineTo(8, 8); g.lineTo(-8, 8); g.closePath();
   g.fill(); g.stroke(); g.restore();
+
+  if (mapZoom > 1.02) {
+    g.save();
+    const zTxt = mapZoom.toFixed(1) + 'x ↺';
+    g.font = '700 11px "Segoe UI", system-ui, sans-serif';
+    const bw = Math.ceil(g.measureText(zTxt).width) + 16;
+    const bh = 22;
+    _mapZoomBadgeRect = { x: 8, y: 8, w: bw, h: bh };
+    g.fillStyle = 'rgba(10,12,16,0.84)';
+    g.strokeStyle = 'rgba(255,255,255,0.32)';
+    g.lineWidth = 1;
+    g.fillRect(8, 8, bw, bh);
+    g.strokeRect(8.5, 8.5, bw - 1, bh - 1);
+    g.fillStyle = '#f0c850';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(zTxt, 8 + bw * 0.5, 8 + bh * 0.5 + 0.5);
+    g.restore();
+  } else {
+    _mapZoomBadgeRect = null;
+  }
 }
 
 export function openMap() {
   const { G, runtime } = GameState;
   if (runtime.mOpen || !G.started || G.busy) return;
   clearInputs();
+  clearMapPointers();
+  resetMapView();
   runtime.mOpen = 1;
   sizeHDMapCanvas();
   D.fm.style.display = 'block';
@@ -4221,6 +4320,7 @@ export function openMap() {
 export function closeMap() {
   const { G, runtime, time } = GameState;
   if (!runtime.mOpen) return;
+  clearMapPointers();
   runtime.mOpen = 0;
   D.fm.style.display = 'none';
   D.mapx.style.display = 'none';
@@ -4502,6 +4602,24 @@ export function initUI() {
       if (runtime.mOpen) closeMap();
       else if (!G.paused && !SH.open && !G.busy) openMap();
       return;
+    }
+    if (runtime.mOpen) {
+      if (e.code === 'Equal' || e.code === 'NumpadAdd') {
+        e.preventDefault();
+        zoomMapAt(mapZoom * 1.25, mapW * 0.5, mapH * 0.5);
+        return;
+      }
+      if (e.code === 'Minus' || e.code === 'NumpadSubtract') {
+        e.preventDefault();
+        zoomMapAt(mapZoom / 1.25, mapW * 0.5, mapH * 0.5);
+        return;
+      }
+      if (e.code === 'Digit0' || e.code === 'Numpad0') {
+        e.preventDefault();
+        resetMapView();
+        drawMap();
+        return;
+      }
     }
     if (e.code === 'KeyY') {
       if (e.repeat) return;
@@ -4939,22 +5057,27 @@ export function initUI() {
     phDraw();
   };
 
-  /* Mapa HD interacción (soporta Casabó + Cerro + Villa del Cerro) */
-  D.fm.onpointerdown = e => {
-    e.preventDefault();
-    if (e.button === 2) return;
+  /* Mapa HD interacción: clic/toque destino + zoom rueda del mouse + zoom pellizco 2 dedos (Android) + paneo */
+  const handleMapTap = pt => {
+    if (_mapZoomBadgeRect &&
+        pt.x >= _mapZoomBadgeRect.x - 4 && pt.x <= _mapZoomBadgeRect.x + _mapZoomBadgeRect.w + 4 &&
+        pt.y >= _mapZoomBadgeRect.y - 4 && pt.y <= _mapZoomBadgeRect.y + _mapZoomBadgeRect.h + 4) {
+      resetMapView();
+      playClick();
+      drawMap();
+      return;
+    }
     const b = syncMapBounds();
-    const r = D.fm.getBoundingClientRect();
-    const cw = Math.max(1, r.width - 4);
-    const ch = Math.max(1, r.height - 4);
-    const px = (e.clientX - r.left - 2) * (mapW / cw);
-    const py = (e.clientY - r.top - 2) * (mapH / ch);
-    const kx = mapW / (b.maxX - b.minX);
-    const kz = mapH / (b.maxZ - b.minZ);
-    const wx = px / kx + b.minX;
-    const wz = py / kz + b.minZ;
+    const kxBase = mapW / (b.maxX - b.minX);
+    const kzBase = mapH / (b.maxZ - b.minZ);
+    const baseX = (pt.x - mapPanX) / mapZoom;
+    const baseY = (pt.y - mapPanY) / mapZoom;
+    const wx = baseX / kxBase + b.minX;
+    const wz = baseY / kzBase + b.minZ;
     const WP = runtime.WP;
-    if (WP && Math.hypot((WP.x - b.minX) * kx - px, (WP.z - b.minZ) * kz - py) < 18) {
+    const wpScreenX = WP ? ((WP.x - b.minX) * kxBase * mapZoom + mapPanX) : 0;
+    const wpScreenY = WP ? ((WP.z - b.minZ) * kzBase * mapZoom + mapPanY) : 0;
+    if (WP && Math.hypot(wpScreenX - pt.x, wpScreenY - pt.y) < 18) {
       setWP(null);
       playClick();
       say('📍 Destino borrado');
@@ -4966,6 +5089,145 @@ export function initUI() {
     }
     drawMap();
   };
+
+  D.fm.addEventListener('wheel', e => {
+    if (!runtime.mOpen) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const pt = canvasClientToMapPx(e.clientX, e.clientY);
+    let dy = e.deltaY;
+    if (e.deltaMode === 1) dy *= 16;
+    else if (e.deltaMode === 2) dy *= 120;
+    dy = cl(dy, -180, 180);
+    const factor = Math.exp(-dy * 0.0022);
+    zoomMapAt(mapZoom * factor, pt.x, pt.y);
+  }, { passive: false });
+
+  /* Evitar que el navegador móvil intercepte el gesto de dos dedos en Android */
+  D.fm.addEventListener('touchstart', e => {
+    if (runtime.mOpen && e.touches.length >= 2) e.preventDefault();
+  }, { passive: false });
+  D.fm.addEventListener('touchmove', e => {
+    if (runtime.mOpen) e.preventDefault();
+  }, { passive: false });
+
+  D.fm.onpointerdown = e => {
+    if (!runtime.mOpen) return;
+    e.preventDefault();
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    try { D.fm.setPointerCapture(e.pointerId); } catch (_) {}
+    const pt = canvasClientToMapPx(e.clientX, e.clientY);
+    _mapPtrs.set(e.pointerId, { x: pt.x, y: pt.y, clientX: e.clientX, clientY: e.clientY });
+
+    if (_mapPtrs.size === 1) {
+      _mapGesture.primaryId = e.pointerId;
+      _mapGesture.downX = e.clientX;
+      _mapGesture.downY = e.clientY;
+      _mapGesture.lastX = pt.x;
+      _mapGesture.lastY = pt.y;
+      _mapGesture.moved = false;
+      _mapGesture.wasPinch = false;
+      _mapGesture.pinchDist = 0;
+    } else if (_mapPtrs.size >= 2) {
+      const pts = Array.from(_mapPtrs.values());
+      const p1 = pts[0], p2 = pts[1];
+      _mapGesture.wasPinch = true;
+      _mapGesture.moved = true;
+      _mapGesture.pinchDist = Math.max(8, Math.hypot(p2.x - p1.x, p2.y - p1.y));
+      _mapGesture.pinchMidX = (p1.x + p2.x) * 0.5;
+      _mapGesture.pinchMidY = (p1.y + p2.y) * 0.5;
+      updateMapCursor(true);
+    }
+  };
+
+  D.fm.onpointermove = e => {
+    if (!runtime.mOpen || !_mapPtrs.has(e.pointerId)) return;
+    e.preventDefault();
+    const pt = canvasClientToMapPx(e.clientX, e.clientY);
+    _mapPtrs.set(e.pointerId, { x: pt.x, y: pt.y, clientX: e.clientX, clientY: e.clientY });
+
+    if (_mapPtrs.size >= 2) {
+      const pts = Array.from(_mapPtrs.values());
+      const p1 = pts[0], p2 = pts[1];
+      const newDist = Math.max(8, Math.hypot(p2.x - p1.x, p2.y - p1.y));
+      const midX = (p1.x + p2.x) * 0.5;
+      const midY = (p1.y + p2.y) * 0.5;
+      if (_mapGesture.pinchDist > 0) {
+        const bx = (_mapGesture.pinchMidX - mapPanX) / mapZoom;
+        const by = (_mapGesture.pinchMidY - mapPanY) / mapZoom;
+        mapZoom = cl(mapZoom * (newDist / _mapGesture.pinchDist), MAP_MIN_ZOOM, MAP_MAX_ZOOM);
+        mapPanX = midX - bx * mapZoom;
+        mapPanY = midY - by * mapZoom;
+        clampMapView();
+        drawMap();
+      }
+      _mapGesture.pinchDist = newDist;
+      _mapGesture.pinchMidX = midX;
+      _mapGesture.pinchMidY = midY;
+      _mapGesture.wasPinch = true;
+      _mapGesture.moved = true;
+      return;
+    }
+
+    if (e.pointerId === _mapGesture.primaryId) {
+      const distDown = Math.hypot(e.clientX - _mapGesture.downX, e.clientY - _mapGesture.downY);
+      if (distDown > 6) _mapGesture.moved = true;
+      if (mapZoom > 1.001 && _mapGesture.moved) {
+        mapPanX += pt.x - _mapGesture.lastX;
+        mapPanY += pt.y - _mapGesture.lastY;
+        clampMapView();
+        updateMapCursor(true);
+        drawMap();
+      }
+      _mapGesture.lastX = pt.x;
+      _mapGesture.lastY = pt.y;
+    }
+  };
+
+  const endMapPointer = (e, cancelled) => {
+    if (!_mapPtrs.has(e.pointerId)) return;
+    e.preventDefault();
+    const pt = canvasClientToMapPx(e.clientX, e.clientY);
+    _mapPtrs.delete(e.pointerId);
+    try {
+      if (D.fm.hasPointerCapture && D.fm.hasPointerCapture(e.pointerId)) {
+        D.fm.releasePointerCapture(e.pointerId);
+      }
+    } catch (_) {}
+
+    if (_mapPtrs.size >= 2) {
+      const pts = Array.from(_mapPtrs.values());
+      const p1 = pts[0], p2 = pts[1];
+      _mapGesture.pinchDist = Math.max(8, Math.hypot(p2.x - p1.x, p2.y - p1.y));
+      _mapGesture.pinchMidX = (p1.x + p2.x) * 0.5;
+      _mapGesture.pinchMidY = (p1.y + p2.y) * 0.5;
+      return;
+    }
+
+    if (_mapPtrs.size === 1) {
+      const [[remId, remPt]] = _mapPtrs.entries();
+      _mapGesture.primaryId = remId;
+      _mapGesture.lastX = remPt.x;
+      _mapGesture.lastY = remPt.y;
+      _mapGesture.pinchDist = 0;
+      return;
+    }
+
+    const shouldTap = !cancelled && !_mapGesture.moved && !_mapGesture.wasPinch;
+    _mapGesture.moved = false;
+    _mapGesture.wasPinch = false;
+    _mapGesture.pinchDist = 0;
+    _mapGesture.primaryId = null;
+    updateMapCursor(false);
+
+    if (shouldTap && runtime.mOpen) {
+      handleMapTap(pt);
+    }
+  };
+
+  D.fm.onpointerup = e => endMapPointer(e, false);
+  D.fm.onpointercancel = e => endMapPointer(e, true);
+  D.fm.onlostpointercapture = e => endMapPointer(e, true);
   D.fm.oncontextmenu = e => { e.preventDefault(); setWP(null); playClick(); drawMap(); };
 
   /* Resize de mapa HD, minimapa HiDPI y flechas de tienda */

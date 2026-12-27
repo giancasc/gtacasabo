@@ -5,7 +5,10 @@ const HALF = {
   moto: [0.44, 1.02], truck: [1.08, 2.68], bus: [1.15, 5.1], yukon: [1.12, 2.48],
   electric: [1.02, 2.32], lambo: [1.12, 2.44], bentley: [1.01, 2.42], rolls: [0.99, 2.70],
   saveiro: [0.90, 2.38], cle53: [0.98, 2.43], sl_r129: [0.98, 2.26], pagani: [1.04, 2.27], bmw_m1: [0.96, 2.25],
-  corvette: [1.04, 2.32], huracan: [1.06, 2.25], honda_acty: [0.72, 1.67]
+  corvette: [1.04, 2.32], huracan: [1.06, 2.25], honda_acty: [0.72, 1.67],
+  porsche_911_dakar: [0.98, 2.28], buggy_baja: [1.02, 1.98],
+  ford_f150_raptor: [1.14, 2.79], toyota_hilux_dakar: [1.06, 2.64],
+  yamaha_raptor_700: [0.60, 0.95], canam_outlander_1000: [0.64, 1.10]
 };
 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));

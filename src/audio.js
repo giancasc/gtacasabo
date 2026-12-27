@@ -109,7 +109,13 @@ const ENGINE_CATEGORY_MAP = {
   patrol: 'car',
   saveiro: 'car',
   bentley: 'yukon',
-  rolls: 'yukon'
+  rolls: 'yukon',
+  porsche_911_dakar: 'v8',
+  buggy_baja: 'v8',
+  ford_f150_raptor: 'yukon',
+  toyota_hilux_dakar: 'yukon',
+  yamaha_raptor_700: 'moto',
+  canam_outlander_1000: 'moto'
 };
 function resolveEngineCategory(vehType) {
   return ENGINE_CATEGORY_MAP[vehType] || vehType || 'car';
@@ -528,7 +534,7 @@ function updateEnvironmentAmbience(dt) {
   if (!_envAmbNode) return;
 
   const t = AC.currentTime;
-  const inClosedCar = !!(P.veh && !P.veh.bike && P.veh.type !== 'moto');
+  const inClosedCar = !!(P.veh && !P.veh.bike && P.veh.type !== 'moto' && !P.veh.isQuad && P.veh.type !== 'buggy_baja');
   const carAtt = inClosedCar ? 0.36 : 1.0;
 
   /* 1. Oleaje costero de Playa del Cerro (z > 390) y bordes costeros del mapa */
@@ -1250,7 +1256,7 @@ function radioSpace() {
     // default full stereo for menu
   } else if (b.v) {
     const rv = b.v;
-    const enclosed = !rv.bike && rv.type !== 'moto';
+    const enclosed = !rv.bike && rv.type !== 'moto' && !rv.isQuad && rv.type !== 'buggy_baja';
     if (G.inside >= 0) {
       vol = 0;
     } else if (P.veh !== rv) {
@@ -1815,7 +1821,25 @@ function engTick(dt) {
     _lastVehSp = absSp;
     want.set(v, { type: engType, sp: v.v, thr, vol: 0.34, pan: 0, doppler: 1 });
   }
-  updateRoadWind(v ? v.v : 0, !!(v && !SEAT.on), G.inside < 0);
+  let introEngVeh = null;
+  if (GameState.intro && GameState.intro.active && world.vehs) {
+    for (let i = 0; i < world.vehs.length; i++) {
+      const w = world.vehs[i];
+      if (!w || !w._introEngineOn || w.bike || w.destroyed) continue;
+      introEngVeh = w;
+      const dx = w.x - P.x, dz = w.z - P.z, d = Math.hypot(dx, dz);
+      const att = P._introSeated ? 1 : Math.pow(Math.max(0, 1 - d / 85), 1.4);
+      const sp = Math.abs(w.v || 0) + (w._introRev || 0);
+      const thr = w._introThr != null ? w._introThr : (sp > 2 ? 0.65 : 0.08);
+      const vol = (w._introEngVol != null ? w._introEngVol : 0.34) * att;
+      if (vol > 0.004) {
+        want.set(w, { type: resolveEngineCategory(w.type), sp, thr, vol, pan: 0, doppler: 1 });
+      }
+      break;
+    }
+  }
+  const windSpd = v ? v.v : (introEngVeh && P._introSeated ? (introEngVeh.v || 0) : 0);
+  updateRoadWind(windSpd, !!((v && !SEAT.on) || (introEngVeh && P._introSeated)), G.inside < 0);
 
   if (G.inside < 0) {
     const rx = -Math.cos(input.camYaw), rz = Math.sin(input.camYaw);

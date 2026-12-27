@@ -3,7 +3,7 @@ import { GameState, PERSON_SCALE, cl, es_, registerResetHandler } from './state.
 import { Cam, FrustumCull, M, UNIT_BOX, UNIT_CYL, UNIT_SPH } from './graphics.js';
 import { onSlab } from './world.js';
 import {
-  forceDetachPlayerVehicle, getVehicleSeatSpec, getVehicleSeatWorldPose,
+  ensureVehicleDoors, forceDetachPlayerVehicle, getVehicleSeatSpec, getVehicleSeatWorldPose,
   hit, rayWall, setVehicleDoor, updateVehicleWheels
 } from './physics.js';
 import { spawnVeh } from './entities/vehicleModels.js';
@@ -88,6 +88,31 @@ const _heist = {
   dialogueCooldown: 0,
   chasers: []            /* [{ entry, npc, idx, baseSpd, latSlot, stuckT, lastX, lastZ, bubbleCd, slideDir }] */
 };
+
+/* ===== Estado de intento de abrir la puerta del conductor (no frena ni atrapa hasta abrirla!) ===== */
+const DOOR_OPEN_GRAB_START_DIST = 1.65;
+const DOOR_OPEN_GRAB_BREAK_DIST = 2.35;
+const DOOR_OPEN_GRAB_START_SPD = 5.5;
+const DOOR_OPEN_GRAB_BREAK_SPD = 7.2;
+const DOOR_OPEN_GRAB_DUR = 0.58;
+
+const _doorAttempt = {
+  npc: null,
+  side: 'fr',
+  armSide: 'R',
+  t: 0,
+  dur: DOOR_OPEN_GRAB_DUR,
+  cooldown: 0
+};
+
+function cancelDoorAttempt(closeDoor = false) {
+  if (_doorAttempt.npc && closeDoor && _towTruck) {
+    setVehicleDoor(_towTruck, _doorAttempt.side, false, true);
+  }
+  _doorAttempt.npc = null;
+  _doorAttempt.t = 0;
+  _doorAttempt.cooldown = closeDoor ? 0.35 : 0;
+}
 
 /* ===== Estado de la confrontación (sacan al jugador, 2 agarran, 1 reta, ragdoll, suben y se van con 1 atrás en la caja) ===== */
 const _confront = {
@@ -814,9 +839,44 @@ function stepHeistChasers(dt) {
 
   /* Si el jugador entró a un interior, los NPCs vuelven al paddock */
   if (G.inside >= 0) {
+    cancelDoorAttempt(false);
     _heist.chasing = false;
     _heist.returning = true;
     return;
+  }
+
+  if (_doorAttempt.cooldown > 0) {
+    _doorAttempt.cooldown = Math.max(0, _doorAttempt.cooldown - dt);
+  }
+
+  /* Si el jugador ya no está en la camioneta, cancelar cualquier intento de abrir la puerta */
+  if (!inTruck && _doorAttempt.npc) {
+    cancelDoorAttempt(false);
+  }
+
+  /* Precalcular punto mundial de la puerta del conductor para intentos de apertura */
+  let driverDoorX = 0;
+  let driverDoorZ = 0;
+  let driverDoorSide = 'fr';
+  let driverArmSide = 'R';
+  if (inTruck && _towTruck) {
+    const specD = getVehicleSeatSpec(_towTruck);
+    const csD = Math.cos(_towTruck.a || 0);
+    const snD = Math.sin(_towTruck.a || 0);
+    driverDoorX = _towTruck.x + csD * specD.doorLx + snD * specD.doorLz;
+    driverDoorZ = _towTruck.z - snD * specD.doorLx + csD * specD.doorLz;
+    driverDoorSide = specD.doorLx < 0 ? 'fr' : 'fl';
+    driverArmSide = driverDoorSide === 'fr' ? 'R' : 'L';
+  }
+
+  /* Validar si un intento en curso de abrir la puerta se rompe (jugador aceleró o salió del alcance) */
+  if (_doorAttempt.npc && inTruck && _towTruck) {
+    const aNpc = _doorAttempt.npc;
+    const brokenNpc = !aNpc.m || aNpc.dead || aNpc.dn > 0 || RagdollSystem.isActive(aNpc.m);
+    const distToDoor = Math.hypot(aNpc.x - driverDoorX, aNpc.z - driverDoorZ);
+    if (brokenNpc || targetSpd >= DOOR_OPEN_GRAB_BREAK_SPD || distToDoor > DOOR_OPEN_GRAB_BREAK_DIST) {
+      cancelDoorAttempt(true);
+    }
   }
 
   let closestDist = Infinity;
@@ -845,6 +905,43 @@ function stepHeistChasers(dt) {
     npc.m.visible = distToPlayer < 175;
     if (npc.lb) npc.lb.visible = false;
 
+    /* Si este dueño está intentando abrir la puerta del conductor ahora mismo */
+    if (_doorAttempt.npc === npc && inTruck && _towTruck) {
+      _doorAttempt.t += dt;
+      /* Acompañar físicamente la puerta si la camioneta avanza despacio (sin frenarla ni bloquear al jugador) */
+      const dxD = driverDoorX - npc.x;
+      const dzD = driverDoorZ - npc.z;
+      const dDoor = Math.hypot(dxD, dzD);
+      if (dDoor > 0.05) {
+        const followSpd = Math.min(ch.baseSpd * 1.18, dDoor / Math.max(dt, 1e-4));
+        const step = Math.min(dDoor, followSpd * dt);
+        npc.x += (dxD / dDoor) * step;
+        npc.z += (dzD / dDoor) * step;
+      }
+      const lookTruck = Math.atan2(_towTruck.x - npc.x, _towTruck.z - npc.z);
+      npc.face = wrapAngle((npc.face || 0) + wrapAngle(lookTruck - (npc.face || 0)) * (1 - Math.exp(-16 * dt)));
+      const gyD = onSlab(npc.x, npc.z);
+      npc.m.position.set(npc.x, gyD, npc.z);
+      npc.m.rotation.order = 'YXZ';
+      npc.m.rotation.set(0, npc.face, 0);
+      setF(npc.m, 3);
+      animateHumanoid(npc.m, 'clip', {
+        clip: _doorAttempt.armSide === 'R' ? 'DoorOpenR' : 'DoorOpenL',
+        t: Math.min(_doorAttempt.t, 0.43)
+      }, dt);
+
+      const dStates = ensureVehicleDoors(_towTruck);
+      const dObj = dStates ? dStates[_doorAttempt.side] : null;
+      const doorIsOpen = !dObj || dObj.open >= 0.88;
+      const stillInReach = Math.hypot(npc.x - driverDoorX, npc.z - driverDoorZ) < DOOR_OPEN_GRAB_BREAK_DIST;
+      if (_doorAttempt.t >= _doorAttempt.dur && doorIsOpen && stillInReach && targetSpd < DOOR_OPEN_GRAB_BREAK_SPD && _confront.phase === 'idle' && G.inside < 0 && !GameState.SH?.open) {
+        cancelDoorAttempt(false);
+        startConfrontation(true, true);
+        return;
+      }
+      continue;
+    }
+
     /* Calcular punto objetivo individualizado (formación escalonada de los 3 NPCs detrás del jugador/trailer) */
     let goalX = targetBaseX;
     let goalZ = targetBaseZ;
@@ -857,14 +954,14 @@ function stepHeistChasers(dt) {
       const rearOff = geom.rearLocalZ - 1.35;
       const trailRearX = _tow.x + sinT * rearOff;
       const trailRearZ = _tow.z + cosT * rearOff;
-      /* Si la camioneta está casi quieta o lenta, converger directo a la puerta del conductor para sacar al ladrón */
-      if (targetSpd < 5.0 && distToPlayer < 18) {
+      /* Si la camioneta va a velocidad alcanzable a pie, ir directo a la puerta del conductor para abrirla */
+      if (targetSpd < 8.0 && distToPlayer < 22) {
         const specT = getVehicleSeatSpec(_towTruck);
         const cs = Math.cos(_towTruck.a || 0), sn = Math.sin(_towTruck.a || 0);
         const dSign = specT.doorLx < 0 ? -1 : 1;
         if (ch.idx === 0) {
-          goalX = _towTruck.x + cs * specT.doorLx + sn * specT.doorLz;
-          goalZ = _towTruck.z - sn * specT.doorLx + cs * specT.doorLz;
+          goalX = driverDoorX;
+          goalZ = driverDoorZ;
         } else if (ch.idx === 1) {
           goalX = _towTruck.x + cs * (-specT.doorLx) + sn * specT.doorLz;
           goalZ = _towTruck.z - sn * (-specT.doorLx) + cs * specT.doorLz;
@@ -888,7 +985,7 @@ function stepHeistChasers(dt) {
     const dz = goalZ - npc.z;
     const distGoal = Math.hypot(dx, dz);
 
-    const stopDist = inAnyVeh ? (targetSpd < 1.2 ? 1.05 : 0.75) : 0.85;
+    const stopDist = inAnyVeh ? (targetSpd < 1.2 ? 0.45 : 0.65) : 0.85;
     let moveSpd = 0;
 
     if (distGoal > stopDist) {
@@ -994,38 +1091,43 @@ function stepHeistChasers(dt) {
     }
   }
 
-  /* Disparar secuencia de confrontación cuando los dueños alcanzan al jugador */
-  if (_confront.phase === 'idle' && _heist.elapsed > 0.65 && G.inside < 0 && !GameState.SH?.open) {
-    let caught = false;
-    let wasInTruck = false;
-    if (inTruck && _towTruck && targetSpd < 4.8) {
-      const specT = getVehicleSeatSpec(_towTruck);
-      const cs = Math.cos(_towTruck.a || 0), sn = Math.sin(_towTruck.a || 0);
-      const dDoorX = _towTruck.x + cs * specT.doorLx + sn * specT.doorLz;
-      const dDoorZ = _towTruck.z - sn * specT.doorLx + cs * specT.doorLz;
+  /* Iniciar apertura de puerta del conductor (sin frenar al jugador) o atraparlo a pie */
+  if (_confront.phase === 'idle' && _heist.elapsed > 0.35 && G.inside < 0 && !GameState.SH?.open) {
+    if (inTruck && _towTruck && !_doorAttempt.npc && _doorAttempt.cooldown <= 0 && targetSpd < DOOR_OPEN_GRAB_START_SPD) {
+      let bestNpc = null;
+      let bestDoorD = DOOR_OPEN_GRAB_START_DIST;
       for (let i = 0; i < _heist.chasers.length; i++) {
         const n = _heist.chasers[i].npc;
         if (!n || n.dead || n.dn > 0 || RagdollSystem.isActive(n.m)) continue;
-        if (Math.hypot(n.x - dDoorX, n.z - dDoorZ) < 3.2 || Math.hypot(n.x - _towTruck.x, n.z - _towTruck.z) < 3.9) {
-          caught = true;
-          wasInTruck = true;
-          break;
+        const d = Math.hypot(n.x - driverDoorX, n.z - driverDoorZ);
+        if (d < bestDoorD) {
+          bestDoorD = d;
+          bestNpc = n;
         }
       }
-    } else if (!inAnyVeh && !P.ragdollT && !P.passenger && _towTruck && Math.hypot(P.x - _towTruck.x, P.z - _towTruck.z) < 40) {
+      if (bestNpc) {
+        _doorAttempt.npc = bestNpc;
+        _doorAttempt.side = driverDoorSide;
+        _doorAttempt.armSide = driverArmSide;
+        _doorAttempt.t = 0;
+        _doorAttempt.dur = DOOR_OPEN_GRAB_DUR;
+        setVehicleDoor(_towTruck, driverDoorSide, true, true);
+        bubble(bestNpc.m, 3);
+      }
+    } else if (!inAnyVeh && !P.ragdollT && !P.passenger && !P.enteringVeh && _towTruck && Math.hypot(P.x - _towTruck.x, P.z - _towTruck.z) < 40) {
+      let caught = false;
       for (let i = 0; i < _heist.chasers.length; i++) {
         const n = _heist.chasers[i].npc;
         if (!n || n.dead || n.dn > 0 || RagdollSystem.isActive(n.m)) continue;
         if (Math.hypot(n.x - P.x, n.z - P.z) < 1.95) {
           caught = true;
-          wasInTruck = false;
           break;
         }
       }
-    }
-    if (caught) {
-      startConfrontation(wasInTruck);
-      return;
+      if (caught) {
+        startConfrontation(false, false);
+        return;
+      }
     }
   }
 
@@ -1039,6 +1141,7 @@ function stepHeistChasers(dt) {
   if (aliveCount === 0 || closestDist > CHASE_GIVEUP_PLAYER_DIST) {
     _heist.farTimer += dt;
     if (_heist.farTimer >= CHASE_GIVEUP_TIME) {
+      cancelDoorAttempt(false);
       _heist.chasing = false;
       _heist.returning = true;
       _heist.farTimer = 0;
@@ -1218,12 +1321,13 @@ function frameConfrontationCamera(dt) {
   FrustumCull.update(Cam);
 }
 
-function startConfrontation(wasInTruck) {
+function startConfrontation(wasInTruck, doorAlreadyOpen = false) {
   const { P } = GameState;
   const truck = ensureTowTruck();
   const owners = getAllOwnerNpcs();
   if (!truck || owners.length < 3) return false;
 
+  cancelDoorAttempt(false);
   for (let i = 0; i < owners.length; i++) ensureOwnerStanding(owners[i]);
 
   const spec = getVehicleSeatSpec(truck);
@@ -1311,7 +1415,7 @@ function startConfrontation(wasInTruck) {
   _confront.catchX = truck.x;
   _confront.catchZ = truck.z;
 
-  if (wasInTruck) {
+  if (wasInTruck && !doorAlreadyOpen) {
     setVehicleDoor(truck, dSide, true, true);
   }
   return true;
@@ -1851,6 +1955,7 @@ export function resetOffroadTrailerHeist() {
   _heist.dialogueTimer = 0;
   _heist.dialogueCooldown = 0;
   _heist.chasers = [];
+  cancelDoorAttempt(false);
   clearConfrontState();
 
   /* Reubicar la camioneta en el paddock (si el jugador estaba adentro, soltarlo limpio primero si es reset global) */

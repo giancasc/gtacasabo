@@ -29,6 +29,8 @@ const MAX_HP_BY_TYPE = {
   cle53: 120, sl_r129: 120, bmw_m1: 120, corvette: 120, huracan: 120,
   saveiro: 115,
   lambo: 105, electric: 105, car: 105, patrol: 105, honda_acty: 105,
+  porsche_911_dakar: 130, buggy_baja: 120, ford_f150_raptor: 160, toyota_hilux_dakar: 155,
+  yamaha_raptor_700: 75, canam_outlander_1000: 90,
   moto: 55, bike: 55
 };
 
@@ -43,7 +45,11 @@ const VEHICLE_LABELS = {
   honda_acty: 'Honda Acty Kei Truck', truck: 'Camioneta Pickup',
   bus: 'Ómnibus CUTCSA', moto: 'Moto', bike: 'Bicicleta BMX',
   kamikaze: 'Moto Kamikaze', dragon: 'Moto Dragon',
-  gsxr: 'Suzuki GSX-R', supermoto: 'Supermoto'
+  gsxr: 'Suzuki GSX-R', supermoto: 'Supermoto',
+  porsche_911_dakar: 'Porsche 911 Dakar', buggy_baja: 'Buggy Baja Tubular',
+  ford_f150_raptor: 'Ford F-150 Raptor', toyota_hilux_dakar: 'Toyota Hilux 4x4 Dakar',
+  yamaha_raptor_700: 'Yamaha Raptor 700R', canam_outlander_1000: 'Can-Am Outlander 1000',
+  ktm_450_sxf: 'KTM 450 SX-F', honda_crf450_rally: 'Honda CRF450 Rally'
 };
 
 /* ===== Catálogos de personalización (precios balanceados con economía GTA Cerro) ===== */
@@ -181,7 +187,7 @@ function isTwoWheel(v) {
 }
 
 function supportsSpoiler(v) {
-  return !!(v && !isTwoWheel(v) && v.type !== 'bus');
+  return !!(v && !isTwoWheel(v) && !v.isQuad && v.type !== 'yamaha_raptor_700' && v.type !== 'canam_outlander_1000' && v.type !== 'bus');
 }
 
 function getMaxHp(v) {

@@ -13,9 +13,10 @@ import {
 import { RagdollSystem } from './ragdoll.js';
 import { person } from './entities/builders.js';
 import {
-  bentleyCar, bike, bmwM1Car, bus, car, cle53Car, slR129Car, corvetteCar, dragonMoto, electricCar,
-  gsxrMoto, hondaActyCar, huracanCar, kamikazeMoto, lamboCar, moto, paganiCar, patrol, rollsCar,
-  saveiroCar, spawnVeh, supermotoMoto, truck, yukonCar
+  bentleyCar, bike, bmwM1Car, buggyBajaCar, bus, canamOutlanderQuad, car, cle53Car, slR129Car,
+  corvetteCar, dragonMoto, electricCar, fordRaptorCar, gsxrMoto, hondaActyCar, hondaCrf450Moto,
+  huracanCar, kamikazeMoto, ktm450Moto, lamboCar, moto, paganiCar, patrol, porscheDakarCar,
+  rollsCar, saveiroCar, spawnVeh, supermotoMoto, toyotaHiluxCar, truck, yamahaRaptorQuad, yukonCar
 } from './entities/vehicleModels.js';
 import { looseOfficers } from './entities/police.js';
 import { spawnDirectionalBlood, spawnSparks, spawnTracer } from './entities/fx.js';
@@ -412,6 +413,8 @@ function updateNameTag(sprite, nick, color, isHost, hp) {
 /* ---------- Clave de red canónica de un vehículo (conserva variante exacta en multijugador) ---------- */
 function getVehicleNetKey(v) {
   if (!v) return 'car';
+  if (v.isKtm450) return 'ktm_450_sxf';
+  if (v.isCrf450) return 'honda_crf450_rally';
   if (v.isSupermoto) return 'supermoto';
   if (v.isGsxr) return 'gsxr';
   if (v.isDragon) return 'dragon';
@@ -431,6 +434,9 @@ function createRemoteVehicleMesh(vehKey) {
   let isDragon = false;
   let isGsxr = false;
   let isSupermoto = false;
+  let isKtm450 = false;
+  let isCrf450 = false;
+  let isQuad = false;
   let isHondaActy = false;
 
   switch (vehKey) {
@@ -439,6 +445,14 @@ function createRemoteVehicleMesh(vehKey) {
     case 'dragon': g = dragonMoto(); effType = 'moto'; isDragon = true; break;
     case 'gsxr': g = gsxrMoto(); effType = 'moto'; isGsxr = true; break;
     case 'supermoto': g = supermotoMoto(); effType = 'moto'; isSupermoto = true; break;
+    case 'ktm_450_sxf': g = ktm450Moto(); effType = 'moto'; isKtm450 = true; break;
+    case 'honda_crf450_rally': g = hondaCrf450Moto(); effType = 'moto'; isCrf450 = true; break;
+    case 'porsche_911_dakar': g = porscheDakarCar(); effType = 'porsche_911_dakar'; break;
+    case 'buggy_baja': g = buggyBajaCar(); effType = 'buggy_baja'; break;
+    case 'ford_f150_raptor': g = fordRaptorCar(); effType = 'ford_f150_raptor'; break;
+    case 'toyota_hilux_dakar': g = toyotaHiluxCar(); effType = 'toyota_hilux_dakar'; break;
+    case 'yamaha_raptor_700': g = yamahaRaptorQuad(); effType = 'yamaha_raptor_700'; isQuad = true; break;
+    case 'canam_outlander_1000': g = canamOutlanderQuad(); effType = 'canam_outlander_1000'; isQuad = true; break;
     case 'honda_acty': g = hondaActyCar(); effType = 'honda_acty'; isHondaActy = true; break;
     case 'yukon': g = yukonCar(); effType = 'yukon'; break;
     case 'sport_car': g = car({ sport: true }); effType = 'car'; break;
@@ -471,15 +485,21 @@ function createRemoteVehicleMesh(vehKey) {
     isDragon,
     isGsxr,
     isSupermoto,
+    isKtm450,
+    isCrf450,
+    isQuad,
     isHondaActy,
     x: 0, z: 0, y: 0, a: 0,
     v: 0, vx: 0, vz: 0, wl: 0, wp: 0, pitch: 0, roll: 0,
     steerAngle: 0, airborne: false,
-    r: isBike ? 0.65 : effType === 'moto' ? 1.05 : effType === 'bus' ? 2.2 : effType === 'yukon' ? 2.2 : effType === 'honda_acty' ? 1.55 : 1.8
+    r: isBike ? 0.65 : effType === 'moto' ? 1.05 : isQuad ? 1.18 : effType === 'bus' ? 2.2 : (effType === 'yukon' || effType === 'ford_f150_raptor' || effType === 'toyota_hilux_dakar') ? 2.15 : effType === 'honda_acty' ? 1.55 : 1.8
   };
   if (isHondaActy) {
     obj.model = 'honda_acty';
     obj.driverSide = 'right';
+  }
+  if (isKtm450 || isCrf450 || isQuad || effType === 'porsche_911_dakar' || effType === 'buggy_baja' || effType === 'ford_f150_raptor' || effType === 'toyota_hilux_dakar') {
+    obj.model = vehKey;
   }
   return obj;
 }
@@ -3738,7 +3758,7 @@ export function updateMultiplayer(dt) {
         rp.m.scale.setScalar((_seatTmp.spec ? _seatTmp.spec.baseScale : 1) * PERSON_SCALE);
         if (rp.gunM) rp.gunM.visible = false;
         if (rp.batM) rp.batM.visible = false;
-        const isMoto = v.type === 'moto' || !!v.bike;
+        const isMoto = v.type === 'moto' || !!v.bike || !!v.isQuad;
         animateHumanoid(rp.m, isMoto ? 'sit_moto' : 'sit_car', { steer: v.steerAngle || 0, wheelie: v.wp || 0, sport: !!(v.isKamikaze || v.isDragon || v.isGsxr) }, dt);
         if (rp.tag) {
           rp.tag.visible = true;

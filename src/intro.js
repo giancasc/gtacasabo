@@ -7,7 +7,7 @@ import { Cam, GraphicsController, WORLD_ROOT } from './graphics.js';
 import { onSlab } from './world.js';
 import {
   getVehicleContactLift, getVehicleSeatSpec, getVehicleSeatWorldPose,
-  setVehicleDoor, updateVehicleWheels
+  updateVehicleWheels
 } from './physics.js';
 import { calcRoadRoute } from './activities.js';
 import { animateHumanoid, resetHumanoidPose } from './humanoid.js';
@@ -595,7 +595,6 @@ export function startNewGameIntro() {
   _pagani._introEngVol = 0.34;
   _pagani._npcCallerActive = false;
   _pagani.destroyed = false;
-  setVehicleDoor(_pagani, 'both', false, false);
   syncPaganiTransform(_pagani, PAGANI_X, PAGANI_Z, PAGANI_ANG, 0, 0, 0, 0, 0.016);
 
   /* Posicionar a Gian corriendo hacia el Pagani dentro de la Fortaleza */
@@ -673,7 +672,6 @@ export function finishIntro() {
   const parkPos = uLocalToWorld(-10.20, -0.80, {});
 
   if (_pagani && _pagani.m) {
-    setVehicleDoor(_pagani, 'both', false, false);
     syncPaganiTransform(_pagani, parkPos.x, parkPos.z, uRot, 0, 0, 0, 0, 0.016);
     _pagani.v = 0;
     _pagani.vx = 0;
@@ -801,7 +799,6 @@ export function updateIntro(dt) {
     );
 
     if (u >= 1) {
-      setVehicleDoor(v, 'fl', true, true);
       _boardStart = { x: gx, y: onSlab(gx, gz), z: gz, a: gyaw };
       setPhase('steal_board');
     }
@@ -840,7 +837,6 @@ export function updateIntro(dt) {
     } else {
       if (!g._introSeated) {
         g._introSeated = true;
-        setVehicleDoor(v, 'fl', false, true);
         v._introEngineOn = true;
         v._npcCallerActive = true;
         v._introRev = 22;
@@ -922,7 +918,6 @@ export function updateIntro(dt) {
 
     if (u >= 1) {
       syncPaganiTransform(v, FORT_GATE_STOP_X, FORT_GATE_STOP_Z, PAGANI_ANG, 0, 0, 0, 0, dt);
-      setVehicleDoor(v, 'fr', true, true);
       v._introRev = 3.5;
       v._introThr = 0.14;
       setPhase('call_player');
@@ -1014,7 +1009,6 @@ export function updateIntro(dt) {
     } else {
       if (!P._introSeated) {
         P._introSeated = true;
-        setVehicleDoor(v, 'fr', false, true);
         v._introRev = 18;
         v._introThr = 0.95;
         GameState.hooks?.onBackfire?.(2, 0);
@@ -1320,7 +1314,6 @@ export function updateIntro(dt) {
       v._introEngineOn = false;
       v._npcCallerActive = false;
       syncPaganiTransform(v, _parkEndX, _parkEndZ, uRot, 0, 0, 0, 0, dt);
-      setVehicleDoor(v, 'both', true, true);
 
       const spec = getVehicleSeatSpec(v);
       const drvP = getVehicleSeatWorldPose(v, Math.abs(spec.lx), spec.lz, _seatDriver, 0);
@@ -1378,7 +1371,6 @@ export function updateIntro(dt) {
       if (P._introSeated || g._introSeated) {
         P._introSeated = false;
         g._introSeated = false;
-        setVehicleDoor(v, 'both', false, true);
       }
       const gFace = Math.atan2(_exitEndPlayer.x - _exitEndGian.x, _exitEndPlayer.z - _exitEndGian.z);
       const pFace = Math.atan2(_exitEndGian.x - _exitEndPlayer.x, _exitEndGian.z - _exitEndPlayer.z);

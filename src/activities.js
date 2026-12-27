@@ -7,7 +7,7 @@ import {
 } from './graphics.js';
 import { spot, nearP, onSlab, label } from './world.js';
 import {
-  hit, setVehicleDoor, ensureVehicleDoors, getVehicleSeatSpec, getVehicleSeatWorldPose
+  hit, getVehicleSeatSpec, getVehicleSeatWorldPose
 } from './physics.js';
 import { animateHumanoid } from './humanoid.js';
 import {
@@ -1023,7 +1023,6 @@ export function cancelBuberRide(silent = false, reason = '') {
         const cs = Math.cos(v.a), sn_ = Math.sin(v.a);
         ex = v.x + cs * pSpec.doorLx + sn_ * pSpec.doorLz;
         ez = v.z - sn_ * pSpec.doorLx + cs * pSpec.doorLz;
-        setVehicleDoor(v, pSpec.doorSide, false, false);
       }
       ride.npc.scale.setScalar(PERSON_SCALE);
       ride.npc.rotation.set(0, ride.npc.rotation.y, 0);
@@ -1304,9 +1303,8 @@ function updateBuber(dt) {
       if (dCar < 0.45) {
         sub.stage = 'openDoor';
         sub.t = 0;
-        const dState = ensureVehicleDoors(v);
+        const dState = null;
         const alreadyOpen = dState && ((geo.doorSide === 'fr' ? dState.fr.open : dState.fl.open) > 0.65);
-        if (!alreadyOpen) setVehicleDoor(v, geo.doorSide, true, true);
       } else {
         const spd = 3.8;
         const dx = geo.doorWorldX - sub.x, dz = geo.doorWorldZ - sub.z;
@@ -1331,7 +1329,6 @@ function updateBuber(dt) {
       if (npc) {
         npc.position.set(sub.x, onSlab(sub.x, sub.z), sub.z);
         npc.rotation.set(0, sub.yaw, 0);
-        animateHumanoid(npc, 'clip', { clip: geo.armSide === 'R' ? 'DoorOpenR' : 'DoorOpenL', t: sub.t }, dt);
       }
       if (sub.t >= 0.42) {
         sub.stage = 'board';
@@ -1357,7 +1354,6 @@ function updateBuber(dt) {
         animateHumanoid(npc, 'clip', { clip: geo.armSide === 'R' ? 'CarEnterR' : 'CarEnterL', t: u * 0.43 }, dt);
       }
       if (u >= 1) {
-        setVehicleDoor(v, geo.doorSide, false, true);
         b.phase = 'dropoff';
         ride.sub = null;
         ride.elapsedT = 0;
@@ -1419,7 +1415,6 @@ function updateBuber(dt) {
       b.phase = 'exiting';
       if (buberBeacon) buberBeacon.visible = false;
       clearBuberWaypoint();
-      setVehicleDoor(v, geo.doorSide, true, true);
       ride.sub = {
         stage: 'openDoor',
         t: 0,
@@ -1494,7 +1489,6 @@ function updateBuber(dt) {
         animateHumanoid(npc, 'clip', { clip: sub.armSide === 'R' ? 'CarExitR' : 'CarExitL', t: u * 0.43 }, dt);
       }
       if (u >= 1) {
-        setVehicleDoor(v, sub.doorSide, false, true);
         sub.stage = 'closeDoor';
         sub.t = 0;
         sub.faceA = Math.atan2(v.x - sub.endX, v.z - sub.endZ);
@@ -1508,7 +1502,6 @@ function updateBuber(dt) {
         npc.position.set(sub.endX, onSlab(sub.endX, sub.endZ), sub.endZ);
         npc.rotation.set(0, sub.curA, 0);
         npc.scale.setScalar(PERSON_SCALE);
-        animateHumanoid(npc, 'clip', { clip: sub.armSide === 'R' ? 'DoorOpenR' : 'DoorOpenL', t: Math.max(0, 0.34 - sub.t) }, dt);
       }
       if (sub.t >= 0.30) {
         completeBuberPayout(ride);

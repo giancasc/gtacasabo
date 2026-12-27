@@ -758,11 +758,6 @@ export function initPhysics(deps = {}) {
           }
         }
       }
-      const rig = v.m && v.m._doorRig;
-      if (rig && rig.pivots) {
-        if (rig.pivots.fl) rig.pivots.fl.quaternion.set(0, 0, 0, 1);
-        if (rig.pivots.fr) rig.pivots.fr.quaternion.set(0, 0, 0, 1);
-      }
     }
     if (GameState.fx) {
       GameState.fx.shake = 0;
@@ -1263,185 +1258,14 @@ const _dq0 = new THREE.Quaternion();
 const _dq1 = new THREE.Quaternion();
 const _DOOR_UP = new THREE.Vector3(0, 1, 0);
 
-function sampleDoorQuatTrack(tr, t, outQ) {
-  const times = tr.times;
-  const vals = tr.values;
-  const n = times.length;
-  if (n <= 1 || t <= times[0]) {
-    outQ.set(vals[0], vals[1], vals[2], vals[3]);
-    return;
-  }
-  if (t >= times[n - 1]) {
-    const o = (n - 1) * 4;
-    outQ.set(vals[o], vals[o + 1], vals[o + 2], vals[o + 3]);
-    return;
-  }
-  let lo = 0, hi = n - 1;
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1;
-    if (times[mid] <= t) lo = mid;
-    else hi = mid;
-  }
-  const t0 = times[lo], t1 = times[hi];
-  const alpha = t1 > t0 ? (t - t0) / (t1 - t0) : 0;
-  const o0 = lo * 4, o1 = hi * 4;
-  _dq0.set(vals[o0], vals[o0 + 1], vals[o0 + 2], vals[o0 + 3]);
-  _dq1.set(vals[o1], vals[o1 + 1], vals[o1 + 2], vals[o1 + 3]);
-  outQ.copy(_dq0).slerp(_dq1, alpha);
-}
 
 function isEnclosedVehicle(v) {
   return !!v && !v.bike && v.type !== 'moto' && !v.isQuad && v.type !== 'yamaha_raptor_700' && v.type !== 'canam_outlander_1000' && v.type !== 'buggy_baja';
 }
 
-export function ensureVehicleDoors(v) {
-  if (!isEnclosedVehicle(v)) return null;
-  if (!v.doors) {
-    v.doors = {
-      fl: { open: 0, target: 0, mode: 'idle', t: 0, dur: 0.43, sfxTimer: -1 },
-      fr: { open: 0, target: 0, mode: 'idle', t: 0, dur: 0.43, sfxTimer: -1 }
-    };
-  }
-  return v.doors;
-}
 
-export function setVehicleDoor(v, side, open, playSfx = true) {
-  const doors = ensureVehicleDoors(v);
-  if (!doors) return false;
-  const sides = (side === 'both' || v.type === 'bus') ? ['fl', 'fr'] : [side === 'fr' ? 'fr' : 'fl'];
-  const rig = v.m && v.m._doorRig ? v.m._doorRig : null;
-  const want = open ? 1 : 0;
-  let changed = false;
 
-  for (let i = 0; i < sides.length; i++) {
-    const s = sides[i];
-    const d = doors[s];
-    if (!d) continue;
-    if (d.target !== want) changed = true;
-    d.target = want;
-    const tr = rig && rig.tracks && rig.tracks[s] ? (open ? rig.tracks[s].open : rig.tracks[s].close) : null;
-    const dur = tr ? tr.duration : (open ? 0.43 : 0.33);
-    d.mode = open ? 'open' : 'close';
-    d.dur = dur;
-    /* Reanudación suave desde el ángulo actual si se invierte a mitad de recorrido */
-    d.t = open ? cl(d.open, 0, 1) * dur : cl(1 - d.open, 0, 1) * dur;
 
-    if (!open && playSfx && i === 0) {
-      const rem = Math.max(0.04, dur - d.t);
-      d.sfxTimer = rem * (v.type === 'bus' ? 0.84 : 0.78);
-    } else if (open) {
-      d.sfxTimer = -1;
-    }
-  }
-  if (open && playSfx && changed) {
-    GameState.hooks?.onDoorOpen?.(v.type || 'car');
-  }
-  return changed;
-}
-
-export function updateVehicleDoors(v, dt) {
-  if (!v || !v.doors) return;
-  const doors = v.doors;
-  const rig = v.m && v.m._doorRig ? v.m._doorRig : null;
-  for (let i = 0; i < 2; i++) {
-    const s = i === 0 ? 'fl' : 'fr';
-    const d = doors[s];
-    if (!d) continue;
-    const piv = rig && rig.pivots ? rig.pivots[s] : null;
-    const tracks = rig && rig.tracks ? rig.tracks[s] : null;
-
-    if (d.mode === 'open') {
-      d.t = Math.min(d.dur, d.t + dt);
-      d.open = d.dur > 1e-4 ? cl(d.t / d.dur, 0, 1) : 1;
-      if (piv) {
-        if (tracks && tracks.open) sampleDoorQuatTrack(tracks.open, d.t, piv.quaternion);
-        else piv.quaternion.setFromAxisAngle(_DOOR_UP, (s === 'fl' ? -1.12 : 1.12) * d.open);
-      }
-      if (d.t >= d.dur) {
-        d.mode = 'idle';
-        d.open = 1;
-      }
-    } else if (d.mode === 'close') {
-      d.t = Math.min(d.dur, d.t + dt);
-      d.open = d.dur > 1e-4 ? cl(1 - d.t / d.dur, 0, 1) : 0;
-      if (piv) {
-        if (tracks && tracks.close) sampleDoorQuatTrack(tracks.close, d.t, piv.quaternion);
-        else piv.quaternion.setFromAxisAngle(_DOOR_UP, (s === 'fl' ? -1.12 : 1.12) * d.open);
-      }
-      if (d.t >= d.dur) {
-        d.mode = 'idle';
-        d.open = 0;
-        if (piv) piv.quaternion.set(0, 0, 0, 1);
-      }
-    } else if (piv) {
-      /* Mantener sincronizada la pose final incluso tras carga tardía del GLB o cambio de LOD */
-      if (d.open >= 0.99 && tracks && tracks.open) {
-        sampleDoorQuatTrack(tracks.open, tracks.open.duration, piv.quaternion);
-      } else if (d.open <= 0.01) {
-        piv.quaternion.set(0, 0, 0, 1);
-      }
-    }
-
-    if (d.sfxTimer >= 0) {
-      d.sfxTimer -= dt;
-      if (d.sfxTimer < 0) {
-        GameState.hooks?.onDoorClose?.(v.type || 'car');
-      }
-    }
-  }
-}
-
-export function toggleNearbyCarDoor() {
-  const { G, P, SH, SEAT, world, runtime } = GameState;
-  if (G.paused || G.busy || SH.open || SEAT.on || G.inside >= 0 || runtime.dap || GameState.hooks?.isTuningOpen?.()) return null;
-  if (P.enteringVeh || P.exitingVeh || P.doorAction || P.passenger) return null;
-
-  /* Desde adentro de un auto cerrado: abre/cierra la puerta del conductor (o frente del ómnibus) */
-  if (P.veh) {
-    if (!isEnclosedVehicle(P.veh)) return null;
-    const doors = ensureVehicleDoors(P.veh);
-    const seatSpec = getVehicleSeatSpec(P.veh);
-    const side = P.veh.type === 'bus' ? 'both' : (seatSpec.doorLx < 0 ? 'fr' : 'fl');
-    const nextOpen = !((side === 'fr' ? doors.fr.target : doors.fl.target) > 0.5);
-    setVehicleDoor(P.veh, side, nextOpen, true);
-    return { veh: P.veh, side, open: nextOpen };
-  }
-
-  /* A pie: buscar el vehículo cerrado más cercano dentro del alcance de brazo */
-  let best = null, bestD = 1e9;
-  const vehs = world.vehs || [];
-  for (let i = 0; i < vehs.length; i++) {
-    const w = vehs[i];
-    if (!isEnclosedVehicle(w) || w.npcDriven) continue;
-    if (Math.hypot(w.vx || 0, w.vz || 0) > 2.5) continue;
-    const d = Math.hypot(w.x - P.x, w.z - P.z);
-    const reach = (w.type === 'bus' ? 5.8 : w.r + 2.3);
-    if (d < reach && d < bestD) {
-      bestD = d;
-      best = w;
-    }
-  }
-  if (!best) return null;
-
-  const cs = Math.cos(best.a), sn_ = Math.sin(best.a);
-  const localX = (P.x - best.x) * cs - (P.z - best.z) * sn_;
-  const side = best.type === 'bus' ? 'both' : (localX >= 0 ? 'fl' : 'fr');
-  const doors = ensureVehicleDoors(best);
-  const curOpen = (side === 'fr' ? doors.fr.target : doors.fl.target) > 0.5;
-  const nextOpen = !curOpen;
-
-  setVehicleDoor(best, side, nextOpen, true);
-  P.doorAction = {
-    v: best,
-    side,
-    open: nextOpen,
-    t: 0,
-    dur: nextOpen ? 0.46 : 0.36,
-    faceA: Math.atan2(best.x - P.x, best.z - P.z),
-    armSide: side === 'fr' ? 'R' : 'L'
-  };
-  return { veh: best, side, open: nextOpen };
-}
 
 /* Entrada con caminata hacia la puerta del conductor */
 export function enterVehicle(v) {
@@ -1631,7 +1455,6 @@ export function exitVehicle() {
   }
   const exitLocalX = (endX - v.x) * cs - (endZ - v.z) * sn_;
   const exitDoorSide = v.type === 'bus' ? 'both' : (exitLocalX >= 0 ? 'fl' : 'fr');
-  if (enclosed) setVehicleDoor(v, exitDoorSide, true, true);
   if (ejectSpd > 13) {
     P.x = _probe.x;
     P.z = _probe.z;
@@ -2086,7 +1909,6 @@ export function updatePhysics(dt) {
       const vVis = dist < maxVehDIntro && (dist < 28 || w._introControlled || FrustumCull.intersects(w.x, (w._vy || 0) + 1.1, w.z, (w.r || 2) + 1.8));
       if (w.m.visible !== vVis) w.m.visible = vVis;
       if (hooks.updateVehicleDetail) hooks.updateVehicleDetail(w, dist, !!w._introControlled);
-      updateVehicleDoors(w, dt);
     }
     updateGates(simDt, hooks);
     _camInited = false;
@@ -2971,15 +2793,7 @@ export function updatePhysics(dt) {
                 ent.startY = P.y;
                 ent.startZ = P.z;
                 ent.startA = P.a;
-                const enc = isEnclosedVehicle(tv);
-                const dState = enc ? ensureVehicleDoors(tv) : null;
-                const alreadyOpen = dState && ((ent.doorSide === 'fr' ? dState.fr.open : dState.fl.open) > 0.6);
-                if (enc && !alreadyOpen) {
-                  ent.phase = 'openDoor';
-                  setVehicleDoor(tv, ent.doorSide, true, true);
-                } else {
-                  ent.phase = 'board';
-                }
+                ent.phase = 'board';
               }
             } else {
               const isWanted = P.want > 0;
@@ -3050,7 +2864,6 @@ export function updatePhysics(dt) {
             if (u >= 1) {
               P.veh = tv;
               P.enteringVeh = null;
-              if (isEnclosedVehicle(tv)) setVehicleDoor(tv, ent.doorSide, false, true);
             }
           }
         }
@@ -3083,7 +2896,6 @@ export function updatePhysics(dt) {
             pm.scale.setScalar(PERSON_SCALE);
           }
           if (ex.enclosed && ex.v) {
-            setVehicleDoor(ex.v, ex.doorSide, false, true);
             P.doorAction = {
               v: ex.v,
               side: ex.doorSide,
@@ -3460,7 +3272,6 @@ export function updatePhysics(dt) {
       if (hooks.updateVehicleDetail) hooks.updateVehicleDetail(w, dist, w === v);
 
       /* Animar puertas siempre, incluso en vehículos estacionados (antes de idleParked) */
-      updateVehicleDoors(w, dt);
 
       const nearSh = wantSunSh && dist < shDist;
       if (w._sh !== nearSh || w._shRev !== w.m._detailRev) {

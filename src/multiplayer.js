@@ -7,8 +7,8 @@ import {
   resetShirtColor, setHumanoidSkin, setShirtColor, triggerWeaponRecoil
 } from './humanoid.js';
 import {
-  ensureVehicleDoors, getVehicleSeatSpec, getVehicleSeatWorldPose, hit,
-  setVehicleDoor, updateVehicleDoors, updateVehicleWheels
+  getVehicleSeatSpec, getVehicleSeatWorldPose, hit,
+  updateVehicleWheels
 } from './physics.js';
 import { RagdollSystem } from './ragdoll.js';
 import { person } from './entities/builders.js';
@@ -816,11 +816,9 @@ function handleIncomingEvent(pkt) {
       const side = (pkt.side === 'fr' || pkt.side === 'fl' || pkt.side === 'both') ? pkt.side : 'fr';
       const open = !!pkt.open;
       if (targetId === MP.myId && GameState.P.veh && GameState.G.inside < 0) {
-        setVehicleDoor(GameState.P.veh, side, open, true);
       } else {
         const driverRp = _remotes.get(targetId);
         if (driverRp && driverRp.vehObj) {
-          setVehicleDoor(driverRp.vehObj, side, open, true);
         }
       }
       break;
@@ -2293,7 +2291,6 @@ export function cancelLocalPassengerBoarding() {
   if (!p) return;
   if (p.phase !== 'walkDoor' && p.phase !== 'openDoor') return;
   if (p.phase === 'openDoor' && !p.isMoto && p.veh) {
-    setVehicleDoor(p.veh, p.doorSide, false, true);
     notifyVehicleDoor(p.driverId, p.doorSide, false);
   }
   cleanupDetachedPassengerVeh(p);
@@ -2424,7 +2421,6 @@ export function exitLocalPassenger() {
     p.stageT = 0;
     p.doorSide = geo.doorSide;
     p.armSide = geo.armSide;
-    setVehicleDoor(v, geo.doorSide, true, true);
     if (!p.detached) notifyVehicleDoor(p.driverId, geo.doorSide, true);
   }
   return true;
@@ -2451,7 +2447,6 @@ function teleportLocalPassengerToSeat(p, v) {
     runtime.pm.scale.setScalar(geo.spec.baseScale * PERSON_SCALE);
   }
   if (!p.isMoto && !p.detached) {
-    setVehicleDoor(v, p.doorSide, false, false);
     notifyVehicleDoor(p.driverId, p.doorSide, false);
   }
 }
@@ -2481,7 +2476,6 @@ export function stepLocalPassenger(dt, ix = 0, iy = 0) {
 
   /* Durante salida con vehículo fantasma separado (el conductor ya se bajó) */
   if (p.detached && p.veh) {
-    updateVehicleDoors(p.veh, dt);
   }
 
   /* Si el conductor salió, se desconectó o entró a un interior */
@@ -2503,7 +2497,6 @@ export function stepLocalPassenger(dt, ix = 0, iy = 0) {
       p.stageT = 0;
       p.doorSide = geo.doorSide;
       p.armSide = geo.armSide;
-      setVehicleDoor(ghost, geo.doorSide, true, true);
     }
   }
 
@@ -2571,13 +2564,12 @@ export function stepLocalPassenger(dt, ix = 0, iy = 0) {
         if (geo.isMoto) {
           p.phase = 'board';
         } else {
-          const dState = ensureVehicleDoors(v);
+          const dState = null;
           const alreadyOpen = dState && ((geo.doorSide === 'fr' ? dState.fr.open : dState.fl.open) > 0.6);
           if (!alreadyOpen) {
-            setVehicleDoor(v, geo.doorSide, true, true);
             notifyVehicleDoor(p.driverId, geo.doorSide, true);
           }
-          p.phase = alreadyOpen ? 'board' : 'openDoor';
+          p.phase = 'board';
         }
       }
       return;
@@ -2621,7 +2613,6 @@ export function stepLocalPassenger(dt, ix = 0, iy = 0) {
     if (pm) {
       pm.position.set(P.x, P.y, P.z);
       pm.rotation.set(0, P.a, 0);
-      animateHumanoid(pm, 'clip', { clip: p.armSide === 'R' ? 'DoorOpenR' : 'DoorOpenL', t: p.stageT }, dt);
     }
     if (p.stageT >= 0.36) {
       p.phase = 'board';
@@ -2659,7 +2650,6 @@ export function stepLocalPassenger(dt, ix = 0, iy = 0) {
     }
     if (u >= 1) {
       if (!p.isMoto) {
-        setVehicleDoor(v, p.doorSide, false, true);
         notifyVehicleDoor(p.driverId, p.doorSide, false);
       }
       p.phase = 'seated';
@@ -2750,7 +2740,6 @@ export function stepLocalPassenger(dt, ix = 0, iy = 0) {
         popLocalPassengerOut(false, '');
         return;
       }
-      setVehicleDoor(v, p.doorSide, false, true);
       if (!p.detached) notifyVehicleDoor(p.driverId, p.doorSide, false);
       p.phase = 'closeDoor';
       p.stageT = 0;
@@ -2773,7 +2762,6 @@ export function stepLocalPassenger(dt, ix = 0, iy = 0) {
       pm.position.set(P.x, P.y, P.z);
       pm.rotation.set(0, P.a, 0);
       pm.scale.setScalar(pm.rig?.baseScale || PERSON_SCALE);
-      animateHumanoid(pm, 'clip', { clip: p.armSide === 'R' ? 'DoorOpenR' : 'DoorOpenL', t: Math.max(0, 0.34 - p.stageT) }, dt);
     }
     if (p.stageT >= 0.28 || distFromVeh > 6.5) {
       cleanupDetachedPassengerVeh(p);
@@ -3699,7 +3687,6 @@ function stepRemoteVehicleMesh(rp, dt) {
   const distP = Math.hypot(v.x - GameState.P.x, v.z - GameState.P.z);
   GameState.hooks?.updateVehicleDetail?.(v, distP, false);
   try { updateVehicleWheels(v, dt); } catch (_) {}
-  try { updateVehicleDoors(v, dt); } catch (_) {}
   rp._vehStepFrame = _mpStepFrame;
   return v;
 }
@@ -3837,13 +3824,11 @@ export function updateMultiplayer(dt) {
       const arm = rt.a === 'L' ? 'L' : 'R';
       const isMotoR = !!rt.m;
       if (rt.ph === 'openDoor') {
-        animateHumanoid(rp.m, 'clip', { clip: arm === 'R' ? 'DoorOpenR' : 'DoorOpenL', t: rp._rideAnimT }, dt);
       } else if (rt.ph === 'board') {
         animateHumanoid(rp.m, isMotoR ? 'sit_moto' : 'clip', isMotoR ? { steer: 0 } : { clip: arm === 'R' ? 'CarEnterR' : 'CarEnterL', t: Math.min(0.43, rp._rideAnimT) }, dt);
       } else if (rt.ph === 'exit') {
         animateHumanoid(rp.m, isMotoR ? 'walk' : 'clip', isMotoR ? { ph: rp._rideAnimT * 8, speed: 4.0, lockArmR: false } : { clip: arm === 'R' ? 'CarExitR' : 'CarExitL', t: Math.min(0.43, rp._rideAnimT) }, dt);
       } else if (rt.ph === 'closeDoor') {
-        animateHumanoid(rp.m, 'clip', { clip: arm === 'R' ? 'DoorOpenR' : 'DoorOpenL', t: Math.max(0, 0.34 - rp._rideAnimT) }, dt);
       } else {
         animateHumanoid(rp.m, isMotoR ? 'sit_moto' : 'sit_car', { steer: 0 }, dt);
       }

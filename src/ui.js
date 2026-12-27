@@ -8,7 +8,7 @@ import {
 } from './state.js';
 import { R, plight, GraphicsController, onResize, onGraphicsApply } from './graphics.js';
 import { onSlab, exitNow, inn, out, dNear, xNear, gateNear, mansionKeyNear, syncMansionVisuals, worldRefs } from './world.js';
-import { enterVehicle, exitVehicle, jump, toggleNearbyCarDoor } from './physics.js';
+import { enterVehicle, exitVehicle, jump, } from './physics.js';
 import { getVehicleDisplayName, npcVehNear, tryStartCarjack } from './entities/carjack.js';
 import {
   punch, cycWeapon, spawnCop, shirt, patrolNear, stealPoliceCar, mansionDoorKeyNear, pickupMansionDoorKey,
@@ -2023,10 +2023,9 @@ export function getContextAction() {
         }
       };
     }
-    const encHint = (!v.bike && v.type !== 'moto') ? ' · [G] PUERTA' : '';
     return {
       type: 'enterVehicle',
-      label: (v.isSupermoto ? '🏍️ SUPERMOTO 450' : v.isGsxr ? '🏍️ GSX-R ROSA' : v.type === 'bus' ? '🚌 ENTRAR' : v.type === 'lambo' ? '🏎️ ENTRAR' : v.type === 'huracan' ? '🏎️ HURACÁN' : v.type === 'pagani' ? '🏎️ PAGANI ZONDA' : v.type === 'bmw_m1' ? '🏎️ BMW M1' : v.type === 'corvette' ? '🏎️ CORVETTE C5' : v.type === 'bentley' ? '🚘 BENTLEY' : v.type === 'rolls' ? '🚘 ROLLS-ROYCE' : v.type === 'saveiro' ? '🛻 SAVEIRO G5' : v.type === 'cle53' ? '🚘 CLE 53 COUPE' : v.type === 'sl_r129' ? '🚘 SL R129 ROSA' : v.type === 'electric' ? '⚡ ENTRAR' : v.type === 'patrol' ? '🚔 ENTRAR' : 'ENTRAR') + encHint,
+      label: (v.isSupermoto ? '🏍️ SUPERMOTO 450' : v.isGsxr ? '🏍️ GSX-R ROSA' : v.type === 'bus' ? '🚌 ENTRAR' : v.type === 'lambo' ? '🏎️ ENTRAR' : v.type === 'huracan' ? '🏎️ HURACÁN' : v.type === 'pagani' ? '🏎️ PAGANI ZONDA' : v.type === 'bmw_m1' ? '🏎️ BMW M1' : v.type === 'corvette' ? '🏎️ CORVETTE C5' : v.type === 'bentley' ? '🚘 BENTLEY' : v.type === 'rolls' ? '🚘 ROLLS-ROYCE' : v.type === 'saveiro' ? '🛻 SAVEIRO G5' : v.type === 'cle53' ? '🚘 CLE 53 COUPE' : v.type === 'sl_r129' ? '🚘 SL R129 ROSA' : v.type === 'electric' ? '⚡ ENTRAR' : v.type === 'patrol' ? '🚔 ENTRAR' : 'ENTRAR'),
       run: () => enterVehicle(v)
     };
   }
@@ -4664,11 +4663,6 @@ export function initUI() {
       if (!e.repeat) executeContextAction();
     } else if (e.code === 'KeyF') {
       if (!e.repeat && P.veh) exitVehicle();
-    } else if (e.code === 'KeyG') {
-      if (!e.repeat) {
-        const res = toggleNearbyCarDoor();
-        if (res) say(res.open ? '🚪 Puerta abierta' : '🚪 Puerta cerrada');
-      }
     } else if (e.code === 'Space') {
       e.preventDefault();
       if (P.veh) {

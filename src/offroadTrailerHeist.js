@@ -3,8 +3,8 @@ import { GameState, PERSON_SCALE, cl, es_, registerResetHandler } from './state.
 import { Cam, FrustumCull, M, UNIT_BOX, UNIT_CYL, UNIT_SPH } from './graphics.js';
 import { onSlab } from './world.js';
 import {
-  ensureVehicleDoors, forceDetachPlayerVehicle, getVehicleSeatSpec, getVehicleSeatWorldPose,
-  hit, rayWall, setVehicleDoor, updateVehicleWheels
+  forceDetachPlayerVehicle, getVehicleSeatSpec, getVehicleSeatWorldPose,
+  hit, rayWall, updateVehicleWheels
 } from './physics.js';
 import { spawnVeh } from './entities/vehicleModels.js';
 import { animateHumanoid, bubble, setF } from './humanoid.js';
@@ -107,7 +107,6 @@ const _doorAttempt = {
 
 function cancelDoorAttempt(closeDoor = false) {
   if (_doorAttempt.npc && closeDoor && _towTruck) {
-    setVehicleDoor(_towTruck, _doorAttempt.side, false, true);
   }
   _doorAttempt.npc = null;
   _doorAttempt.t = 0;
@@ -930,7 +929,7 @@ function stepHeistChasers(dt) {
         t: Math.min(_doorAttempt.t, 0.43)
       }, dt);
 
-      const dStates = ensureVehicleDoors(_towTruck);
+      const dStates = null;
       const dObj = dStates ? dStates[_doorAttempt.side] : null;
       const doorIsOpen = !dObj || dObj.open >= 0.88;
       const stillInReach = Math.hypot(npc.x - driverDoorX, npc.z - driverDoorZ) < DOOR_OPEN_GRAB_BREAK_DIST;
@@ -1111,7 +1110,6 @@ function stepHeistChasers(dt) {
         _doorAttempt.armSide = driverArmSide;
         _doorAttempt.t = 0;
         _doorAttempt.dur = DOOR_OPEN_GRAB_DUR;
-        setVehicleDoor(_towTruck, driverDoorSide, true, true);
         bubble(bestNpc.m, 3);
       }
     } else if (!inAnyVeh && !P.ragdollT && !P.passenger && !P.enteringVeh && _towTruck && Math.hypot(P.x - _towTruck.x, P.z - _towTruck.z) < 40) {
@@ -1416,7 +1414,6 @@ function startConfrontation(wasInTruck, doorAlreadyOpen = false) {
   _confront.catchZ = truck.z;
 
   if (wasInTruck && !doorAlreadyOpen) {
-    setVehicleDoor(truck, dSide, true, true);
   }
   return true;
 }
@@ -1736,7 +1733,6 @@ function stepConfrontation(dt) {
           st.stage = 'board';
           st.t = 0;
           st.start = { x: npc.x, y: onSlab(npc.x, npc.z), z: npc.z, a: npc.face || 0 };
-          if (st.doorSide) setVehicleDoor(truck, st.doorSide, true, true);
         }
       } else if (st.stage === 'board') {
         const durB = st.role === 'bedRider' ? 0.65 : 0.42;
@@ -1771,7 +1767,6 @@ function stepConfrontation(dt) {
         }
         if (u >= 1) {
           st.stage = 'seated';
-          if (st.doorSide) setVehicleDoor(truck, st.doorSide, false, true);
         }
       }
     }
@@ -1796,8 +1791,6 @@ function stepConfrontation(dt) {
     }
 
     if (allSeated) {
-      setVehicleDoor(truck, _confront.driverDoorSide, false, false);
-      setVehicleDoor(truck, _confront.passDoorSide, false, false);
       _confront.driveWaypoints = buildGetawayWaypoints(truck);
       _confront.driveWpIdx = 0;
       _confront.driveElapsed = 0;

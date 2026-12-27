@@ -6236,6 +6236,7 @@ function buildOffroadCircuitVisuals(gravelTex, addColliders = true) {
     chkStrip.position.set(0, 0.085, 0);
     archGrp.add(chkStrip);
 
+    batchStaticLandmarkMeshes(archGrp);
     grp.add(archGrp);
 
     /* Marcas sutiles de grilla de largada en los 8 cajones */
@@ -6352,6 +6353,7 @@ function buildOffroadCircuitVisuals(gravelTex, addColliders = true) {
       }
     }
 
+    batchStaticLandmarkMeshes(boothGrp);
     grp.add(boothGrp);
 
     if (addColliders) {

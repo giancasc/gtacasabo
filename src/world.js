@@ -31,6 +31,9 @@ import {
 import {
   buildViceParking, viceParkingSurfaceY, updateViceParkingNightGlow, VICE_PARKING_CONFIG
 } from './viceParking.js';
+import {
+  buildFortaleza, fortalezaSurfaceY, updateFortalezaDynamic, FORTALEZA_CONFIG
+} from './fortaleza.js';
 import { initWeather, updateWeather, getWeatherState } from './weather.js';
 import {
   OFFROAD_PENINSULA_POLY, OFFROAD_GRAVEL_ROAD, OFFROAD_FENCE_PTS,
@@ -493,8 +496,8 @@ function mergeColoredGeometries(items) {
 const FORT_X = 124;
 const FORT_Z = 216;
 const FORT_Y = 53.0; /* Cima del Cerro: +100% más alta (doble de 26.5m) */
-const FORT_R = 34;   /* Radio de la meseta superior de la Fortaleza */
-const FORT_STAIR_Z = FORT_Z - 4; /* Escalinata de piedra Este hacia Av. José Batlle y Ordóñez */
+const FORT_R = 50;   /* Radio ampliado de la meseta superior para la Fortaleza estrellada (~92m punta a punta) */
+const FORT_STAIR_Z = FORT_Z - 4;
 const ROTONDA_X = -14;
 const ROTONDA_Z = -8;
 const ROTONDA_R = 13.5;
@@ -1233,6 +1236,10 @@ export function onSlab(x, z, refY = null) {
   const vpY = viceParkingSurfaceY(x, z, refY);
   if (vpY !== null) return vpY;
 
+  /* Fortaleza General Artigas (modelo 3D multinivel: rampa, explanada, patio, bóvedas, azotea, bastiones, garitas y faro caracol) */
+  const fortY = fortalezaSurfaceY(x, z, refY);
+  if (fortY !== null) return fortY;
+
   /* Complejo 3D Terminal del Cerro + Zona Alta (+1.2 m) + Gradas + Escalera + Azotea Hospital */
   const tcY = terminalCerroComplexSurfaceY(x, z, refY);
   if (tcY !== null) return tcY;
@@ -1337,15 +1344,6 @@ export function onSlab(x, z, refY = null) {
     return PARK_Y + 0.12;
   }
 
-  /* Escalinata de piedra Este de la Fortaleza (desde Av. José Batlle y Ordóñez hasta el bastión) */
-  if (x >= FORT_X + 31.5 && x <= FORT_X + 52.5 && Math.abs(z - FORT_STAIR_Z) <= 2.9) {
-    const t = Math.max(0, Math.min(1, (x - (FORT_X + 32.0)) / 20.0));
-    const botY = Number.isNaN(_fortStairBotY)
-      ? (getTerrainHeight(FORT_X + 52.5, FORT_STAIR_Z) + 0.14)
-      : _fortStairBotY;
-    return (FORT_Y + 0.2) * (1 - t) + botY * t;
-  }
-
   /* Hitbox completa del Bowl de Skate: interior curvo + rampa elevada Norte + plataforma perimetral sellada */
   if (x >= BOWL_X - 10.6 && x <= BOWL_X + 10.6 && z >= BOWL_Z - 6.6 && z <= BOWL_Z + 6.6) {
     const dx = (x - BOWL_X) / BOWL_RX;
@@ -1381,9 +1379,9 @@ export function onSlab(x, z, refY = null) {
     return _explanadaTopY;
   }
 
-  /* Meseta de la Fortaleza en la cima del Cerro */
+  /* Meseta exterior de la Fortaleza en la cima del Cerro (la estructura interior usa fortalezaSurfaceY) */
   if (Math.abs(x - FORT_X) <= FORT_R && Math.abs(z - FORT_Z) <= FORT_R) {
-    return FORT_Y + 0.2;
+    return FORT_Y;
   }
 
   /* Consulta vial única: sobre calzada/vereda (blend === 1) evita rawTerrainHeight y _terrainPads */
@@ -2273,7 +2271,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     /* Rotonda Central de Casabó (anillo cerrado limpio) */
     { name: 'rotonda', width: 10.6, closed: true, segs: 3, pts: rotondaPts, guardrails: false },
 
-    /* Ruta 1: Av. José Batlle y Ordóñez (anillo panorámico perimetral alrededor del Cerro de Montevideo) */
+    /* Ruta 1: Av. José Batlle y Ordóñez (anillo panorámico perimetral ensanchado alrededor de la nueva Fortaleza del Cerro) */
     {
       name: 'anillo_cerro',
       width: 10.2,
@@ -2281,22 +2279,22 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       segs: 6,
       guardrails: false,
       pts: [
-        [FORT_X,      FORT_Z - 62], /* Norte */
-        [FORT_X + 34, FORT_Z - 54], /* NNE */
-        [FORT_X + 54, FORT_Z - 32], /* NE (Letras de Montevideo) */
-        [FORT_X + 58, FORT_Z - 4],  /* Este (Base Escalinata de Piedra) */
-        [FORT_X + 50, FORT_Z + 30], /* SE */
-        [FORT_X + 26, FORT_Z + 56], /* SSE */
-        [FORT_X - 4,  FORT_Z + 62], /* Sur */
-        [FORT_X - 36, FORT_Z + 50], /* SO */
-        [FORT_X - 56, FORT_Z + 24], /* OSO */
-        [FORT_X - 60, FORT_Z - 8],  /* Oeste (Continuación Ecuador) */
-        [FORT_X - 50, FORT_Z - 38], /* NO (ladera rocosa) */
-        [FORT_X - 26, FORT_Z - 56]  /* NNO */
+        [FORT_X,      FORT_Z - 68], /* Norte */
+        [FORT_X + 42, FORT_Z - 64], /* NNE */
+        [FORT_X + 60, FORT_Z - 46], /* NE */
+        [FORT_X + 64, FORT_Z - 4],  /* Este */
+        [FORT_X + 58, FORT_Z + 44], /* SE */
+        [FORT_X + 34, FORT_Z + 66], /* SSE */
+        [FORT_X - 4,  FORT_Z + 70], /* Sur */
+        [FORT_X - 42, FORT_Z + 60], /* SO (Empalme acceso azul) */
+        [FORT_X - 64, FORT_Z + 38], /* OSO */
+        [FORT_X - 68, FORT_Z - 6],  /* Oeste */
+        [FORT_X - 62, FORT_Z - 46], /* NO */
+        [FORT_X - 38, FORT_Z - 64]  /* NNO */
       ]
     },
 
-    /* Ruta 1B: Acceso vehicular a la cima de la Fortaleza (desde el Norte del anillo hasta el portón) */
+    /* Ruta 1B: Acceso vehicular a la cima de la Fortaleza (desde el Norte del anillo hasta el pie de la rampa Norte) */
     {
       name: 'subida_cima_fortaleza',
       width: 9.0,
@@ -2304,7 +2302,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
       segs: 8,
       guardrails: false,
       pts: [
-        [FORT_X, FORT_Z - 62], [FORT_X, FORT_Z - 48], [FORT_X, FORT_Z - 34]
+        [FORT_X, FORT_Z - 68], [FORT_X, FORT_Z - 57], [FORT_X, FORT_Z - 46]
       ]
     },
 
@@ -2326,8 +2324,8 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
         [174, 284],                 /* Curva Sur-Este */
         [142, 302],                 /* Tramo Sur exterior */
         [104, 302],                 /* Tramo Sur-Oeste */
-        [88, 288],                  /* Giro hacia el Norte */
-        [FORT_X - 36, FORT_Z + 50]  /* Conexión exacta al SO de anillo_cerro (88, 266) */
+        [84, 290],                  /* Giro hacia el Norte */
+        [FORT_X - 42, FORT_Z + 60]  /* Conexión exacta al SO de anillo_cerro (82, 276) */
       ]
     },
 
@@ -6753,18 +6751,6 @@ function buildGraffitis() {
     const nx = ax ? sg : 0, nz = ax ? 0 : sg;
     quad(h.x + nx * h.sx / 2, h.y + hh / 2 + 0.7, h.z + nz * h.sz / 2, nx, nz, w, hh, pick(pool));
   }
-  /* Graffitis discretos en la muralla oeste/sur de la Fortaleza */
-  const fx0 = FORT_X - 30, fx1 = FORT_X + 30, fz0 = FORT_Z - 30, fz1 = FORT_Z + 30;
-  const fortWalls = [
-    [fx0 + 4, fz1 + 1.5, fx1 - 4, fz1 + 1.5, 0, 1],
-    [fx0 - 1.5, fz0 + 4, fx0 - 1.5, fz1 - 4, -1, 0]
-  ];
-  for (const [a, b, c, d, nx, nz] of fortWalls) {
-    for (let i = 0; i < 2; i++) {
-      const f = (i + 0.5) / 2;
-      quad(a + (c - a) * f, FORT_Y + 2.1, b + (d - b) * f, nx, nz, 4.2, 3.6, pick(pool));
-    }
-  }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
@@ -7944,183 +7930,29 @@ export function initWorld(deps) {
     sp.push([cx, cz, 0xc8b896]);
   };
 
-  /* Fortaleza General Artigas (Cerro de Montevideo): muralla de piedra + parapeto blanco + garitas + Faro + Escalinata + Letras de Montevideo */
+  /* Fortaleza General Artigas (Cerro de Montevideo): modelo Blender 3D PBR multinivel + Letras de Montevideo + Eucaliptos */
   const fortress = (fy) => {
-    const rn = Math.random;
     const fx = FORT_X, fz = FORT_Z;
 
-    /* Textura procedural de mampostería de piedra oscura (talud y bastión de la Fortaleza) */
-    const stCv = document.createElement('canvas');
-    stCv.width = stCv.height = 128;
-    const sg = stCv.getContext('2d');
-    sg.fillStyle = '#5a5347';
-    sg.fillRect(0, 0, 128, 128);
-    for (let r = 0; r < 8; r++) {
-      const y = r * 16;
-      const off = (r & 1) ? 10 : 0;
-      for (let x = -16; x < 144; x += 22) {
-        const bw = 18 + (rn() * 6 | 0);
-        sg.fillStyle = pick(['#6f6657', '#635b4e', '#787061', '#585145', '#807666', '#4f493e']);
-        sg.fillRect(x + off + 1, y + 1, bw, 14);
-      }
-    }
-    const stoneTex = markShared(new THREE.CanvasTexture(stCv));
-    stoneTex.colorSpace = THREE.SRGBColorSpace;
-    stoneTex.wrapS = stoneTex.wrapT = THREE.RepeatWrapping;
-    stoneTex.repeat.set(6, 2);
-    const stoneMat = markShared(new THREE.MeshLambertMaterial({ map: stoneTex }));
-    const whiteWallMat = markShared(new THREE.MeshLambertMaterial({ color: 0xf4f3ee }));
-    const whiteTrimMat = markShared(new THREE.MeshLambertMaterial({ color: 0xe6e4dc }));
+    /* 1. Nueva Fortaleza General Artigas en Blender (murallas estrelladas, 4 bastiones, garitas, pabellón abovedado y faro caracol) */
+    buildFortaleza({
+      cx: fx,
+      cz: fz,
+      baseY: fy,
+      attachAsyncLandmarkMesh,
+      WORLD_ROOT,
+      GraphicsController,
+      updateWorldChunks,
+      DOORS,
+      LM,
+      sp,
+      worldRefs,
+    });
 
-    const addStoneBox = (w, h, d, x, y, z, col = false) => {
-      const m = new THREE.Mesh(UNIT_BOX, stoneMat);
-      m.scale.set(w, h, d);
-      m.position.set(x, y + h / 2, z);
-      m.castShadow = true;
-      m.receiveShadow = true;
-      WORLD_ROOT.add(m);
-      if (col) colliders.push([x - w / 2, z - d / 2, x + w / 2, z + d / 2]);
-      return m;
-    };
-    const addWhiteBox = (w, h, d, x, y, z, col = false) => {
-      const m = new THREE.Mesh(UNIT_BOX, whiteWallMat);
-      m.scale.set(w, h, d);
-      m.position.set(x, y + h / 2, z);
-      m.castShadow = true;
-      m.receiveShadow = true;
-      WORLD_ROOT.add(m);
-      if (col) colliders.push([x - w / 2, z - d / 2, x + w / 2, z + d / 2]);
-      return m;
-    };
-
-    /* 1. Basamento rocoso / talud inclinado de piedra que ancla la Fortaleza en la cima */
-    addStoneBox(68, 6.2, 68, fx, fy - 6.0, fz, false);
-    addStoneBox(65, 2.2, 65, fx, fy - 1.8, fz, false);
-    /* Patio interior verde y empedrado */
-    B(60, 0.2, 60, 0x5c8f48, fx, fy, fz, false, false);
-    B(8.5, 0.08, 30, 0xb8ae9c, fx, fy + 0.2, fz - 16, false, false);
-    B(30, 0.08, 7.5, 0xb8ae9c, fx + 15, fy + 0.2, FORT_STAIR_Z, false, false);
-
-    /* 2. Murallas perimetrales: base de piedra oscura (3.2m) + parapeto blanco colonial (2.6m) */
-    const half = 30;
-    const xL = fx - half, xR = fx + half, zN = fz - half, zS = fz + half;
-    const fortSeg = (a, b, c, d) => {
-      const w = c - a, dep = d - b, mx_ = (a + c) * 0.5, mz_ = (b + d) * 0.5;
-      addStoneBox(w + 0.6, 3.2, dep + 0.6, mx_, fy + 0.2, mz_, true);
-      addWhiteBox(w, 2.5, dep, mx_, fy + 3.4, mz_, false);
-      B(w + 0.35, 0.26, dep + 0.35, 0xe8e6de, mx_, fy + 5.9, mz_, false);
-    };
-    /* Muro Norte (con portón vehicular central) */
-    fortSeg(xL, zN, fx - 6.5, zN + 3.0);
-    fortSeg(fx + 6.5, zN, xR, zN + 3.0);
-    /* Muro Sur (continuo) */
-    fortSeg(xL, zS - 3.0, xR, zS);
-    /* Muro Oeste (continuo, visible desde Av. Batlle y Ordóñez NO/O) */
-    fortSeg(xL, zN, xL + 3.0, zS);
-    /* Muro Este (con acceso directo desde la Escalinata de Piedra) */
-    fortSeg(xR - 3.0, zN, xR, FORT_STAIR_Z - 3.4);
-    fortSeg(xR - 3.0, FORT_STAIR_Z + 3.4, xR, zS);
-
-    /* Portones blancos con arco superior en Norte y Este + faroles coloniales */
-    addWhiteBox(14.5, 1.9, 3.2, fx, fy + 4.1, zN + 1.5, false);
-    addWhiteBox(3.2, 1.9, 8.2, xR - 1.5, fy + 4.1, FORT_STAIR_Z, false);
-    for (const [lx, lz] of [[fx - 6.8, zN - 0.6], [fx + 6.8, zN - 0.6], [xR + 0.6, FORT_STAIR_Z - 3.6], [xR + 0.6, FORT_STAIR_Z + 3.6]]) {
-      pl.push({ x: lx, y: fy + 0.2, z: lz, sx: 0.2, sy: 4.2, sz: 0.2, c: 0x263238 });
-      lp.push({ x: lx, y: fy + 4.6, z: lz, sx: 0.42, sy: 0.42, sz: 0.42, c: 0xfff3c0 });
-    }
-
-    /* 3. Cuatro Garitas Blancas de esquina (icónicas de la Fortaleza del Cerro) */
-    const garitaCapGeo = new THREE.ConeGeometry(1.65, 1.4, 12);
-    for (const [gx, gz] of [[xL + 1.2, zN + 1.2], [xR - 1.2, zN + 1.2], [xL + 1.2, zS - 1.2], [xR - 1.2, zS - 1.2]]) {
-      /* Baluarte angular de piedra + remate blanco */
-      addStoneBox(6.8, 3.6, 6.8, gx, fy + 0.2, gz, true);
-      addWhiteBox(6.2, 2.4, 6.2, gx, fy + 3.6, gz, false);
-      /* Garita cilíndrica blanca sobresaliendo sobre la esquina */
-      cyl(1.45, 3.2, 0xf6f6f2, gx, fy + 5.8, gz, false, 12);
-      const cap = new THREE.Mesh(garitaCapGeo, whiteTrimMat);
-      cap.position.set(gx, fy + 9.7, gz);
-      cap.castShadow = true;
-      WORLD_ROOT.add(cap);
-    }
-
-    /* 4. Bastión exterior de piedra y edificio rústico junto a la Escalinata Este (foto de referencia) */
-    addStoneBox(8.5, 4.4, 15.0, xR + 4.2, fy - 2.6, FORT_STAIR_Z - 11.0, true);
-    B(7.2, 0.2, 13.5, 0x9b9282, xR + 4.2, fy + 1.8, FORT_STAIR_Z - 11.0, false, false);
-    /* Caseta de piedra oscura con ventanas de madera sobre el bastión */
-    addStoneBox(5.4, 3.2, 9.2, xR + 3.8, fy + 1.8, FORT_STAIR_Z - 11.0, true);
-    B(5.8, 0.3, 9.6, 0x4f483d, xR + 3.8, fy + 5.0, FORT_STAIR_Z - 11.0, false);
-    for (const oz of [-2.8, 0, 2.8]) {
-      B(0.18, 1.4, 1.2, 0x5d3a1f, xR + 6.55, fy + 2.6, FORT_STAIR_Z - 11.0 + oz, false);
-    }
-
-    /* 5. Escalinata de Piedra Este subiendo desde Av. José Batlle y Ordóñez hasta la Fortaleza */
-    {
-      const sxTop = fx + 32.0;
-      const sxBot = fx + 52.0;
-      const botY = getTerrainHeight(sxBot + 0.5, FORT_STAIR_Z) + 0.14;
-      const topY = fy + 0.2;
-      const steps = 22;
-      const stepW = (sxBot - sxTop) / steps;
-      for (let st = 0; st < steps; st++) {
-        const frac = (st + 0.5) / steps;
-        const sx = sxTop + frac * (sxBot - sxTop);
-        const sy = topY * (1 - frac) + botY * frac;
-        const hBlock = Math.max(0.5, sy - (botY - 1.2));
-        B(stepW + 0.12, hBlock, 5.4, (st & 1) ? 0xa69d8d : 0x9b9283, sx, botY - 1.2, FORT_STAIR_Z, false, false);
-      }
-      /* Muretes laterales de piedra acompañando la escalinata */
-      for (const sd of [-2.95, 2.95]) {
-        for (let k = 0; k < 5; k++) {
-          const frac = (k + 0.5) / 5;
-          const sx = sxTop + frac * (sxBot - sxTop);
-          const sy = topY * (1 - frac) + botY * frac;
-          addStoneBox((sxBot - sxTop) / 5 + 0.12, 1.35, 0.52, sx, sy - 0.35, FORT_STAIR_Z + sd, true);
-        }
-      }
-    }
-
-    /* 6. Cañones históricos sobre las murallas mirando hacia la Bahía y Villa del Cerro */
-    for (const [cx_, cz_, rot] of [
-      [fx - 15, zN + 4.5, 0], [fx + 15, zN + 4.5, 0],
-      [xR - 4.5, fz - 14, 1], [xR - 4.5, fz + 12, 1],
-      [xR + 4.0, FORT_STAIR_Z - 5.5, 1]
-    ]) {
-      const cy_ = cx_ > xR ? fy + 1.9 : fy + 0.2;
-      B(rot ? 1.5 : 1.1, 0.7, rot ? 1.1 : 1.5, 0x5d4037, cx_, cy_, cz_, true);
-      B(rot ? 2.5 : 0.45, 0.45, rot ? 0.45 : 2.5, 0x22262a, cx_, cy_ + 0.9, cz_, false);
-    }
-
-    /* 7. Pabellón Blanco Central + Faro del Cerro de Montevideo */
-    addWhiteBox(18, 7.6, 18, fx, fy + 0.2, fz, true);
-    B(19.2, 0.6, 19.2, 0xe2dfd5, fx, fy + 7.8, fz, false);
-    /* Faro blanco tradicional */
-    cyl(2.4, 5.8, 0xf7f7f3, fx, fy + 8.4, fz, false, 16);
-    cyl(2.85, 0.35, 0x263238, fx, fy + 14.2, fz, false, 16);
-    const beacon = new THREE.Mesh(UNIT_SPH, markShared(new THREE.MeshBasicMaterial({ color: 0xfff5c0 })));
-    beacon.scale.set(1.35, 1.35, 1.35);
-    beacon.position.set(fx, fy + 15.3, fz);
-    beacon.userData.noBatch = true;
-    WORLD_ROOT.add(beacon);
-    worldRefs.lighthouseBeacon = beacon;
-    const faroRoof = new THREE.Mesh(new THREE.ConeGeometry(2.5, 2.2, 14), whiteTrimMat);
-    faroRoof.position.set(fx, fy + 17.2, fz);
-    WORLD_ROOT.add(faroRoof);
-
-    /* Puerta del Coliseo en el pabellón central */
-    B(3.2, 4.4, 0.3, 0x4e342e, fx, fy + 0.2, fz - 9.1, false);
-    DOORS.push({ x: fx, z: fz - 10.8, i: 7, n: 'COLISEO DE LA FORTALEZA', p: 0, outZ: fz - 11.2, outA: Math.PI });
-
-    /* Bandera de Uruguay */
-    cyl(0.15, 9, 0xdddddd, fx - 7.5, fy + 8.4, fz - 7.5, false);
-    B(2.8, 1.6, 0.1, 0x6ab7ff, fx - 6.0, fy + 15.7, fz - 7.5, false);
-
-    LM.push({ n: 'Fortaleza del Cerro', x: fx, z: fz });
-    sp.push([fx, fz, 0x5c8f48, 1]);
-
-    /* 8. Cartel icónico "Letras de Montevideo - Cerro" al Este de Av. José Batlle y Ordóñez */
+    /* 2. Cartel icónico "Letras de Montevideo - Cerro" reubicado prolijamente en la ladera NE del anillo ampliado */
     {
       const lx = fx + 62; /* x = 186 */
-      const lz = fz - 42; /* z = 174 */
+      const lz = fz - 62; /* z = 154 */
       const ly = getTerrainHeight(lx, lz);
       const lCv = document.createElement('canvas');
       lCv.width = 1024; lCv.height = 256;
@@ -8159,7 +7991,7 @@ export function initWorld(deps) {
       }
 
       /* Banco de piedra rústica frente a las letras (foto de referencia) */
-      const bench = new THREE.Mesh(UNIT_BOX, stoneMat);
+      const bench = new THREE.Mesh(UNIT_BOX, M(0x6e6659));
       bench.scale.set(2.4, 0.58, 0.72);
       bench.position.set(0.8, 0.29, 3.2);
       letGrp.add(bench);
@@ -8179,9 +8011,9 @@ export function initWorld(deps) {
       placeTree('eucalipto_alto', ex_, ez_, { scale: sc * 0.94 });
     };
     for (const [ex_, ez_, sc] of [
-      [206, 154, 1.15], [184, 134, 1.05], [176, 152, 1.0],
-      [208, 236, 1.1], [206, 268, 1.15], [188, 294, 1.05],
-      [76, 144, 1.1], [58, 228, 1.0]
+      [212, 152, 1.15], [186, 128, 1.05], [176, 140, 1.0],
+      [212, 236, 1.1], [208, 272, 1.15], [188, 298, 1.05],
+      [68, 140, 1.1], [44, 228, 1.0]
     ]) eucTree(ex_, ez_, sc);
   };
 
@@ -9088,7 +8920,7 @@ export function initWorld(deps) {
   };
 
   /* ===== 4. COLOCAR TODOS LOS EDIFICIOS EMBLEMÁTICOS (MOVIBLES EN VISOR Y JUEGO) ===== */
-  buildMovableLandmark('landmark_fortress', 'Fortaleza del Cerro', FORT_X, FORT_Z, FORT_Y, 34, () => fortress(FORT_Y), { fixedY: FORT_Y, height: 18 });
+  buildMovableLandmark('landmark_fortress', 'Fortaleza del Cerro', FORT_X, FORT_Z, FORT_Y, 50, () => fortress(FORT_Y), { fixedY: FORT_Y, height: 33 });
   buildMovableLandmark('landmark_balcon', 'Balcón del Cerro', BALCON_X, BALCON_Z, BALCON_Y, 18, () => balcon(BALCON_X, BALCON_Z, BALCON_Y), { fixedY: BALCON_Y, height: 6 });
   buildMovableLandmark('landmark_mansion', 'Mansión Privada', MANSION_X, MANSION_Z, _mansionBaseY, 19, () => mansionEstate(MANSION_X, MANSION_Z, _mansionBaseY), {
     height: 12,
@@ -12084,12 +11916,11 @@ export function initWorld(deps) {
   const rocks = [];
   for (let i = 0; i < 95; i++) {
     const ang = wRnd(0, Math.PI * 2);
-    const dist = wRnd(FORT_R + 2.5, 54.5);
+    const dist = wRnd(FORT_R + 12.0, 74.0);
     const rx = FORT_X + Math.cos(ang) * dist;
     const rz = FORT_Z + Math.sin(ang) * dist;
-    /* Dejar libre la escalinata Este y la rampa vehicular Norte */
-    if (rx > FORT_X + 28 && Math.abs(rz - FORT_STAIR_Z) < 5.5) continue;
-    if (Math.abs(rx - FORT_X) < 7.5 && rz < FORT_Z - FORT_R + 2) continue;
+    /* Dejar libre la rampa vehicular Norte */
+    if (Math.abs(rx - FORT_X) < 12.0 && rz < FORT_Z - FORT_R + 6) continue;
     const rq = queryRoad(rx, rz);
     if (rq.dist < rq.halfW + 1.8) continue;
     const ry = getTerrainHeight(rx, rz);
@@ -13784,6 +13615,7 @@ export function updateWorld(dt) {
   updateStreetlights(dt, _editorMode);
   updateViceParkingNightGlow(1 - k);
   updateTerminalCerroNightGlow(1 - k);
+  updateFortalezaDynamic(dt, 1 - k, isOut);
   updateOffroadTrafficLight();
 
   if ((_worldFrame++ & 3) === 0 && isOut) {
@@ -13950,10 +13782,6 @@ export function updateWorld(dt) {
       }
       if (rec.lb) rec.lb.visible = !rec.shot && dDeal < 26;
     }
-  }
-  if (isOut && worldRefs.lighthouseBeacon) {
-    const pulse = 1.0 + 0.32 * Math.sin(time.last * 0.0045) * (1 - k * 0.6);
-    worldRefs.lighthouseBeacon.scale.setScalar(1.35 * pulse);
   }
   if (isOut && worldRefs.uHouse) {
     const uh = worldRefs.uHouse;

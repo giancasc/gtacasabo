@@ -5,6 +5,7 @@ import { onSlab } from './world.js';
 import { getOffroadBermInfo } from './offroadCircuitData.js';
 import { collideViceParking } from './viceParking.js';
 import { collideTerminalCerroComplex } from './terminalCerroComplex.js';
+import { collideFortaleza } from './fortaleza.js';
 import { hitStreetlights, collideVehicleWithStreetlights } from './streetlights.js';
 import { animateHumanoid } from './humanoid.js';
 import { RagdollSystem } from './ragdoll.js';
@@ -56,8 +57,8 @@ let _camAnchorZ = 0;
 let _aimT = 0;
 
 /* Transición progresiva de zoom in/out entre 3ª y 1ª persona (rápido al inicio, suave al final) */
-const FP_ZOOM_DUR = 0.50;
-const FP_ZOOM_EXP = 3.5;
+const FP_ZOOM_DUR = 0.70;
+const FP_ZOOM_EXP = 3.0;
 let _fpBlend = 0;
 let _fpTarget = 0;
 let _fpStartBlend = 0;
@@ -1226,6 +1227,7 @@ export function hit(o, r) {
     if (hitStreetlights(o, r)) h = true;
     if (collideViceParking(o, r)) h = true;
     if (collideTerminalCerroComplex(o, r)) h = true;
+    if (collideFortaleza(o, r)) h = true;
     const mp = GameState.world.mansionPos;
     const mX = mp ? mp.x : MX;
     const mZ = mp ? mp.z : MZ;
@@ -3488,7 +3490,7 @@ export function updatePhysics(dt) {
       if (!SH.open && !(G.inside === 4 && SEAT.on)) {
         /* Primera persona a pie: mostrar cuerpo completo y arma, ocultando solo la cabeza.
            Durante el zoom progresivo 3ª<->1ª, oculta/muestra cabeza y cuerpo sentado cerca de la cámara. */
-        const fpVis = _camInited ? (_fpBlend > 0.82) : !!input.fp;
+        const fpVis = _camInited ? (_fpBlend > 0.86) : !!input.fp;
         const fpOnFoot = !!(fpVis && !sit);
         pm.visible = !(fpVis && sit);
         if (pm.rig && pm.rig.bones && pm.rig.bones.head) {
@@ -3917,13 +3919,15 @@ export function updatePhysics(dt) {
     Cam.lookAt(SCRATCH.lk);
   }
 
-  /* FOV dinámico vehicular + zoom tienda + efecto relax */
-  const baseFov = camVeh ? (62 + _vehZoomT * 11) : (62 - (15 + _fpBlend) * aimCamK);
+  /* FOV dinámico vehicular + zoom tienda + zoom óptico progresivo 3ª<->1ª + efecto relax */
+  const baseFov = camVeh ? (62 + _vehZoomT * 11) : (62 - 15 * aimCamK);
   const targetFov = baseFov - 24 * e + (P.fx > 0 ? Math.sin(time.last / 600) * 2.5 : 0);
   _curFov += (targetFov - _curFov) * (1 - Math.exp(-8 * dt));
+  const fpFovDelta = (camVeh ? -6 : (-8 + 7 * aimCamK)) * _fpBlend;
+  const finalFov = _curFov + fpFovDelta;
   const targetNear = (isBusRideCam && _fpBlend > 0.5) ? 0.06 : ((_fpBlend > 0.8 && !camVeh && !SH.open && SH.t <= 0 && P.cur === 'ak' && _aimT > 0.05) ? 0.045 : 0.1);
-  if (Math.abs(_curFov - Cam.fov) > 0.03 || Math.abs(targetNear - Cam.near) > 1e-4) {
-    Cam.fov = _curFov;
+  if (Math.abs(finalFov - Cam.fov) > 0.03 || Math.abs(targetNear - Cam.near) > 1e-4) {
+    Cam.fov = finalFov;
     Cam.near = targetNear;
     Cam.updateProjectionMatrix();
   }

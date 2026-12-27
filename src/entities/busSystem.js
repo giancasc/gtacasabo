@@ -1,6 +1,6 @@
 /* ===== src/entities/busSystem.js — Sistema integral de ómnibus STM (Cutcsa 561) ===== */
 import { GameState, PERSON_SCALE, cl, pick, rnd } from '../state.js';
-import { markShared } from '../graphics.js';
+import { S, markShared } from '../graphics.js';
 import { onSlab, queryRoad } from '../world.js';
 import { hit, rayWall } from '../physics.js';
 import { animateHumanoid, createHumanoid } from '../humanoid.js';
@@ -107,32 +107,40 @@ export const BUS_LINES = [
   }
 ];
 
-/* Tabla de 21 asientos calibrados al perfil real de piso escalonado de cutcsa_561.glb */
+/* Tabla de asientos calibrada 1:1 contra los clusters reales de Mat_Seat_Blue en cutcsa_561.glb */
 export const BUS_SEATS = [
-  // Zona delantera (piso bajo: localY ≈ 0.315, base asiento ≈ 0.65)
-  { id: 0,  label: '1A (Vent. izq.)',  lx:  0.74, lz:  2.05, seatY: 0.65 },
-  { id: 1,  label: '1B (Pasillo izq.)', lx: 0.36, lz:  2.05, seatY: 0.65 },
-  { id: 2,  label: '1C (Vent. der.)',  lx: -0.74, lz:  2.05, seatY: 0.65 },
-  { id: 3,  label: '2A (Vent. izq.)',  lx:  0.74, lz:  1.25, seatY: 0.65 },
-  { id: 4,  label: '2B (Pasillo izq.)', lx: 0.36, lz:  1.25, seatY: 0.65 },
-  { id: 5,  label: '2C (Vent. der.)',  lx: -0.74, lz:  1.25, seatY: 0.65 },
-  // Zona media / trasera (piso elevado: localY ≈ 0.602, base asiento ≈ 0.94)
-  { id: 6,  label: '3A (Vent. izq.)',  lx:  0.74, lz: -1.10, seatY: 0.94 },
-  { id: 7,  label: '3B (Pasillo izq.)', lx: 0.36, lz: -1.10, seatY: 0.94 },
-  { id: 8,  label: '3C (Pasillo der.)', lx:-0.36, lz: -1.10, seatY: 0.94 },
-  { id: 9,  label: '3D (Vent. der.)',  lx: -0.74, lz: -1.10, seatY: 0.94 },
-  { id: 10, label: '4A (Vent. izq.)',  lx:  0.74, lz: -2.05, seatY: 0.94 },
-  { id: 11, label: '4B (Pasillo izq.)', lx: 0.36, lz: -2.05, seatY: 0.94 },
-  { id: 12, label: '4C (Pasillo der.)', lx:-0.36, lz: -2.05, seatY: 0.94 },
-  { id: 13, label: '4D (Vent. der.)',  lx: -0.74, lz: -2.05, seatY: 0.94 },
-  { id: 14, label: '5A (Vent. izq.)',  lx:  0.74, lz: -3.05, seatY: 0.94 },
-  { id: 15, label: '5B (Pasillo izq.)', lx: 0.36, lz: -3.05, seatY: 0.94 },
-  { id: 16, label: '5C (Pasillo der.)', lx:-0.36, lz: -3.05, seatY: 0.94 },
-  { id: 17, label: '5D (Vent. der.)',  lx: -0.74, lz: -3.05, seatY: 0.94 },
-  // Banco trasero (piso elevado)
-  { id: 18, label: 'Fondo izq.',       lx:  0.62, lz: -4.12, seatY: 0.94 },
-  { id: 19, label: 'Fondo centro',     lx:  0.00, lz: -4.12, seatY: 0.94 },
-  { id: 20, label: 'Fondo der.',       lx: -0.62, lz: -4.12, seatY: 0.94 }
+  // Zona delantera (piso bajo: localY = 0.315, cojín azul top = 0.70)
+  { id: 0,  label: '1A (Vent. izq.)',   lx:  0.72, lz:  1.95, seatY: 0.70 },
+  { id: 1,  label: '1B (Pasillo izq.)', lx:  0.32, lz:  1.95, seatY: 0.70 },
+  { id: 2,  label: '1C (Vent. der.)',   lx: -0.77, lz:  1.95, seatY: 0.70 },
+  { id: 3,  label: '2A (Vent. izq.)',   lx:  0.72, lz:  1.18, seatY: 0.70 },
+  { id: 4,  label: '2C (Vent. der.)',   lx: -0.77, lz:  1.18, seatY: 0.70 },
+  // Zona trasera elevada (piso alto: localY = 0.602, cojín azul top = 0.99; fila sobre rueda = 1.15)
+  { id: 5,  label: '3A (Vent. izq.)',   lx:  0.72, lz: -1.41, seatY: 0.99 },
+  { id: 6,  label: '3B (Pasillo izq.)', lx:  0.30, lz: -1.41, seatY: 0.99 },
+  { id: 7,  label: '3C (Pasillo der.)', lx: -0.30, lz: -1.41, seatY: 0.99 },
+  { id: 8,  label: '3D (Vent. der.)',   lx: -0.72, lz: -1.41, seatY: 0.99 },
+  { id: 9,  label: '4A (Vent. izq.)',   lx:  0.72, lz: -1.99, seatY: 0.99 },
+  { id: 10, label: '4B (Pasillo izq.)', lx:  0.30, lz: -1.99, seatY: 0.99 },
+  { id: 11, label: '4C (Pasillo der.)', lx: -0.30, lz: -1.99, seatY: 0.99 },
+  { id: 12, label: '4D (Vent. der.)',   lx: -0.72, lz: -1.99, seatY: 0.99 },
+  { id: 13, label: '5A (Rueda izq.)',   lx:  0.72, lz: -2.57, seatY: 1.15 },
+  { id: 14, label: '5B (Pasillo izq.)', lx:  0.30, lz: -2.57, seatY: 1.15 },
+  { id: 15, label: '5C (Pasillo der.)', lx: -0.30, lz: -2.57, seatY: 1.15 },
+  { id: 16, label: '5D (Rueda der.)',   lx: -0.72, lz: -2.57, seatY: 1.15 },
+  { id: 17, label: '6A (Vent. izq.)',   lx:  0.72, lz: -3.41, seatY: 0.99 },
+  { id: 18, label: '6B (Pasillo izq.)', lx:  0.30, lz: -3.41, seatY: 0.99 },
+  { id: 19, label: '6C (Pasillo der.)', lx: -0.30, lz: -3.41, seatY: 0.99 },
+  { id: 20, label: '6D (Vent. der.)',   lx: -0.72, lz: -3.41, seatY: 0.99 },
+  { id: 21, label: '7A (Vent. izq.)',   lx:  0.72, lz: -3.99, seatY: 0.99 },
+  { id: 22, label: '7B (Pasillo izq.)', lx:  0.30, lz: -3.99, seatY: 0.99 },
+  { id: 23, label: '7C (Pasillo der.)', lx: -0.30, lz: -3.99, seatY: 0.99 },
+  { id: 24, label: '7D (Vent. der.)',   lx: -0.72, lz: -3.99, seatY: 0.99 },
+  // Banco trasero (cojín top = 0.99)
+  { id: 25, label: 'Fondo izq.',        lx:  0.72, lz: -4.55, seatY: 0.99 },
+  { id: 26, label: 'Fondo centro izq.', lx:  0.28, lz: -4.55, seatY: 0.99 },
+  { id: 27, label: 'Fondo centro der.', lx: -0.28, lz: -4.55, seatY: 0.99 },
+  { id: 28, label: 'Fondo der.',        lx: -0.72, lz: -4.55, seatY: 0.99 }
 ];
 
 const NPC_SHIRTS = [0x2c3e50, 0xc0392b, 0x2980b9, 0x27ae60, 0x8e44ad, 0xd35400, 0x16a085, 0xecf0f1, 0xf39c12, 0x34495e];
@@ -178,7 +186,7 @@ function busLocalToWorldMatrix(v, lx, ly, lz, outVec) {
 
 /* Polígono caminable estricto del pasillo y vestíbulos de puertas (impide salirse por paredes/parabrisas) */
 function clampToBusAisle(lx, lz) {
-  const z = cl(lz, -3.65, 3.72);
+  const z = cl(lz, -4.15, 3.72);
   let minX = -0.22;
   const maxX = 0.22;
   if (z >= 2.85 && z <= 3.72) minX = -0.80;      // vestíbulo puerta delantera
@@ -699,7 +707,7 @@ function spawnBusCrew(v) {
       hairCol: pick([0x1a1512, 0x3b281c, 0x5c4033, 0x242424])
     });
     mesh.scale.setScalar(PERSON_SCALE);
-    mesh.position.set(seat.lx, seat.seatY - 0.58 * PERSON_SCALE, seat.lz);
+    mesh.position.set(seat.lx, seat.seatY - 0.56 * PERSON_SCALE, seat.lz);
     mesh.rotation.set(0, 0, 0);
     mesh.userData.ignoreBullets = true;
     animateHumanoid(mesh, 'sit_car', { steer: 0 }, 0.016);
@@ -1397,6 +1405,8 @@ export function tryBoardBus(v) {
   }
   const startPos = clampToBusAisle(0.0, dR < dF ? BUS_REAR_DOOR_Z : 2.95);
 
+  const prevPmParent = (runtime.pm && runtime.pm.parent) ? runtime.pm.parent : S;
+
   P.busRide = {
     bus: v,
     lx: startPos.lx,
@@ -1405,6 +1415,7 @@ export function tryBoardBus(v) {
     prevBusA: v.a,
     seatedIdx: -1,
     prevFp,
+    prevPmParent,
     nearSeatIdx: -1,
     nearSeatOccupied: false,
     nearOpenDoor: null,
@@ -1420,7 +1431,9 @@ export function tryBoardBus(v) {
   input.camYaw = wrapAng(v.a + Math.PI);
   input.camPitch = 0;
 
-  if (runtime.pm) {
+  if (runtime.pm && v.m) {
+    v.m.add(runtime.pm);
+    runtime.pm.quaternion.identity();
     runtime.pm.visible = false;
   }
 
@@ -1515,6 +1528,8 @@ export function exitBusRide() {
   input.fp = !!ride.prevFp;
 
   if (runtime.pm) {
+    const origParent = ride.prevPmParent || S;
+    if (runtime.pm.parent !== origParent) origParent.add(runtime.pm);
     runtime.pm.visible = true;
     runtime.pm.quaternion.identity();
     runtime.pm.position.set(P.x, P.y, P.z);
@@ -1543,6 +1558,8 @@ export function cancelBusRideImmediate(restorePos = false) {
   P.busRide = null;
   input.fp = !!ride.prevFp;
   if (runtime.pm) {
+    const origParent = ride.prevPmParent || S;
+    if (runtime.pm.parent !== origParent) origParent.add(runtime.pm);
     runtime.pm.visible = true;
     runtime.pm.quaternion.identity();
     runtime.pm.rotation.set(0, P.a || 0, 0);
@@ -1641,12 +1658,13 @@ export function syncBusRideWorldPose(dt = 0.016) {
   if (!v.m.visible) v.m.visible = true;
   v.m.updateMatrixWorld(true);
 
+  const pScale = (pm && pm.rig && pm.rig.baseScale) ? pm.rig.baseScale : PERSON_SCALE;
   let feetLx, feetLy, feetLz, eyeLy;
   if (ride.seatedIdx >= 0) {
     const seat = BUS_SEATS[ride.seatedIdx];
     feetLx = seat.lx;
     feetLz = seat.lz;
-    feetLy = seat.seatY - 0.58 * PERSON_SCALE;
+    feetLy = seat.seatY - 0.56 * pScale;
     eyeLy = Math.min(BUS_CEIL_Y - 0.24, seat.seatY + 0.62);
   } else {
     const clamped = clampToBusAisle(ride.lx, ride.lz);
@@ -1671,17 +1689,18 @@ export function syncBusRideWorldPose(dt = 0.016) {
   P.vz = 0;
 
   if (pm) {
-    const fpHide = runtime.fpBlend != null ? (runtime.fpBlend > 0.82) : !!input.fp;
+    // Emparentar pm directamente a v.m (igual que chofer y pasajeros NPC) para cero desfase o flotación en 3ª persona
+    if (pm.parent !== v.m) v.m.add(pm);
+    const fpHide = runtime.fpBlend != null ? (runtime.fpBlend > 0.86) : !!input.fp;
     pm.visible = !fpHide;
-    if (pm.visible) {
-      pm.scale.setScalar(PERSON_SCALE);
-      pm.position.copy(ride.feetWorld);
-      if (ride.seatedIdx >= 0) {
-        pm.quaternion.copy(v.m.quaternion);
-        animateHumanoid(pm, 'sit_car', { steer: 0 }, simDt);
-      } else {
-        _tmpQuat.setFromAxisAngle(_tmpUp, ride.localYaw || 0);
-        pm.quaternion.copy(v.m.quaternion).multiply(_tmpQuat);
+    pm.scale.setScalar(pScale);
+    pm.position.set(feetLx, feetLy, feetLz);
+    if (ride.seatedIdx >= 0) {
+      pm.rotation.set(0, 0, 0);
+      if (pm.visible) animateHumanoid(pm, 'sit_car', { steer: 0 }, simDt);
+    } else {
+      pm.rotation.set(0, ride.localYaw || 0, 0);
+      if (pm.visible) {
         if (ride.isWalking) animateHumanoid(pm, 'walk', { ph: ride.walkPh, speed: 2.15 }, simDt);
         else animateHumanoid(pm, 'idle', {}, simDt);
       }

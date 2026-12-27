@@ -65,13 +65,13 @@ const INTRO_CSS = `
 #gta-intro-overlay.on #gta-intro-fade{animation:gtaFade .95s ease-out}
 @keyframes gtaFade{from{opacity:1}to{opacity:0}}`;
 
-/* Puntos clave en La Fortaleza del Cerro */
-const FORT_GATE_STOP_X = PAGANI_X;        /* 124.0 — salida del portón norte */
-const FORT_GATE_STOP_Z = 179.0;           /* 7m afuera del portón norte (z=186) */
+/* Puntos clave en La Fortaleza del Cerro (nueva Fortaleza estrellada con portón Norte y rampa) */
+const FORT_GATE_STOP_X = PAGANI_X;        /* 124.0 — salida de la rampa del portón norte */
+const FORT_GATE_STOP_Z = 167.5;           /* Justo al pie de la rampa Norte (z=170) sobre subida_cima_fortaleza */
 const PLAYER_START_X = PAGANI_X + 3.4;    /* 127.4 — lado copiloto del Pagani */
-const PLAYER_START_Z = 179.0;
-const GIAN_START_X = PAGANI_X - 6.2;      /* 117.8 — patio oeste de la Fortaleza */
-const GIAN_START_Z = PAGANI_Z + 3.2;      /* 200.2 */
+const PLAYER_START_Z = 167.5;
+const GIAN_START_X = PAGANI_X - 6.2;      /* 117.8 — explanada oeste de la Fortaleza */
+const GIAN_START_Z = PAGANI_Z + 2.5;      /* 196.0 */
 
 /* Diálogos durante el manejo desde La Fortaleza hasta la Quinta en U enfrente de las Explanadas */
 const DRIVE_DIALOGUES = [

@@ -1451,13 +1451,13 @@ body.loading-active #mp-chat,body.loading-active #mp-pill,body.loading-active #b
 <script>
 if(location.protocol==='file:'){var fw=document.getElementById('file-warn');if(fw)fw.style.display='flex';}
 </script>
-<script type="importmap">
-{
-  "imports": {
-    "three": "./vendor/three/three.module.min.js",
-    "three/addons/": "./vendor/three/addons/"
-  }
-}
+<script>
+/* Motor gráfico: WebGL (por defecto) o WebGPU (opcional, desde Configuración) */
+var gpu=false;try{gpu=!!navigator.gpu&&localStorage.getItem('gtac_webgpu')==='1';}catch(e){}
+window.__WEBGPU=gpu;
+var im=document.createElement('script');im.type='importmap';
+im.textContent=JSON.stringify({imports:{'three':'./vendor/three/'+(gpu?'three.webgpu.min.js':'three.module.min.js'),'three/addons/':'./vendor/three/addons/'}});
+document.currentScript.after(im);
 </script>
 <script src="vendor/peerjs/peerjs.min.js"></script>
 <script type="module" src="src/main.js"></script>

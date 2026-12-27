@@ -2,7 +2,7 @@
 import { GameState, PERSON_SCALE, cl, pick, rnd } from '../state.js';
 import { S, markShared } from '../graphics.js';
 import { onSlab, queryRoad } from '../world.js';
-import { hit, rayWall } from '../physics.js';
+import { hit } from '../physics.js';
 import { animateHumanoid, createHumanoid } from '../humanoid.js';
 
 export const BUS_FARE = 50;
@@ -148,10 +148,9 @@ const NPC_PANTS = [0x1e293b, 0x2c3e50, 0x374151, 0x4b5563, 0x1f2937, 0x3e2723];
 const NPC_SKINS = [0xe0ac69, 0xd9a066, 0xc68642, 0xf1c27d, 0x8d5524];
 
 const _tmpVec = new THREE.Vector3();
-const _tmpQuat = new THREE.Quaternion();
-const _tmpUp = new THREE.Vector3(0, 1, 0);
+const _poseTmp = { x: 0, z: 0, a: 0, curv: 0, halfW: 5.3, laneOff: 2.2, maxSpd: 9.8, isTerminalBay: false };
+const _hailProbe = { x: 0, z: 0, halfW: 5.3, laneOff: 2.2, maxSpd: 9.8, isTerminalBay: false };
 let _buses = [];
-let _roadGraph = null;
 let _ledTextures = new Map();
 let _hooksRegistered = false;
 
@@ -194,172 +193,69 @@ function clampToBusAisle(lx, lz) {
   return { lx: cl(lx, minX, maxX), lz: z };
 }
 
-/* ---------- Grafo de calles reales (GameState.world.mapRoutes) y compilador de circuitos ---------- */
-function buildRoadGraph() {
-  const routes = (GameState.world.mapRoutes || []).filter(r => r && r.pts && r.pts.length >= 2 && r.name !== 'subida_cima_fortaleza');
-  const routeMap = new Map();
-  const nodes = [];
-  const adj = [];
-  const routeNodes = new Map();
+/* ---------- Compilador directo de circuitos cerrados por longitud de arco (sin Dijkstra, cero giros en círculo) ---------- */
+function wrapS(s, total) {
+  if (!(total > 0)) return 0;
+  let r = s % total;
+  if (r < 0) r += total;
+  return r;
+}
 
-  for (const rt of routes) {
-    routeMap.set(rt.name, rt);
-    const list = [];
-    const pts = rt.pts;
-    for (let i = 0; i < pts.length; i++) {
-      const id = nodes.length;
-      nodes.push({ id, rtName: rt.name, rt, ptIdx: i, x: pts[i][0], z: pts[i][1] });
-      adj.push([]);
-      list.push(id);
-    }
-    routeNodes.set(rt.name, list);
-    // Aristas internas a lo largo de cada ruta
-    for (let i = 0; i < pts.length - 1; i++) {
-      const a = list[i], b = list[i + 1];
-      const w = Math.hypot(nodes[a].x - nodes[b].x, nodes[a].z - nodes[b].z);
-      adj[a].push({ to: b, w, sameRoute: true });
-      adj[b].push({ to: a, w, sameRoute: true });
-    }
-    if (rt.closed && pts.length > 2) {
-      const a = list[pts.length - 1], b = list[0];
-      const w = Math.hypot(nodes[a].x - nodes[b].x, nodes[a].z - nodes[b].z);
-      adj[a].push({ to: b, w, sameRoute: true });
-      adj[b].push({ to: a, w, sameRoute: true });
-    }
-  }
+function forwardDistS(sFrom, sTo, total) {
+  if (!(total > 0)) return 0;
+  let d = (sTo - sFrom) % total;
+  if (d < 0) d += total;
+  return d;
+}
 
-  // Aristas de intersección entre rutas distintas (radio < 14 m)
-  const MAX_LINK = 14.0;
-  const MAX_LINK2 = MAX_LINK * MAX_LINK;
-  for (let i = 0; i < nodes.length; i++) {
-    const ni = nodes[i];
-    for (let j = i + 1; j < nodes.length; j++) {
-      const nj = nodes[j];
-      if (ni.rtName === nj.rtName) continue;
-      const dx = ni.x - nj.x, dz = ni.z - nj.z;
+function findClosestPair(rtA, rtB) {
+  let bestD = 1e15, ia = 0, ib = 0;
+  const paList = rtA.pts, pbList = rtB.pts;
+  for (let i = 0; i < paList.length; i++) {
+    const ax = paList[i][0], az = paList[i][1];
+    for (let j = 0; j < pbList.length; j++) {
+      const dx = ax - pbList[j][0], dz = az - pbList[j][1];
       const d2 = dx * dx + dz * dz;
-      if (d2 <= MAX_LINK2) {
-        const w = Math.sqrt(d2) + 4.0;
-        adj[i].push({ to: j, w, sameRoute: false });
-        adj[j].push({ to: i, w, sameRoute: false });
-      }
+      if (d2 < bestD) { bestD = d2; ia = i; ib = j; }
     }
   }
-
-  // Fallback de conectividad: si algún nodo extremo quedó sin enlace cruzado, unir con el nodo de otra ruta más cercano (< 28 m)
-  for (let i = 0; i < nodes.length; i++) {
-    const ni = nodes[i];
-    const isEnd = !ni.rt.closed && (ni.ptIdx === 0 || ni.ptIdx === ni.rt.pts.length - 1);
-    if (!isEnd) continue;
-    const hasCross = adj[i].some(e => !e.sameRoute);
-    if (hasCross) continue;
-    let bestJ = -1, bestD2 = 28 * 28;
-    for (let j = 0; j < nodes.length; j++) {
-      const nj = nodes[j];
-      if (nj.rtName === ni.rtName) continue;
-      const d2 = (ni.x - nj.x) ** 2 + (ni.z - nj.z) ** 2;
-      if (d2 < bestD2) { bestD2 = d2; bestJ = j; }
-    }
-    if (bestJ >= 0) {
-      const w = Math.sqrt(bestD2) + 12.0;
-      adj[i].push({ to: bestJ, w, sameRoute: false });
-      adj[bestJ].push({ to: i, w, sameRoute: false });
-    }
-  }
-
-  _roadGraph = { nodes, adj, routeMap, routeNodes };
-  return _roadGraph;
+  return { ia, ib, dist: Math.sqrt(bestD) };
 }
 
-function dijkstraNodes(graph, startId, goalIdsSet, preferRouteSet = null) {
-  const n = graph.nodes.length;
-  const dist = new Float64Array(n);
-  const prev = new Int32Array(n);
-  const used = new Uint8Array(n);
-  dist.fill(1e15);
-  prev.fill(-1);
-  dist[startId] = 0;
-
-  for (let iter = 0; iter < n; iter++) {
-    let u = -1, best = 1e15;
-    for (let i = 0; i < n; i++) {
-      if (!used[i] && dist[i] < best) { best = dist[i]; u = i; }
-    }
-    if (u < 0) break;
-    if (goalIdsSet.has(u)) {
-      const path = [];
-      let cur = u;
-      while (cur >= 0) { path.push(cur); cur = prev[cur]; }
-      path.reverse();
-      return path;
-    }
-    used[u] = 1;
-    const edges = graph.adj[u];
-    for (let ei = 0; ei < edges.length; ei++) {
-      const e = edges[ei];
-      let w = e.w;
-      if (preferRouteSet && !preferRouteSet.has(graph.nodes[e.to].rtName)) {
-        w *= 2.4;
-      }
-      const nd = dist[u] + w;
-      if (nd < dist[e.to]) {
-        dist[e.to] = nd;
-        prev[e.to] = u;
-      }
-    }
-  }
-  return null;
-}
-
-function nearestNodeOnRoute(graph, routeName, x, z) {
-  const list = graph.routeNodes.get(routeName);
-  if (!list || !list.length) return -1;
-  let best = list[0], bd2 = 1e15;
-  for (const id of list) {
-    const nd = graph.nodes[id];
-    const d2 = (nd.x - x) ** 2 + (nd.z - z) ** 2;
-    if (d2 < bd2) { bd2 = d2; best = id; }
+function nearestPtIdxOnRoute(rt, x, z) {
+  let best = 0, bd2 = 1e15;
+  const pts = rt.pts;
+  for (let i = 0; i < pts.length; i++) {
+    const dx = pts[i][0] - x, dz = pts[i][1] - z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < bd2) { bd2 = d2; best = i; }
   }
   return best;
 }
 
-function sampleCenterlinePathToWaypoints(centerPts, widths, laneScale = 1.0, stepM = 6.5) {
-  const out = [];
-  if (centerPts.length < 2) return out;
-  for (let i = 0; i < centerPts.length; i++) {
-    const p = centerPts[i];
-    const pPrev = centerPts[Math.max(0, i - 1)];
-    const pNext = centerPts[Math.min(centerPts.length - 1, i + 1)];
-    let dx = pNext[0] - pPrev[0];
-    let dz = pNext[1] - pPrev[1];
-    const len = Math.hypot(dx, dz) || 1;
-    const tx = dx / len, tz = dz / len;
-    const halfW = (widths[i] || 10.6) * 0.5;
-    const laneOff = Math.min(2.35, halfW * 0.44) * laneScale;
-    const wx = p[0] - tz * laneOff;
-    const wz = p[1] + tx * laneOff;
-    if (out.length > 0) {
-      const prev = out[out.length - 1];
-      const segD = Math.hypot(wx - prev.x, wz - prev.z);
-      if (segD < 1.2) continue;
-      if (segD > stepM * 1.35) {
-        const sub = Math.ceil(segD / stepM);
-        for (let s = 1; s < sub; s++) {
-          const t = s / sub;
-          out.push({
-            x: prev.x + (wx - prev.x) * t,
-            z: prev.z + (wz - prev.z) * t,
-            cx: prev.cx + (p[0] - prev.cx) * t,
-            cz: prev.cz + (p[1] - prev.cz) * t,
-            halfW,
-            tx, tz
-          });
-        }
-      }
+function sliceRoutePts(rt, i0, i1) {
+  const pts = rt.pts;
+  const n = pts.length;
+  const res = [];
+  if (!n) return res;
+  if (rt.closed) {
+    const fwd = (i1 - i0 + n) % n;
+    const bwd = (i0 - i1 + n) % n;
+    const step = fwd <= bwd ? 1 : -1;
+    const cnt = Math.min(fwd, bwd);
+    for (let k = 0; k <= cnt; k++) {
+      const p = pts[(i0 + step * k + n) % n];
+      res.push({ cx: p[0], cz: p[1], width: rt.width || 10.6 });
     }
-    out.push({ x: wx, z: wz, cx: p[0], cz: p[1], halfW, tx, tz });
+  } else {
+    const step = i1 >= i0 ? 1 : -1;
+    for (let k = i0; ; k += step) {
+      const p = pts[k];
+      res.push({ cx: p[0], cz: p[1], width: rt.width || 10.6 });
+      if (k === i1) break;
+    }
   }
-  return out;
+  return res;
 }
 
 function buildTerminalCerroLoopPoints(bayIdx) {
@@ -368,231 +264,299 @@ function buildTerminalCerroLoopPoints(bayIdx) {
   const bayCz = -259.25;
   const stopX = bayCx - 0.55;
   const stopZ = bayCz - 0.55;
-  const entryX = Math.max(418.0, bayCx - 7.4);
-  const exitX = Math.min(489.5, bayCx + 7.4);
+  const entryX = Math.max(418.0, bayCx - 7.8);
+  const exitX = Math.min(489.0, bayCx + 7.4);
   const pts = [
     // Entrada desde vc_tc_ramirez [492, -168] subiendo por calle_nueva (borde Este)
-    { x: 494.3, z: -172.0, halfW: 6.4, maxSpd: 7.5 },
-    { x: 494.4, z: -182.0, halfW: 6.4, maxSpd: 7.5 },
-    { x: 500.2, z: -204.0, halfW: 6.4, maxSpd: 7.0 },
-    { x: 506.0, z: -226.4, halfW: 6.4, maxSpd: 6.5 },
-    { x: 504.2, z: -236.0, halfW: 6.4, maxSpd: 5.8 },
+    { x: 494.3, z: -172.0, halfW: 6.4, maxSpd: 7.5, fixed: true },
+    { x: 494.4, z: -182.0, halfW: 6.4, maxSpd: 7.5, fixed: true },
+    { x: 500.2, z: -204.0, halfW: 6.4, maxSpd: 7.0, fixed: true },
+    { x: 506.0, z: -226.4, halfW: 6.4, maxSpd: 6.5, fixed: true },
+    { x: 504.2, z: -236.0, halfW: 6.4, maxSpd: 5.8, fixed: true },
     // Dobla Oeste por calle_nueva (norte de Manzana Este)
-    { x: 491.6, z: -244.4, halfW: 6.4, maxSpd: 6.5 },
-    { x: 454.0, z: -244.4, halfW: 6.4, maxSpd: 7.0 },
-    { x: 415.6, z: -244.4, halfW: 6.4, maxSpd: 6.2 },
+    { x: 491.6, z: -244.4, halfW: 6.4, maxSpd: 6.5, fixed: true },
+    { x: 454.0, z: -244.4, halfW: 6.4, maxSpd: 7.0, fixed: true },
+    { x: 415.6, z: -244.4, halfW: 6.4, maxSpd: 6.2, fixed: true },
     // Sigue por calle_nueva_2 hacia el Oeste y rodea por calle_nueva_5 al Norte de Isla Norte
-    { x: 405.6, z: -244.4, halfW: 6.4, maxSpd: 5.8 },
-    { x: 398.0, z: -250.2, halfW: 6.4, maxSpd: 5.5 },
-    { x: 392.0, z: -258.5, halfW: 6.4, maxSpd: 5.2 },
-    { x: 405.9, z: -271.5, halfW: 6.4, maxSpd: 5.5 },
-    { x: 415.6, z: -274.0, halfW: 6.4, maxSpd: 5.5 },
-    // Entra a la pista asfaltada Norte de Isla Norte (z = -266.1) avanzando al Este hasta la dársena
-    { x: 418.5, z: -266.1, halfW: 4.5, maxSpd: 5.2 }
+    { x: 405.6, z: -244.4, halfW: 6.4, maxSpd: 5.8, fixed: true },
+    { x: 398.0, z: -250.2, halfW: 6.4, maxSpd: 5.5, fixed: true },
+    { x: 392.0, z: -258.5, halfW: 6.4, maxSpd: 5.2, fixed: true },
+    { x: 405.9, z: -271.5, halfW: 6.4, maxSpd: 5.5, fixed: true },
+    { x: 415.6, z: -274.2, halfW: 6.4, maxSpd: 5.5, fixed: true },
+    // Entra a la pista Norte de Isla Norte (z = -267.0, libre de los faroles en z = -263.8)
+    { x: 418.8, z: -267.0, halfW: 4.5, maxSpd: 5.2, fixed: true, isTerminalBay: true }
   ];
   if (entryX > 424.0) {
-    for (let x = 425.0; x < entryX; x += 9.0) {
-      pts.push({ x, z: -266.1, halfW: 4.5, maxSpd: 5.0 });
+    for (let x = 425.0; x < entryX; x += 8.0) {
+      pts.push({ x, z: -267.0, halfW: 4.5, maxSpd: 5.0, fixed: true, isTerminalBay: true });
     }
   }
-  pts.push({ x: entryX, z: -266.1, halfW: 4.5, maxSpd: 4.2 });
+  pts.push({ x: entryX, z: -267.0, halfW: 4.5, maxSpd: 4.2, fixed: true, isTerminalBay: true });
   // Entrada diagonal 45° a la dársena asignada
-  pts.push({ x: bayCx - 3.6, z: bayCz - 3.6, halfW: 4.5, maxSpd: 3.4, isTerminalBay: true });
+  pts.push({ x: bayCx - 3.9, z: bayCz - 3.9, halfW: 4.5, maxSpd: 3.4, fixed: true, isTerminalBay: true });
   pts.push({
     x: stopX,
     z: stopZ,
     halfW: 4.5,
-    maxSpd: 2.2,
+    maxSpd: 2.8,
+    fixed: true,
     isTerminalStop: true,
     isTerminalBay: true,
     waitSec: BUS_TERMINAL_WAIT_SEC,
     heading: Math.PI / 4
   });
-  // Salida diagonal hacia la pista asfaltada Sur de Isla Norte (z = -251.8)
-  pts.push({ x: bayCx + 3.6, z: bayCz + 3.6, halfW: 4.5, maxSpd: 3.6, isTerminalBay: true });
-  pts.push({ x: exitX, z: -251.8, halfW: 4.5, maxSpd: 4.6, isTerminalBay: true });
-  for (let x = exitX + 9.0; x < 489.5; x += 9.0) {
-    pts.push({ x, z: -251.8, halfW: 4.5, maxSpd: 5.5, isTerminalBay: true });
+  // Salida diagonal hacia la pista asfaltada Sur de Isla Norte (z = -251.5)
+  pts.push({ x: bayCx + 3.6, z: bayCz + 3.6, halfW: 4.5, maxSpd: 3.6, fixed: true, isTerminalBay: true });
+  pts.push({ x: exitX, z: -251.5, halfW: 4.5, maxSpd: 4.6, fixed: true, isTerminalBay: true });
+  for (let x = exitX + 8.5; x < 489.0; x += 8.5) {
+    pts.push({ x, z: -251.5, halfW: 4.5, maxSpd: 5.5, fixed: true, isTerminalBay: true });
   }
-  pts.push({ x: 490.2, z: -251.4, halfW: 4.5, maxSpd: 5.0, isTerminalBay: true });
+  pts.push({ x: 490.0, z: -251.2, halfW: 4.5, maxSpd: 5.0, fixed: true, isTerminalBay: true });
   // Curva limpia esquivando Despacho (497,-259.4) y árbol (496.6,-254.6) hacia calle_nueva
-  pts.push({ x: 496.4, z: -244.0, halfW: 6.0, maxSpd: 5.0, isTerminalBay: true });
-  pts.push({ x: 500.2, z: -236.0, halfW: 6.4, maxSpd: 5.2 });
+  pts.push({ x: 496.4, z: -244.0, halfW: 6.0, maxSpd: 5.0, fixed: true, isTerminalBay: true });
+  pts.push({ x: 500.2, z: -236.0, halfW: 6.4, maxSpd: 5.2, fixed: true });
   // Bajada por calle_nueva (carril derecho Oeste) hacia vc_tc_ramirez [492, -168]
-  pts.push({ x: 501.4, z: -226.4, halfW: 6.4, maxSpd: 6.2 });
-  pts.push({ x: 495.6, z: -204.0, halfW: 6.4, maxSpd: 6.8 });
-  pts.push({ x: 489.6, z: -182.0, halfW: 6.4, maxSpd: 7.2 });
-  pts.push({ x: 489.6, z: -170.0, halfW: 6.4, maxSpd: 7.5 });
+  pts.push({ x: 501.4, z: -226.4, halfW: 6.4, maxSpd: 6.2, fixed: true });
+  pts.push({ x: 495.6, z: -204.0, halfW: 6.4, maxSpd: 6.8, fixed: true });
+  pts.push({ x: 489.6, z: -182.0, halfW: 6.4, maxSpd: 7.2, fixed: true });
+  pts.push({ x: 489.6, z: -170.0, halfW: 6.4, maxSpd: 7.5, fixed: true });
   return pts;
 }
 
-function buildBusLoopWaypoints(lineDef, spawnPose) {
-  const graph = _roadGraph || buildRoadGraph();
+function buildBusLoopSpline(lineDef) {
+  const routes = (GameState.world.mapRoutes || []).filter(r => r && r.pts && r.pts.length >= 2);
+  const routeMap = new Map();
+  for (const rt of routes) routeMap.set(rt.name, rt);
+
   const termIdx = lineDef.legs.indexOf('__TERMINAL__');
-  const legNames = lineDef.legs.filter(l => l !== '__TERMINAL__' && graph.routeMap.has(l));
-  if (!legNames.length) return buildTerminalCerroLoopPoints(lineDef.bayIdx);
+  const outbound = lineDef.legs.slice(0, termIdx >= 0 ? termIdx : lineDef.legs.length).filter(n => routeMap.has(n));
+  const inbound = termIdx >= 0 ? lineDef.legs.slice(termIdx + 1).filter(n => routeMap.has(n)) : [];
 
-  const preferSet = new Set(legNames);
-  const fullWaypoints = [];
-
-  const appendLegChain = (chain) => {
-    for (let i = 0; i < chain.length - 1; i++) {
-      const rtA = chain[i];
-      const rtB = chain[i + 1];
-      if (!graph.routeMap.has(rtA) || !graph.routeMap.has(rtB)) continue;
-      // Determinar el nodo de inicio y el conjunto de nodos objetivo en rtB
-      const startList = graph.routeNodes.get(rtA) || [];
-      const goalList = graph.routeNodes.get(rtB) || [];
-      if (!startList.length || !goalList.length) continue;
-
-      let startNode = startList[0];
-      if (fullWaypoints.length > 0) {
-        const last = fullWaypoints[fullWaypoints.length - 1];
-        startNode = nearestNodeOnRoute(graph, rtA, last.cx ?? last.x, last.cz ?? last.z);
-      } else if (spawnPose) {
-        startNode = nearestNodeOnRoute(graph, rtA, spawnPose.x, spawnPose.z);
+  const rawLoop = [];
+  const pushRoadSlice = (slice) => {
+    for (let k = 0; k < slice.length; k++) {
+      const p = slice[k];
+      if (rawLoop.length > 0 && !rawLoop[rawLoop.length - 1].fixed) {
+        const prev = rawLoop[rawLoop.length - 1];
+        if (Math.hypot(p.cx - prev.cx, p.cz - prev.cz) < 1.2) continue;
       }
-
-      const goalSet = new Set(goalList);
-      const pathIds = dijkstraNodes(graph, startNode, goalSet, preferSet);
-      if (!pathIds || pathIds.length < 2) continue;
-
-      // Excluir el último nodo (pertenece a rtB, será el inicio del próximo tramo)
-      const sliceLen = i === chain.length - 2 ? pathIds.length : pathIds.length - 1;
-      const centerPts = [];
-      const widths = [];
-      for (let k = 0; k < sliceLen; k++) {
-        const nd = graph.nodes[pathIds[k]];
-        centerPts.push([nd.x, nd.z]);
-        widths.push(nd.rt.width || 10.6);
-      }
-      if (centerPts.length >= 2) {
-        const sampled = sampleCenterlinePathToWaypoints(centerPts, widths, 1.0, 6.8);
-        for (const wp of sampled) fullWaypoints.push(wp);
-      }
+      rawLoop.push({ cx: p.cx, cz: p.cz, halfW: (p.width || 10.6) * 0.5, maxSpd: 9.8, fixed: false });
     }
   };
 
-  const outbound = lineDef.legs.slice(0, termIdx >= 0 ? termIdx : lineDef.legs.length).filter(n => graph.routeMap.has(n));
-  const inbound = termIdx >= 0 ? lineDef.legs.slice(termIdx + 1).filter(n => graph.routeMap.has(n)) : [];
+  if (outbound.length >= 2 && inbound.length >= 2 && routeMap.has('vc_tc_ramirez')) {
+    const rtFirst = routeMap.get(outbound[0]);
+    const rtBeforeFirst = routeMap.get(inbound[inbound.length - 2]);
+    const pStart = findClosestPair(rtBeforeFirst, rtFirst);
+    let curIdx = pStart.ib;
 
-  // Asegurar que la ida llegue a vc_tc_ramirez
-  if (outbound.length && outbound[outbound.length - 1] !== 'vc_tc_ramirez' && graph.routeMap.has('vc_tc_ramirez')) {
-    outbound.push('vc_tc_ramirez');
-  }
-  appendLegChain(outbound);
+    // Tramo de ida: outbound[0] -> ... -> vc_tc_ramirez
+    for (let i = 0; i < outbound.length - 1; i++) {
+      const rA = routeMap.get(outbound[i]);
+      const rB = routeMap.get(outbound[i + 1]);
+      const pair = findClosestPair(rA, rB);
+      pushRoadSlice(sliceRoutePts(rA, curIdx, pair.ia));
+      curIdx = pair.ib;
+    }
+    const ram = routeMap.get('vc_tc_ramirez');
+    const termEntryIdx = nearestPtIdxOnRoute(ram, 492, -168);
+    pushRoadSlice(sliceRoutePts(ram, curIdx, termEntryIdx));
 
-  // Conectar al punto de entrada [492, -168] de la Terminal del Cerro
-  if (fullWaypoints.length) {
-    const last = fullWaypoints[fullWaypoints.length - 1];
-    const dEnd = Math.hypot(last.x - 492, last.z - (-168));
-    if (dEnd > 14 && graph.routeMap.has('vc_tc_ramirez')) {
-      const startNd = nearestNodeOnRoute(graph, 'vc_tc_ramirez', last.cx ?? last.x, last.cz ?? last.z);
-      const goalNd = nearestNodeOnRoute(graph, 'vc_tc_ramirez', 492, -168);
-      if (startNd >= 0 && goalNd >= 0 && startNd !== goalNd) {
-        const extra = dijkstraNodes(graph, startNd, new Set([goalNd]), preferSet);
-        if (extra && extra.length >= 2) {
-          const sampled = sampleCenterlinePathToWaypoints(
-            extra.map(id => [graph.nodes[id].x, graph.nodes[id].z]),
-            extra.map(id => graph.nodes[id].rt.width || 10.6),
-            1.0,
-            6.8
-          );
-          for (const wp of sampled) fullWaypoints.push(wp);
-        }
-      }
+    // Circuito Terminal del Cerro Isla Norte (dársena asignada, espera 120s)
+    const termPts = buildTerminalCerroLoopPoints(lineDef.bayIdx);
+    for (const tp of termPts) {
+      rawLoop.push({
+        x: tp.x, z: tp.z, cx: tp.x, cz: tp.z,
+        halfW: tp.halfW, maxSpd: tp.maxSpd, fixed: true,
+        isTerminalBay: !!tp.isTerminalBay,
+        isTerminalStop: !!tp.isTerminalStop,
+        waitSec: tp.waitSec || 0,
+        heading: tp.heading != null ? tp.heading : null
+      });
+    }
+
+    // Tramo de vuelta: vc_tc_ramirez -> ... -> inicio exacto de outbound[0]
+    curIdx = termEntryIdx;
+    for (let i = 0; i < inbound.length - 1; i++) {
+      const rA = routeMap.get(inbound[i]);
+      const rB = routeMap.get(inbound[i + 1]);
+      const pair = findClosestPair(rA, rB);
+      pushRoadSlice(sliceRoutePts(rA, curIdx, pair.ia));
+      curIdx = pair.ib;
+    }
+  } else {
+    for (const tp of buildTerminalCerroLoopPoints(lineDef.bayIdx)) {
+      rawLoop.push({
+        x: tp.x, z: tp.z, cx: tp.x, cz: tp.z,
+        halfW: tp.halfW, maxSpd: tp.maxSpd, fixed: true,
+        isTerminalBay: !!tp.isTerminalBay,
+        isTerminalStop: !!tp.isTerminalStop,
+        waitSec: tp.waitSec || 0,
+        heading: tp.heading != null ? tp.heading : null
+      });
     }
   }
 
-  // Agregar circuito completo de entrada, dársena diagonal E(bayIdx) (120s) y salida de Terminal del Cerro
-  const termPts = buildTerminalCerroLoopPoints(lineDef.bayIdx);
-  for (const wp of termPts) fullWaypoints.push(wp);
-
-  // Tramo de vuelta desde vc_tc_ramirez hasta el inicio del recorrido
-  if (inbound.length) {
-    appendLegChain(inbound);
-  }
-
-  // Cerrar el bucle limpio sobre calles reales desde el final de inbound hasta el primer punto del recorrido
-  if (fullWaypoints.length > 4) {
-    const firstWp = fullWaypoints[0];
-    const lastWp = fullWaypoints[fullWaypoints.length - 1];
-    const closeGap = Math.hypot(firstWp.x - lastWp.x, firstWp.z - lastWp.z);
-    if (closeGap > 18) {
-      const firstRt = outbound[0];
-      const lastRt = inbound.length ? inbound[inbound.length - 1] : 'vc_tc_ramirez';
-      const sNd = nearestNodeOnRoute(graph, lastRt, lastWp.cx ?? lastWp.x, lastWp.cz ?? lastWp.z);
-      const gNd = nearestNodeOnRoute(graph, firstRt, firstWp.cx ?? firstWp.x, firstWp.cz ?? firstWp.z);
-      if (sNd >= 0 && gNd >= 0 && sNd !== gNd) {
-        const closeIds = dijkstraNodes(graph, sNd, new Set([gNd]), preferSet);
-        if (closeIds && closeIds.length >= 2) {
-          const sampled = sampleCenterlinePathToWaypoints(
-            closeIds.slice(0, -1).map(id => [graph.nodes[id].x, graph.nodes[id].z]),
-            closeIds.slice(0, -1).map(id => graph.nodes[id].rt.width || 10.6),
-            1.0,
-            6.8
-          );
-          for (const wp of sampled) fullWaypoints.push(wp);
-        }
-      }
+  // Aplicar desplazamiento al carril derecho solo en puntos de calle (no en los puntos calibrados de Terminal)
+  const n0 = rawLoop.length;
+  const laned = [];
+  for (let i = 0; i < n0; i++) {
+    const p = rawLoop[i];
+    if (p.fixed) {
+      laned.push({
+        x: p.x, z: p.z, halfW: p.halfW, laneOff: 0, maxSpd: p.maxSpd,
+        isTerminalBay: !!p.isTerminalBay, isTerminalStop: !!p.isTerminalStop,
+        waitSec: p.waitSec || 0, heading: p.heading
+      });
+    } else {
+      const pPrev = rawLoop[(i - 1 + n0) % n0];
+      const pNext = rawLoop[(i + 1) % n0];
+      const dx = (pNext.cx ?? pNext.x) - (pPrev.cx ?? pPrev.x);
+      const dz = (pNext.cz ?? pNext.z) - (pPrev.cz ?? pPrev.z);
+      const len = Math.hypot(dx, dz) || 1;
+      const tx = dx / len, tz = dz / len;
+      const laneOff = Math.min(2.35, (p.halfW || 5.3) * 0.44);
+      laned.push({
+        x: p.cx - tz * laneOff,
+        z: p.cz + tx * laneOff,
+        halfW: p.halfW || 5.3,
+        laneOff,
+        maxSpd: p.maxSpd || 9.8,
+        isTerminalBay: false,
+        isTerminalStop: false,
+        waitSec: 0,
+        heading: null
+      });
     }
   }
 
-  // Completar direcciones y evitar puntos duplicados pegados o zigzags cerrados
-  const cleaned = [];
-  for (let i = 0; i < fullWaypoints.length; i++) {
-    const wp = fullWaypoints[i];
-    if (cleaned.length > 0 && !wp.isTerminalStop) {
-      const prev = cleaned[cleaned.length - 1];
-      const segD = Math.hypot(wp.x - prev.x, wp.z - prev.z);
-      if (segD < 1.8) continue;
-      // Filtrar retrocesos cortos de 180° en empalmes (salvo maniobras de dársena)
-      if (cleaned.length >= 2 && !wp.isTerminalBay && !prev.isTerminalBay && segD < 10) {
-        const p2 = cleaned[cleaned.length - 2];
-        const v1x = prev.x - p2.x, v1z = prev.z - p2.z;
-        const v2x = wp.x - prev.x, v2z = wp.z - prev.z;
-        const l1 = Math.hypot(v1x, v1z) || 1, l2 = Math.hypot(v2x, v2z) || 1;
-        if ((v1x * v2x + v1z * v2z) / (l1 * l2) < -0.55) continue;
+  // Suavizado ligero de esquinas (2 pasadas) preservando los puntos de dársena y parada en Terminal
+  let pts = laned;
+  for (let pass = 0; pass < 2; pass++) {
+    const n = pts.length;
+    const nextPts = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const cur = pts[i];
+      if (cur.isTerminalStop || cur.isTerminalBay) {
+        nextPts[i] = cur;
+        continue;
       }
+      const prev = pts[(i - 1 + n) % n];
+      const next = pts[(i + 1) % n];
+      nextPts[i] = {
+        x: prev.x * 0.22 + cur.x * 0.56 + next.x * 0.22,
+        z: prev.z * 0.22 + cur.z * 0.56 + next.z * 0.22,
+        halfW: cur.halfW,
+        laneOff: cur.laneOff,
+        maxSpd: cur.maxSpd,
+        isTerminalBay: false,
+        isTerminalStop: false,
+        waitSec: 0,
+        heading: null
+      };
     }
-    cleaned.push({
-      x: wp.x,
-      z: wp.z,
-      cx: wp.cx != null ? wp.cx : wp.x,
-      cz: wp.cz != null ? wp.cz : wp.z,
-      halfW: wp.halfW || 5.4,
-      maxSpd: wp.maxSpd || null,
-      isTerminalStop: !!wp.isTerminalStop,
-      isTerminalBay: !!wp.isTerminalBay,
-      waitSec: wp.waitSec || 0,
-      heading: wp.heading != null ? wp.heading : null
-    });
+    pts = nextPts;
   }
-  return cleaned;
+
+  // Eliminar puntos demasiado juntos (sin borrar nunca la parada de Terminal)
+  const clean = [];
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    if (clean.length > 0 && !p.isTerminalStop) {
+      const prev = clean[clean.length - 1];
+      if (Math.hypot(p.x - prev.x, p.z - prev.z) < 0.8) continue;
+    }
+    clean.push(p);
+  }
+
+  // Construir tabla acumulada de longitud de arco (bucle cerrado exacto)
+  const n = clean.length;
+  const cumS = new Float64Array(n + 1);
+  let totalLen = 0;
+  let terminalStopS = -1;
+  let terminalStopHeading = Math.PI / 4;
+  let terminalWaitSec = BUS_TERMINAL_WAIT_SEC;
+
+  for (let i = 0; i < n; i++) {
+    cumS[i] = totalLen;
+    if (clean[i].isTerminalStop) {
+      terminalStopS = totalLen;
+      if (clean[i].heading != null) terminalStopHeading = clean[i].heading;
+      terminalWaitSec = clean[i].waitSec || BUS_TERMINAL_WAIT_SEC;
+    }
+    const a = clean[i];
+    const b = clean[(i + 1) % n];
+    totalLen += Math.hypot(b.x - a.x, b.z - a.z);
+  }
+  cumS[n] = totalLen;
+
+  return { pts: clean, cumS, totalLen, terminalStopS, terminalStopHeading, terminalWaitSec };
 }
 
-function findClosestWaypointIdx(wps, x, z, heading) {
-  if (!wps || !wps.length) return 0;
+function sampleSplineRaw(spline, s, out) {
+  const { pts, cumS, totalLen } = spline;
+  const n = pts.length;
+  const sw = wrapS(s, totalLen);
+  let lo = 0, hi = n - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (cumS[mid] <= sw) lo = mid;
+    else hi = mid - 1;
+  }
+  const s0 = cumS[lo], s1 = cumS[lo + 1];
+  const t = s1 > s0 ? (sw - s0) / (s1 - s0) : 0;
+  const p0 = pts[lo];
+  const p1 = pts[(lo + 1) % n];
+  out.x = p0.x + (p1.x - p0.x) * t;
+  out.z = p0.z + (p1.z - p0.z) * t;
+  out.halfW = p0.halfW + (p1.halfW - p0.halfW) * t;
+  out.laneOff = (p0.laneOff || 0) + ((p1.laneOff || 0) - (p0.laneOff || 0)) * t;
+  out.maxSpd = Math.min(p0.maxSpd || 9.8, p1.maxSpd || 9.8);
+  out.isTerminalBay = !!(p0.isTerminalBay || p1.isTerminalBay);
+  return out;
+}
+
+const _spA = { x: 0, z: 0, halfW: 5.3, laneOff: 2.2, maxSpd: 9.8, isTerminalBay: false };
+const _spB = { x: 0, z: 0, halfW: 5.3, laneOff: 2.2, maxSpd: 9.8, isTerminalBay: false };
+const _spC = { x: 0, z: 0, halfW: 5.3, laneOff: 2.2, maxSpd: 9.8, isTerminalBay: false };
+
+function sampleSplinePose(spline, s, curbShift = 0, out = null) {
+  const res = out || { x: 0, z: 0, a: 0, curv: 0, halfW: 5.3, laneOff: 2.2, maxSpd: 9.8, isTerminalBay: false };
+  sampleSplineRaw(spline, s, res);
+  sampleSplineRaw(spline, s - 2.3, _spA);
+  sampleSplineRaw(spline, s + 2.3, _spB);
+  sampleSplineRaw(spline, s + 9.0, _spC);
+  const dx = _spB.x - _spA.x, dz = _spB.z - _spA.z;
+  const len = Math.hypot(dx, dz) || 1;
+  const tx = dx / len, tz = dz / len;
+  res.a = Math.atan2(tx, tz);
+  const aAhead = Math.atan2(_spC.x - res.x, _spC.z - res.z);
+  res.curv = wrapAng(aAhead - res.a);
+  if (curbShift > 1e-4) {
+    // Desplazamiento lateral hacia el cordón derecho (-tz, +tx) estrictamente dentro del asfalto
+    res.x -= tz * curbShift;
+    res.z += tx * curbShift;
+  }
+  return res;
+}
+
+function findClosestSplineS(spline, x, z, heading, excludeTerminalBay = true) {
+  const { pts, cumS } = spline;
+  const n = pts.length;
   const fx = Math.sin(heading || 0), fz = Math.cos(heading || 0);
-  let bestIdx = 0;
-  let bestScore = 1e15;
-  for (let i = 0; i < wps.length; i++) {
-    if (wps[i].isTerminalBay) continue;
-    const w0 = wps[i];
-    const w1 = wps[(i + 1) % wps.length];
-    const dx = w0.x - x, dz = w0.z - z;
-    const d = Math.hypot(dx, dz);
-    const tx = w1.x - w0.x, tz = w1.z - w0.z;
-    const tlen = Math.hypot(tx, tz) || 1;
-    const dot = (tx / tlen) * fx + (tz / tlen) * fz;
+  let bestS = 0, bestScore = 1e15;
+  for (let i = 0; i < n; i++) {
+    if (excludeTerminalBay && pts[i].isTerminalBay) continue;
+    const p0 = pts[i], p1 = pts[(i + 1) % n];
+    const d = Math.hypot(p0.x - x, p0.z - z);
+    const tx = p1.x - p0.x, tz = p1.z - p0.z;
+    const tl = Math.hypot(tx, tz) || 1;
+    const dot = (tx / tl) * fx + (tz / tl) * fz;
     const alignPen = dot < -0.15 ? 45 : (1 - dot) * 8;
     const score = d + alignPen;
-    if (score < bestScore) {
-      bestScore = score;
-      bestIdx = i;
-    }
+    if (score < bestScore) { bestScore = score; bestS = cumS[i]; }
   }
-  return bestIdx;
+  return bestS;
 }
 
 /* ---------- Cartelera LED dinámica ---------- */
@@ -781,8 +745,6 @@ export function registerBusHooks() {
 export function initBusSystem(buses) {
   registerBusHooks();
   _buses = Array.isArray(buses) ? buses.filter(Boolean) : [];
-  _roadGraph = null;
-  buildRoadGraph();
 
   for (let i = 0; i < _buses.length; i++) {
     const v = _buses[i];
@@ -802,30 +764,32 @@ export function initBusSystem(buses) {
     v._rearDoorT = 0;
     v._doorAudioState = { f: false, r: false };
 
-    const waypoints = buildBusLoopWaypoints(lineDef, v._spawnPose || { x: v.x, z: v.z, a: v.a });
-    const startIdx = findClosestWaypointIdx(waypoints, v.x, v.z, v.a);
-    const nextIdx = (startIdx + 1) % Math.max(1, waypoints.length);
+    const spline = buildBusLoopSpline(lineDef);
+    const startS = findClosestSplineS(spline, v.x, v.z, v.a, true);
+    const pose0 = sampleSplinePose(spline, startS, 0);
+    v.x = pose0.x;
+    v.z = pose0.z;
+    v.a = pose0.a;
 
     v._busAI = {
       state: 'drive', // 'drive' | 'stopping_hail' | 'waiting_hail' | 'rage_ram' | 'rejoin_route' | 'terminal_wait' | 'stopping_alight' | 'waiting_alight'
-      waypoints,
-      wpIdx: nextIdx,
+      spline,
+      s: startS,
+      stopS: 0,
+      curbShift: 0,
+      targetCurbShift: 0,
+      rejoinS: startS,
+      rejoinT: 0,
+      blockedT: 0,
       waitT: 0,
       terminalWaitT: 0,
       doorCloseT: 0,
       alightDoor: null,
-      alightTarget: null,
-      hailTarget: null,
-      hailOrigin: null,
       rejectedNoMoney: false,
       rageT: 0,
       rageStuckT: 0,
       rageReverseT: 0,
       rageSteer: 0.45,
-      stuckT: 0,
-      wpStaleT: 0,
-      revT: 0,
-      revSteer: 0.4,
       lastX: v.x,
       lastZ: v.z,
       hornCd: 0
@@ -845,9 +809,12 @@ export function resetBusSystem() {
     const v = _buses[i];
     if (!v || !v._busAI) continue;
     const pose = v._spawnPose || { x: v.x, z: v.z, a: v.a };
-    v.x = pose.x;
-    v.z = pose.z;
-    v.a = pose.a;
+    const ai = v._busAI;
+    const startS = findClosestSplineS(ai.spline, pose.x, pose.z, pose.a, true);
+    const p0 = sampleSplinePose(ai.spline, startS, 0);
+    v.x = p0.x;
+    v.z = p0.z;
+    v.a = p0.a;
     v.v = 0; v.vx = 0; v.vz = 0; v.yawVel = 0;
     v.roll = 0; v.rollVel = 0; v.pitch = 0; v.pitchVel = 0;
     v.steerAngle = 0;
@@ -855,23 +822,22 @@ export function resetBusSystem() {
     v._rearDoorOpen = false;
     v._frontDoorT = 0;
     v._rearDoorT = 0;
-    const ai = v._busAI;
     ai.state = 'drive';
-    ai.wpIdx = (findClosestWaypointIdx(ai.waypoints, v.x, v.z, v.a) + 1) % Math.max(1, ai.waypoints.length);
+    ai.s = startS;
+    ai.stopS = 0;
+    ai.curbShift = 0;
+    ai.targetCurbShift = 0;
+    ai.rejoinS = startS;
+    ai.rejoinT = 0;
+    ai.blockedT = 0;
     ai.waitT = 0;
     ai.terminalWaitT = 0;
     ai.doorCloseT = 0;
     ai.alightDoor = null;
-    ai.alightTarget = null;
-    ai.hailTarget = null;
-    ai.hailOrigin = null;
     ai.rejectedNoMoney = false;
     ai.rageT = 0;
     ai.rageStuckT = 0;
     ai.rageReverseT = 0;
-    ai.stuckT = 0;
-    ai.wpStaleT = 0;
-    ai.revT = 0;
     ai.hornCd = 0;
     spawnBusCrew(v);
   }
@@ -913,51 +879,15 @@ function stepBusDoors(v, dt) {
   }
 }
 
-/* ---------- Cálculo de parada al ras del cordón SIN meterse en la vereda ---------- */
-function computeCurbStopTarget(v, ai, px, pz, alignDoorZ = BUS_FRONT_DOOR_Z) {
-  const wps = ai.waypoints;
-  if (!wps || wps.length < 2) {
-    const fx = Math.sin(v.a), fz = Math.cos(v.a);
-    return { x: v.x + fx * 6, z: v.z + fz * 6, heading: v.a };
-  }
-  // Buscar el segmento más cercano cerca del wpIdx actual
-  let bestI = ai.wpIdx;
-  let bestD = 1e12;
-  let bestProj = null;
-  const n = wps.length;
-  for (let off = -4; off <= 8; off++) {
-    const i0 = ((ai.wpIdx + off) % n + n) % n;
-    const i1 = (i0 + 1) % n;
-    const w0 = wps[i0], w1 = wps[i1];
-    const ax = w0.cx ?? w0.x, az = w0.cz ?? w0.z;
-    const bx = w1.cx ?? w1.x, bz = w1.cz ?? w1.z;
-    const sx = bx - ax, sz = bz - az;
-    const slen2 = sx * sx + sz * sz;
-    if (slen2 < 1e-4) continue;
-    const t = cl(((px - ax) * sx + (pz - az) * sz) / slen2, 0, 1);
-    const qx = ax + sx * t, qz = az + sz * t;
-    const d = Math.hypot(px - qx, pz - qz);
-    if (d < bestD) {
-      bestD = d;
-      bestI = i0;
-      const slen = Math.sqrt(slen2);
-      bestProj = { qx, qz, tx: sx / slen, tz: sz / slen, halfW: w0.halfW || 5.4 };
-    }
-  }
-  if (!bestProj) {
-    const fx = Math.sin(v.a), fz = Math.cos(v.a);
-    return { x: v.x + fx * 8, z: v.z + fz * 8, heading: v.a };
-  }
-  const { qx, qz, tx, tz, halfW } = bestProj;
-  // Mantener el borde derecho del bus estrictamente dentro de la calzada (NO subir a vereda)
-  const rq = queryRoad(qx, qz);
-  const roadHalfW = (rq && rq.halfW > 1.5 && rq.dist < 8) ? rq.halfW : halfW;
-  const maxSafeOffset = Math.max(0.4, roadHalfW - BUS_HALF_W - 0.25);
-  const laneOff = Math.min(maxSafeOffset, Math.max(1.2, maxSafeOffset));
-  // Derecha de la marcha: (-tz, +tx)
-  const sx = qx - tz * laneOff - tx * alignDoorZ;
-  const sz = qz + tx * laneOff - tz * alignDoorZ;
-  return { x: sx, z: sz, heading: Math.atan2(tx, tz) };
+/* ---------- Desplazamiento seguro hacia el cordón derecho SIN subir jamás a la vereda ---------- */
+function computeSafeCurbShift(pose) {
+  if (!pose || pose.isTerminalBay) return 0;
+  const rq = queryRoad(pose.x, pose.z);
+  const validRoad = !!(rq && rq.halfW > 2.0 && rq.dist < 10);
+  const roadHalfW = validRoad ? rq.halfW : (pose.halfW || 5.3);
+  const curOff = validRoad ? rq.dist : (pose.laneOff || 2.1);
+  // Dejar siempre al menos 0.28 m entre el borde derecho del bus y el borde de la calzada
+  return cl(roadHalfW - curOff - BUS_HALF_W - 0.28, 0, 1.05);
 }
 
 /* ---------- Terminar modo furia tras 1 impacto (o escape definitivo) ---------- */
@@ -968,7 +898,11 @@ function finishRageRam(v, satisfied) {
   ai.rageT = 0;
   ai.rageStuckT = 0;
   ai.rageReverseT = 0;
-  ai.wpIdx = findClosestWaypointIdx(ai.waypoints, v.x, v.z, v.a);
+  ai.rejoinT = 0;
+  ai.lastX = v.x;
+  ai.lastZ = v.z;
+  const nearS = findClosestSplineS(ai.spline, v.x, v.z, v.a, true);
+  ai.rejoinS = wrapS(nearS + 8.0, ai.spline.totalLen);
   if (satisfied) {
     GameState.hooks?.say?.('😤 El chofer quedó conforme y sigue su recorrido');
     GameState.hooks?.onHorn?.();
@@ -1036,24 +970,42 @@ function haltBus(v, simDt) {
 
 function detectHailForBus(v, ai) {
   const { G, P } = GameState;
+  const spline = ai.spline;
+  if (!spline || !(spline.totalLen > 1)) return false;
   if (!P.hailingBus || P.veh || P.busRide || P.passenger || G.inside >= 0 || P.ragdollT > 0) return false;
   // Si otro bus ya está frenando o esperando por el jugador, no frenan todos juntos
   for (const other of _buses) {
     if (other === v || !other._busAI) continue;
     if (other._busAI.state === 'stopping_hail' || other._busAI.state === 'waiting_hail') return false;
   }
-  const fx = Math.sin(v.a), fz = Math.cos(v.a);
-  const rx = -Math.cos(v.a), rz = Math.sin(v.a);
-  const dx = P.x - v.x, dz = P.z - v.z;
-  const fwdDist = dx * fx + dz * fz;
-  const rightDist = dx * rx + dz * rz;
-  // Jugador adelante del bus, cerca de la calle/vereda (preferiblemente derecha)
-  if (fwdDist < 1.5 || fwdDist > 42.0) return false;
-  if (rightDist < -4.5 || rightDist > 12.5) return false;
-  // Verificar que realmente está cerca de la traza actual del bus
-  const target = computeCurbStopTarget(v, ai, P.x, P.z, BUS_FRONT_DOOR_Z);
-  ai.hailTarget = target;
-  ai.hailOrigin = { x: P.x, z: P.z };
+  if (Math.hypot(P.x - v.x, P.z - v.z) > 46.0) return false;
+
+  // Buscar el punto del recorrido hacia adelante más cercano al jugador
+  let bestD = -1;
+  let bestDist = 1e12;
+  for (let d = 2.5; d <= 42.0; d += 1.5) {
+    const sProbe = wrapS(ai.s + d, spline.totalLen);
+    sampleSplineRaw(spline, sProbe, _hailProbe);
+    if (_hailProbe.isTerminalBay) continue;
+    const dist = Math.hypot(P.x - _hailProbe.x, P.z - _hailProbe.z);
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestD = d;
+    }
+  }
+  if (bestD < 0 || bestDist > 11.5) return false;
+
+  const hitS = wrapS(ai.s + bestD, spline.totalLen);
+  const hitPose = sampleSplinePose(spline, hitS, 0, _poseTmp);
+  const rx = -Math.cos(hitPose.a), rz = Math.sin(hitPose.a);
+  const rightDist = (P.x - hitPose.x) * rx + (P.z - hitPose.z) * rz;
+  if (rightDist < -5.5 || rightDist > 11.5) return false;
+
+  // Alinear la puerta delantera (BUS_FRONT_DOOR_Z) exactamente con la posición donde estaba el jugador
+  const stopFwd = Math.max(2.5, bestD - BUS_FRONT_DOOR_Z);
+  ai.stopS = wrapS(ai.s + stopFwd, spline.totalLen);
+  const stopPose = sampleSplinePose(spline, ai.stopS, 0, _poseTmp);
+  ai.targetCurbShift = computeSafeCurbShift(stopPose);
   ai.rejectedNoMoney = false;
   ai.state = 'stopping_hail';
   GameState.hooks?.say?.(`🚌 Línea ${v.busLine} frenando para vos...`);
@@ -1064,8 +1016,8 @@ function stepSingleBus(v, simDt) {
   const ai = v._busAI;
   if (!ai) return;
   const { G, P, world } = GameState;
-  const wps = ai.waypoints;
-  if (!wps || !wps.length) return;
+  const spline = ai.spline;
+  if (!spline || !(spline.totalLen > 1)) return;
 
   if (ai.hornCd > 0) ai.hornCd -= simDt;
   if (ai.doorCloseT > 0) ai.doorCloseT -= simDt;
@@ -1080,9 +1032,6 @@ function stepSingleBus(v, simDt) {
 
   stepBusDoors(v, simDt);
 
-  const fx = Math.sin(v.a), fz = Math.cos(v.a);
-  const rx = -Math.cos(v.a), rz = Math.sin(v.a);
-
   // ---- Estado: esperando en dársena Terminal del Cerro (120 s) ----
   if (ai.state === 'terminal_wait') {
     haltBus(v, simDt);
@@ -1091,7 +1040,9 @@ function stepSingleBus(v, simDt) {
       v._frontDoorOpen = false;
       v._rearDoorOpen = false;
       ai.doorCloseT = 0.7;
-      ai.wpIdx = (ai.wpIdx + 1) % wps.length;
+      ai.s = wrapS(spline.terminalStopS + 0.65, spline.totalLen);
+      ai.curbShift = 0;
+      ai.targetCurbShift = 0;
       ai.state = 'drive';
     }
     return;
@@ -1105,7 +1056,6 @@ function stepSingleBus(v, simDt) {
     if (P.busRide && P.busRide.bus === v) {
       v._frontDoorOpen = false;
       ai.doorCloseT = 0.65;
-      ai.hailTarget = null;
       ai.state = 'drive';
       return;
     }
@@ -1115,7 +1065,6 @@ function stepSingleBus(v, simDt) {
         v._frontDoorOpen = false;
         ai.doorCloseT = 0.65;
         ai.rejectedNoMoney = false;
-        ai.hailTarget = null;
         ai.state = 'drive';
       }
       return;
@@ -1238,191 +1187,181 @@ function stepSingleBus(v, simDt) {
     return;
   }
 
-  // ---- Navegación por waypoints (drive / rejoin_route / stopping_hail / stopping_alight) ----
-  let goalX, goalZ, isStopGoal = false, stopHeading = null, maxWpSpd = 10.2;
-
-  if (ai.state === 'stopping_hail' && ai.hailTarget) {
-    goalX = ai.hailTarget.x;
-    goalZ = ai.hailTarget.z;
-    isStopGoal = true;
-    stopHeading = ai.hailTarget.heading;
-    const dStop = Math.hypot(goalX - v.x, goalZ - v.z);
-    const passed = ((goalX - v.x) * fx + (goalZ - v.z) * fz) < -1.8;
-    if (dStop < 1.35 || passed) {
-      haltBus(v, simDt);
-      if (stopHeading != null) v.a = stopHeading;
-      v._frontDoorOpen = true;
-      ai.waitT = BUS_HAIL_WAIT_SEC;
-      ai.state = 'waiting_hail';
+  // ---- Estado: reincorporación desde vereda/calle tras modo furia hacia la spline ----
+  if (ai.state === 'rejoin_route') {
+    ai.rejoinT += simDt;
+    const tgt = sampleSplinePose(spline, ai.rejoinS, 0, _poseTmp);
+    const dRejoin = Math.hypot(tgt.x - v.x, tgt.z - v.z);
+    const angToSpline = Math.abs(wrapAng(tgt.a - v.a));
+    if (dRejoin < 2.6 || (dRejoin < 4.8 && angToSpline < 0.7) || ai.rejoinT > 6.5) {
+      ai.s = dRejoin < 5.5 ? findClosestSplineS(spline, v.x, v.z, v.a, true) : ai.rejoinS;
+      ai.curbShift = 0;
+      ai.targetCurbShift = 0;
+      ai.rejoinT = 0;
+      ai.rageStuckT = 0;
+      ai.rageReverseT = 0;
+      ai.state = 'drive';
       return;
     }
-    maxWpSpd = cl(dStop * 0.58, 1.8, 8.8);
-  } else if (ai.state === 'stopping_alight' && ai.alightTarget) {
-    goalX = ai.alightTarget.x;
-    goalZ = ai.alightTarget.z;
-    isStopGoal = true;
-    stopHeading = ai.alightTarget.heading;
-    const dStop = Math.hypot(goalX - v.x, goalZ - v.z);
-    const passed = ((goalX - v.x) * fx + (goalZ - v.z) * fz) < -1.5;
-    if (dStop < 1.45 || passed) {
-      haltBus(v, simDt);
-      if (stopHeading != null) v.a = stopHeading;
-      if (ai.alightDoor === 'rear') v._rearDoorOpen = true;
-      else v._frontDoorOpen = true;
-      ai.waitT = 4.5;
-      ai.state = 'waiting_alight';
+    const movedR = Math.hypot(v.x - ai.lastX, v.z - ai.lastZ);
+    ai.lastX = v.x;
+    ai.lastZ = v.z;
+    if (ai.rageReverseT > 0) {
+      ai.rageReverseT -= simDt;
+      applyBusDrivePhysics(v, ai.rageSteer, -4.5, simDt);
       return;
     }
-    maxWpSpd = cl(dStop * 0.62, 1.8, 8.2);
-  } else {
-    // Avanzar waypoints (por distancia O por haber cruzado el plano del waypoint, evitando orbitar en círculos)
-    const nWps = wps.length;
-    let advanced = false;
-    for (let s = 0; s < 5; s++) {
-      const wp = wps[ai.wpIdx];
-      const prevWp = wps[(ai.wpIdx - 1 + nWps) % nWps];
-      const nextWp = wps[(ai.wpIdx + 1) % nWps];
-      const d = Math.hypot(wp.x - v.x, wp.z - v.z);
-      const reachR = wp.isTerminalStop ? 2.6 : (wp.isTerminalBay ? 4.8 : 7.8);
-
-      // ¿Ya cruzamos el waypoint a lo largo del tramo (prev -> wp) o el siguiente ya está más cerca?
-      let passedWp = false;
-      if (!wp.isTerminalStop && d < 16.0) {
-        const segX = wp.x - prevWp.x, segZ = wp.z - prevWp.z;
-        const segL = Math.hypot(segX, segZ);
-        if (segL > 0.5) {
-          const along = ((v.x - wp.x) * segX + (v.z - wp.z) * segZ) / segL;
-          if (along > -0.5) passedWp = true;
-        }
-        if (!passedWp) {
-          const dNext = Math.hypot(nextWp.x - v.x, nextWp.z - v.z);
-          if (dNext < d && d < 12.5) passedWp = true;
-        }
-      }
-
-      if (d < reachR || passedWp) {
-        if (wp.isTerminalStop) {
-          v.x = wp.x;
-          v.z = wp.z;
-          if (wp.heading != null) v.a = wp.heading;
-          haltBus(v, simDt);
-          v._frontDoorOpen = true;
-          v._rearDoorOpen = true;
-          ai.terminalWaitT = wp.waitSec || BUS_TERMINAL_WAIT_SEC;
-          ai.wpStaleT = 0;
-          ai.state = 'terminal_wait';
-          return;
-        }
-        ai.wpIdx = (ai.wpIdx + 1) % nWps;
-        ai.wpStaleT = 0;
-        advanced = true;
-        if (ai.state === 'rejoin_route') ai.state = 'drive';
-      } else {
-        break;
-      }
+    if (movedR < 0.03) ai.rageStuckT += simDt;
+    else ai.rageStuckT = Math.max(0, ai.rageStuckT - simDt * 2);
+    const angErr = wrapAng(Math.atan2(tgt.x - v.x, tgt.z - v.z) - v.a);
+    if (ai.rageStuckT > 1.1) {
+      ai.rageStuckT = 0;
+      ai.rageReverseT = 0.9;
+      ai.rageSteer = angErr >= 0 ? -0.48 : 0.48;
+      return;
     }
-
-    const wp = wps[ai.wpIdx];
-    // Failsafe anti-órbita: si un ómnibus pasa >7 s moviéndose hacia el mismo waypoint sin alcanzarlo, avanzar
-    const moveSpdNow = Math.hypot(v.vx || 0, v.vz || 0);
-    if (!advanced && moveSpdNow > 1.2) {
-      ai.wpStaleT = (ai.wpStaleT || 0) + simDt;
-      if (ai.wpStaleT > 7.0) {
-        ai.wpStaleT = 0;
-        if (wp.isTerminalStop && Math.hypot(wp.x - v.x, wp.z - v.z) < 9.0) {
-          v.x = wp.x; v.z = wp.z;
-          if (wp.heading != null) v.a = wp.heading;
-          haltBus(v, simDt);
-          v._frontDoorOpen = true;
-          v._rearDoorOpen = true;
-          ai.terminalWaitT = wp.waitSec || BUS_TERMINAL_WAIT_SEC;
-          ai.state = 'terminal_wait';
-          return;
-        }
-        ai.wpIdx = (ai.wpIdx + 1) % nWps;
-      }
-    } else if (advanced) {
-      ai.wpStaleT = 0;
-    }
-
-    // Punto de mira adelantado (pure-pursuit lookahead ~9 m en calle, directo en dársenas)
-    const curWp = wps[ai.wpIdx];
-    if (curWp.isTerminalStop || curWp.isTerminalBay) {
-      goalX = curWp.x;
-      goalZ = curWp.z;
-    } else {
-      const lookTargetDist = 9.5;
-      let acc = Math.hypot(curWp.x - v.x, curWp.z - v.z);
-      let li = ai.wpIdx;
-      while (acc < lookTargetDist && li !== (ai.wpIdx + 3) % nWps) {
-        const nxt = (li + 1) % nWps;
-        if (wps[nxt].isTerminalStop || wps[nxt].isTerminalBay) break;
-        acc += Math.hypot(wps[nxt].x - wps[li].x, wps[nxt].z - wps[li].z);
-        li = nxt;
-      }
-      goalX = wps[li].x;
-      goalZ = wps[li].z;
-    }
-    maxWpSpd = curWp.maxSpd || 9.8;
-    // Detectar seña del jugador con el brazo levantado (solo en modo drive fuera de las dársenas)
-    if (ai.state === 'drive' && !curWp.isTerminalBay) {
-      if (detectHailForBus(v, ai)) return;
-    }
-  }
-
-  // Reversa corta si se trabó en ruta normal
-  if (ai.revT > 0) {
-    ai.revT -= simDt;
-    applyBusDrivePhysics(v, ai.revSteer, -4.0, simDt);
+    const desiredV = cl(dRejoin * 0.85, 3.2, 8.5) * (Math.abs(angErr) > 0.7 ? 0.55 : 1.0);
+    applyBusDrivePhysics(v, angErr * 1.4, desiredV, simDt);
     return;
   }
 
-  const dxG = goalX - v.x, dzG = goalZ - v.z;
-  const tgtA = Math.atan2(dxG, dzG);
-  const angErr = wrapAng(tgtA - v.a);
-  let steer = angErr * 1.35;
-  let desiredV = maxWpSpd;
+  // ---- Conducción monotónica por longitud de arco sobre la spline cerrada (drive / stopping_hail / stopping_alight) ----
+  const curPose = sampleSplinePose(spline, ai.s, ai.curbShift, _poseTmp);
+  let desiredV = curPose.maxSpd || 9.8;
+  // Reducir velocidad suavemente en curvas según curvatura real adelantada
+  desiredV *= cl(1 - Math.abs(curPose.curv) * 0.72, 0.34, 1.0);
 
-  // Frenar bien en curvas cerradas para que el radio de giro siempre entre dentro de la calzada
-  if (Math.abs(angErr) > 0.30) desiredV *= cl(1 - Math.abs(angErr) * 0.55, 0.24, 0.90);
-
-  // Detección de muros adelante
-  const dC = rayWall(v.x + fx * 3.8, v.z + fz * 3.8, fx, fz, 11.0, 0.9);
-  if (dC < 10.0) {
-    desiredV = Math.min(desiredV, Math.max(1.6, (dC / 10.0) * maxWpSpd));
+  if (ai.state === 'stopping_hail' || ai.state === 'stopping_alight') {
+    const remStop = forwardDistS(ai.s, ai.stopS, spline.totalLen);
+    if (remStop < 0.45 || remStop > spline.totalLen - 4.0) {
+      ai.s = ai.stopS;
+      ai.curbShift = ai.targetCurbShift;
+      const pStop = sampleSplinePose(spline, ai.s, ai.curbShift, _poseTmp);
+      v.x = pStop.x;
+      v.z = pStop.z;
+      v.a = pStop.a;
+      haltBus(v, simDt);
+      if (ai.state === 'stopping_hail') {
+        v._frontDoorOpen = true;
+        ai.waitT = BUS_HAIL_WAIT_SEC;
+        ai.state = 'waiting_hail';
+      } else {
+        if (ai.alightDoor === 'rear') v._rearDoorOpen = true;
+        else v._frontDoorOpen = true;
+        ai.waitT = 4.5;
+        ai.state = 'waiting_alight';
+      }
+      return;
+    }
+    desiredV = Math.min(desiredV, cl(Math.sqrt(2 * 2.2 * remStop), 1.1, 8.8));
+    // Acercarse suavemente al cordón derecho (siempre dentro del asfalto)
+    if (ai.curbShift < ai.targetCurbShift) {
+      ai.curbShift = Math.min(ai.targetCurbShift, ai.curbShift + 0.85 * simDt);
+    } else if (ai.curbShift > ai.targetCurbShift) {
+      ai.curbShift = Math.max(ai.targetCurbShift, ai.curbShift - 0.85 * simDt);
+    }
+  } else {
+    // Volver suavemente al carril normal al salir de una parada
+    if (ai.curbShift > 0 && (v.v || 0) > 0.35) {
+      ai.curbShift = Math.max(0, ai.curbShift - 0.65 * simDt);
+    }
+    // Frenado progresivo al aproximarse a la dársena asignada en Terminal del Cerro
+    if (spline.terminalStopS >= 0) {
+      const remTerm = forwardDistS(ai.s, spline.terminalStopS, spline.totalLen);
+      if (remTerm < 18.0) {
+        desiredV = Math.min(desiredV, cl(Math.sqrt(2 * 1.6 * remTerm), 1.4, 5.5));
+      }
+    }
+    // Detectar seña del jugador con el brazo levantado (solo fuera de las dársenas)
+    if (!curPose.isTerminalBay && detectHailForBus(v, ai)) {
+      return;
+    }
   }
 
-  // Respetar distancia con otros vehículos adelante (para no atravesar autos ni otros buses)
+  // Respetar distancia con otros vehículos adelante (con escape anti-bloqueo tras 4.5 s ante autos estacionados)
+  const fx = Math.sin(curPose.a), fz = Math.cos(curPose.a);
+  const rx = -Math.cos(curPose.a), rz = Math.sin(curPose.a);
   const vehs = world.vehs || [];
+  let blocked = false;
   for (let i = 0; i < vehs.length; i++) {
     const o = vehs[i];
     if (!o || o === v || o._mpHiddenBy) continue;
     const odx = o.x - v.x, odz = o.z - v.z;
     const fDist = odx * fx + odz * fz;
-    if (fDist < 2.0 || fDist > 16.5) continue;
+    if (fDist < 2.2 || fDist > 15.5) continue;
     const rDist = odx * rx + odz * rz;
-    if (Math.abs(rDist) < (o.r || 1.7) + 1.55) {
-      if (fDist < 8.5) {
+    if (Math.abs(rDist) < (o.r || 1.65) + 1.35) {
+      if (fDist < 8.8) {
+        blocked = true;
         desiredV = 0;
         break;
       }
       desiredV = Math.min(desiredV, 3.0);
     }
   }
-
-  const curSpd = Math.hypot(v.vx || 0, v.vz || 0);
-  if (desiredV > 2.5 && curSpd < 0.25 && !isStopGoal) {
-    ai.stuckT += simDt;
-    if (ai.stuckT > 2.6) {
-      ai.stuckT = 0;
-      ai.revT = 0.9;
-      ai.revSteer = angErr >= 0 ? -0.45 : 0.45;
-    }
+  if (blocked) {
+    ai.blockedT += simDt;
+    if (ai.blockedT > 4.5) desiredV = Math.max(desiredV, 3.2);
   } else {
-    ai.stuckT = 0;
+    ai.blockedT = Math.max(0, ai.blockedT - simDt * 2);
   }
 
-  applyBusDrivePhysics(v, steer, desiredV, simDt);
+  // Aceleración y frenado longitudinal suaves
+  const curV = Math.max(0, v.v || 0);
+  const braking = desiredV < curV;
+  const rate = braking ? 6.2 : 2.8;
+  const newV = curV + (desiredV - curV) * (1 - Math.exp(-rate * simDt));
+  const stepDist = newV * simDt;
+
+  // Verificar llegada exacta a la dársena de Terminal del Cerro (espera de 2 minutos reales)
+  if (ai.state === 'drive' && spline.terminalStopS >= 0) {
+    const remTerm = forwardDistS(ai.s, spline.terminalStopS, spline.totalLen);
+    if (remTerm <= stepDist + 0.35) {
+      ai.s = spline.terminalStopS;
+      ai.curbShift = 0;
+      ai.targetCurbShift = 0;
+      const pTerm = sampleSplinePose(spline, ai.s, 0, _poseTmp);
+      v.x = pTerm.x;
+      v.z = pTerm.z;
+      v.a = spline.terminalStopHeading;
+      haltBus(v, simDt);
+      v._frontDoorOpen = true;
+      v._rearDoorOpen = true;
+      ai.terminalWaitT = spline.terminalWaitSec || BUS_TERMINAL_WAIT_SEC;
+      ai.state = 'terminal_wait';
+      return;
+    }
+  }
+
+  // Avance monotónico garantizado a lo largo de la spline cerrada (imposible girar en círculos)
+  ai.s = wrapS(ai.s + stepDist, spline.totalLen);
+  const nextPose = sampleSplinePose(spline, ai.s, ai.curbShift, _poseTmp);
+
+  // Convergencia suave si venimos de una reincorporación tras modo furia
+  const snapDist = Math.hypot(nextPose.x - v.x, nextPose.z - v.z);
+  if (snapDist > 1.2) {
+    const kPos = 1 - Math.exp(-6.5 * simDt);
+    v.x += (nextPose.x - v.x) * kPos;
+    v.z += (nextPose.z - v.z) * kPos;
+  } else {
+    v.x = nextPose.x;
+    v.z = nextPose.z;
+  }
+
+  const prevA = v.a;
+  v.a = wrapAng(v.a + wrapAng(nextPose.a - v.a) * (1 - Math.exp(-12.0 * simDt)));
+  v.yawVel = simDt > 1e-4 ? wrapAng(v.a - prevA) / simDt : 0;
+  v.v = newV;
+  v.vx = Math.sin(v.a) * newV;
+  v.vz = Math.cos(v.a) * newV;
+
+  // Volante, ruedas delanteras y balanceo suave de suspensión acordes a la curva
+  const targetSteer = cl(nextPose.curv * 1.15, -0.58, 0.58);
+  v.steerAngle = (v.steerAngle || 0) + (targetSteer - (v.steerAngle || 0)) * (1 - Math.exp(-8.0 * simDt));
+  const targetPitch = cl((curV - newV) * 0.014, -0.04, 0.05);
+  const targetRoll = cl(-v.yawVel * newV * 0.008, -0.055, 0.055);
+  v.pitch = (v.pitch || 0) + (targetPitch - (v.pitch || 0)) * (1 - Math.exp(-8.0 * simDt));
+  v.roll = (v.roll || 0) + (targetRoll - (v.roll || 0)) * (1 - Math.exp(-8.0 * simDt));
 }
 
 /* ---------- Update global de todos los ómnibus ---------- */
@@ -1596,8 +1535,10 @@ export function ringBusBell() {
   if (ai.state === 'stopping_alight' && ai.alightDoor === 'rear') {
     return true;
   }
+  if (!ai.spline || !(ai.spline.totalLen > 1)) return false;
   ai.alightDoor = 'rear';
-  ai.alightTarget = computeCurbStopTarget(v, ai, v.x + Math.sin(v.a) * 14, v.z + Math.cos(v.a) * 14, BUS_REAR_DOOR_Z);
+  ai.stopS = wrapS(ai.s + 13.0, ai.spline.totalLen);
+  ai.targetCurbShift = computeSafeCurbShift(sampleSplinePose(ai.spline, ai.stopS, 0, _poseTmp));
   ai.state = 'stopping_alight';
   GameState.hooks?.say?.('🔔 Parada solicitada (puerta trasera)');
   return true;
@@ -1713,9 +1654,10 @@ export function stepBusRide(dt, ix, iy) {
   }
 
   // Apertura automática de puerta delantera al acercarse caminando
-  if (ai && ai.state === 'drive' && ride.frontTriggerCd <= 0 && ride.lz > 3.0 && ride.lx < -0.10) {
+  if (ai && ai.state === 'drive' && ai.spline && ride.frontTriggerCd <= 0 && ride.lz > 3.0 && ride.lx < -0.10) {
     ai.alightDoor = 'front';
-    ai.alightTarget = computeCurbStopTarget(v, ai, v.x + Math.sin(v.a) * 12, v.z + Math.cos(v.a) * 12, BUS_FRONT_DOOR_Z);
+    ai.stopS = wrapS(ai.s + 11.5, ai.spline.totalLen);
+    ai.targetCurbShift = computeSafeCurbShift(sampleSplinePose(ai.spline, ai.stopS, 0, _poseTmp));
     ai.state = 'stopping_alight';
     GameState.hooks?.say?.('🚌 El chofer frena para abrirte la puerta delantera');
   }

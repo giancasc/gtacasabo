@@ -3,8 +3,7 @@ import { GameState, PERSON_SCALE, cl } from '../state.js';
 import { WORLD_ROOT } from '../graphics.js';
 import { onSlab } from '../world.js';
 import {
-  ensureVehicleDoors, getVehicleSeatSpec, getVehicleSeatWorldPose, hit, npcCrashPair, npcCrashStep, npcMove, rayWall, setVehicleDoor
-} from '../physics.js';
+  getVehicleSeatSpec, getVehicleSeatWorldPose, hit, npcCrashPair, npcCrashStep, npcMove, rayWall, } from '../physics.js';
 import { calcRoadRoute } from '../activities.js';
 import { animateHumanoid, resetHumanoidPose } from '../humanoid.js';
 import { RagdollSystem } from '../ragdoll.js';
@@ -284,7 +283,6 @@ function popDriverOutOfVeh(n, v) {
     hit(_probe, 0.45);
     const py = onSlab(_probe.x, _probe.z);
     setNpcGroundPose(n, _probe.x, py, _probe.z, v.a, 1);
-    if (!geo.isMoto) setVehicleDoor(v, geo.doorSide, false, false);
   }
 }
 
@@ -909,10 +907,9 @@ function stepSingleCall(n, dt) {
         c.startZ = n.z;
         c.startA = n.m.rotation.y || 0;
       } else {
-        const dState = ensureVehicleDoors(v);
+        const dState = null;
         const alreadyOpen = dState && ((geo.doorSide === 'fr' ? dState.fr.open : dState.fl.open) > 0.65);
-        if (!alreadyOpen) setVehicleDoor(v, geo.doorSide, true, true);
-        c.phase = alreadyOpen ? 'board' : 'openDoor';
+        c.phase = 'board';
         c.stageT = 0;
         c.startX = n.x;
         c.startY = onSlab(n.x, n.z);
@@ -952,7 +949,6 @@ function stepSingleCall(n, dt) {
         n.m.rotation.set(geo.seatPitch, geo.seatYaw, geo.seatRoll);
         n.m.scale.setScalar(geo.spec.baseScale * PERSON_SCALE);
         if (n.lb) n.lb.visible = false;
-        if (!geo.isMoto) setVehicleDoor(v, geo.doorSide, false, false);
       }
     } else {
       c.stuckT = Math.max(0, c.stuckT - dt * 0.6);
@@ -973,7 +969,6 @@ function stepSingleCall(n, dt) {
     const faceA = Math.atan2(v.x - n.x, v.z - n.z);
     const yaw = n.m.rotation.y + angleDiff(faceA, n.m.rotation.y) * (1 - Math.exp(-14 * dt));
     setNpcGroundPose(n, n.x, onSlab(n.x, n.z), n.z, yaw, 1);
-    animateHumanoid(n.m, 'clip', { clip: c.armSide === 'R' ? 'DoorOpenR' : 'DoorOpenL', t: c.stageT }, dt);
     if (c.stageT >= 0.36) {
       c.phase = 'board';
       c.stageT = 0;
@@ -1017,7 +1012,6 @@ function stepSingleCall(n, dt) {
       animateHumanoid(n.m, 'clip', { clip: c.armSide === 'R' ? 'CarEnterR' : 'CarEnterL', t: u * 0.43 }, dt);
     }
     if (u >= 1) {
-      if (!c.isMoto) setVehicleDoor(v, c.doorSide, false, true);
       v._npcCallerActive = true;
       c.phase = 'driving';
       c.stageT = 0;
@@ -1067,7 +1061,6 @@ function stepSingleCall(n, dt) {
       } else {
         c.phase = 'exitOpenDoor';
         c.stageT = 0;
-        setVehicleDoor(v, geo.doorSide, true, true);
       }
       return;
     }
@@ -1220,7 +1213,6 @@ function stepSingleCall(n, dt) {
     n.m.rotation.set(c.startPitch * (1 - k), pa, c.startRoll * (1 - k));
     animateHumanoid(n.m, 'clip', { clip: c.armSide === 'R' ? 'CarExitR' : 'CarExitL', t: u * 0.43 }, dt);
     if (u >= 1) {
-      setVehicleDoor(v, c.doorSide, false, true);
       c.phase = 'closeDoor';
       c.stageT = 0;
       c.startA = c.endA;
@@ -1238,7 +1230,6 @@ function stepSingleCall(n, dt) {
     c.stageT += dt;
     c.startA += angleDiff(c.endA, c.startA) * (1 - Math.exp(-14 * dt));
     setNpcGroundPose(n, c.endX, onSlab(c.endX, c.endZ), c.endZ, c.startA, 1);
-    animateHumanoid(n.m, 'clip', { clip: c.armSide === 'R' ? 'DoorOpenR' : 'DoorOpenL', t: Math.max(0, 0.34 - c.stageT) }, dt);
     if (c.stageT >= 0.28) {
       _idleParams.noArm = false; _idleParams.lockArmR = false; _idleParams.onPuff = null;
       animateHumanoid(n.m, 'idle', _idleParams, dt);

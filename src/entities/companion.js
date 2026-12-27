@@ -3,8 +3,7 @@ import { GameState, PERSON_SCALE, cl, es_ } from '../state.js';
 import { INTERIORS_ROOT, WORLD_ROOT } from '../graphics.js';
 import { onSlab } from '../world.js';
 import {
-  ensureVehicleDoors, getVehicleSeatSpec, getVehicleSeatWorldPose, hit, setVehicleDoor
-} from '../physics.js';
+  getVehicleSeatSpec, getVehicleSeatWorldPose, hit, } from '../physics.js';
 import { animateHumanoid, bubble, resetHumanoidPose, setF } from '../humanoid.js';
 import { RagdollSystem } from '../ragdoll.js';
 import { _idleParams, _punchParams, _runParams, _walkParams, entCtx } from './shared.js';
@@ -633,7 +632,6 @@ function teleportCompanionToSeat(n, c, v) {
   n.m.rotation.set(geo.seatPitch, geo.seatYaw, geo.seatRoll);
   n.m.scale.setScalar(geo.spec.baseScale * PERSON_SCALE);
   if (n.lb) n.lb.visible = false;
-  if (isEnclosedVeh(v)) setVehicleDoor(v, geo.doorSide, false, false);
 }
 
 /* ---------- Loop por frame del acompañante ---------- */
@@ -688,7 +686,6 @@ export function stepCompanion(dt) {
         c.stageT = 0;
         c.doorSide = geo.doorSide;
         c.armSide = geo.armSide;
-        setVehicleDoor(v, geo.doorSide, true, true);
       }
       return;
     }
@@ -760,7 +757,6 @@ export function stepCompanion(dt) {
     n.m.rotation.set(c.startPitch * (1 - k), pa, c.startRoll * (1 - k));
     animateHumanoid(n.m, 'clip', { clip: c.armSide === 'R' ? 'CarExitR' : 'CarExitL', t: u * 0.43 }, dt);
     if (u >= 1) {
-      setVehicleDoor(v, c.doorSide, false, true);
       c.state = 'closeDoor';
       c.stageT = 0;
       c.startA = c.endA;
@@ -778,7 +774,6 @@ export function stepCompanion(dt) {
     c.stageT += dt;
     c.startA += angleDiff(c.endA, c.startA) * (1 - Math.exp(-14 * dt));
     setNpcGroundPose(n, c.endX, getGroundY(c.endX, c.endZ), c.endZ, c.startA, 1);
-    animateHumanoid(n.m, 'clip', { clip: c.armSide === 'R' ? 'DoorOpenR' : 'DoorOpenL', t: Math.max(0, 0.34 - c.stageT) }, dt);
     if (c.stageT >= 0.28) {
       c.veh = null;
       c.state = 'follow';
@@ -840,10 +835,9 @@ export function stepCompanion(dt) {
         c.startZ = n.z;
         c.startA = n.m.rotation.y;
       } else {
-        const dState = ensureVehicleDoors(v);
+        const dState = null;
         const alreadyOpen = dState && ((geo.doorSide === 'fr' ? dState.fr.open : dState.fl.open) > 0.65);
-        if (!alreadyOpen) setVehicleDoor(v, geo.doorSide, true, true);
-        c.state = alreadyOpen ? 'board' : 'openDoor';
+        c.state = 'board';
         c.stageT = 0;
         c.startX = n.x;
         c.startY = getGroundY(n.x, n.z);
@@ -884,7 +878,6 @@ export function stepCompanion(dt) {
     const faceA = Math.atan2(v.x - n.x, v.z - n.z);
     const yaw = n.m.rotation.y + angleDiff(faceA, n.m.rotation.y) * (1 - Math.exp(-14 * dt));
     setNpcGroundPose(n, n.x, getGroundY(n.x, n.z), n.z, yaw, 1);
-    animateHumanoid(n.m, 'clip', { clip: c.armSide === 'R' ? 'DoorOpenR' : 'DoorOpenL', t: c.stageT }, dt);
     if (c.stageT >= 0.36) {
       c.state = 'board';
       c.stageT = 0;
@@ -920,7 +913,6 @@ export function stepCompanion(dt) {
       animateHumanoid(n.m, 'clip', { clip: c.armSide === 'R' ? 'CarEnterR' : 'CarEnterL', t: u * 0.43 }, dt);
     }
     if (u >= 1) {
-      if (!c.isMoto) setVehicleDoor(v, c.doorSide, false, true);
       c.state = 'seated';
       c.stageT = 0;
     }

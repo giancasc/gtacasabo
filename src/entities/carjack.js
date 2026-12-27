@@ -2,7 +2,7 @@
 import { GameState, PERSON_SCALE, cl, es_, registerResetHandler } from '../state.js';
 import { WORLD_ROOT } from '../graphics.js';
 import { onSlab } from '../world.js';
-import { ensureVehicleDoors, getVehicleSeatSpec, getVehicleSeatWorldPose, hit, setVehicleDoor } from '../physics.js';
+import { getVehicleSeatSpec, getVehicleSeatWorldPose, hit, } from '../physics.js';
 import { animateHumanoid, bubble, resetHumanoidPose, setF } from '../humanoid.js';
 import { RagdollSystem } from '../ragdoll.js';
 import { entCtx } from './shared.js';
@@ -137,44 +137,6 @@ function getVehicleDriverSeatWorld(v, info, out) {
 }
 
 /* Abre/cierra la puerta del conductor usando el API real de traffic.js si existe, o fallback de physics.js */
-function setCarDoorProgress(v, doorSide, t, playSfx = false, targetOpen = null) {
-  if (!v || isTwoWheel(v)) return;
-  const u = cl(t, 0, 1);
-
-  if (typeof v.setDoorOpen === 'function') {
-    v.setDoorOpen(u, doorSide);
-    if (v.doors && v.doors[doorSide === 'fr' ? 'fr' : 'fl']) {
-      const ds = v.doors[doorSide === 'fr' ? 'fr' : 'fl'];
-      ds.open = u;
-      ds.target = targetOpen != null ? (targetOpen ? 1 : 0) : (u > 0.5 ? 1 : 0);
-      ds.mode = 'idle';
-      ds.sfxTimer = -1;
-    }
-    if (playSfx) {
-      if (targetOpen) GameState.hooks?.onDoorOpen?.(v.type || 'car');
-      else GameState.hooks?.onDoorClose?.(v.type || 'car');
-    }
-    return;
-  }
-
-  /* Si traffic.js expuso un pivot directo de puerta sin setter */
-  if (v.doorPivot) {
-    const axis = v.doorOpenAxis || 'y';
-    const maxAng = v.doorOpenAngle != null ? v.doorOpenAngle : (doorSide === 'fr' ? 1.15 : -1.15);
-    v.doorPivot.rotation[axis] = maxAng * u;
-    if (playSfx) {
-      if (targetOpen) GameState.hooks?.onDoorOpen?.(v.type || 'car');
-      else GameState.hooks?.onDoorClose?.(v.type || 'car');
-    }
-    return;
-  }
-
-  /* Fallback compatible con el rig de puertas de physics.js (_doorRig / procedural) */
-  if (targetOpen != null) {
-    ensureVehicleDoors(v);
-    setVehicleDoor(v, doorSide, !!targetOpen, playSfx);
-  }
-}
 
 /* Etiqueta legible para HUD / notificaciones */
 export function getVehicleDisplayName(v) {
@@ -618,7 +580,6 @@ export function cancelCarjack(snapPlayerBack = true) {
       }
     }
     if (!isTwoWheel(v)) {
-      setCarDoorProgress(v, info.doorSide, 0, false, false);
     }
   }
 
@@ -706,10 +667,9 @@ export function updateCarjack(dt) {
     animateHumanoid(pm, 'run', { ph: P.ph, speed: 6.5, lockArmR: false }, simDt);
 
     if (u >= 1) {
-      cj.phase = isTwoWheel(v) ? 'grab' : 'openDoor';
+      cj.phase = 'grab';
       cj.t = 0;
       if (cj.phase === 'openDoor') {
-        setCarDoorProgress(v, info.doorSide, cj.hasCustomDoor ? 0 : 1, true, true);
         cj.doorOpenedSfx = true;
       }
     }
@@ -725,7 +685,6 @@ export function updateCarjack(dt) {
     P.a = lerpAngle(P.a, faceCarA, 1 - Math.exp(-16 * simDt));
 
     if (cj.hasCustomDoor) {
-      setCarDoorProgress(v, info.doorSide, k, false, true);
     }
 
     pm.visible = true;
@@ -735,7 +694,6 @@ export function updateCarjack(dt) {
     posePlayerOpenDoor(pm, info.armSide, u, simDt);
 
     if (u >= 1) {
-      if (cj.hasCustomDoor) setCarDoorProgress(v, info.doorSide, 1, false, true);
       cj.t = 0;
       if (cj.npc) {
         cj.phase = 'grab';
@@ -748,7 +706,6 @@ export function updateCarjack(dt) {
         cj.enterStartZ = P.z;
         cj.enterStartA = P.a;
         if (!isTwoWheel(v) && cj.hasCustomDoor) {
-          setCarDoorProgress(v, info.doorSide, 1, false, false);
         }
       }
     }
@@ -847,7 +804,6 @@ export function updateCarjack(dt) {
       cj.enterStartZ = P.z;
       cj.enterStartA = P.a;
       if (!isTwoWheel(v) && !cj.hasCustomDoor) {
-        setCarDoorProgress(v, info.doorSide, 0, true, false);
         cj.doorClosedSfx = true;
       }
     }
@@ -867,7 +823,6 @@ export function updateCarjack(dt) {
     if (cj.hasCustomDoor && !isTwoWheel(v)) {
       /* Cerrar la puerta suavemente mientras el jugador se termina de sentar */
       const closeU = cl((u - 0.18) / 0.82, 0, 1);
-      setCarDoorProgress(v, info.doorSide, 1 - es_(closeU), false, false);
       if (closeU > 0.72 && !cj.doorClosedSfx) {
         cj.doorClosedSfx = true;
         GameState.hooks?.onDoorClose?.(v.type || 'car');
@@ -885,7 +840,6 @@ export function updateCarjack(dt) {
     }
 
     if (u >= 1) {
-      if (!isTwoWheel(v)) setCarDoorProgress(v, info.doorSide, 0, false, false);
       /* Transferencia definitiva al control del jugador */
       v.npcDriven = false;
       v._hijackActive = false;

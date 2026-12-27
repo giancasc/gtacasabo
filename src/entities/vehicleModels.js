@@ -2858,15 +2858,9 @@ export function hondaActyCar() {
     bx(g, 0.08, 0.62, 0.08, 0x090a0d, s * 0.65, 1.32, 1.50, blackPaint, false);
     bx(g, 0.09, 0.64, 0.10, 0x090a0d, s * 0.65, 1.32, 0.40, blackPaint, false);
     /* Puertas laterales delanteras articuladas (pivote en bisagra delantera z=1.46) */
-    const piv = new THREE.Group();
-    piv.name = s < 0 ? 'Door_FR_Pivot' : 'Door_FL_Pivot';
-    piv.position.set(s * 0.69, 0.76, 1.46);
-    const doorBody = bx(piv, 0.06, 0.58, 1.02, 0x090a0d, 0, 0.0, -0.51, blackPaint, true);
-    doorBody.name = s < 0 ? 'Door_FR_Panel' : 'Door_FL_Panel';
-    const doorGlass = bx(piv, 0.04, 0.48, 0.88, 0x0d1a26, 0, 0.52, -0.52, glassMat, false);
-    doorGlass.name = s < 0 ? 'Door_FR_Glass' : 'Door_FL_Glass';
-    bx(piv, 0.07, 0.05, 0.14, 0xd8d8dc, s * 0.02, 0.18, -0.82, null, false);
-    g.add(piv);
+        bx(g, 0.06, 0.58, 1.02, 0x090a0d, s * 0.69, 0.76, 0.95, blackPaint, true);
+    bx(g, 0.04, 0.48, 0.88, 0x0d1a26, s * 0.69, 1.28, 0.94, glassMat, false);
+    bx(g, 0.07, 0.05, 0.14, 0xd8d8dc, s * 0.71, 0.94, 0.64, null, false);
   }
   /* Interior básico visible (asientos + tablero + volante RHD a la derecha -X) */
   bx(g, 1.24, 0.28, 0.34, 0x1a1c20, 0, 0.90, 1.38, null, false);
@@ -2894,12 +2888,6 @@ export function hondaActyCar() {
     }
   }
   wrapLowPoly(g);
-  /* Re-bind pivots low-poly para que la puerta funcione incluso antes de que cargue el GLB */
-  const lowFl = g._lowPoly.getObjectByName('Door_FL_Pivot');
-  const lowFr = g._lowPoly.getObjectByName('Door_FR_Pivot');
-  if (lowFl || lowFr) {
-    g._lowDoorRig = { pivots: { fl: lowFl, fr: lowFr }, tracks: { fl: {}, fr: {} } };
-  }
   hondaActy.tpl ? useHondaActy(g) : hondaActy.list.push(g);
   return g;
 }

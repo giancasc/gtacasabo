@@ -2,7 +2,7 @@
 import { GameState, O, PERSON_SCALE, P_, cl, pick, rnd } from '../state.js';
 import { M, UNIT_BOX, markShared, rg } from '../graphics.js';
 import { explanadaEastX, onSlab } from '../world.js';
-import { ensureVehicleDoors, getVehicleSeatSpec, hit, npcCrashPair, npcCrashStep, npcMove, rayWall } from '../physics.js';
+import { getVehicleSeatSpec, hit, npcCrashPair, npcCrashStep, npcMove, rayWall } from '../physics.js';
 import { animateHumanoid } from '../humanoid.js';
 import { spawnSparks } from './fx.js';
 import { HONDA_ACTY_SPEC } from './vehicleModels.js';
@@ -10,34 +10,6 @@ import { HONDA_ACTY_SPEC } from './vehicleModels.js';
 const _DOOR_UP = new THREE.Vector3(0, 1, 0);
 const _doorTmpQ = new THREE.Quaternion();
 
-function sampleDoorTrack(track, t, outQuat) {
-  const times = track.times;
-  const vals = track.values;
-  const n = times.length;
-  if (!n) return;
-  if (t <= times[0]) {
-    outQuat.set(vals[0], vals[1], vals[2], vals[3]);
-    return;
-  }
-  const last = n - 1;
-  if (t >= times[last]) {
-    const o = last * 4;
-    outQuat.set(vals[o], vals[o + 1], vals[o + 2], vals[o + 3]);
-    return;
-  }
-  let lo = 0, hi = last;
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1;
-    if (times[mid] <= t) lo = mid;
-    else hi = mid;
-  }
-  const span = times[hi] - times[lo];
-  const a = span > 1e-6 ? cl((t - times[lo]) / span, 0, 1) : 0;
-  const o0 = lo * 4, o1 = hi * 4;
-  outQuat.set(vals[o0], vals[o0 + 1], vals[o0 + 2], vals[o0 + 3]);
-  _doorTmpQ.set(vals[o1], vals[o1 + 1], vals[o1 + 2], vals[o1 + 3]);
-  outQuat.slerp(_doorTmpQ, a);
-}
 
 /* Spec de asiento, puerta y lado del volante para cualquier vehículo de tráfico NPC */
 export function getTrafficVehicleSpec(v) {
@@ -74,75 +46,8 @@ export function getTrafficVehicleSpec(v) {
   };
 }
 
-function getActiveDoorRig(v) {
-  const g = v && v.m;
-  if (!g) return null;
-  if (g._doorRig && g._glb && g._glb.visible) return g._doorRig;
-  if (g._lowDoorRig && g._lowPoly && g._lowPoly.visible) return g._lowDoorRig;
-  if (g._doorRig) return g._doorRig;
-  if (g._lowDoorRig) return g._lowDoorRig;
-  return null;
-}
 
 /* Puerta procedural fallback para autos sin pivote Door_FL_Pivot / Door_FR_Pivot en el GLB */
-function ensureProceduralDoorPivot(v, side) {
-  const g = v && v.m;
-  if (!g) return null;
-  if (!g.__procDoorRig) g.__procDoorRig = { fl: null, fr: null };
-  if (g.__procDoorRig[side]) return g.__procDoorRig[side];
-
-  const isLeft = side === 'fl';
-  const sign = isLeft ? 1 : -1;
-  const isTruck = v.type === 'truck';
-  const isActy = v.type === 'honda_acty' || v.isHondaActy;
-  const halfW = isActy ? 0.70 : isTruck ? 1.00 : 0.96;
-  const doorLen = isActy ? 0.98 : isTruck ? 1.06 : 1.08;
-  const doorH = isActy ? 0.54 : isTruck ? 0.62 : 0.52;
-  const hingeY = isActy ? 0.74 : isTruck ? 0.88 : 0.72;
-  const hingeZ = isActy ? 1.38 : isTruck ? 0.94 : 0.58;
-
-  /* Intentar copiar color aproximado de la carrocería del vehículo */
-  let bodyCol = isActy ? 0x0b0c10 : isTruck ? 0x3b4d5a : 0x263238;
-  const bodySrc = g._lowPoly || g;
-  if (bodySrc) {
-    bodySrc.traverse(o => {
-      if (!o.isMesh || !o.material || Array.isArray(o.material)) return;
-      if (o.material.transparent || (o.material.userData && o.material.userData.nc)) return;
-      if (o.scale && o.scale.y > 0.4 && o.scale.z > 1.8 && o.material.color) {
-        bodyCol = o.material.color.getHex();
-      }
-    });
-  }
-
-  const piv = new THREE.Group();
-  piv.name = isLeft ? '__ProcDoor_FL_Pivot' : '__ProcDoor_FR_Pivot';
-  piv.position.set(sign * (halfW + 0.02), hingeY, hingeZ);
-
-  const panel = new THREE.Mesh(UNIT_BOX, M(bodyCol));
-  panel.scale.set(0.06, doorH, doorLen);
-  panel.position.set(0, 0, -doorLen * 0.5);
-  panel.castShadow = true;
-  piv.add(panel);
-
-  const windowMat = markShared(new THREE.MeshPhongMaterial({
-    color: 0x0d1b26, specular: 0x8fb8d8, shininess: 110,
-    transparent: true, opacity: 0.44, depthWrite: false, side: THREE.DoubleSide
-  }));
-  const glass = new THREE.Mesh(UNIT_BOX, windowMat);
-  glass.scale.set(0.035, doorH * 0.72, doorLen * 0.82);
-  glass.position.set(0, doorH * 0.82, -doorLen * 0.52);
-  piv.add(glass);
-
-  const handle = new THREE.Mesh(UNIT_BOX, M(0xd8dce2));
-  handle.scale.set(0.08, 0.04, 0.14);
-  handle.position.set(sign * 0.02, doorH * 0.24, -doorLen * 0.78);
-  piv.add(handle);
-
-  piv.visible = false;
-  g.add(piv);
-  g.__procDoorRig[side] = piv;
-  return piv;
-}
 
 /* API unificada en vehículos NPC para @carjack (puertas, conductor, lado, pausa de IA y liberación) */
 export function attachCarjackApi(v, customSpec = null) {
@@ -179,69 +84,8 @@ export function attachCarjackApi(v, customSpec = null) {
   }
 
   /* v.doorPivot apunta dinámicamente al pivote real del GLB (o low-poly / procedural fallback) */
-  if (!Object.getOwnPropertyDescriptor(v, 'doorPivot')?.get) {
-    Object.defineProperty(v, 'doorPivot', {
-      configurable: true,
-      enumerable: true,
-      get() {
-        const s = v.doorSideKey || 'fl';
-        const rig = getActiveDoorRig(v);
-        if (rig && rig.pivots && rig.pivots[s]) return rig.pivots[s];
-        if (v.m && v.m.__procDoorRig && v.m.__procDoorRig[s]) return v.m.__procDoorRig[s];
-        return null;
-      }
-    });
-  }
 
-  v.setDoorOpen = (t, side = null) => {
-    const amt = cl(Number(t) || 0, 0, 1);
-    const s = (side === 'fl' || side === 'fr') ? side : (v.doorSideKey || 'fl');
-    const outAng = s === 'fr' ? Math.abs(spec.outwardAngle || 1.12) : -Math.abs(spec.outwardAngle || 1.12);
-    const angle = outAng * amt;
 
-    const doors = ensureVehicleDoors(v);
-    if (doors && doors[s]) {
-      const d = doors[s];
-      d.open = amt;
-      d.target = amt >= 0.5 ? 1 : 0;
-      d.mode = 'idle';
-      d.t = amt * (d.dur || 0.43);
-      d.sfxTimer = -1;
-    }
-
-    const rig = getActiveDoorRig(v);
-    const glbPiv = rig && rig.pivots ? rig.pivots[s] : null;
-    if (glbPiv) {
-      /* Ocultar fallback procedural si el GLB real ya está activo */
-      if (v.m && v.m.__procDoorRig && v.m.__procDoorRig[s]) {
-        v.m.__procDoorRig[s].visible = false;
-      }
-      const tr = rig.tracks && rig.tracks[s] ? rig.tracks[s].open : null;
-      if (tr) {
-        sampleDoorTrack(tr, amt * tr.duration, glbPiv.quaternion);
-      } else {
-        glbPiv.quaternion.setFromAxisAngle(_DOOR_UP, angle);
-      }
-    } else if (amt > 0.001 || (v.m && v.m.__procDoorRig && v.m.__procDoorRig[s])) {
-      const procPiv = ensureProceduralDoorPivot(v, s);
-      if (procPiv) {
-        procPiv.visible = amt > 0.005;
-        procPiv.quaternion.setFromAxisAngle(_DOOR_UP, angle);
-      }
-    }
-
-    if (s === (v.doorSideKey || 'fl')) {
-      v.doorOpenT = amt;
-      v.doorOpenAngle = angle;
-    }
-    return angle;
-  };
-
-  v.getDoorOpen = (side = null) => {
-    const s = (side === 'fl' || side === 'fr') ? side : (v.doorSideKey || 'fl');
-    if (v.doors && v.doors[s]) return v.doors[s].open || 0;
-    return s === (v.doorSideKey || 'fl') ? (v.doorOpenT || 0) : 0;
-  };
 
   v.setAiPaused = (paused) => {
     v._hijackPaused = !!paused;
@@ -272,10 +116,6 @@ export function attachCarjackApi(v, customSpec = null) {
   };
 
   if (v.m) {
-    v.m._onDoorRigAttached = () => {
-      const amt = v.doorOpenT || 0;
-      if (amt > 0.001) v.setDoorOpen(amt, v.doorSideKey);
-    };
   }
 
   return v;
@@ -586,7 +426,6 @@ export function resetNpcPeugeot(v) {
   v._revBoost = 0;
   v._sprintMode = false;
   v._hijackPaused = false;
-  if (typeof v.setDoorOpen === 'function') v.setDoorOpen(0, v.doorSideKey);
   if (v._exFlame) { v._exFlame.t = 0; v._exFlame.grp.visible = false; }
   initNpcPeugeotAI(v, { calm: !!v._calmTraffic });
 }
@@ -1143,7 +982,6 @@ export function resetTrafficVehicles() {
     v._placed = false;
     v._hijackPaused = false;
     v._wasHijacked = false;
-    if (typeof v.setDoorOpen === 'function') v.setDoorOpen(0, v.doorSideKey);
     if (!v.driverNpc && _cachedPersonFn) {
       attachNpcDriverToVehicle(v, _cachedPersonFn, v._origDriverPalette);
     }

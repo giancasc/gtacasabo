@@ -2098,7 +2098,10 @@ export function updatePhysics(dt) {
       const effectiveMxs = st.mxs * tun.topMul * flatSpdMul;
 
       /* 1. Dirección progresiva (ease-in al inicio, retorno rápido al soltar o contravolantear) sensible a la velocidad */
-      const speedSteerScale = 1 / (1 + spd * 0.029);
+      const speedSteerScale = 1 / (1 + spd * 0.016);
+      /* Agarre extra al doblar rápido: subir FAST_TURN_BOOST para doblar todavía más */
+      const FAST_TURN_BOOST = 0.6;
+      const fastTurnMul = 1 + FAST_TURN_BOOST * cl((spd - 8) / 18, 0, 1);
       const wheelieSteerScale = st.motoLean && (v.wp || 0) > 0.12 ? cl(1 - (v.wp / 0.85) * 0.82, 0.14, 1.0) : 1.0;
       const maxSteer = st.steerMax * speedSteerScale * wheelieSteerScale;
       const flatBias = flatCnt > 0 ? (v._flatPull || 0) * 0.11 * cl(spd / 8, 0, 1) : 0;
@@ -2215,7 +2218,7 @@ export function updatePhysics(dt) {
           : 0;
         const hbMultiplier = (shiftDrift && spd > 5) ? st.hbYawBoost * 1.06 : (hb && spd > 5 && !v.bike) ? st.hbYawBoost : 1.0;
         /* El agarre limita cuánto se puede doblar: a más velocidad, curvas más abiertas */
-        const gripYaw = st.latGrip * tun.gripMul * 1.05 * (shiftDrift || hb ? 2.0 : 1.0) * (isBraking ? 0.8 : 1.0) / Math.max(Math.abs(vLong), 1);
+        const gripYaw = st.latGrip * tun.gripMul * 1.05 * fastTurnMul * (shiftDrift || hb ? 2.0 : 1.0) * (isBraking ? 0.8 : 1.0) / Math.max(Math.abs(vLong), 1);
         const targetYaw = (cl(ackermannYaw * hbMultiplier, -gripYaw, gripYaw) + powerOversteer) * lowSpdBlend;
         const alignTorque = -slipAngle * (shiftDrift ? 1.35 : hb ? 1.25 : 2.85) * dirSign * lowSpdBlend;
         const yawAccel = (targetYaw - v.yawVel) * st.yawDamp * 1.5 + alignTorque;
@@ -2250,7 +2253,7 @@ export function updatePhysics(dt) {
       } else if (!v.airborne && !isFlipped) {
         const isDrifting = shiftDrift || hb;
         const flatGripMul = (flatCnt > 0 ? Math.max(0.45, 1 - flatCnt * 0.22) : 1.0) * (v.spinT > 0 ? 0.35 : 1.0) * tun.gripMul;
-        let baseGrip = (shiftDrift ? st.driftGrip * 0.92 : hb ? st.driftGrip : st.latGrip * cl(rearLoad, 0.80, 1.25)) * flatGripMul;
+        let baseGrip = (shiftDrift ? st.driftGrip * 0.92 : hb ? st.driftGrip : st.latGrip * cl(rearLoad, 0.80, 1.25) * fastTurnMul) * flatGripMul;
         const saturation = 1 / (1 + Math.pow(absLat / st.gripPeak, 1.55));
         const effectiveGrip = isDrifting
           ? baseGrip * (0.48 + 0.52 * saturation)
@@ -2258,7 +2261,7 @@ export function updatePhysics(dt) {
         const latScale = isDrifting ? Math.max(1.05, absLat * 0.42) : Math.max(1.15, absLat * 0.50);
         /* Círculo de fricción: el neumático que frena o acelera fuerte agarra menos de costado */
         const used = cl(Math.abs(longAccel) / 18, 0, 1);
-        const tireMax = (isDrifting ? st.driftGrip * 1.3 : st.latGrip * 1.0) * flatGripMul * Math.sqrt(1 - 0.3 * used * used);
+        const tireMax = (isDrifting ? st.driftGrip * 1.3 : st.latGrip * fastTurnMul) * flatGripMul * Math.sqrt(1 - 0.3 * used * used);
         const latDecel = Math.min(absLat, Math.min(effectiveGrip * latScale, tireMax) * simDt);
         newLat -= Math.sign(newLat) * latDecel;
       } else if (isFlipped) {

@@ -2727,7 +2727,7 @@ function updateStreetRace(dt) {
   if (!_streetRaces.active) return;
 
   if (G.inside >= 0 || GameState.fx.fainting || P.hp <= 0) {
-    cancelStreetRace(false, (GameState.fx.fainting || P.hp <= 0) ? 'Te desmayaste' : 'Entraste a un interior');
+    cancelStreetRace(false, (GameState.fx.fainting || P.hp <= 0) ? 'Te eliminaron' : 'Entraste a un interior');
     return;
   }
   if (!P.veh || P.veh.destroyed || P.veh.flipped) {

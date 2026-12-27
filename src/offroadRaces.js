@@ -2287,7 +2287,7 @@ function updateOffroadRacesCore(dt) {
 
   /* Chequeos de cancelación */
   if (G.inside >= 0 || GameState.fx.fainting || P.hp <= 0) {
-    cancelOffroadRace(false, (GameState.fx.fainting || P.hp <= 0) ? 'Te desmayaste' : 'Entraste a un interior');
+    cancelOffroadRace(false, (GameState.fx.fainting || P.hp <= 0) ? 'Te eliminaron' : 'Entraste a un interior');
     return;
   }
   if (!P.veh || P.veh.destroyed || P.veh.flipped) {

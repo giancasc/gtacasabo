@@ -53,7 +53,7 @@ function handlePlayerFaint() {
   P.vy = 0;
   SEAT.on = 0;
   if (SH.open) closeShop();
-  say('Te desmayaste... perdiste plata');
+  say('Te eliminaron... perdiste plata');
 }
 
 /* 1. Cargar opciones guardadas, ediciones del mapa (map_overrides.json) y migrar saves */
@@ -140,22 +140,31 @@ function loop(now) {
 
   const rawMs = now - prevFrameNow;
   prevFrameNow = now;
-  const dt = Math.min(0.05, Math.max(0, (now - time.last) / 1000));
+  const rawDt = Math.min(0.05, Math.max(0, (now - time.last) / 1000));
   time.last = now;
 
   tickFPS(now);
   updateAudioAlways(Math.min(0.1, rawMs * 0.001));
 
   if (!G.paused) {
+    const targetScale = Number.isFinite(time.targetScale) ? time.targetScale : 1;
+    const curScale = Number.isFinite(time.scale) ? time.scale : 1;
+    const scaleRate = targetScale < curScale ? 5.5 : 3.2;
+    time.scale = curScale + (targetScale - curScale) * Math.min(1, rawDt * scaleRate);
+    if (Math.abs(time.scale - targetScale) < 0.002) time.scale = targetScale;
+    const dt = rawDt * time.scale;
+
     time.elapsed += dt;
     GraphicsController.tickAdapt(rawMs);
 
     for (let i = 0; i < systems.length; i++) {
-      systems[i].update(dt);
+      const sys = systems[i];
+      const stepDt = (sys.name === 'multiplayer' || sys.name === 'audio' || sys.name === 'ui') ? rawDt : dt;
+      sys.update(stepDt);
     }
 
     updateTuning(dt);
-    autosaveAcc += dt;
+    autosaveAcc += rawDt;
     if (autosaveAcc >= 90) {
       autosaveAcc = 0;
       if (!document.hidden && G.started && !G.busy && G.inside < 0 && !SH.open && !runtime.mOpen && G.slot != null) {
@@ -163,7 +172,7 @@ function loop(now) {
       }
     }
 
-    _shadowAcc += dt;
+    _shadowAcc += rawDt;
     const shadowInterval = GameState.O.perf ? 0.075 : 0.052;
     if (R.shadowMap.enabled && sun.castShadow && G.inside < 0 && _shadowAcc >= shadowInterval) {
       _shadowAcc = 0;
@@ -179,7 +188,7 @@ function loop(now) {
     GraphicsController.needsRedraw = false;
   } else {
     if (isMultiplayerActive()) {
-      updateMultiplayer(dt);
+      updateMultiplayer(rawDt);
     }
     if (GraphicsController.needsRedraw) {
       R.render(S, Cam);

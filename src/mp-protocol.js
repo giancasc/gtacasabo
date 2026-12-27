@@ -5,6 +5,11 @@ export const MP_PEER_PREFIX = 'gtacasabo-v1-';
 export const MAX_RACE_ROUTE_POINTS = 180;
 export const MAX_RACE_CHECKPOINTS = 12;
 export const MAX_OFFROAD_PLAYERS = 8;
+export const VALID_PLAYER_SKINS = ['classic', 'hoodie_cargo', 'capucha_lentes'];
+
+export function sanitizePlayerSkin(skin) {
+  return VALID_PLAYER_SKINS.includes(skin) ? skin : 'classic';
+}
 
 function formatOffroadTime(sec) {
   const s = Math.max(0, Number(sec) || 0);
@@ -440,7 +445,7 @@ export class MultiplayerServerCore {
     const player = {
       id,
       nick: this._uniqueNick(nick || 'Anfitrión'),
-      skin: skin === 'gigachad' ? 'gigachad' : 'classic',
+      skin: sanitizePlayerSkin(skin),
       color: this._pickColor(),
       isHost: true,
       ping: 0,
@@ -459,7 +464,7 @@ export class MultiplayerServerCore {
     if (!hostP) return;
     hostP.state = state;
     hostP.lastSeen = Date.now();
-    if (state.skin) hostP.skin = state.skin;
+    if (state.skin) hostP.skin = sanitizePlayerSkin(state.skin);
     this.broadcast({ t: 'state', id: 'host', s: state }, 'host');
   }
 
@@ -520,8 +525,8 @@ export class MultiplayerServerCore {
       const hostP = this.players.get('host');
       const killer = msg.killerId ? this.players.get(msg.killerId) : null;
       const line = killer
-        ? '💀 ' + killer.nick + ' desmayó a ' + (hostP ? hostP.nick : 'Anfitrión')
-        : '💀 ' + (hostP ? hostP.nick : 'Anfitrión') + ' se desmayó';
+        ? '💀 ' + killer.nick + ' eliminó a ' + (hostP ? hostP.nick : 'Anfitrión')
+        : '💀 ' + (hostP ? hostP.nick : 'Anfitrión') + ' fue eliminado';
       this._broadcastSystemChat(line);
     }
   }
@@ -600,7 +605,7 @@ export class MultiplayerServerCore {
       const player = {
         id,
         nick: this._uniqueNick(data.nick || 'Jugador'),
-        skin: data.skin === 'gigachad' ? 'gigachad' : 'classic',
+        skin: sanitizePlayerSkin(data.skin),
         color: this._pickColor(),
         isHost: false,
         ping: 0,
@@ -667,7 +672,7 @@ export class MultiplayerServerCore {
       case 'state': {
         if (!data.s || typeof data.s !== 'object') return;
         player.state = data.s;
-        if (data.s.skin === 'classic' || data.s.skin === 'gigachad') player.skin = data.s.skin;
+        if (VALID_PLAYER_SKINS.includes(data.s.skin)) player.skin = data.s.skin;
         const pkt = { t: 'state', id: player.id, s: data.s };
         this.broadcast(pkt, player.id);
         this._onEvent(pkt);
@@ -796,8 +801,8 @@ export class MultiplayerServerCore {
       case 'killed': {
         const killer = data.killerId ? this.players.get(data.killerId) : null;
         const line = killer
-          ? '💀 ' + killer.nick + ' desmayó a ' + player.nick
-          : '💀 ' + player.nick + ' se desmayó';
+          ? '💀 ' + killer.nick + ' eliminó a ' + player.nick
+          : '💀 ' + player.nick + ' fue eliminado';
         this._broadcastSystemChat(line);
         break;
       }

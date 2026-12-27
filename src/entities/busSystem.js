@@ -513,13 +513,47 @@ function buildBusLoopWaypoints(lineDef, spawnPose) {
     appendLegChain(inbound);
   }
 
-  // Completar direcciones y evitar puntos duplicados pegados
+  // Cerrar el bucle limpio sobre calles reales desde el final de inbound hasta el primer punto del recorrido
+  if (fullWaypoints.length > 4) {
+    const firstWp = fullWaypoints[0];
+    const lastWp = fullWaypoints[fullWaypoints.length - 1];
+    const closeGap = Math.hypot(firstWp.x - lastWp.x, firstWp.z - lastWp.z);
+    if (closeGap > 18) {
+      const firstRt = outbound[0];
+      const lastRt = inbound.length ? inbound[inbound.length - 1] : 'vc_tc_ramirez';
+      const sNd = nearestNodeOnRoute(graph, lastRt, lastWp.cx ?? lastWp.x, lastWp.cz ?? lastWp.z);
+      const gNd = nearestNodeOnRoute(graph, firstRt, firstWp.cx ?? firstWp.x, firstWp.cz ?? firstWp.z);
+      if (sNd >= 0 && gNd >= 0 && sNd !== gNd) {
+        const closeIds = dijkstraNodes(graph, sNd, new Set([gNd]), preferSet);
+        if (closeIds && closeIds.length >= 2) {
+          const sampled = sampleCenterlinePathToWaypoints(
+            closeIds.slice(0, -1).map(id => [graph.nodes[id].x, graph.nodes[id].z]),
+            closeIds.slice(0, -1).map(id => graph.nodes[id].rt.width || 10.6),
+            1.0,
+            6.8
+          );
+          for (const wp of sampled) fullWaypoints.push(wp);
+        }
+      }
+    }
+  }
+
+  // Completar direcciones y evitar puntos duplicados pegados o zigzags cerrados
   const cleaned = [];
   for (let i = 0; i < fullWaypoints.length; i++) {
     const wp = fullWaypoints[i];
     if (cleaned.length > 0 && !wp.isTerminalStop) {
       const prev = cleaned[cleaned.length - 1];
-      if (Math.hypot(wp.x - prev.x, wp.z - prev.z) < 1.1) continue;
+      const segD = Math.hypot(wp.x - prev.x, wp.z - prev.z);
+      if (segD < 1.8) continue;
+      // Filtrar retrocesos cortos de 180° en empalmes (salvo maniobras de dársena)
+      if (cleaned.length >= 2 && !wp.isTerminalBay && !prev.isTerminalBay && segD < 10) {
+        const p2 = cleaned[cleaned.length - 2];
+        const v1x = prev.x - p2.x, v1z = prev.z - p2.z;
+        const v2x = wp.x - prev.x, v2z = wp.z - prev.z;
+        const l1 = Math.hypot(v1x, v1z) || 1, l2 = Math.hypot(v2x, v2z) || 1;
+        if ((v1x * v2x + v1z * v2z) / (l1 * l2) < -0.55) continue;
+      }
     }
     cleaned.push({
       x: wp.x,
@@ -789,6 +823,7 @@ export function initBusSystem(buses) {
       rageReverseT: 0,
       rageSteer: 0.45,
       stuckT: 0,
+      wpStaleT: 0,
       revT: 0,
       revSteer: 0.4,
       lastX: v.x,
@@ -835,6 +870,7 @@ export function resetBusSystem() {
     ai.rageStuckT = 0;
     ai.rageReverseT = 0;
     ai.stuckT = 0;
+    ai.wpStaleT = 0;
     ai.revT = 0;
     ai.hornCd = 0;
     spawnBusCrew(v);
@@ -942,18 +978,18 @@ function finishRageRam(v, satisfied) {
 /* ---------- Paso de física/IA de un ómnibus ---------- */
 function applyBusDrivePhysics(v, steerCmd, desiredV, simDt) {
   const fwdX = Math.sin(v.a), fwdZ = Math.cos(v.a);
-  const maxSteer = 0.56;
+  const maxSteer = 0.68; // Radio mínimo de giro ~4.9 m (impide orbitar waypoints en esquinas y dársenas)
   const steer = cl(steerCmd, -maxSteer, maxSteer);
-  v.steerAngle = (v.steerAngle || 0) + (steer - (v.steerAngle || 0)) * (1 - Math.exp(-6.5 * simDt));
+  v.steerAngle = (v.steerAngle || 0) + (steer - (v.steerAngle || 0)) * (1 - Math.exp(-9.0 * simDt));
 
   const curLong = (v.vx || 0) * fwdX + (v.vz || 0) * fwdZ;
   const braking = desiredV < curLong;
-  const rate = braking ? 7.5 : 3.2;
+  const rate = braking ? 7.8 : 3.4;
   const newLong = curLong + (desiredV - curLong) * (1 - Math.exp(-rate * simDt));
 
-  const wheelBase = 5.4;
+  const wheelBase = 4.0;
   const yawRate = (newLong / wheelBase) * Math.tan(v.steerAngle);
-  v.yawVel = (v.yawVel || 0) + (cl(yawRate, -1.35, 1.35) - (v.yawVel || 0)) * (1 - Math.exp(-6.0 * simDt));
+  v.yawVel = (v.yawVel || 0) + (cl(yawRate, -1.65, 1.65) - (v.yawVel || 0)) * (1 - Math.exp(-9.5 * simDt));
   v.a = wrapAng(v.a + v.yawVel * simDt);
 
   const nfx = Math.sin(v.a), nfz = Math.cos(v.a);
@@ -1239,12 +1275,32 @@ function stepSingleBus(v, simDt) {
     }
     maxWpSpd = cl(dStop * 0.62, 1.8, 8.2);
   } else {
-    // Avanzar waypoints
-    for (let s = 0; s < 4; s++) {
+    // Avanzar waypoints (por distancia O por haber cruzado el plano del waypoint, evitando orbitar en círculos)
+    const nWps = wps.length;
+    let advanced = false;
+    for (let s = 0; s < 5; s++) {
       const wp = wps[ai.wpIdx];
+      const prevWp = wps[(ai.wpIdx - 1 + nWps) % nWps];
+      const nextWp = wps[(ai.wpIdx + 1) % nWps];
       const d = Math.hypot(wp.x - v.x, wp.z - v.z);
-      const reachR = wp.isTerminalStop ? 1.8 : (wp.isTerminalBay ? 3.8 : 6.2);
-      if (d < reachR) {
+      const reachR = wp.isTerminalStop ? 2.6 : (wp.isTerminalBay ? 4.8 : 7.8);
+
+      // ¿Ya cruzamos el waypoint a lo largo del tramo (prev -> wp) o el siguiente ya está más cerca?
+      let passedWp = false;
+      if (!wp.isTerminalStop && d < 16.0) {
+        const segX = wp.x - prevWp.x, segZ = wp.z - prevWp.z;
+        const segL = Math.hypot(segX, segZ);
+        if (segL > 0.5) {
+          const along = ((v.x - wp.x) * segX + (v.z - wp.z) * segZ) / segL;
+          if (along > -0.5) passedWp = true;
+        }
+        if (!passedWp) {
+          const dNext = Math.hypot(nextWp.x - v.x, nextWp.z - v.z);
+          if (dNext < d && d < 12.5) passedWp = true;
+        }
+      }
+
+      if (d < reachR || passedWp) {
         if (wp.isTerminalStop) {
           v.x = wp.x;
           v.z = wp.z;
@@ -1253,21 +1309,63 @@ function stepSingleBus(v, simDt) {
           v._frontDoorOpen = true;
           v._rearDoorOpen = true;
           ai.terminalWaitT = wp.waitSec || BUS_TERMINAL_WAIT_SEC;
+          ai.wpStaleT = 0;
           ai.state = 'terminal_wait';
           return;
         }
-        ai.wpIdx = (ai.wpIdx + 1) % wps.length;
+        ai.wpIdx = (ai.wpIdx + 1) % nWps;
+        ai.wpStaleT = 0;
+        advanced = true;
         if (ai.state === 'rejoin_route') ai.state = 'drive';
       } else {
         break;
       }
     }
+
     const wp = wps[ai.wpIdx];
-    goalX = wp.x;
-    goalZ = wp.z;
-    maxWpSpd = wp.maxSpd || 9.8;
+    // Failsafe anti-órbita: si un ómnibus pasa >7 s moviéndose hacia el mismo waypoint sin alcanzarlo, avanzar
+    const moveSpdNow = Math.hypot(v.vx || 0, v.vz || 0);
+    if (!advanced && moveSpdNow > 1.2) {
+      ai.wpStaleT = (ai.wpStaleT || 0) + simDt;
+      if (ai.wpStaleT > 7.0) {
+        ai.wpStaleT = 0;
+        if (wp.isTerminalStop && Math.hypot(wp.x - v.x, wp.z - v.z) < 9.0) {
+          v.x = wp.x; v.z = wp.z;
+          if (wp.heading != null) v.a = wp.heading;
+          haltBus(v, simDt);
+          v._frontDoorOpen = true;
+          v._rearDoorOpen = true;
+          ai.terminalWaitT = wp.waitSec || BUS_TERMINAL_WAIT_SEC;
+          ai.state = 'terminal_wait';
+          return;
+        }
+        ai.wpIdx = (ai.wpIdx + 1) % nWps;
+      }
+    } else if (advanced) {
+      ai.wpStaleT = 0;
+    }
+
+    // Punto de mira adelantado (pure-pursuit lookahead ~9 m en calle, directo en dársenas)
+    const curWp = wps[ai.wpIdx];
+    if (curWp.isTerminalStop || curWp.isTerminalBay) {
+      goalX = curWp.x;
+      goalZ = curWp.z;
+    } else {
+      const lookTargetDist = 9.5;
+      let acc = Math.hypot(curWp.x - v.x, curWp.z - v.z);
+      let li = ai.wpIdx;
+      while (acc < lookTargetDist && li !== (ai.wpIdx + 3) % nWps) {
+        const nxt = (li + 1) % nWps;
+        if (wps[nxt].isTerminalStop || wps[nxt].isTerminalBay) break;
+        acc += Math.hypot(wps[nxt].x - wps[li].x, wps[nxt].z - wps[li].z);
+        li = nxt;
+      }
+      goalX = wps[li].x;
+      goalZ = wps[li].z;
+    }
+    maxWpSpd = curWp.maxSpd || 9.8;
     // Detectar seña del jugador con el brazo levantado (solo en modo drive fuera de las dársenas)
-    if (ai.state === 'drive' && !wp.isTerminalBay) {
+    if (ai.state === 'drive' && !curWp.isTerminalBay) {
       if (detectHailForBus(v, ai)) return;
     }
   }
@@ -1282,11 +1380,11 @@ function stepSingleBus(v, simDt) {
   const dxG = goalX - v.x, dzG = goalZ - v.z;
   const tgtA = Math.atan2(dxG, dzG);
   const angErr = wrapAng(tgtA - v.a);
-  let steer = angErr * 1.15;
+  let steer = angErr * 1.35;
   let desiredV = maxWpSpd;
 
-  // Frenar suave en curvas cerradas
-  if (Math.abs(angErr) > 0.35) desiredV *= cl(1 - Math.abs(angErr) * 0.42, 0.36, 0.92);
+  // Frenar bien en curvas cerradas para que el radio de giro siempre entre dentro de la calzada
+  if (Math.abs(angErr) > 0.30) desiredV *= cl(1 - Math.abs(angErr) * 0.55, 0.24, 0.90);
 
   // Detección de muros adelante
   const dC = rayWall(v.x + fx * 3.8, v.z + fz * 3.8, fx, fz, 11.0, 0.9);

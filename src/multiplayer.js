@@ -23,7 +23,7 @@ import { spawnDirectionalBlood, spawnSparks, spawnTracer } from './entities/fx.j
 import { dmg as damageLocalPlayer } from './entities/damage.js';
 import {
   MAX_RACE_CHECKPOINTS, MAX_RACE_ROUTE_POINTS, MultiplayerServerCore, PEER_OPTIONS,
-  computeAuthProof, describePeerError, getPeerCtor, sanitizeDisplayText,
+  computeAuthProof, describePeerError, getPeerCtor, sanitizeDisplayText, sanitizePlayerSkin,
   sanitizeRaceCheckpoints, sanitizeRacePoint, sanitizeRaceRoute, serverNameToPeerId
 } from './mp-protocol.js';
 import { generateRaceRoute } from './raceRoutes.js';
@@ -531,18 +531,20 @@ function ensureRemoteVisual(summary) {
     rp.nick = summary.nick || rp.nick;
     rp.color = summary.color || rp.color;
     rp.isHost = !!summary.isHost;
-    if (summary.skin && summary.skin !== rp.skin) {
-      rp.skin = summary.skin;
+    const nextSkin = sanitizePlayerSkin(summary.skin);
+    if (summary.skin && nextSkin !== rp.skin) {
+      rp.skin = nextSkin;
       if (rp.m) setHumanoidSkin(rp.m, rp.skin);
     }
     return rp;
   }
 
+  const initSkin = sanitizePlayerSkin(summary.skin);
   const shirtHex = hexStrToInt(summary.color);
   const m = person(shirtHex, 0x1f2937, 0xd29c74, S, {
     hair: 1,
     hairCol: 0x1d1815,
-    skin: summary.skin || 'classic',
+    skin: initSkin,
     useClassicGlb: true
   });
 
@@ -578,7 +580,7 @@ function ensureRemoteVisual(summary) {
     id: summary.id,
     nick: summary.nick || 'Jugador',
     color: summary.color || '#45a6e5',
-    skin: summary.skin || 'classic',
+    skin: initSkin,
     isHost: !!summary.isHost,
     m,
     gunM,
@@ -684,7 +686,7 @@ function buildLocalSnapshot() {
     cur: P.cur || null,
     aim: input.aiming ? 1 : 0,
     ins: G.inside | 0,
-    skin: Opt.skin === 'gigachad' ? 'gigachad' : 'classic',
+    skin: sanitizePlayerSkin(Opt.skin),
     veh,
     ride
   };
@@ -735,9 +737,12 @@ function applyRemoteState(id, s) {
   rp.inside = s.ins != null ? s.ins : -1;
   rp.vehTarget = s.veh || null;
   rp.rideTarget = s.ride || null;
-  if (s.skin && s.skin !== rp.skin) {
-    rp.skin = s.skin;
-    if (rp.m) setHumanoidSkin(rp.m, rp.skin);
+  if (s.skin) {
+    const nextSkin = sanitizePlayerSkin(s.skin);
+    if (nextSkin !== rp.skin) {
+      rp.skin = nextSkin;
+      if (rp.m) setHumanoidSkin(rp.m, rp.skin);
+    }
   }
   rp.lastRx = performance.now();
 }
@@ -1169,7 +1174,7 @@ export async function hostGameServer({ serverName, password = '', nick, maxPlaye
   _serverCore = core;
   const hostPlayer = core.addLocalHostPlayer({
     nick: cleanNick,
-    skin: GameState.O.skin || 'classic'
+    skin: sanitizePlayerSkin(GameState.O.skin)
   });
   MP.myId = hostPlayer.id;
   MP.myColor = hostPlayer.color;
@@ -1254,7 +1259,7 @@ export function joinGameServer({ serverName, password = '', nick }) {
                 t: 'auth',
                 proof,
                 nick: cleanNick,
-                skin: GameState.O.skin || 'classic'
+                skin: sanitizePlayerSkin(GameState.O.skin)
               });
             } catch (_) {
               fail('Error enviando autenticación al servidor.');
@@ -2791,7 +2796,7 @@ export function notifyLocalFaint() {
   if (!isMultiplayerActive()) return;
   const race = getRaceState();
   if (race && race.phase !== 'idle' && race.phase !== 'finished') {
-    cancelActiveRace('Te desmayaste');
+    cancelActiveRace('Te eliminaron');
   }
   const killerId = (MP.lastAttacker && (Date.now() - MP.lastAttacker.t) < 9000) ? MP.lastAttacker.id : null;
   MP.lastAttacker = null;

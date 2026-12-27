@@ -514,7 +514,7 @@ export function catTick(dt) {
 export function mood(n, dt) {
   const { P, world } = GameState;
   const g = n.m;
-  if (!g.fm && g.rig?.skin !== 'gian' && g.rig?.skin !== 'alexandro' && g.rig?.skin !== 'portugal' && g.rig?.skin !== 'pelado' && g.rig?.skin !== 'steampunk') return;
+  if (!g.fm && g.rig?.skin !== 'hoodie_cargo' && g.rig?.skin !== 'capucha_lentes' && g.rig?.skin !== 'gian' && g.rig?.skin !== 'alexandro' && g.rig?.skin !== 'deiongress' && g.rig?.skin !== 'portugal' && g.rig?.skin !== 'pelado' && g.rig?.skin !== 'steampunk') return;
   const d = Math.hypot(n.x - P.x, n.z - P.z);
   if (d > 45) return;
   let e;

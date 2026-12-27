@@ -375,7 +375,17 @@ body.is-touch:not(.touch-hide) #stunt-badge{bottom:calc(env(safe-area-inset-bott
 #bt b:active{background:var(--gta-green);border-color:#fff;color:#000}
 @media (hover:hover) and (pointer:fine){
   body.touch-auto #js,body.touch-auto #bt{display:none}
+  body:not(.is-touch):not(.touch-show) #pz,
+  body:not(.is-touch):not(.touch-show) #bMute,
+  body:not(.is-touch):not(.touch-show) #bW,
+  body:not(.is-touch):not(.touch-show) #bFp,
+  body:not(.is-touch):not(.touch-show) #bMap{display:none !important}
 }
+body.is-desktop #pz,
+body.is-desktop #bMute,
+body.is-desktop #bW,
+body.is-desktop #bFp,
+body.is-desktop #bMap{display:none !important}
 body.touch-hide #js,body.touch-hide #bt,body.touch-hide #drv-left,body.touch-hide #drv-right{display:none !important}
 body.touch-show #js{display:block}
 body.touch-show #bt{display:grid}
@@ -477,14 +487,22 @@ body.is-touch:not(.touch-hide) #mm{width:160px;height:94px}
 #sx{position:absolute;right:14px;top:calc(env(safe-area-inset-top,0px) + 12px);background:var(--gta-bg-solid);border:1px solid var(--gta-border);color:#fff;border-radius:3px;padding:7px 14px;pointer-events:auto;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.7)}
 #sx:hover{border-color:var(--gta-red);color:#ff8a80}
 
-/* ===== Efectos pantalla (relax, daño rojo radial, fade, desmayado) ===== */
+/* ===== Efectos pantalla (relax, daño rojo radial, fade, eliminado) ===== */
 #fx{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity 1s;background:radial-gradient(transparent 35%,#2e7d3299);z-index:3}
 #dmg-fx{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center,transparent 40%,#e5393588 100%);z-index:35;transition:opacity .08s linear}
-#fade{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity .5s;z-index:40}
-#faint-banner{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:41;pointer-events:none;opacity:0;transition:opacity .35s;background:radial-gradient(ellipse at center,rgba(0,0,0,.35),rgba(0,0,0,.72))}
-#faint-banner.on{opacity:1}
-#faint-banner span{font-family:var(--gta-font);font-size:clamp(54px,13vw,98px);line-height:1;font-weight:normal;color:#e04848;-webkit-text-stroke:2.5px #000;paint-order:stroke fill;text-shadow:0 6px 24px rgba(0,0,0,.95);letter-spacing:2px}
-#faint-banner small{margin-top:10px;font:600 15px var(--ui-font);color:#e6eaf0;background:var(--gta-bg-solid);border:1px solid var(--gta-border);padding:6px 16px;border-radius:3px}
+#fade{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity .5s ease-in-out;z-index:40}
+#fade.faint-black{transition:opacity 1s ease-in-out}
+#fade.faint-out{transition:opacity .7s ease-in-out}
+#faint-banner{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:41;pointer-events:none;visibility:hidden}
+#faint-banner.is-active{visibility:visible}
+#faint-banner::before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at center,rgba(128,132,138,.28) 0%,rgba(68,72,78,.46) 100%);-webkit-backdrop-filter:grayscale(92%) brightness(.92);backdrop-filter:grayscale(92%) brightness(.92);opacity:0;transition:opacity .9s ease-out;pointer-events:none}
+#faint-banner.phase-gray::before{opacity:1;transition:opacity .9s ease-out}
+#faint-banner.phase-black::before{opacity:0;transition:opacity 1s ease-in-out}
+#faint-banner.phase-out::before{opacity:0;transition:opacity .5s ease-out}
+#faint-banner span{position:relative;z-index:1;font-family:var(--gta-font);font-size:clamp(54px,13vw,98px);line-height:1;font-weight:normal;color:#e04848;-webkit-text-stroke:2.5px #000;paint-order:stroke fill;text-shadow:0 6px 24px rgba(0,0,0,.95);letter-spacing:2px;opacity:0;transform:scale(.90);transition:opacity .9s ease-out,transform .9s cubic-bezier(.22,1,.36,1);will-change:opacity,transform}
+#faint-banner.phase-gray span{opacity:1;transform:scale(1);transition:opacity .9s ease-out,transform .9s cubic-bezier(.22,1,.36,1)}
+#faint-banner.phase-black span{opacity:1;transform:scale(1.04);transition:opacity .6s ease-in-out,transform 1s ease-in-out}
+#faint-banner.phase-out span{opacity:0;transform:scale(1.07);transition:opacity .7s ease-in-out,transform .7s ease-in-out}
 
 /* ===== Ocultar HUD en tienda ===== */
 body.shopping #bt,body.shopping #js,body.shopping #drv-left,body.shopping #drv-right,body.shopping #inv,body.shopping #mm,body.shopping #radar-wrap,body.shopping #hud-bottom-left,body.shopping #hud-top-right,body.shopping #pz,body.shopping #bMute,body.shopping #top-ctrl,body.shopping #bW,body.shopping #bP,body.shopping #job,body.shopping #ph,body.shopping #bWl,body.shopping #bRd,body.shopping #bFp,body.shopping #msg,body.shopping #bMap,body.shopping #center-stack,body.shopping #stunt-badge,body.shopping #reticle,body.shopping #race-prompt,body.shopping #race-countdown,body.shopping #race-result{display:none !important}
@@ -1419,7 +1437,7 @@ body.loading-active #mp-chat,body.loading-active #mp-pill,body.loading-active #b
 </div>
 
 <div id="fade"></div>
-<div id="faint-banner"><span>DESMAYADO</span><small>Te llevaron a la esquina...</small></div>
+<div id="faint-banner"><span>ELIMINADO</span></div>
 
 <div id="ph"></div>
 <div id="mp-chat">

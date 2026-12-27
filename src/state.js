@@ -255,7 +255,9 @@ export const GameState = {
     last: performance.now(),
     elapsed: 0,
     FI: 1000 / 60,
-    d0: new Date().getDay()
+    d0: new Date().getDay(),
+    scale: 1,
+    targetScale: 1
   },
   input: {
     keys: {},
@@ -537,6 +539,8 @@ export function resetWorldState() {
   GameState.dealership.alarmT = 0;
   time.dayN = 0;
   time.pT = 9;
+  time.scale = 1;
+  time.targetScale = 1;
   newMatch();
   for (const fn of _resetHandlers) {
     try { fn(); } catch (e) { console.warn('reset handler', e); }
@@ -563,7 +567,7 @@ export function loadOptions() {
       if (raw.volMus != null) GameState.O.volMus = raw.volMus;
       if (raw.volSfx != null) GameState.O.volSfx = raw.volSfx;
       if (raw.muted != null) GameState.O.muted = raw.muted ? 1 : 0;
-      if (raw.skin === 'classic' || raw.skin === 'gigachad') GameState.O.skin = raw.skin;
+      GameState.O.skin = (raw.skin === 'classic' || raw.skin === 'hoodie_cargo' || raw.skin === 'capucha_lentes') ? raw.skin : 'classic';
     }
   } catch (_) {}
   try {

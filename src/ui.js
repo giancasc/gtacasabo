@@ -466,7 +466,7 @@ let _lastZoneName = 'Casabó';
 let _lastClkKey = '';
 let _lastInvSig = '';
 
-let _fT1 = null, _fT2 = null, _fT3 = null;
+let _fT1 = null, _fT2 = null, _fT3 = null, _fT4 = null, _fRaf = 0;
 let _fainting = false;
 const _msgQueue = [];
 let _curMsg = '';
@@ -730,9 +730,8 @@ body #map-legend{font-family:var(--g5-ui)!important;color:var(--g5-white)!import
 body #mapx{font-family:var(--g5-ui)!important;color:#fff!important;background:rgba(0,0,0,.7)!important;border:1px solid var(--g5-line)!important;border-radius:0!important}
 body #fm{border:2px solid #000!important;box-shadow:0 0 0 1px rgba(255,255,255,.3),0 12px 40px rgba(0,0,0,.7)!important}
 
-/* Desmayo: texto estilo "WASTED" */
+/* Eliminado: texto estilo "WASTED" */
 body #faint-banner span{color:#c0392b!important;text-transform:uppercase;letter-spacing:.08em;text-shadow:-3px -3px 0 #000,3px -3px 0 #000,-3px 3px 0 #000,3px 3px 0 #000,0 6px 16px rgba(0,0,0,.8)!important}
-body #faint-banner small{font-family:var(--g5-ui)!important}
 
 /* Prompt contextual en escritorio ([E] ENTRAR · Casa Familiar / SALIR) */
 #ctx-hint{
@@ -808,15 +807,26 @@ export function say(t) {
   }
 }
 
-/* ---------- Fade, Desmayo y Diálogos ---------- */
+/* ---------- Fade, Eliminado y Diálogos ---------- */
 export function cancelFade() {
+  if (_fRaf) { cancelAnimationFrame(_fRaf); _fRaf = 0; }
   clearTimeout(_fT1);
   clearTimeout(_fT2);
   clearTimeout(_fT3);
-  _fT1 = _fT2 = _fT3 = null;
+  clearTimeout(_fT4);
+  _fT1 = _fT2 = _fT3 = _fT4 = null;
   _fainting = false;
-  if (D.fade) D.fade.style.opacity = 0;
-  if (D.faintBanner) D.faintBanner.classList.remove('on');
+  if (GameState.time) {
+    GameState.time.targetScale = 1;
+    GameState.time.scale = 1;
+  }
+  if (D.fade) {
+    D.fade.classList.remove('faint-black', 'faint-out');
+    D.fade.style.opacity = 0;
+  }
+  if (D.faintBanner) {
+    D.faintBanner.classList.remove('on', 'is-active', 'phase-gray', 'phase-black', 'phase-out');
+  }
   GameState.G.busy = 0;
 }
 
@@ -842,23 +852,70 @@ function triggerFaintTransition(respawnCb) {
   _fainting = true;
   clearInputs();
   GameState.G.busy = 1;
-  if (D.fade) D.fade.style.opacity = 1;
-  if (D.faintBanner) D.faintBanner.classList.add('on');
+
+  /* Fase 1 (~0.9 s entrada + ~1.4 s espera): gris transparente + desaturación + "ELIMINADO" + cámara lenta */
+  if (GameState.time) GameState.time.targetScale = 0.24;
+  snd('wasted');
+  if (D.faintBanner) {
+    D.faintBanner.classList.add('is-active');
+    void D.faintBanner.offsetWidth;
+    _fRaf = requestAnimationFrame(() => {
+      _fRaf = 0;
+      if (_fainting && D.faintBanner) D.faintBanner.classList.add('phase-gray');
+    });
+  }
+
+  /* Fase 2 (a los 2.3 s): transición suave de 1.0 s al fondo negro sólido manteniendo "ELIMINADO" */
   _fT1 = setTimeout(() => {
     _fT1 = null;
-    if (typeof respawnCb === 'function') respawnCb();
-    GraphicsController.markDirty();
+    if (GameState.time) GameState.time.targetScale = 1;
+    if (D.fade) {
+      D.fade.classList.remove('faint-out');
+      D.fade.classList.add('faint-black');
+      void D.fade.offsetWidth;
+      D.fade.style.opacity = 1;
+    }
+    if (D.faintBanner) {
+      D.faintBanner.classList.remove('phase-gray');
+      D.faintBanner.classList.add('phase-black');
+    }
+
+    /* Respawn oculto detrás del fondo negro sólido (300 ms después de completarse el negro) */
     _fT2 = setTimeout(() => {
       _fT2 = null;
-      if (D.faintBanner) D.faintBanner.classList.remove('on');
-      if (D.fade) D.fade.style.opacity = 0;
+      if (typeof respawnCb === 'function') respawnCb();
+      GraphicsController.markDirty();
+
+      /* Salida suave (~0.7 s) tras completar ~1.0 s en negro */
       _fT3 = setTimeout(() => {
         _fT3 = null;
-        _fainting = false;
-        GameState.G.busy = 0;
-      }, 450);
-    }, 300);
-  }, 750);
+        if (D.fade) {
+          D.fade.classList.remove('faint-black');
+          D.fade.classList.add('faint-out');
+          void D.fade.offsetWidth;
+          D.fade.style.opacity = 0;
+        }
+        if (D.faintBanner) {
+          D.faintBanner.classList.remove('phase-black');
+          D.faintBanner.classList.add('phase-out');
+        }
+
+        _fT4 = setTimeout(() => {
+          _fT4 = null;
+          if (D.fade) D.fade.classList.remove('faint-black', 'faint-out');
+          if (D.faintBanner) {
+            D.faintBanner.classList.remove('is-active', 'phase-gray', 'phase-black', 'phase-out');
+          }
+          if (GameState.time) {
+            GameState.time.targetScale = 1;
+            GameState.time.scale = 1;
+          }
+          _fainting = false;
+          GameState.G.busy = 0;
+        }, 720);
+      }, 700);
+    }, 1300);
+  }, 2300);
 }
 
 function triggerDamageOverlay(amount) {
@@ -1495,7 +1552,7 @@ function phDraw() {
         '<div class="mm-card-top"><span>BANCO ONLINE</span><span>● ACTIVA</span></div>' +
         '<div class="mm-bal">' + fmtMoney(bankBal) + '</div>' +
         '<div class="mm-sub"><span>Efectivo: ' + fmtMoney(cashBal) + '</span><span>+2% / día</span></div>' +
-        '<div class="mm-shield">🛡️ Protegido si te desmayás</div>' +
+        '<div class="mm-shield">🛡️ Protegido si te eliminan</div>' +
       '</div>',
       '<div class="mm-tabs">' +
         '<button type="button" class="mm-tab' + (isDep ? ' on' : '') + '" data-a="btab:dep">Depositar</button>' +
@@ -2363,8 +2420,8 @@ export function view(v, a) {
     }
     add('← Volver', back);
   } else {
-    seg('Skin del personaje', 'skin', ['classic', 'gigachad'], ['Clásico', 'GigaChad'], {
-      get: () => Opt.skin || 'classic',
+    seg('Skin del personaje', 'skin', ['classic', 'hoodie_cargo', 'capucha_lentes'], ['Clásico', 'Hoodie Cargo', 'Capucha Lentes'], {
+      get: () => (Opt.skin === 'hoodie_cargo' || Opt.skin === 'capucha_lentes') ? Opt.skin : 'classic',
       set: val => {
         Opt.skin = val;
         GameState.hooks?.setPlayerSkin?.(val);

@@ -169,69 +169,64 @@ def generate_textures():
     du = u - 0.5
     abs_du = np.abs(du)
 
-    # Subtle healthy warmth on cheeks & nose
+    # Subtle healthy warmth on cheeks & nose (aligned to grounded head Z = 1.655..1.895!)
     cheek = (
-        np.exp(-(((du + 0.082) / 0.050) ** 2 + ((z_uv - 1.758) / 0.022) ** 2))
-        + np.exp(-(((du - 0.082) / 0.050) ** 2 + ((z_uv - 1.758) / 0.022) ** 2))
-        + 0.6 * np.exp(-((du / 0.028) ** 2 + ((z_uv - 1.756) / 0.018) ** 2))
+        np.exp(-(((du + 0.084) / 0.052) ** 2 + ((z_uv - 1.736) / 0.022) ** 2))
+        + np.exp(-(((du - 0.084) / 0.052) ** 2 + ((z_uv - 1.736) / 0.022) ** 2))
+        + 0.65 * np.exp(-((du / 0.028) ** 2 + ((z_uv - 1.734) / 0.018) ** 2))
     )
     cheek = np.clip(cheek, 0.0, 1.0) * head_zone
-    skin[:, :, 0] += cheek * 8.0
-    skin[:, :, 1] -= cheek * 3.5
-    skin[:, :, 2] -= cheek * 5.0
+    skin[:, :, 0] += cheek * 9.0
+    skin[:, :, 1] -= cheek * 4.0
+    skin[:, :, 2] -= cheek * 5.5
 
     # Gentle under-jaw / neck shading
-    neck_sh = np.clip((1.675 - z_uv) / 0.065, 0.0, 1.0) * head_zone
-    skin *= (1.0 - 0.12 * neck_sh)[:, :, None]
+    neck_sh = np.clip((1.658 - z_uv) / 0.060, 0.0, 1.0) * head_zone
+    skin *= (1.0 - 0.14 * neck_sh)[:, :, None]
 
-    # Soft eyebrows & eye-socket depth (mostly behind sunglasses, clean if seen obliquely)
+    # Soft eyebrows & eye-socket depth
     brow = (
-        np.exp(-(((du + 0.064) / 0.038) ** 2 + ((z_uv - 1.808) / 0.0055) ** 2))
-        + np.exp(-(((du - 0.064) / 0.038) ** 2 + ((z_uv - 1.808) / 0.0055) ** 2))
+        np.exp(-(((du + 0.066) / 0.038) ** 2 + ((z_uv - 1.788) / 0.0055) ** 2))
+        + np.exp(-(((du - 0.066) / 0.038) ** 2 + ((z_uv - 1.788) / 0.0055) ** 2))
     )
     brow = np.clip(brow, 0.0, 1.0) * head_zone
-    brow_col = np.array([62.0, 46.0, 36.0], dtype=np.float32)
-    skin = skin * (1.0 - 0.65 * brow[:, :, None]) + brow_col[None, None, :] * (0.65 * brow[:, :, None])
+    brow_col = np.array([56.0, 42.0, 32.0], dtype=np.float32)
+    skin = skin * (1.0 - 0.72 * brow[:, :, None]) + brow_col[None, None, :] * (0.72 * brow[:, :, None])
 
-    # Natural lips aligned EXACTLY to sculpted mouth at Z = 1.716..1.732
-    lip_u = np.exp(-((du / 0.042) ** 2 + ((z_uv - 1.727) / 0.0045) ** 2))
-    lip_l = np.exp(-((du / 0.038) ** 2 + ((z_uv - 1.717) / 0.0050) ** 2))
+    # Natural lips aligned EXACTLY to sculpted mouth at Z = 1.696..1.710
+    lip_u = np.exp(-((du / 0.044) ** 2 + ((z_uv - 1.706) / 0.0046) ** 2))
+    lip_l = np.exp(-((du / 0.040) ** 2 + ((z_uv - 1.696) / 0.0052) ** 2))
     lip_m = np.clip(lip_u + lip_l, 0.0, 1.0) * head_zone
-    lip_col = np.array([166.0, 108.0, 92.0], dtype=np.float32)
-    skin = skin * (1.0 - 0.58 * lip_m[:, :, None]) + lip_col[None, None, :] * (0.58 * lip_m[:, :, None])
-    mouth_crease = np.exp(-((du / 0.040) ** 2 + ((z_uv - 1.722) / 0.0018) ** 2)) * head_zone
-    skin *= (1.0 - 0.28 * mouth_crease)[:, :, None]
+    lip_col = np.array([158.0, 98.0, 84.0], dtype=np.float32)
+    skin = skin * (1.0 - 0.68 * lip_m[:, :, None]) + lip_col[None, None, :] * (0.68 * lip_m[:, :, None])
+    mouth_crease = np.exp(-((du / 0.042) ** 2 + ((z_uv - 1.701) / 0.0020) ** 2)) * head_zone
+    skin *= (1.0 - 0.38 * mouth_crease)[:, :, None]
 
-    # NATURAL SOFT SHORT STUBBLE BEARD (follows jawline, chin, lower cheeks & mustache!)
-    # Smooth curved upper cheek contour (dips slightly beside nose/mouth, rises gently toward sideburns!)
-    cheek_top = 1.718 + 0.048 * np.clip((abs_du - 0.055) / 0.135, 0.0, 1.0) ** 1.25
-    # Smooth lower jaw/under-chin edge
-    jaw_bot = 1.658 + 0.034 * np.clip((abs_du - 0.045) / 0.155, 0.0, 1.0) ** 1.15
-    horiz_env = np.clip((0.205 - abs_du) / 0.045, 0.0, 1.0)
-    upper_env = np.clip((cheek_top - z_uv) / 0.022, 0.0, 1.0)
-    lower_env = np.clip((z_uv - jaw_bot) / 0.018, 0.0, 1.0)
+    # CLEAR NATURAL SHORT DARK STUBBLE BEARD (Reference Image 2 jaw, chin, lower cheeks & mustache!)
+    cheek_top = 1.700 + 0.046 * np.clip((abs_du - 0.055) / 0.135, 0.0, 1.0) ** 1.25
+    jaw_bot = 1.638 + 0.034 * np.clip((abs_du - 0.045) / 0.155, 0.0, 1.0) ** 1.15
+    horiz_env = np.clip((0.215 - abs_du) / 0.040, 0.0, 1.0)
+    upper_env = np.clip((cheek_top - z_uv) / 0.020, 0.0, 1.0)
+    lower_env = np.clip((z_uv - jaw_bot) / 0.016, 0.0, 1.0)
     beard_base = horiz_env * upper_env * lower_env
 
-    # Soft goatee / chin area + upper lip mustache curving smoothly around mouth corners
     stache = (
-        np.exp(-((du / 0.058) ** 2))
-        * np.clip((1.744 - z_uv) / 0.007, 0.0, 1.0)
-        * np.clip((z_uv - 1.730) / 0.005, 0.0, 1.0)
+        np.exp(-((du / 0.060) ** 2))
+        * np.clip((1.724 - z_uv) / 0.006, 0.0, 1.0)
+        * np.clip((z_uv - 1.709) / 0.005, 0.0, 1.0)
     )
-    chin_area = np.exp(-((du / 0.072) ** 2 + ((z_uv - 1.690) / 0.024) ** 2)) * 0.85
-    # Clean smooth cutout around the lips & immediately under nose
-    mouth_cut = np.exp(-((du / 0.048) ** 2 + ((z_uv - 1.722) / 0.010) ** 2))
+    chin_area = np.exp(-((du / 0.078) ** 2 + ((z_uv - 1.672) / 0.024) ** 2)) * 0.90
+    mouth_cut = np.exp(-((du / 0.048) ** 2 + ((z_uv - 1.701) / 0.010) ** 2))
 
-    beard_mask = np.clip(np.maximum(beard_base * 0.78, np.maximum(stache * 0.82, chin_area)) * (1.0 - 0.92 * mouth_cut), 0.0, 1.0) * head_zone
+    beard_mask = np.clip(np.maximum(beard_base * 0.85, np.maximum(stache * 0.88, chin_area)) * (1.0 - 0.94 * mouth_cut), 0.0, 1.0) * head_zone
 
-    # Fine soft salt-and-pepper / dark-brown stubble dots (subtle, natural, NOT a dark bandage!)
-    stip = (rng.random((N, N)).astype(np.float32) > 0.66).astype(np.float32)
+    stip = (rng.random((N, N)).astype(np.float32) > 0.58).astype(np.float32)
     stip_smooth = 0.5 * stip + 0.25 * np.roll(stip, 1, axis=0) + 0.25 * np.roll(stip, 1, axis=1)
-    stubble_tint = np.array([112.0, 82.0, 64.0], dtype=np.float32)
-    hair_col = np.array([58.0, 42.0, 32.0], dtype=np.float32)
+    stubble_tint = np.array([96.0, 70.0, 54.0], dtype=np.float32)
+    hair_col = np.array([44.0, 32.0, 24.0], dtype=np.float32)
 
-    a_under = beard_mask * 0.26
-    a_dots = beard_mask * stip_smooth * 0.38
+    a_under = beard_mask * 0.38
+    a_dots = beard_mask * stip_smooth * 0.52
     skin = skin * (1.0 - a_under[:, :, None]) + stubble_tint[None, None, :] * a_under[:, :, None]
     skin = skin * (1.0 - a_dots[:, :, None]) + hair_col[None, None, :] * a_dots[:, :, None]
 
@@ -534,55 +529,53 @@ def build_head_and_neck(mat_skin):
     uv_layer = bm.loops.layers.uv.new("UVMap")
 
     z_levels = [
-        1.545, 1.575, 1.605, 1.635, 1.658,  # sturdy neck
-        1.672, 1.686, 1.700, 1.714, 1.722,  # chin & lower lip
-        1.730, 1.740, 1.752, 1.766, 1.780,  # upper lip, nose, cheeks
-        1.793, 1.806, 1.818, 1.836, 1.858,  # eyes, brow, forehead
-        1.880, 1.898, 1.908,                # cranium (cleanly inside cap!)
+        1.545, 1.575, 1.605, 1.630, 1.648,  # sturdy grounded neck
+        1.658, 1.672, 1.686, 1.696, 1.703,  # chin & lower lip
+        1.710, 1.720, 1.732, 1.746, 1.760,  # upper lip, nose, cheeks
+        1.773, 1.786, 1.800, 1.820, 1.844,  # eyes, brow, forehead
+        1.868, 1.888, 1.898,                # cranium (cleanly inside cap!)
     ]
     n_seg = 36
     rings = []
     v_vals = []
 
     for z in z_levels:
-        # Exact linear V mapping matching skin_stubble_albedo.png!
         v_vals.append(0.20 + 0.80 * (z - 1.545) / (1.915 - 1.545))
         ring = []
 
-        if z < 1.662:
-            t = (z - 1.545) / (1.662 - 1.545)
-            rx = lerp(0.060, 0.053, t)
-            ry_f = lerp(0.056, 0.054, t)
-            ry_b = lerp(0.056, 0.053, t)
-            yc = lerp(0.008, 0.002, t)
+        if z < 1.648:
+            t = (z - 1.545) / (1.648 - 1.545)
+            rx = lerp(0.064, 0.057, t)
+            ry_f = lerp(0.060, 0.058, t)
+            ry_b = lerp(0.060, 0.056, t)
+            yc = lerp(0.006, 0.000, t)
         else:
-            h = (z - 1.662) / (1.910 - 1.662)
-            # Head width: strong masculine jaw, cleanly narrower than cap above Z=1.82!
+            h = (z - 1.648) / (1.900 - 1.648)
+            # Fuller masculine male jaw & cheekbones matching Image 2!
             if h < 0.34:
                 uh = h / 0.34
-                rx = lerp(0.044, 0.074, uh ** 0.70)
+                rx = lerp(0.048, 0.080, uh ** 0.68)
             elif h < 0.72:
                 uh = (h - 0.34) / 0.38
-                rx = lerp(0.074, 0.075, math.sin(uh * math.pi * 0.5))
+                rx = lerp(0.080, 0.080, math.sin(uh * math.pi * 0.5))
             else:
                 uh = (h - 0.72) / 0.28
-                # Taper cleanly inside cap crown (cap rx=0.086)
-                rx = 0.074 * math.sqrt(max(0.03, 1.0 - uh * uh))
+                rx = 0.078 * math.sqrt(max(0.03, 1.0 - uh * uh))
 
             if h < 0.26:
                 uh = h / 0.26
-                ry_f = lerp(0.072, 0.100, uh ** 0.58)
-                ry_b = lerp(0.054, 0.084, uh ** 0.75)
+                ry_f = lerp(0.076, 0.105, uh ** 0.56)
+                ry_b = lerp(0.056, 0.086, uh ** 0.75)
             elif h < 0.68:
                 uh = (h - 0.26) / 0.42
-                ry_f = lerp(0.100, 0.092, uh)
-                ry_b = lerp(0.084, 0.092, math.sin(uh * math.pi * 0.65))
+                ry_f = lerp(0.105, 0.095, uh)
+                ry_b = lerp(0.086, 0.094, math.sin(uh * math.pi * 0.65))
             else:
                 uh = (h - 0.68) / 0.32
                 c = math.sqrt(max(0.03, 1.0 - uh * uh))
-                ry_f = 0.088 * c  # stays strictly inside cap (cap ry_f=0.106)!
-                ry_b = 0.090 * c
-            yc = 0.004
+                ry_f = 0.090 * c
+                ry_b = 0.092 * c
+            yc = 0.002
 
         for s in range(n_seg):
             theta = (s / float(n_seg)) * 2.0 * math.pi - math.pi
@@ -591,38 +584,36 @@ def build_head_and_neck(mat_skin):
             x = rx * sin_t
             y = yc - ry * cos_t
 
-            # Sculpted masculine facial features on front hemisphere
-            if cos_t > 0.0 and z >= 1.662:
-                chin = math.exp(-((theta / 0.42) ** 2) - (((z - 1.685) / 0.020) ** 2))
-                y -= 0.011 * chin
-                jaw = math.exp(-(((abs(theta) - 1.02) / 0.34) ** 2) - (((z - 1.716) / 0.026) ** 2))
-                x += math.copysign(0.0045 * jaw, sin_t)
+            if cos_t > 0.0 and z >= 1.648:
+                chin = math.exp(-((theta / 0.44) ** 2) - (((z - 1.668) / 0.020) ** 2))
+                y -= 0.012 * chin
+                jaw = math.exp(-(((abs(theta) - 1.00) / 0.34) ** 2) - (((z - 1.698) / 0.026) ** 2))
+                x += math.copysign(0.0055 * jaw, sin_t)
 
                 if abs(theta) < 0.60:
-                    ulip = math.exp(-((theta / 0.26) ** 2) - (((z - 1.727) / 0.0055) ** 2))
-                    llip = math.exp(-((theta / 0.24) ** 2) - (((z - 1.717) / 0.0058) ** 2))
-                    crease = math.exp(-((theta / 0.24) ** 2) - (((z - 1.722) / 0.0024) ** 2))
-                    mento = math.exp(-((theta / 0.28) ** 2) - (((z - 1.704) / 0.0065) ** 2))
-                    y -= 0.007 * ulip + 0.0065 * llip - 0.0038 * crease - 0.0035 * mento
+                    ulip = math.exp(-((theta / 0.27) ** 2) - (((z - 1.706) / 0.0055) ** 2))
+                    llip = math.exp(-((theta / 0.25) ** 2) - (((z - 1.696) / 0.0058) ** 2))
+                    crease = math.exp(-((theta / 0.25) ** 2) - (((z - 1.701) / 0.0025) ** 2))
+                    mento = math.exp(-((theta / 0.28) ** 2) - (((z - 1.684) / 0.0065) ** 2))
+                    y -= 0.0075 * ulip + 0.0070 * llip - 0.0040 * crease - 0.0038 * mento
 
-                # Sculpted straight male nose (clear in side view!)
-                if abs(theta) < 0.40 and 1.744 <= z <= 1.802:
-                    nz = (1.800 - z) / (1.800 - 1.756)
+                if abs(theta) < 0.40 and 1.724 <= z <= 1.782:
+                    nz = (1.780 - z) / (1.780 - 1.734)
                     if 0.0 <= nz <= 1.16:
                         prof = math.sin(min(1.0, nz) * math.pi * 0.5) ** 1.15
                         if nz > 1.0:
                             prof *= max(0.0, 1.0 - (nz - 1.0) / 0.16)
                         nw = math.exp(-((theta / 0.145) ** 2))
-                        y -= 0.023 * prof * nw
-                    wing = math.exp(-(((abs(theta) - 0.145) / 0.08) ** 2) - (((z - 1.755) / 0.0065) ** 2))
-                    y -= 0.0065 * wing
-                    x += math.copysign(0.0035 * wing, sin_t)
+                        y -= 0.025 * prof * nw
+                    wing = math.exp(-(((abs(theta) - 0.145) / 0.08) ** 2) - (((z - 1.734) / 0.0065) ** 2))
+                    y -= 0.007 * wing
+                    x += math.copysign(0.0038 * wing, sin_t)
 
-                eye_sock = math.exp(-(((abs(theta) - 0.35) / 0.17) ** 2) - (((z - 1.790) / 0.014) ** 2))
+                eye_sock = math.exp(-(((abs(theta) - 0.35) / 0.17) ** 2) - (((z - 1.770) / 0.014) ** 2))
                 y += 0.007 * eye_sock
-                cheek = math.exp(-(((abs(theta) - 0.60) / 0.24) ** 2) - (((z - 1.764) / 0.020) ** 2))
-                x += math.copysign(0.004 * cheek, sin_t)
-                y -= 0.0035 * cheek
+                cheek = math.exp(-(((abs(theta) - 0.60) / 0.24) ** 2) - (((z - 1.744) / 0.020) ** 2))
+                x += math.copysign(0.0045 * cheek, sin_t)
+                y -= 0.004 * cheek
 
             ring.append(Vector((x, y, z)))
         rings.append(ring)
@@ -630,22 +621,21 @@ def build_head_and_neck(mat_skin):
     add_lofted_tube(bm, uv_layer, rings, closed_u=True, cap_bottom=True, cap_top=True,
                     u_range=(0.0, 1.0), v_values=v_vals)
 
-    # Compact ears
     for side in (-1.0, 1.0):
         e_rings = []
         for i in range(6):
             t = i / 5.0
-            ze = lerp(1.746, 1.806, t)
+            ze = lerp(1.726, 1.786, t)
             s_env = math.sin(max(0.10, t * math.pi))
             e_rings.append([
-                Vector((side * (0.073 + 0.011 * s_env * (0.5 + 0.5 * math.cos(a))),
-                        0.010 + 0.015 * s_env * math.sin(a), ze))
+                Vector((side * (0.078 + 0.011 * s_env * (0.5 + 0.5 * math.cos(a))),
+                        0.008 + 0.015 * s_env * math.sin(a), ze))
                 for a in [k * 2.0 * math.pi / 10.0 for k in range(10)]
             ])
         add_lofted_tube(bm, uv_layer, e_rings, closed_u=True, cap_bottom=True, cap_top=True,
                         u_range=(0.22, 0.26), v_range=(0.60, 0.72))
 
-    return create_mesh_object("HeadNeck", bm, mat_skin, "head", center_hint=Vector((0.0, 0.0, 1.75)))
+    return create_mesh_object("HeadNeck", bm, mat_skin, "head", center_hint=Vector((0.0, 0.0, 1.73)))
 
 
 # ---------------------------------------------------------------------------
@@ -655,31 +645,29 @@ def build_baseball_cap(mat_cap):
     bm = bmesh.new()
     uv_layer = bm.loops.layers.uv.new("UVMap")
 
-    # Snug 6-panel dark charcoal-brown crown cleanly outside head cranium (Z=1.812..1.930)
+    # Snug 6-panel dark charcoal-brown crown cleanly outside head cranium (Z=1.792..1.915)
     z_steps = 11
     n_seg = 32
     rings = []
     for i in range(z_steps):
         t = i / float(z_steps - 1)
-        z = lerp(1.812, 1.930, math.sin(t * math.pi * 0.5))
+        z = lerp(1.792, 1.915, math.sin(t * math.pi * 0.5))
         c = math.cos(t * math.pi * 0.5)
-        # Generous dome so skull NEVER pokes through!
-        rx = 0.086 * max(0.06, c ** 0.68)
-        ry_f = 0.108 * max(0.06, c ** 0.66)
-        ry_b = 0.106 * max(0.06, c ** 0.68)
+        rx = 0.090 * max(0.06, c ** 0.68)
+        ry_f = 0.112 * max(0.06, c ** 0.66)
+        ry_b = 0.108 * max(0.06, c ** 0.68)
         ring = []
         for s in range(n_seg):
             theta = (s / float(n_seg)) * 2.0 * math.pi - math.pi
             sin_t, cos_t = math.sin(theta), math.cos(theta)
             ry = ry_f if cos_t >= 0.0 else ry_b
             z_off = -0.004 * (1.0 - t) * max(0.0, cos_t) + 0.006 * (1.0 - t) * (abs(sin_t) ** 1.5)
-            ring.append(Vector((rx * sin_t, 0.003 - ry * cos_t, z + z_off)))
+            ring.append(Vector((rx * sin_t, 0.001 - ry * cos_t, z + z_off)))
         rings.append(ring)
 
     add_lofted_tube(bm, uv_layer, rings, closed_u=True, cap_bottom=True, cap_top=True,
                     u_range=(0.0, 1.0), v_range=(0.0, 0.65))
 
-    # Curved forward-projecting baseball visor/bill (clearly visible from front AND side!)
     bm_b = bmesh.new()
     uv_b = bm_b.loops.layers.uv.new("UVMap")
     n_u, n_v = 18, 8
@@ -690,18 +678,18 @@ def build_baseball_cap(mat_cap):
         for iu in range(n_u):
             fu = (iu / float(n_u - 1)) * 2.0 - 1.0
             ang = fu * 1.15
-            root_x = 0.086 * math.sin(ang)
-            root_y = 0.003 - 0.106 * math.cos(ang)
-            root_z = 1.815 - 0.003 * math.cos(ang) + 0.005 * (abs(math.sin(ang)) ** 1.5)
+            root_x = 0.090 * math.sin(ang)
+            root_y = 0.001 - 0.110 * math.cos(ang)
+            root_z = 1.795 - 0.003 * math.cos(ang) + 0.005 * (abs(math.sin(ang)) ** 1.5)
 
-            tip_x = 0.084 * math.sin(fu * 1.22) * (1.0 - 0.06 * fu * fu)
-            tip_y = -0.218 + 0.064 * (fu * fu) + 0.024 * (fu ** 4)
-            tip_z = 1.808 - 0.017 * (fu * fu)
+            tip_x = 0.088 * math.sin(fu * 1.22) * (1.0 - 0.06 * fu * fu)
+            tip_y = -0.222 + 0.064 * (fu * fu) + 0.024 * (fu ** 4)
+            tip_z = 1.788 - 0.017 * (fu * fu)
 
             px = lerp(root_x, tip_x, fv)
             py = lerp(root_y, tip_y, fv)
             pz = lerp(root_z, tip_z, fv) + 0.005 * math.sin(fv * math.pi) * (1.0 - 0.5 * fu * fu)
-            th = 0.0052 * (1.0 - 0.25 * fv)
+            th = 0.0055 * (1.0 - 0.25 * fv)
             rt.append(bm_b.verts.new(Vector((px, py, pz + th * 0.5))))
             rb.append(bm_b.verts.new(Vector((px, py, pz - th * 0.5))))
         top_g.append(rt)
@@ -724,8 +712,8 @@ def build_baseball_cap(mat_cap):
         bm_b.faces.new((top_g[iv][0], top_g[iv + 1][0], bot_g[iv + 1][0], bot_g[iv][0]))
         bm_b.faces.new((bot_g[iv][-1], bot_g[iv + 1][-1], top_g[iv + 1][-1], top_g[iv][-1]))
 
-    obj_crown = create_mesh_object("BaseballCapCrown", bm, mat_cap, "cap", center_hint=Vector((0.0, 0.0, 1.86)))
-    obj_bill = create_mesh_object("BaseballCapBill", bm_b, mat_cap, "cap", center_hint=Vector((0.0, -0.15, 1.81)))
+    obj_crown = create_mesh_object("BaseballCapCrown", bm, mat_cap, "cap", center_hint=Vector((0.0, 0.0, 1.84)))
+    obj_bill = create_mesh_object("BaseballCapBill", bm_b, mat_cap, "cap", center_hint=Vector((0.0, -0.15, 1.79)))
     return [obj_crown, obj_bill]
 
 
@@ -740,17 +728,17 @@ def build_sunglasses(mat_frame, mat_lens):
 
     n_rim = 24
     for side in (-1.0, 1.0):
-        cx = side * 0.0365
-        cz = 1.787
+        cx = side * 0.0385
+        cz = 1.767
 
         def wayfarer_pt(ang, scale=1.0):
             ca, sa = math.cos(ang), math.sin(ang)
             sx = math.copysign(abs(ca) ** 0.58, ca)
             sz = math.copysign(abs(sa) ** 0.58, sa)
             flare = 1.0 + 0.08 * sz + 0.05 * (sx * side) * (0.5 + 0.5 * sz)
-            px = cx + 0.0275 * scale * sx * flare
-            pz = cz + 0.0205 * scale * sz * (1.0 - 0.05 * (sx * side))
-            py = -0.118 + 0.012 * ((abs(px) / 0.074) ** 1.8) - 0.002 * sz
+            px = cx + 0.0290 * scale * sx * flare
+            pz = cz + 0.0215 * scale * sz * (1.0 - 0.05 * (sx * side))
+            py = -0.123 + 0.013 * ((abs(px) / 0.078) ** 1.8) - 0.002 * sz
             return Vector((px, py, pz))
 
         out_f, out_b, in_f, in_b = [], [], [], []
@@ -759,7 +747,7 @@ def build_sunglasses(mat_frame, mat_lens):
             po = wayfarer_pt(ang, 1.20)
             pi = wayfarer_pt(ang, 0.94)
             if math.sin(ang) > 0.2:
-                po.z += 0.0025 * math.sin(ang)
+                po.z += 0.0028 * math.sin(ang)
             out_f.append(bm_f.verts.new(po + Vector((0, -0.0032, 0))))
             out_b.append(bm_f.verts.new(po + Vector((0,  0.0032, 0))))
             in_f.append(bm_f.verts.new(pi  + Vector((0, -0.0028, 0))))
@@ -777,24 +765,22 @@ def build_sunglasses(mat_frame, mat_lens):
                 for lp in f.loops:
                     lp[uv_f].uv = (0.5, 0.5)
 
-        # Slightly convex glossy dark black lens (double-sided solid lens slab!)
         l_front = [bm_l.verts.new(wayfarer_pt(s * 2 * math.pi / n_rim, 0.97) + Vector((0, -0.0012, 0))) for s in range(n_rim)]
         l_back = [bm_l.verts.new(wayfarer_pt(s * 2 * math.pi / n_rim, 0.97) + Vector((0,  0.0012, 0))) for s in range(n_rim)]
-        c_front = bm_l.verts.new(Vector((cx, -0.120 + 0.012 * ((abs(cx) / 0.074) ** 1.8), cz)))
-        c_back = bm_l.verts.new(Vector((cx, -0.117 + 0.012 * ((abs(cx) / 0.074) ** 1.8), cz)))
+        c_front = bm_l.verts.new(Vector((cx, -0.125 + 0.013 * ((abs(cx) / 0.078) ** 1.8), cz)))
+        c_back = bm_l.verts.new(Vector((cx, -0.122 + 0.013 * ((abs(cx) / 0.078) ** 1.8), cz)))
         for s in range(n_rim):
             sn = (s + 1) % n_rim
             bm_l.faces.new((l_front[s], l_front[sn], c_front))
             bm_l.faces.new((l_back[sn], l_back[s], c_back))
             bm_l.faces.new((l_front[s], l_back[s], l_back[sn], l_front[sn]))
 
-        # Temple arms going cleanly back to ears
         arm_pts = [
-            (side * 0.070, -0.105, 1.802, 0.0032, 0.0058),
-            (side * 0.076, -0.082, 1.803, 0.0024, 0.0054),
-            (side * 0.078, -0.040, 1.803, 0.0020, 0.0046),
-            (side * 0.078,  0.004, 1.801, 0.0018, 0.0038),
-            (side * 0.076,  0.026, 1.790, 0.0016, 0.0030),
+            (side * 0.074, -0.108, 1.782, 0.0032, 0.0058),
+            (side * 0.080, -0.084, 1.783, 0.0024, 0.0054),
+            (side * 0.082, -0.040, 1.783, 0.0020, 0.0046),
+            (side * 0.082,  0.004, 1.781, 0.0018, 0.0038),
+            (side * 0.080,  0.026, 1.770, 0.0016, 0.0030),
         ]
         arm_rings = [
             [Vector((ax - wx, ay, az - wz)), Vector((ax + wx, ay, az - wz)),
@@ -803,11 +789,10 @@ def build_sunglasses(mat_frame, mat_lens):
         ]
         add_lofted_tube(bm_f, uv_f, arm_rings, closed_u=True, cap_bottom=True, cap_top=True)
 
-    # Nose bridge
     br_pts = [
-        (-0.015, -0.118, 1.800, 0.0032, 0.0044),
-        ( 0.000, -0.121, 1.802, 0.0032, 0.0042),
-        ( 0.015, -0.118, 1.800, 0.0032, 0.0044),
+        (-0.016, -0.123, 1.780, 0.0032, 0.0044),
+        ( 0.000, -0.126, 1.782, 0.0032, 0.0042),
+        ( 0.016, -0.123, 1.780, 0.0032, 0.0044),
     ]
     br_rings = [
         [Vector((bx, by - wy, bz - wz)), Vector((bx, by + wy, bz - wz)),
@@ -823,68 +808,61 @@ def build_sunglasses(mat_frame, mat_lens):
 
 
 # ---------------------------------------------------------------------------
-# 4. HOOD (UP) — MEDIUM-DARK GREY, WIDE & NATURALLY DRAPED, SEAMLESS COLLAR!
+# 4. HOOD (UP) — REVEALS SIDE PROFILE OF FACE/GLASSES/CAP + SEAMLESS COLLAR!
 # ---------------------------------------------------------------------------
 def build_hood(mat_hoodie, mat_hoodie_dark):
-    """
-    Build the raised hood as TWO cleanly separated, normal-verified surfaces:
-    1. Outer hood shell + thick rounded front rim lip + smooth draped collar skirt
-       seating seamlessly onto hoodie chest & shoulders (EXACT SAME Mat_Hoodie grey!).
-    2. Recessed dark inner cavity lining (1.8cm inside outer shell — ZERO Z-fighting!).
-    """
     bm_out = bmesh.new()
     uv_out = bm_out.loops.layers.uv.new("UVMap")
     bm_in = bmesh.new()
     uv_in = bm_in.loops.layers.uv.new("UVMap")
 
-    n_u = 34  # around opening from left throat (-1) -> top crown (0) -> right throat (+1)
-    n_v = 16  # from front face rim (0) -> rear center seam (1)
+    n_u = 34
+    n_v = 16
 
     def hood_outer_pt(u_norm, v_norm):
         abs_u = abs(u_norm)
         sgn = 1.0 if u_norm >= 0.0 else -1.0
 
-        # Front face-opening arch (v=0): broad soft oval/teardrop framing face & cap
-        # Widest ~0.126m around temples/cheeks, softly rounded peak at Z=1.972,
-        # curves naturally down to collar front (X=+-0.042, Z=1.568)
+        # Front opening arch: snug framing around cap & cheeks, sweeping smoothly into chest collar
         if abs_u < 0.84:
-            x_f = 0.128 * math.sin((abs_u / 0.84) * math.pi * 0.82) * sgn
-            # Slightly fuller arch near top (not a narrow cone!)
-            x_f *= (0.94 + 0.06 * smoothstep(0.0, 0.30, abs_u))
+            x_f = 0.122 * math.sin((abs_u / 0.84) * math.pi * 0.84) * sgn
+            x_f *= (0.92 + 0.08 * smoothstep(0.0, 0.30, abs_u))
         else:
             t_th = (abs_u - 0.84) / 0.16
-            x_f = lerp(0.128 * math.sin(math.pi * 0.82), 0.036, t_th) * sgn
+            x_f = lerp(0.122 * math.sin(math.pi * 0.84), 0.030, t_th) * sgn
 
-        z_f = lerp(1.972, 1.560, abs_u ** 1.55)
-        z_f += 0.006 * math.exp(-((abs_u / 0.22) ** 2))  # gentle soft hood peak
+        # Lowers seamlessly into torso/collar (Z = 1.525 at front bottom -> ZERO gap!)
+        z_f = lerp(1.964, 1.525, abs_u ** 1.52)
+        z_f += 0.008 * math.exp(-((abs_u / 0.22) ** 2))
 
-        y_f = -0.146 + 0.022 * (abs_u ** 1.15) - 0.008 * math.exp(-(((abs_u - 0.45) / 0.28) ** 2))
+        # CRITICAL FOR SIDE VIEW (Image 2!):
+        # Top hood rim sits right above cap forehead (-0.118), sweeps BACK past temples/cheeks (-0.056)
+        # so nose, sunglasses, lips & bearded jaw are CLEARLY visible in side view,
+        # then comes forward gently to the throat collar (-0.105)!
+        y_f = -0.118 + 0.064 * math.sin(min(1.0, abs_u / 0.85) * math.pi) + 0.012 * abs_u
 
-        # Back center profile (v=1): generous boxy-draped hood crown (Image 2 Side + Back!)
-        z_b = lerp(1.964, 1.545, abs_u ** 1.22)
+        # Deep draped rear crown profile matching Image 2 Side + Back!
+        z_b = lerp(1.956, 1.515, abs_u ** 1.20)
         y_b = (
-            0.098
+            0.095
             + 0.072 * math.sin(min(1.0, abs_u * 1.12) * math.pi * 0.84)
-            - 0.022 * math.exp(-(((abs_u - 0.82) / 0.16) ** 2))
-            + 0.012 * smoothstep(0.84, 1.0, abs_u)
+            - 0.022 * math.exp(-(((abs_u - 0.80) / 0.16) ** 2))
+            + 0.014 * smoothstep(0.82, 1.0, abs_u)
         )
 
-        # Smooth rounded 3D hood surface from front rim (v=0) to back center seam (v=1)
         ang_v = v_norm * (math.pi * 0.5)
-        x_bulge = 1.0 + 0.18 * math.sin(v_norm * math.pi) * (1.0 - 0.25 * abs_u)
-        # Near collar base (abs_u > 0.72), widen gently onto upper shoulders/trapezius!
-        collar_w = smoothstep(0.70, 1.0, abs_u)
+        x_bulge = 1.0 + 0.18 * math.sin(v_norm * math.pi) * (1.0 - 0.22 * abs_u)
+        collar_w = smoothstep(0.68, 1.0, abs_u)
         x_head = x_f * math.cos(ang_v) * x_bulge
-        x_sh = 0.145 * math.sin((1.0 - v_norm) * math.pi * 0.92) * sgn
-        x = lerp(x_head, x_sh, collar_w * smoothstep(0.10, 0.85, v_norm))
+        x_sh = 0.155 * math.sin((1.0 - v_norm) * math.pi * 0.92) * sgn
+        x = lerp(x_head, x_sh, collar_w * smoothstep(0.08, 0.85, v_norm))
 
         y = lerp(y_f, y_b, math.sin(ang_v) ** 0.90)
         z = lerp(z_f, z_b, v_norm ** 1.05) + 0.010 * math.sin(v_norm * math.pi) * (1.0 - abs_u)
 
-        # Soft organic drapery folds (subtle, smooth cotton folds matching Image 2!)
         fold_side = 0.004 * math.sin(abs_u * 9.0 - v_norm * 4.5) * math.sin(v_norm * math.pi) * smoothstep(0.25, 0.85, abs_u)
-        nape_fold = 0.005 * math.sin(abs_u * 22.0) * math.exp(-(((abs_u - 0.82) / 0.14) ** 2)) * smoothstep(0.35, 1.0, v_norm)
-        rim_roll = 0.006 * math.sin(min(1.0, v_norm / 0.15) * math.pi)
+        nape_fold = 0.005 * math.sin(abs_u * 22.0) * math.exp(-(((abs_u - 0.80) / 0.14) ** 2)) * smoothstep(0.35, 1.0, v_norm)
+        rim_roll = 0.0055 * math.sin(min(1.0, v_norm / 0.15) * math.pi)
 
         rad = math.hypot(x, y - 0.01) + 1e-6
         x += (x / rad) * (fold_side + rim_roll * 0.6)
@@ -892,7 +870,6 @@ def build_hood(mat_hoodie, mat_hoodie_dark):
         z += rim_roll * 0.3 * (1.0 - abs_u)
         return Vector((x, y, z))
 
-    # Outer hood grid
     out_g = []
     for iv in range(n_v):
         vn = iv / float(n_v - 1)
@@ -903,21 +880,20 @@ def build_hood(mat_hoodie, mat_hoodie_dark):
         v1 = lerp(0.22, 0.96, (iv + 1) / float(n_v - 1))
         for iu in range(n_u - 1):
             u0, u1 = iu / float(n_u - 1), (iu + 1) / float(n_u - 1)
-            # Winding verified outward: (iv, iu) -> (iv, iu+1) -> (iv+1, iu+1) -> (iv+1, iu)
             f = bm_out.faces.new((out_g[iv][iu], out_g[iv][iu + 1], out_g[iv + 1][iu + 1], out_g[iv + 1][iu]))
             for lp, uv in zip(f.loops, [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]):
                 lp[uv_out].uv = uv
 
-    # Thick rounded front rim lip returning inward 1.6cm (same grey fabric!)
+    # Thick rolled front rim lip
     lip_a, lip_b = [], []
-    hc = Vector((0.0, 0.01, 1.78))
+    hc = Vector((0.0, 0.01, 1.76))
     for iu in range(n_u):
         un = (iu / float(n_u - 1)) * 2.0 - 1.0
         p0 = hood_outer_pt(un, 0.0)
         inward = (hc - p0)
         inward.z *= 0.5
         inward.normalize()
-        lip_a.append(bm_out.verts.new(p0 + inward * 0.008 + Vector((0, -0.004, 0))))
+        lip_a.append(bm_out.verts.new(p0 + inward * 0.008 + Vector((0, -0.003, 0))))
         lip_b.append(bm_out.verts.new(p0 + inward * 0.018 + Vector((0,  0.010, 0))))
     for iu in range(n_u - 1):
         f1 = bm_out.faces.new((out_g[0][iu + 1], out_g[0][iu], lip_a[iu], lip_a[iu + 1]))
@@ -926,26 +902,25 @@ def build_hood(mat_hoodie, mat_hoodie_dark):
             for lp in f.loops:
                 lp[uv_out].uv = (iu / float(n_u), 0.30)
 
-    # Smooth thick front throat collar band wrapping seamlessly around base of hood (Z=1.54..1.60)
+    # Seamless thick collar wrap anchoring hood cleanly into hoodie chest & shoulders (ZERO slit!)
     col_rings = []
     for ir in range(5):
         fr = ir / 4.0
-        zc = lerp(1.535, 1.592, fr)
-        rx_c = lerp(0.145, 0.118, fr)
-        ry_fc = lerp(0.132, 0.116, fr)
-        ry_bc = lerp(0.135, 0.125, fr)
+        zc = lerp(1.518, 1.588, fr)
+        rx_c = lerp(0.165, 0.120, fr)
+        ry_fc = lerp(0.132, 0.114, fr)
+        ry_bc = lerp(0.138, 0.124, fr)
         ring_c = []
         for s in range(32):
             th = (s / 32.0) * 2.0 * math.pi - math.pi
             st, ct = math.sin(th), math.cos(th)
             ry = ry_fc if ct >= 0.0 else ry_bc
-            # Soft V-dip at front center revealing tiny white undershirt peek!
-            v_dip = -0.022 * (max(0.0, ct) ** 3) * fr
+            v_dip = -0.032 * (max(0.0, ct) ** 4) * fr  # crisp narrow V-dip revealing white undershirt ONLY at center!
             ring_c.append(Vector((rx_c * st, 0.004 - ry * ct, zc + v_dip)))
         col_rings.append(ring_c)
     add_lofted_tube(bm_out, uv_out, col_rings, closed_u=True, u_range=(0.0, 1.0), v_range=(0.24, 0.42))
 
-    # Inner dark cavity lining (strictly inset 1.8cm from outer shell so NEVER Z-fights!)
+    # Inner dark cavity lining (inset 1.8cm, strictly inward-facing)
     in_g = []
     for iv in range(1, n_v):
         vn = iv / float(n_v - 1)
@@ -962,17 +937,13 @@ def build_hood(mat_hoodie, mat_hoodie_dark):
 
     for iv in range(len(in_g) - 1):
         for iu in range(n_u - 1):
-            # Explicitly INWARD facing toward face!
             f = bm_in.faces.new((in_g[iv][iu + 1], in_g[iv][iu], in_g[iv + 1][iu], in_g[iv + 1][iu + 1]))
             for lp in f.loops:
                 lp[uv_in].uv = (0.5, 0.5)
 
-    # Outer hood: outward normals verified against head center!
-    obj_out = create_mesh_object("HoodOuter", bm_out, mat_hoodie, "hood", center_hint=Vector((0.0, 0.02, 1.76)))
+    obj_out = create_mesh_object("HoodOuter", bm_out, mat_hoodie, "hood", center_hint=Vector((0.0, 0.02, 1.75)))
 
-    # Inner hood: keep strictly inward-facing normals (do NOT invert outward!)
     bm_in.normal_update()
-    # Verify inner faces point TOWARD center_hint
     dots = sum(f.normal.dot(hc - f.calc_center_median()) for f in bm_in.faces)
     if dots < 0.0:
         bmesh.ops.reverse_faces(bm_in, faces=bm_in.faces)
@@ -993,15 +964,15 @@ def build_hood(mat_hoodie, mat_hoodie_dark):
 # 5. WHITE UNDERSHIRT COLLAR PEEK & HOODIE DRAWSTRINGS
 # ---------------------------------------------------------------------------
 def build_undershirt_and_drawstrings(mat_undershirt, mat_cord):
-    # Clean crisp off-white crew-neck undershirt triangle peeking inside front V-collar
+    # Compact crisp off-white crew-neck undershirt peeking ONLY in front V-notch
     bm_u = bmesh.new()
     uv_u = bm_u.loops.layers.uv.new("UVMap")
     u_rings = []
     for iz in range(5):
         tz = iz / 4.0
-        z = lerp(1.535, 1.592, tz)
-        rx = lerp(0.088, 0.070, tz)
-        ry = lerp(0.095, 0.078, tz)
+        z = lerp(1.535, 1.580, tz)
+        rx = lerp(0.068, 0.062, tz)
+        ry = lerp(0.072, 0.066, tz)
         ring = []
         for s in range(18):
             th = (s / 18.0) * 2.0 * math.pi - math.pi
@@ -1011,16 +982,14 @@ def build_undershirt_and_drawstrings(mat_undershirt, mat_cord):
     add_lofted_tube(bm_u, uv_u, u_rings, closed_u=True, cap_bottom=True, cap_top=False)
     obj_u = create_mesh_object("UndershirtCollar", bm_u, mat_undershirt, "undershirt", center_hint=Vector((0, 0, 1.56)))
 
-    # Hanging front hoodie drawstrings (cleanly hugging chest contour down to Z=1.32)
     bm_c = bmesh.new()
     uv_c = bm_c.loops.layers.uv.new("UVMap")
     for side in (-1.0, 1.0):
         c_rings = []
         for i in range(14):
             t = i / 13.0
-            z = lerp(1.565, 1.325, t)
-            x = side * (0.038 + 0.012 * (t ** 0.85))
-            # Sample actual torso surface at front so cord rests cleanly 5mm proud of chest!
+            z = lerp(1.560, 1.325, t)
+            x = side * (0.036 + 0.012 * (t ** 0.85))
             th = math.atan2(x, 0.145)
             surf = torso_surface_point(min(1.54, z), th)
             y = surf.y - 0.007
@@ -1029,7 +998,6 @@ def build_undershirt_and_drawstrings(mat_undershirt, mat_cord):
                 Vector((x + r * math.cos(a), y + r * math.sin(a), z))
                 for a in [k * 2.0 * math.pi / 8.0 for k in range(8)]
             ])
-        # Build bottom-to-top so normals point cleanly outward
         c_rings.reverse()
         add_lofted_tube(bm_c, uv_c, c_rings, closed_u=True, cap_bottom=True, cap_top=True,
                         u_range=(0.0, 1.0), v_range=(0.25, 0.65))
@@ -1055,16 +1023,15 @@ def torso_surface_point(z, theta):
         ry_b = lerp(0.132, 0.135, t) + 0.006 * math.sin(t * math.pi)
     elif z < 1.44:
         t = (z - 1.16) / (1.44 - 1.16)
-        rx = lerp(0.218, 0.275, smoothstep(0.0, 1.0, t))
-        ry_f = lerp(0.141, 0.142, math.sin(t * math.pi * 0.6))
-        ry_b = lerp(0.135, 0.136, math.sin(t * math.pi * 0.6))
+        rx = lerp(0.218, 0.295, smoothstep(0.0, 1.0, t))
+        ry_f = lerp(0.141, 0.140, math.sin(t * math.pi * 0.6))
+        ry_b = lerp(0.135, 0.135, math.sin(t * math.pi * 0.6))
     else:
-        # Smooth anatomical trapezius-to-shoulder dome (Z=1.44..1.585) — ZERO boxy steps!
+        # Smooth relaxed human trapezius sloping gently from neck collar (rx=0.12) out over shoulders (rx=0.295)!
         t = (z - 1.44) / (1.585 - 1.44)
-        # Smooth cosine shoulder curve blending right into hood collar (rx=0.118)
-        rx = lerp(0.275, 0.115, smoothstep(0.0, 1.0, t ** 1.15))
-        ry_f = lerp(0.142, 0.106, smoothstep(0.0, 1.0, t))
-        ry_b = lerp(0.136, 0.112, smoothstep(0.0, 1.0, t))
+        rx = lerp(0.295, 0.120, t ** 1.30)
+        ry_f = lerp(0.140, 0.106, smoothstep(0.0, 1.0, t))
+        ry_b = lerp(0.135, 0.114, smoothstep(0.0, 1.0, t))
 
     sq_x = math.copysign(abs(sin_t) ** 0.88, sin_t)
     sq_y = math.copysign(abs(cos_t) ** 0.88, cos_t)
@@ -1190,23 +1157,23 @@ def build_sleeves(mat_hoodie):
         bm = bmesh.new()
         uv_layer = bm.loops.layers.uv.new("UVMap")
 
-        # Ordered BOTTOM-TO-TOP (wrist cuff Z=0.930 -> elbow -> deltoid -> tucked inside shoulder!)
-        # (center_vec, rx_perp, ry_frontback, is_rib)
+        # Ordered BOTTOM-TO-TOP: wrist cuff Z=0.930 -> relaxed arm -> gently sloping deltoid
+        # tucked smoothly UNDER the torso trapezius slope (NO football-pad shoulder humps!)
         spine_pts = [
             (Vector((side * 0.310, -0.002, 0.930)), 0.047, 0.050, True),   # wrist cuff edge
             (Vector((side * 0.310, -0.002, 0.958)), 0.050, 0.053, True),   # ribbed cuff mid
             (Vector((side * 0.310, -0.003, 0.985)), 0.056, 0.060, True),   # cuff-to-sleeve seam
-            (Vector((side * 0.310, -0.004, 1.008)), 0.072, 0.078, False),  # stacked cotton pooling
-            (Vector((side * 0.310, -0.003, 1.058)), 0.071, 0.077, False),  # forearm
-            (Vector((side * 0.310, -0.001, 1.120)), 0.069, 0.075, False),
-            (Vector((side * 0.310,  0.001, 1.185)), 0.071, 0.077, False),  # elbow
-            (Vector((side * 0.310,  0.002, 1.250)), 0.070, 0.076, False),  # lower bicep
-            (Vector((side * 0.310,  0.002, 1.320)), 0.073, 0.080, False),  # mid bicep
-            (Vector((side * 0.308,  0.002, 1.385)), 0.076, 0.084, False),  # upper bicep
-            (Vector((side * 0.296,  0.002, 1.438)), 0.078, 0.088, False),  # rounded deltoid curve!
-            (Vector((side * 0.268,  0.002, 1.472)), 0.080, 0.092, False),  # smooth shoulder cap!
-            (Vector((side * 0.225,  0.002, 1.482)), 0.078, 0.095, False),  # blends seamlessly inside torso!
-            (Vector((side * 0.175,  0.002, 1.472)), 0.070, 0.090, False),  # anchored inside chest
+            (Vector((side * 0.310, -0.004, 1.010)), 0.071, 0.077, False),  # stacked cotton pooling
+            (Vector((side * 0.310, -0.003, 1.060)), 0.070, 0.076, False),  # forearm
+            (Vector((side * 0.310, -0.001, 1.125)), 0.068, 0.074, False),
+            (Vector((side * 0.310,  0.001, 1.190)), 0.070, 0.076, False),  # elbow
+            (Vector((side * 0.310,  0.002, 1.255)), 0.069, 0.075, False),  # lower bicep
+            (Vector((side * 0.308,  0.002, 1.320)), 0.071, 0.078, False),  # mid bicep
+            (Vector((side * 0.300,  0.002, 1.380)), 0.071, 0.080, False),  # upper bicep
+            (Vector((side * 0.282,  0.002, 1.425)), 0.068, 0.082, False),  # smooth dropped shoulder curve!
+            (Vector((side * 0.246,  0.002, 1.452)), 0.064, 0.084, False),  # blends seamlessly into torso trapezius!
+            (Vector((side * 0.200,  0.002, 1.462)), 0.058, 0.082, False),  # smoothly inside shoulder
+            (Vector((side * 0.160,  0.002, 1.458)), 0.052, 0.078, False),  # anchored inside chest
         ]
 
         n_seg = 24
@@ -1369,12 +1336,14 @@ def build_sweatpants(mat_pants):
             ry = ry_f if ct >= 0.0 else ry_b
             x = rx * sq_x
             y = -ry * sq_y + 0.005
-            crotch = smoothstep(0.80, 0.728, z) * math.exp(-((st / 0.28) ** 2))
-            y *= (1.0 - 0.25 * crotch)
+            crotch = smoothstep(0.80, 0.728, z) * math.exp(-((st / 0.32) ** 2))
+            y *= (1.0 - 0.30 * crotch)
+            # Lift center crotch arch slightly upward so bottom of pelvis curves naturally between thighs!
+            z_eff = z + 0.032 * smoothstep(0.79, 0.728, z) * math.exp(-((st / 0.34) ** 2))
             if ct < -0.1:
                 glute = math.exp(-(((abs(st) - 0.52) / 0.34) ** 2)) * math.sin(t * math.pi)
                 y += 0.009 * glute * (-ct)
-            ring.append(Vector((x, y, z)))
+            ring.append(Vector((x, y, z_eff)))
         pel_rings.append(ring)
 
     add_lofted_tube(bm_pel, uv_pel, pel_rings, closed_u=True, cap_bottom=True, cap_top=True,
@@ -1904,7 +1873,7 @@ def verify_reimported_glb():
 def setup_fast_studio_scene(scene):
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
-    scene.cycles.samples = 10
+    scene.cycles.samples = 8
     scene.cycles.use_adaptive_sampling = False
     scene.cycles.use_denoising = True
     scene.cycles.max_bounces = 1
@@ -2005,8 +1974,8 @@ def render_inspection_sheets(render_dir):
     cam_obj.location = Vector((0.0, -5.0, 0.99))
     cam_obj.rotation_euler = (Vector((0.0, 0.0, 0.99)) - cam_obj.location).to_track_quat("-Z", "Y").to_euler()
 
-    scene.render.resolution_x = 1120
-    scene.render.resolution_y = 560
+    scene.render.resolution_x = 1024
+    scene.render.resolution_y = 512
     turnaround_path = os.path.join(render_dir, "turnaround_capucha_lentes.png")
     scene.render.filepath = turnaround_path
     bpy.ops.render.render(write_still=True)

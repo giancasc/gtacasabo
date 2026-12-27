@@ -1020,6 +1020,15 @@ export const SFX = {
     nz(0.024, 0.34, 3600, 0, 'highpass');
     tn(275, 0.075, 'triangle', 0.28, 0, 92);
     nz(0.06, 0.16, 980, 0.012, 'bandpass', 2.0);
+  },
+  wasted() {
+    duckMusic(0.62, 2400);
+    /* Golpe subgrave cinematográfico estilo GTA V + barrido atmosférico grave */
+    tn(94, 1.55, 'sine', 0.44, 0, 32);
+    tn(142, 1.15, 'triangle', 0.16, 0, 44);
+    nzSweep(1.25, 0.22, 620, 130, 'lowpass', 1.15, 0.015);
+    tn(220, 1.5, 'sine', 0.075, 0.07, 174.6);
+    tn(164.8, 1.55, 'sine', 0.08, 0.09, 130.8);
   }
 };
 

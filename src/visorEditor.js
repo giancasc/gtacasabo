@@ -1,4 +1,5 @@
 /* ===== src/visorEditor.js — Editor 3D completo de objetos, calles y bases de cemento para Antigravity ===== */
+import { invalidatePerfCull } from './perfCull.js';
 import { GameState, cl } from './state.js';
 import { S, Cam, WORLD_ROOT, GraphicsController, disposeObj } from './graphics.js';
 import {
@@ -597,6 +598,7 @@ export function createVisorEditor(ctx) {
     }
     setDirty(true);
     GraphicsController.markDirty();
+    invalidatePerfCull();
   }
 
   function resetObjectToOriginal(rec) {
@@ -1085,6 +1087,7 @@ export function createVisorEditor(ctx) {
     }
 
     GraphicsController.markDirty();
+    invalidatePerfCull();
   }
 
   /* ---------- Selección bajo el cursor ---------- */

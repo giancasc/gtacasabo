@@ -51,7 +51,7 @@ export function restoreVehicles() {
 /* Escenario estático: oculta solo mallas estáticas chicas que en pantalla miden unos píxeles.
    - Omite InstancedMesh (ya tienen chunk culling propio y BlobShadows es dinámico).
    - Omite entidades dinámicas (vehículos, NPCs, policías, cajas, portones, jugador).
-   - Solo escanea durante la carga inicial (3 pasadas) en lugar de cada 6 s indefinidamente. */
+   - Solo escanea durante la carga inicial (3 pasadas) y vuelve a escanear cuando invalidatePerfCull() avisa de una carga o reconstrucción. */
 const RATIO = 0.008;
 const MAX_STATIC_RADIUS = 3.2; /* > 3.2 m recién se ocultaría a > 400 m (más allá de Cam.far) */
 const SCAN_DELAYS_MS = [250, 4000, 12000];
@@ -100,9 +100,8 @@ function scan(scene, vehs) {
       if (s) {
         const size = s.radius * o.matrixWorld.getMaxScaleOnAxis();
         if (size > 0 && size < MAX_STATIC_RADIUS) {
-          _tmpCenter.copy(s.center).applyMatrix4(o.matrixWorld);
-          const thresh = Math.max(20, size / RATIO) + size;
-          items.push({ o, x: _tmpCenter.x, y: _tmpCenter.y, z: _tmpCenter.z, t2: thresh * thresh });
+                    const thresh = Math.max(20, size / RATIO) + size;
+          items.push({ o, c: s.center, t2: thresh * thresh });
         }
       }
     }
@@ -126,7 +125,8 @@ export function cullScene(scene, vehs, cam) {
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
     if (!it.o.visible) continue;
-    const dx = it.x - cx, dy = it.y - cy, dz = it.z - cz;
+    _tmpCenter.copy(it.c).applyMatrix4(it.o.matrixWorld);
+    const dx = _tmpCenter.x - cx, dy = _tmpCenter.y - cy, dz = _tmpCenter.z - cz;
     if (dx * dx + dy * dy + dz * dz > it.t2) hide(it.o);
   }
 }

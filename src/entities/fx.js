@@ -1,6 +1,6 @@
 /* ===== src/entities/fx.js — Pools de VFX: dinero, trazadoras, fogonazo, humo, chispas, sangre y fuegos artificiales ===== */
 import { GameState, PERSON_SCALE, SCRATCH, cl, pick, rnd } from '../state.js';
-import { M, S, UNIT_BOX, UNIT_TRACER, W2, WORLD_ROOT, markShared, rg, tracerMat } from '../graphics.js';
+import { M, S, UNIT_BOX, UNIT_TRACER, W2, WORLD_ROOT, markShared, rg, tracerMat, mkPoints } from '../graphics.js';
 import { onSlab } from '../world.js';
 import { entCtx } from './shared.js';
 
@@ -79,14 +79,14 @@ export const SM = new Float32Array(240);
 export const SL = new Float32Array(80);
 export const smg = new THREE.BufferGeometry();
 smg.setAttribute('position', new THREE.BufferAttribute(SM, 3));
-export const smp = new THREE.Points(smg, new THREE.PointsMaterial({
+export const smp = mkPoints(smg, {
   map: smokeTex,
   color: 0xd6d6d6,
   size: 1.15,
   transparent: true,
   opacity: 0.55,
   depthWrite: false
-}));
+});
 smp.frustumCulled = false;
 smp.visible = false;
 W2.add(smp);
@@ -114,7 +114,7 @@ for (let i = 0; i < MAX_SPARKS; i++) SP_POS[i * 3 + 1] = -90;
 export const spGeo = new THREE.BufferGeometry();
 spGeo.setAttribute('position', new THREE.BufferAttribute(SP_POS, 3));
 spGeo.setAttribute('color', new THREE.BufferAttribute(SP_COL, 3));
-export const spPts = new THREE.Points(spGeo, new THREE.PointsMaterial({
+export const spPts = mkPoints(spGeo, {
   map: glowTex,
   size: 0.65,
   vertexColors: true,
@@ -122,7 +122,7 @@ export const spPts = new THREE.Points(spGeo, new THREE.PointsMaterial({
   opacity: 0.9,
   depthWrite: false,
   blending: THREE.AdditiveBlending
-}));
+});
 spPts.frustumCulled = false;
 spPts.visible = false;
 S.add(spPts);
@@ -150,7 +150,7 @@ const redDropTex = (() => {
 export const redGeo = new THREE.BufferGeometry();
 redGeo.setAttribute('position', new THREE.BufferAttribute(RED_POS, 3));
 redGeo.setAttribute('color', new THREE.BufferAttribute(RED_COL, 3));
-export const redPts = new THREE.Points(redGeo, new THREE.PointsMaterial({
+export const redPts = mkPoints(redGeo, {
   map: redDropTex,
   size: 0.22,
   vertexColors: true,
@@ -158,7 +158,7 @@ export const redPts = new THREE.Points(redGeo, new THREE.PointsMaterial({
   opacity: 0.96,
   depthWrite: false,
   blending: THREE.NormalBlending
-}));
+});
 redPts.frustumCulled = false;
 redPts.visible = false;
 S.add(redPts);
@@ -255,7 +255,7 @@ function acquireFirework(col) {
     const vel = new Float32Array(48 * 3);
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const m = new THREE.PointsMaterial({
+    const fwOpts = {
       map: glowTex,
       color: col,
       size: 3.4,
@@ -263,8 +263,9 @@ function acquireFirework(col) {
       depthWrite: false,
       fog: false,
       blending: THREE.AdditiveBlending
-    });
-    const p = new THREE.Points(g, m);
+    };
+    const p = mkPoints(g, fwOpts);
+    const m = p.material;
     p.frustumCulled = false;
     W2.add(p);
     f = { p, pos, vel, t: 0, g, m };

@@ -1411,6 +1411,120 @@ const _vAim1 = new THREE.Vector3();
 const _vAim2 = new THREE.Vector3();
 const _vBindTmp = new THREE.Vector3();
 
+/* Scratch y constantes para pose relajada (1 mano en cortas, 2 manos con IK en largas) */
+const _Q_GUN_M = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, 0, 0));
+const _Q_LONG_SLOT = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0.16, 0));
+const _V_FOREND_AK = new THREE.Vector3(0.035, 0.030, 0.332);
+const _V_FOREND_ESC = new THREE.Vector3(0.050, 0.025, 0.365);
+const _eRelTmp = new THREE.Euler(0, 0, 0, 'XYZ');
+const _qRelUaL = new THREE.Quaternion();
+const _qRelLaL = new THREE.Quaternion();
+const _qRelHandL = new THREE.Quaternion();
+const _qRelUaR = new THREE.Quaternion();
+const _qRelLaR = new THREE.Quaternion();
+const _qRelHandR = new THREE.Quaternion();
+const _vRelElbow = new THREE.Vector3();
+const _vRelHand = new THREE.Vector3();
+const _vRelGun = new THREE.Vector3();
+const _vRelSlot = new THREE.Vector3();
+const _vRelForend = new THREE.Vector3();
+const _qRelFore = new THREE.Quaternion();
+const _qRelHand = new THREE.Quaternion();
+const _qRelGun = new THREE.Quaternion();
+const _qRelSlot = new THREE.Quaternion();
+const _vIkDir = new THREE.Vector3();
+const _vIkPole = new THREE.Vector3();
+const _vIkElbowDir = new THREE.Vector3();
+const _vIkUpper = new THREE.Vector3();
+const _vIkFore = new THREE.Vector3();
+const _vIkX = new THREE.Vector3();
+const _vIkY = new THREE.Vector3();
+const _vIkZ = new THREE.Vector3();
+const _mIkBasis = new THREE.Matrix4();
+
+function solveRelaxedArmIKQuats(shoulderPos, targetChest, poleX, poleY, poleZ, outUpperQ, outLowerQ) {
+  const L1 = 0.30;
+  const L2 = 0.305;
+  _vIkDir.subVectors(targetChest, shoulderPos);
+  const rawDist = _vIkDir.length();
+  if (rawDist < 1e-4) return false;
+  _vIkDir.divideScalar(rawDist);
+
+  const d = cl(rawDist, 0.10, L1 + L2 - 0.008);
+  const cosBend = cl((d * d - L1 * L1 - L2 * L2) / (2 * L1 * L2), -0.985, 0.985);
+  const bend = Math.acos(cosBend);
+  const cosAlpha = cl((d * d + L1 * L1 - L2 * L2) / (2 * L1 * d), -1, 1);
+  const alpha = Math.acos(cosAlpha);
+
+  _vIkPole.set(poleX, poleY, poleZ);
+  _vIkElbowDir.copy(_vIkPole).addScaledVector(_vIkDir, -_vIkPole.dot(_vIkDir));
+  if (_vIkElbowDir.lengthSq() < 1e-6) {
+    _vIkElbowDir.set(poleX >= 0 ? 1 : -1, -0.5, -0.5);
+  }
+  _vIkElbowDir.normalize();
+
+  _vIkUpper.copy(_vIkDir).multiplyScalar(Math.cos(alpha)).addScaledVector(_vIkElbowDir, Math.sin(alpha)).normalize();
+  _vIkFore.copy(_vIkDir).multiplyScalar(d).addScaledVector(_vIkUpper, -L1);
+  if (_vIkFore.lengthSq() > 1e-6) _vIkFore.normalize();
+  else _vIkFore.copy(_vIkUpper);
+
+  _vIkY.copy(_vIkUpper).negate();
+  _vIkZ.copy(_vIkFore).addScaledVector(_vIkUpper, -_vIkFore.dot(_vIkUpper));
+  if (_vIkZ.lengthSq() < 1e-6) {
+    _vIkZ.copy(_vIkElbowDir).negate();
+  }
+  _vIkZ.normalize();
+  _vIkX.crossVectors(_vIkY, _vIkZ).normalize();
+  _vIkZ.crossVectors(_vIkX, _vIkY).normalize();
+
+  _mIkBasis.makeBasis(_vIkX, _vIkY, _vIkZ);
+  outUpperQ.setFromRotationMatrix(_mIkBasis);
+  _eRelTmp.set(-bend, 0, 0, 'YXZ');
+  outLowerQ.setFromEuler(_eRelTmp);
+  return true;
+}
+
+function computeRelaxedRightArmQuats(wkey, timeSec, isMoving, outUaQ, outLaQ, outHandQ) {
+  const breath = Math.sin(timeSec * 1.9);
+  if (wkey === 'esc' || wkey === 'ak') {
+    const moveBob = isMoving ? Math.sin(timeSec * 8.5) : 0;
+    const moveSway = isMoving ? Math.cos(timeSec * 4.25) : 0;
+    _eRelTmp.set(-0.14 + breath * 0.014 + moveBob * 0.032, 1.06 + moveSway * 0.028, -0.14, 'XYZ');
+    outUaQ.setFromEuler(_eRelTmp);
+    _eRelTmp.set(-0.98 - breath * 0.018 - moveBob * 0.036, 0, 0, 'XYZ');
+    outLaQ.setFromEuler(_eRelTmp);
+    _eRelTmp.set(-0.16, -0.46, 0.16 + moveSway * 0.018, 'XYZ');
+    outHandQ.setFromEuler(_eRelTmp);
+  } else if (wkey === 'smg') {
+    _eRelTmp.set(-0.10 + breath * 0.018, 0.06, -0.12, 'XYZ');
+    outUaQ.setFromEuler(_eRelTmp);
+    _eRelTmp.set(-0.28 - breath * 0.024, 0, 0, 'XYZ');
+    outLaQ.setFromEuler(_eRelTmp);
+    _eRelTmp.set(-0.14, 0, -0.06, 'XYZ');
+    outHandQ.setFromEuler(_eRelTmp);
+  } else {
+    _eRelTmp.set(-0.08 + breath * 0.018, 0.04, -0.09, 'XYZ');
+    outUaQ.setFromEuler(_eRelTmp);
+    _eRelTmp.set(-0.26 - breath * 0.024, 0, 0, 'XYZ');
+    outLaQ.setFromEuler(_eRelTmp);
+    _eRelTmp.set(-0.18, 0, -0.04, 'XYZ');
+    outHandQ.setFromEuler(_eRelTmp);
+  }
+}
+
+function computeLongForendInChestSpace(upperArmL, lowerArmL, handL, wkey, outTarget) {
+  _vRelElbow.set(0, -0.30, 0).applyQuaternion(upperArmL.quaternion).add(upperArmL.position);
+  _qRelFore.copy(upperArmL.quaternion).multiply(lowerArmL.quaternion);
+  _vRelHand.set(0, -0.27, 0).applyQuaternion(_qRelFore).add(_vRelElbow);
+  _qRelHand.copy(_qRelFore).multiply(handL.quaternion);
+  _vRelGun.set(0, -0.05, 0.01).applyQuaternion(_qRelHand).add(_vRelHand);
+  _qRelGun.copy(_qRelHand).multiply(_Q_GUN_M);
+  _vRelSlot.set(0.01, 0.03, -0.02).applyQuaternion(_qRelGun).add(_vRelGun);
+  _qRelSlot.copy(_qRelGun).multiply(_Q_LONG_SLOT);
+  outTarget.copy(wkey === 'ak' ? _V_FOREND_AK : _V_FOREND_ESC).applyQuaternion(_qRelSlot).add(_vRelSlot);
+  return outTarget;
+}
+
 function compileAimClip(clip) {
   const rotTracks = new Array(BONE_DEFS.length).fill(null);
   const posTracks = new Array(BONE_DEFS.length).fill(null);
@@ -1487,7 +1601,8 @@ export function resetShoulderPositions(g, dt = 0.016) {
 }
 
 /* Superpone las animaciones de apuntado de Blender 3.6 sobre el tren superior (cabeza, hombros y brazos)
-   mezclando porte listo (hip), apuntado ADS (center) y aim-offset vertical (up/down) con respiración viva */
+   mezclando porte relajado (1 mano en cortas, 2 manos con IK en largas), porte listo (hip), apuntado ADS (center)
+   y aim-offset vertical (up/down) con respiración viva */
 export function applyWeaponAim(g, weaponKey, opts = {}, dt = 0.016) {
   if (!g || !g.rig || g.rig.ragdoll) return false;
   if (!_aimLib.loaded) {
@@ -1503,6 +1618,10 @@ export function applyWeaponAim(g, weaponKey, opts = {}, dt = 0.016) {
   const cDown = _aimLib.clips['Aim_' + wkey + '_down'];
 
   const rawAimT = cl(opts.aimT != null ? opts.aimT : 0, 0, 1);
+  const rawReadyT = cl(opts.readyT != null ? opts.readyT : 1, 0, 1);
+  const effReadyT = Math.max(rawReadyT, rawAimT);
+  const sReady = effReadyT * effReadyT * (3 - 2 * effReadyT);
+  const relaxedAmt = 1 - sReady;
   const weight = cl(opts.weight != null ? opts.weight : 1, 0, 1);
   if (weight <= 1e-4) return true;
 
@@ -1526,7 +1645,8 @@ export function applyWeaponAim(g, weaponKey, opts = {}, dt = 0.016) {
 
   const isMoving = !!opts.isMoving;
   const hipPitchInfluence = opts.hipPitch ? cl(opts.hipPitch, 0, 1) : 0;
-  const hipLeftFree = (wkey === 'pist' || wkey === 'smg');
+  const isLongWeapon = (wkey === 'esc' || wkey === 'ak');
+  const hipLeftFree = !isLongWeapon;
   const { boneList, bindPos } = g.rig;
 
   /* Restaurar escala de pecho para evitar distorsión con la respiración procedural */
@@ -1535,70 +1655,7 @@ export function applyWeaponAim(g, weaponKey, opts = {}, dt = 0.016) {
     ch.scale.set(1, 1, 1);
   }
 
-  for (let k = 0; k < AIM_UPPER_BONES.length; k++) {
-    const idx = AIM_UPPER_BONES[k];
-    const bone = boneList[idx];
-    const trHip = cHip.rotTracks[idx];
-    const trCen = cCenter.rotTracks[idx];
-    if (!trHip && !trCen) continue;
-
-    /* Determinar factor hip->ADS según zona anatómica */
-    const isHeadZone = idx === 3 || idx === 4;
-    const isTorsoZone = idx === 1 || idx === 2;
-    const isLeftArm = idx >= 8 && idx <= 10;
-    const mixAim = isHeadZone ? sHead : (isTorsoZone ? sShoulder : sArm);
-
-    /* Peso de capa sobre la animación base (Idle/Walk/Run):
-       - Al caminar/correr, spine conserva parte de la oscilación natural de cadera/paso
-       - En Glock/Uzi sin apuntar, el brazo izquierdo (armR) queda 100% libre para Walk/Run/Idle */
-    let layerW = weight;
-    if (isLeftArm && hipLeftFree) {
-      layerW = weight * sArm;
-      if (layerW <= 1e-4) continue;
-    } else if (idx === 1) {
-      layerW = weight * (isMoving ? (0.35 + 0.35 * sShoulder) : (0.55 + 0.40 * sShoulder));
-    } else if (idx === 2) {
-      layerW = weight * (isMoving ? (0.55 + 0.38 * sShoulder) : (0.70 + 0.28 * sShoulder));
-    } else if (isHeadZone) {
-      layerW = weight * (0.25 + 0.75 * Math.max(sHead, hipPitchInfluence * 0.65));
-    }
-
-    /* Muestrear pose ADS (center mezclada con up/down según pitch de cámara) */
-    if (trCen) {
-      sampleTrackQuat(trCen, tCen, _qAim1);
-      if (pitchClip && pitchAmt > 1e-4) {
-        const trPit = pitchClip.rotTracks[idx];
-        if (trPit) {
-          sampleTrackQuat(trPit, tPit, _qAim2);
-          _qAim1.slerp(_qAim2, pitchAmt);
-        }
-      }
-    }
-
-    if (isLeftArm && hipLeftFree && trCen) {
-      /* En Glock/Uzi, al apuntar el brazo izquierdo entra directo desde la pose de marcha/idle hacia ADS */
-      bone.quaternion.slerp(_qAim1, layerW);
-    } else if (trHip && trCen) {
-      sampleTrackQuat(trHip, tHip, _qAim0);
-      /* Si dispara desde la cadera o en 1ª persona sin ADS, inclinar sutilmente con el pitch */
-      if (hipPitchInfluence > 1e-4 && pitchClip && pitchAmt > 1e-4 && mixAim < 0.99) {
-        const trPit = pitchClip.rotTracks[idx];
-        if (trPit) {
-          sampleTrackQuat(trPit, tPit, _qAim2);
-          _qAim0.slerp(_qAim2, pitchAmt * hipPitchInfluence * 0.65);
-        }
-      }
-      _qAim0.slerp(_qAim1, mixAim);
-      bone.quaternion.slerp(_qAim0, layerW);
-    } else if (trCen) {
-      bone.quaternion.slerp(_qAim1, layerW);
-    } else if (trHip) {
-      sampleTrackQuat(trHip, tHip, _qAim0);
-      bone.quaternion.slerp(_qAim0, layerW);
-    }
-  }
-
-  /* Simulación de clavículas (micro-desplazamiento local de upperArmL y upperArmR) */
+  /* Simulación de clavículas primero (para que IK del brazo izquierdo en armas largas use la posición exacta de hombro) */
   const posK = 1 - Math.exp(-18 * Math.min(dt || 0.016, 0.05));
   for (let s = 0; s < 2; s++) {
     const idx = s === 0 ? 5 : 8;
@@ -1611,7 +1668,7 @@ export function applyWeaponAim(g, weaponKey, opts = {}, dt = 0.016) {
     const pCen = cCenter.posTracks[idx];
     const pPit = (pitchClip && pitchAmt > 1e-4) ? pitchClip.posTracks[idx] : null;
 
-    if (!pHip && !pCen) {
+    if ((!pHip && !pCen) || sReady <= 1e-4) {
       bone.position.lerp(_vBindTmp, posK);
       continue;
     }
@@ -1633,8 +1690,108 @@ export function applyWeaponAim(g, weaponKey, opts = {}, dt = 0.016) {
     }
 
     _vAim0.lerp(_vAim1, sShoulder);
-    _vBindTmp.lerp(_vAim0, weight);
+    _vBindTmp.lerp(_vAim0, weight * sReady);
     bone.position.lerp(_vBindTmp, posK);
+  }
+
+  if (relaxedAmt > 1e-4) {
+    computeRelaxedRightArmQuats(wkey, timeSec, isMoving, _qRelUaL, _qRelLaL, _qRelHandL);
+  }
+
+  let longIkReady = false;
+  for (let k = 0; k < AIM_UPPER_BONES.length; k++) {
+    const idx = AIM_UPPER_BONES[k];
+    const bone = boneList[idx];
+
+    /* Justo antes de procesar el brazo izquierdo (armR: 8,9,10) en armas largas relajadas,
+       resolver IK exacta hacia el guardamanos del arma según la pose actual del brazo derecho */
+    if (idx === 8 && isLongWeapon && relaxedAmt > 1e-4) {
+      computeLongForendInChestSpace(boneList[5], boneList[6], boneList[7], wkey, _vRelForend);
+      longIkReady = solveRelaxedArmIKQuats(boneList[8].position, _vRelForend, 0.55, -0.75, -0.45, _qRelUaR, _qRelLaR);
+      _eRelTmp.set(0.14, 0.12, 0.06, 'XYZ');
+      _qRelHandR.setFromEuler(_eRelTmp);
+    }
+
+    const trHip = cHip.rotTracks[idx];
+    const trCen = cCenter.rotTracks[idx];
+    if (!trHip && !trCen) continue;
+
+    /* Determinar factor hip->ADS según zona anatómica */
+    const isHeadZone = idx === 3 || idx === 4;
+    const isTorsoZone = idx === 1 || idx === 2;
+    const isLeftArm = idx >= 8 && idx <= 10;
+    const mixAim = isHeadZone ? sHead : (isTorsoZone ? sShoulder : sArm);
+
+    /* Peso de capa sobre la animación base (Idle/Walk/Run):
+       - Cuando está relajado (sReady = 0), torso y cabeza siguen 100% libres con Idle/Walk/Run
+       - En Glock/Uzi relajada caminando/corriendo, el brazo derecho conserva balanceo natural
+       - En Glock/Uzi sin apuntar, el brazo izquierdo (armR) queda 100% libre para Walk/Run/Idle */
+    let layerW = weight;
+    if (isLeftArm && hipLeftFree) {
+      layerW = weight * sArm;
+    } else if (idx === 1) {
+      layerW = weight * sReady * (isMoving ? (0.35 + 0.35 * sShoulder) : (0.55 + 0.40 * sShoulder));
+    } else if (idx === 2) {
+      layerW = weight * sReady * (isMoving ? (0.55 + 0.38 * sShoulder) : (0.70 + 0.28 * sShoulder));
+    } else if (isHeadZone) {
+      layerW = weight * sReady * (0.25 + 0.75 * Math.max(sHead, hipPitchInfluence * 0.65));
+    } else if (hipLeftFree && idx === 5 && relaxedAmt > 1e-4) {
+      layerW = weight * ((isMoving ? 0.50 : 0.90) * relaxedAmt + sReady);
+    } else if (hipLeftFree && idx === 6 && relaxedAmt > 1e-4) {
+      layerW = weight * ((isMoving ? 0.72 : 0.92) * relaxedAmt + sReady);
+    }
+    if (layerW <= 1e-4) continue;
+
+    /* Muestrear pose ADS (center mezclada con up/down según pitch de cámara) */
+    if (trCen) {
+      sampleTrackQuat(trCen, tCen, _qAim1);
+      if (pitchClip && pitchAmt > 1e-4) {
+        const trPit = pitchClip.rotTracks[idx];
+        if (trPit) {
+          sampleTrackQuat(trPit, tPit, _qAim2);
+          _qAim1.slerp(_qAim2, pitchAmt);
+        }
+      }
+    }
+
+    if (isLeftArm && hipLeftFree && trCen) {
+      /* En Glock/Uzi, al apuntar el brazo izquierdo entra directo desde la pose de marcha/idle hacia ADS */
+      bone.quaternion.slerp(_qAim1, layerW);
+    } else if (trHip && trCen) {
+      sampleTrackQuat(trHip, tHip, _qAim0);
+      /* Si dispara desde la cadera o en 1ª persona sin ADS, inclinar sutilmente con el pitch */
+      if (hipPitchInfluence > 1e-4 && sReady > 1e-4 && pitchClip && pitchAmt > 1e-4 && mixAim < 0.99) {
+        const trPit = pitchClip.rotTracks[idx];
+        if (trPit) {
+          sampleTrackQuat(trPit, tPit, _qAim2);
+          _qAim0.slerp(_qAim2, pitchAmt * hipPitchInfluence * 0.65 * sReady);
+        }
+      }
+      /* Mezclar con porte relajado cuando no apunta ni dispara */
+      if (relaxedAmt > 1e-4) {
+        if (idx === 5) _qAim0.slerp(_qRelUaL, relaxedAmt);
+        else if (idx === 6) _qAim0.slerp(_qRelLaL, relaxedAmt);
+        else if (idx === 7) _qAim0.slerp(_qRelHandL, relaxedAmt);
+        else if (longIkReady && idx === 8) _qAim0.slerp(_qRelUaR, relaxedAmt);
+        else if (longIkReady && idx === 9) _qAim0.slerp(_qRelLaR, relaxedAmt);
+        else if (longIkReady && idx === 10) _qAim0.slerp(_qRelHandR, relaxedAmt);
+      }
+      _qAim0.slerp(_qAim1, mixAim);
+      bone.quaternion.slerp(_qAim0, layerW);
+    } else if (trCen) {
+      bone.quaternion.slerp(_qAim1, layerW);
+    } else if (trHip) {
+      sampleTrackQuat(trHip, tHip, _qAim0);
+      if (relaxedAmt > 1e-4) {
+        if (idx === 5) _qAim0.slerp(_qRelUaL, relaxedAmt);
+        else if (idx === 6) _qAim0.slerp(_qRelLaL, relaxedAmt);
+        else if (idx === 7) _qAim0.slerp(_qRelHandL, relaxedAmt);
+        else if (longIkReady && idx === 8) _qAim0.slerp(_qRelUaR, relaxedAmt);
+        else if (longIkReady && idx === 9) _qAim0.slerp(_qRelLaR, relaxedAmt);
+        else if (longIkReady && idx === 10) _qAim0.slerp(_qRelHandR, relaxedAmt);
+      }
+      bone.quaternion.slerp(_qAim0, layerW);
+    }
   }
 
   return true;

@@ -63,6 +63,8 @@ export const entCtx = {
   _onPlayerFaint: () => {},
   _emptyGunCd: 0,
   _aimPoseT: 0,
+  _readyPoseT: 0,
+  _hipFireT: 0,
   _guardPoseT: 0,
   _crimeScore: 0,
   _wasInStadium: false,

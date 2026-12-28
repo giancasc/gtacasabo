@@ -150,7 +150,7 @@ function getPatrolWaypoints() {
   ];
 }
 
-/* 3 estaciones de trabajo despejadas dentro de Los Diablos Custom */
+/* 4 estaciones de trabajo reales dentro de Los Diablos Custom, verificadas contra la malla GLB y colisionadores rotados */
 function getWorkStations() {
   const bay = getTuningBay();
   const rotY = bay.rotY || 0;
@@ -158,77 +158,121 @@ function getWorkStations() {
     {
       name: 'workbench',
       kind: 'workbench',
+      needsCenterLift: true,
       entryRoute: [
-        bayLocalToWorld(bay, -4.8, 0.0),
-        bayLocalToWorld(bay, 1.8, 0.0),
-        bayLocalToWorld(bay, 6.5, -0.4),
-        bayLocalToWorld(bay, 8.2, -3.0),
-        bayLocalToWorld(bay, 14.0, -3.0),
-        bayLocalToWorld(bay, 15.65, -1.1)
+        bayLocalToWorld(bay, -5.2, 0.0),
+        bayLocalToWorld(bay, 0.0, 0.0),
+        bayLocalToWorld(bay, 6.0, 0.0),
+        bayLocalToWorld(bay, 12.0, 0.0),
+        bayLocalToWorld(bay, 15.5, -0.45)
       ],
       exitRoute: [
-        bayLocalToWorld(bay, 14.0, -3.0),
-        bayLocalToWorld(bay, 8.2, -3.0),
-        bayLocalToWorld(bay, 6.5, -0.4),
-        bayLocalToWorld(bay, 1.8, 0.0),
-        bayLocalToWorld(bay, -5.0, 0.0)
+        bayLocalToWorld(bay, 12.0, 0.0),
+        bayLocalToWorld(bay, 6.0, 0.0),
+        bayLocalToWorld(bay, 0.0, 0.0),
+        bayLocalToWorld(bay, -5.4, 0.0)
       ],
       faceYaw: Math.PI * 0.5 + rotY
     },
     {
-      name: 'paint_bay',
+      name: 'compressor_bay',
       kind: 'paint',
+      needsCenterLift: false,
       entryRoute: [
-        bayLocalToWorld(bay, -4.8, 0.0),
-        bayLocalToWorld(bay, 1.8, 0.0),
-        bayLocalToWorld(bay, 6.2, -0.6),
-        bayLocalToWorld(bay, 8.2, -3.15)
+        bayLocalToWorld(bay, -5.2, 0.0),
+        bayLocalToWorld(bay, 0.0, 0.0),
+        bayLocalToWorld(bay, 5.5, -0.2),
+        bayLocalToWorld(bay, 7.4, -2.0),
+        bayLocalToWorld(bay, 7.4, -3.15)
       ],
       exitRoute: [
-        bayLocalToWorld(bay, 6.2, -0.6),
-        bayLocalToWorld(bay, 1.8, 0.0),
-        bayLocalToWorld(bay, -5.0, 0.0)
+        bayLocalToWorld(bay, 7.4, -2.0),
+        bayLocalToWorld(bay, 5.5, -0.2),
+        bayLocalToWorld(bay, 0.0, 0.0),
+        bayLocalToWorld(bay, -5.4, 0.0)
       ],
       faceYaw: Math.PI + rotY
     },
     {
-      name: 'welding_table',
-      kind: 'welding',
+      name: 'parts_rack',
+      kind: 'workbench',
+      needsCenterLift: false,
       entryRoute: [
-        bayLocalToWorld(bay, -4.8, 0.0),
-        bayLocalToWorld(bay, 1.8, 0.0),
-        bayLocalToWorld(bay, 6.5, 0.4),
-        bayLocalToWorld(bay, 8.2, 3.0),
-        bayLocalToWorld(bay, 15.0, 3.15)
+        bayLocalToWorld(bay, -5.2, 0.0),
+        bayLocalToWorld(bay, 0.0, 0.0),
+        bayLocalToWorld(bay, 4.2, 0.2),
+        bayLocalToWorld(bay, 4.2, 3.30)
       ],
       exitRoute: [
-        bayLocalToWorld(bay, 8.2, 3.0),
-        bayLocalToWorld(bay, 6.5, 0.4),
-        bayLocalToWorld(bay, 1.8, 0.0),
-        bayLocalToWorld(bay, -5.0, 0.0)
+        bayLocalToWorld(bay, 4.2, 0.2),
+        bayLocalToWorld(bay, 0.0, 0.0),
+        bayLocalToWorld(bay, -5.4, 0.0)
+      ],
+      faceYaw: rotY
+    },
+    {
+      name: 'welding_table',
+      kind: 'welding',
+      needsCenterLift: true,
+      entryRoute: [
+        bayLocalToWorld(bay, -5.2, 0.0),
+        bayLocalToWorld(bay, 0.0, 0.0),
+        bayLocalToWorld(bay, 6.0, 0.0),
+        bayLocalToWorld(bay, 12.0, 0.0),
+        bayLocalToWorld(bay, 15.1, 0.4),
+        bayLocalToWorld(bay, 15.2, 3.15)
+      ],
+      exitRoute: [
+        bayLocalToWorld(bay, 15.1, 0.4),
+        bayLocalToWorld(bay, 12.0, 0.0),
+        bayLocalToWorld(bay, 6.0, 0.0),
+        bayLocalToWorld(bay, 0.0, 0.0),
+        bayLocalToWorld(bay, -5.4, 0.0)
       ],
       faceYaw: rotY
     }
   ];
 }
 
-/* Construye salida limpia desde cualquier punto interior de Los Diablos Custom hasta la explanada del portón */
+function isLiftBayOccupied() {
+  if (GameState.hooks && GameState.hooks.isTuningOpen && GameState.hooks.isTuningOpen()) return true;
+  const vehs = GameState.world && GameState.world.vehs;
+  if (!vehs || !vehs.length) return false;
+  const bay = getTuningBay();
+  for (let i = 0; i < vehs.length; i++) {
+    const w = vehs[i];
+    if (!w || w.destroyed) continue;
+    const loc = worldToBayLocal(bay, w.x, w.z);
+    if (loc.lx > 7.5 && loc.lx < 16.0 && Math.abs(loc.lz) < 2.8) return true;
+  }
+  return false;
+}
+
+/* Construye salida limpia por el eje central desde cualquier punto interior de Los Diablos Custom hasta el portón */
 function buildGarageExitPrefix(wx, wz) {
   const bay = getTuningBay();
   const loc = worldToBayLocal(bay, wx, wz);
   const pts = [];
-  if (loc.lx > 10.5) {
-    const sideZ = loc.lz >= 0 ? 3.05 : -3.05;
-    pts.push(bayLocalToWorld(bay, Math.min(loc.lx, 14.0), sideZ));
-    pts.push(bayLocalToWorld(bay, 8.0, sideZ));
+  if (loc.lx > 13.8) {
+    if (Math.abs(loc.lz) > 1.2) {
+      pts.push(bayLocalToWorld(bay, 15.1, 0.2));
+    }
+    pts.push(bayLocalToWorld(bay, 12.0, 0.0));
+  } else if (loc.lx > 8.5) {
+    pts.push(bayLocalToWorld(bay, cl(loc.lx, 9.0, 12.0), 0.0));
   }
-  if (loc.lx > 5.0) {
+  if (loc.lx > 4.5) {
+    if (Math.abs(loc.lz) > 2.2) {
+      pts.push(bayLocalToWorld(bay, Math.min(loc.lx, 7.4), loc.lz > 0 ? 0.6 : -0.6));
+    }
     pts.push(bayLocalToWorld(bay, 5.5, 0.0));
+  } else if (Math.abs(loc.lz) > 1.8 && loc.lx > 0.5) {
+    pts.push(bayLocalToWorld(bay, loc.lx, 0.0));
   }
-  if (loc.lx > 0.5) {
-    pts.push(bayLocalToWorld(bay, 1.2, 0.0));
+  if (loc.lx > -0.5) {
+    pts.push(bayLocalToWorld(bay, 0.0, 0.0));
   }
-  pts.push(bayLocalToWorld(bay, -5.2, 0.0));
+  pts.push(bayLocalToWorld(bay, -5.4, 0.0));
   return pts;
 }
 
@@ -500,23 +544,38 @@ function beginPatrol(n, startIdx = null) {
 
 function beginGoToWork(n, forcedStationIdx = null) {
   const stations = getWorkStations();
-  const sIdx = forcedStationIdx != null
-    ? (((forcedStationIdx % stations.length) + stations.length) % stations.length)
-    : ((n._lastStationIdx != null ? (n._lastStationIdx + 1) : 0) % stations.length);
+  const liftBusy = isLiftBayOccupied();
+  let sIdx;
+  if (forcedStationIdx != null) {
+    sIdx = ((forcedStationIdx % stations.length) + stations.length) % stations.length;
+  } else {
+    sIdx = ((n._lastStationIdx != null ? (n._lastStationIdx + 1) : 0) % stations.length);
+    /* Si hay un vehículo en el elevador central, elegir una estación delantera despejada */
+    if (liftBusy && stations[sIdx].needsCenterLift) {
+      for (let k = 0; k < stations.length; k++) {
+        const cand = (sIdx + k) % stations.length;
+        if (!stations[cand].needsCenterLift) { sIdx = cand; break; }
+      }
+    }
+  }
   n._lastStationIdx = sIdx;
   const st = stations[sIdx];
   const route = [];
+  const bay = getTuningBay();
+  const loc = worldToBayLocal(bay, n.x, n.z);
 
   if (isInsideLosDiablos(n.x, n.z)) {
     route.push(...buildGarageExitPrefix(n.x, n.z));
   } else {
-    /* Si está cerca de Casa de Anuel, pasar limpiamente por el patio central antes del portón */
-    const bay = getTuningBay();
-    const apron = bayLocalToWorld(bay, -6.5, 0.2);
+    /* Si está al costado/detrás de las paredes exteriores del taller, rodear primero por la esquina delantera */
+    if (loc.lx > -2.5) {
+      route.push(bayLocalToWorld(bay, -5.8, loc.lz >= 0 ? 7.4 : -7.4));
+    }
+    const apron = bayLocalToWorld(bay, -6.2, 0.0);
     if (n.x < -128) {
       route.push({ x: -130.0, z: -112.0 });
     }
-    if (Math.hypot(n.x - apron.x, n.z - apron.z) > 6.0) {
+    if (Math.hypot(n.x - apron.x, n.z - apron.z) > 4.5) {
       route.push(apron);
     }
   }
@@ -549,11 +608,18 @@ function beginLeaveWork(n) {
 function beginDeliverBagToHouse(n) {
   const door = getCasaDoorGeometry();
   const route = [];
+  const bay = getTuningBay();
+  const loc = worldToBayLocal(bay, n.x, n.z);
   if (isInsideLosDiablos(n.x, n.z)) {
     route.push(...buildGarageExitPrefix(n.x, n.z));
     route.push({ x: -125.0, z: -112.0 });
-  } else if (n.x > -122.0) {
-    route.push({ x: -126.0, z: -113.5 });
+  } else {
+    if (loc.lx > -2.5) {
+      route.push(bayLocalToWorld(bay, -5.8, loc.lz >= 0 ? 7.4 : -7.4));
+    }
+    if (n.x > -122.0) {
+      route.push({ x: -126.0, z: -113.5 });
+    }
   }
   if (n.z > -122.0 || Math.abs(n.x - door.stepsBottom.x) > 8.0) {
     route.push(door.yardApproach);

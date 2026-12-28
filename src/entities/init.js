@@ -831,7 +831,10 @@ export function initEntities(deps) {
   entCtx._recoilWeapon = null;
   if (GameState.runtime.pm) resetWeaponRecoil(GameState.runtime.pm);
   entCtx._aimPoseT = 0;
+  entCtx._readyPoseT = 0;
+  entCtx._hipFireT = 0;
   entCtx._guardPoseT = 0;
+  GameState.runtime.weaponReadyT = 0;
     GameState.P.want = 0;
     GameState.P.wantTimer = 0;
     GameState.P._meleePending = false;

@@ -1,7 +1,7 @@
 /* ===== src/entities/weapons.js — Disparo, melee (puños/bate), ciclo de armas y animaciones de golpe ===== */
 import { GUN, GameState, PERSON_SCALE, cl, es_ } from '../state.js';
 import { onSlab } from '../world.js';
-import { animateHumanoid, triggerWeaponRecoil } from '../humanoid.js';
+import { animateHumanoid, applyWeaponAim, triggerWeaponRecoil } from '../humanoid.js';
 import { RagdollSystem, testCapsuleVsHumanoid } from '../ragdoll.js';
 import { firePlayerWeapon, updateCrosshairAim } from '../ballistics.js';
 import {
@@ -41,10 +41,24 @@ export function shoot() {
   const aimYaw = input.fp ? input.camYaw : (horizDist > 1.2 && camFwdDot > 0.85 ? Math.atan2(dxAim, dzAim) : input.camYaw);
   P.a = aimYaw;
 
-  /* Sincronizar rotación del personaje antes de leer la posición mundial exacta del cañón */
+  /* Sincronizar rotación y pose lista del personaje antes de leer la posición mundial exacta del cañón */
+  entCtx._hipFireT = 0.85;
   const pm = runtime.pm;
   if (pm) {
     pm.rotation.y = P.a;
+    if (entCtx._readyPoseT < 0.92) {
+      entCtx._readyPoseT = 1;
+      runtime.weaponReadyT = 1;
+      applyWeaponAim(pm, P.cur, {
+        aimT: entCtx._aimPoseT || 0,
+        readyT: 1,
+        pitch: cl(input.camPitch || 0, -0.59, 0.66),
+        time: GameState.time.elapsed || 0,
+        isMoving: Math.hypot(P.vx || 0, P.vz || 0) > 0.35,
+        hipPitch: 1.0,
+        fp: !!input.fp
+      }, 0.016);
+    }
     pm.updateMatrixWorld(true);
   }
 

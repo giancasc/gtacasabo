@@ -10,7 +10,7 @@ export const LEATHER_BAG_MODEL_URL = 'assets/models/bolso_cuero.glb';
 export const LEATHER_BAG_DROP_CHANCE = 0.20;
 
 const GROUND_BAG_SCALE = 1.25 * PERSON_SCALE;
-const WORN_BAG_SCALE = 1.15; /* En espacio del hueso chest (pm ya tiene scale = PERSON_SCALE) */
+const WORN_BAG_SCALE = 1.12; /* En espacio del hueso chest (pm ya tiene scale = PERSON_SCALE) */
 const MAX_LEATHER_BAGS = 12;
 const LEATHER_BAG_TTL = 180;
 const INTERACT_RADIUS = 2.2;
@@ -19,9 +19,9 @@ const GRAB_PICK_U = 0.42;
 const GRAB_EQUIP_U = 0.88;
 
 /* Pose local exacta sobre el hueso `chest` (bind Y = 1.38, hombro izq. anatómico en +X):
-   correa apoyada sobre el hombro izquierdo (X≈+0.29, Y≈1.56, Z≈-0.01), cuerpo colgando atrás/costado sin clipping */
-const WORN_BAG_POS = { x: 0.40, y: -0.42, z: -0.22 };
-const WORN_BAG_ROT = { x: 0.34, y: 0.18, z: 0.24 };
+   correa apoyada directamente sobre el hombro izquierdo sin flotar y bolso colgando recto al costado */
+const WORN_BAG_POS = { x: 0.405, y: -0.445, z: -0.02 };
+const WORN_BAG_ROT = { x: 0.0, y: 0.0, z: 0.22 };
 
 const _bagProbe = { x: 0, z: 0 };
 const _UP_AXIS = new THREE.Vector3(0, 1, 0);
@@ -318,6 +318,55 @@ function upgradePendingBags() {
   }
 }
 
+/* Elimina las asas cortas superiores ("mini correa" rígida hacia arriba) y sus herrajes sin tocar el cuerpo ni la correa larga */
+function stripMiniCarryHandles(mesh) {
+  const geo = mesh.geometry;
+  if (!geo || !geo.attributes || !geo.attributes.position) return;
+  const matName = !Array.isArray(mesh.material) && mesh.material ? (mesh.material.name || '') : '';
+  if (matName !== 'Mat_Leather_Chestnut' && matName !== 'Mat_Metal_Hardware') return;
+
+  const pos = geo.attributes.position;
+  const idx = geo.index;
+  const triCount = idx ? Math.floor(idx.count / 3) : Math.floor(pos.count / 3);
+  const kept = [];
+  let removed = 0;
+
+  for (let t = 0; t < triCount; t++) {
+    const a = idx ? idx.getX(t * 3) : t * 3;
+    const b = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+    const c = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+    const cx = (pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3;
+    const cy = (pos.getY(a) + pos.getY(b) + pos.getY(c)) / 3;
+    const cz = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3;
+    const ax = Math.abs(cx);
+    const az = Math.abs(cz);
+
+    let drop = false;
+    if (matName === 'Mat_Leather_Chestnut') {
+      /* Dos asas cortas verticales, sus 4 cuellos base y la abrazadera superior (Y∈[0.288, 0.418], |X|≤0.117) */
+      drop = ax < 0.135 && cy > 0.283 && cy < 0.435;
+    } else if (matName === 'Mat_Metal_Hardware') {
+      /* 2 broches metálicos de la abrazadera + 4 anillas rectangulares que sostenían las asas cortas */
+      const isSnap = ax < 0.06 && cy > 0.39 && cy < 0.42;
+      const isRing = ax > 0.075 && ax < 0.135 && cy > 0.268 && cy < 0.305 && az > 0.028 && az < 0.058;
+      drop = isSnap || isRing;
+    }
+
+    if (drop) {
+      removed++;
+    } else {
+      kept.push(a, b, c);
+    }
+  }
+
+  if (removed > 0) {
+    const useU32 = pos.count > 65535;
+    geo.setIndex(useU32 ? new THREE.Uint32BufferAttribute(kept, 1) : new THREE.Uint16BufferAttribute(kept, 1));
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
+  }
+}
+
 export function ensureLeatherBagTemplate(tries = 0) {
   if (_loadState === 'ready' || _loadState === 'loading') return;
   if (typeof THREE.GLTFLoader === 'undefined') {
@@ -333,6 +382,7 @@ export function ensureLeatherBagTemplate(tries = 0) {
       const matCache = new Map();
       root.traverse(o => {
         if (!o.isMesh) return;
+        stripMiniCarryHandles(o);
         markShared(o.geometry);
         if (Array.isArray(o.material)) {
           o.material = o.material.map(m => convertBagMaterial(m, matCache));

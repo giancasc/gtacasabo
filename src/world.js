@@ -743,7 +743,7 @@ function rawTerrainHeight(x, z) {
   if (fd <= FORT_R) {
     cerro = FORT_Y;
   } else {
-    const ridge = 1 + 0.05 * Math.cos(fang * 3 + 0.6) + 0.03 * Math.sin(fang * 5 - 1.1);
+    const ridge = 1 + 0.02 * Math.cos(fang * 3 + 0.6) + 0.012 * Math.sin(fang * 5 - 1.1);
     const southFrac = Math.max(0, fdz / Math.max(1, fd));
     const dirStretch = 1.0 + 0.14 * (fdx > 0 ? 1.0 : 0.5) + 0.10 * (fdz > 0 ? 1.0 : 0.0);
     const massifSouthBoost = 1.0 + 0.54 * southFrac * southFrac;
@@ -784,10 +784,15 @@ function rawTerrainHeight(x, z) {
   const cerroBlend = smoothstep(65, 175, fd);
   let h = cerro + (barrioRelief * 0.72 * (1 - villaBlend) + villaBase * villaBlend) * cerroBlend + balconRidge * smoothstep(50, 78, fd);
 
-  /* Garantizar pendiente descendente manejable (máx ~14°) fuera de la meseta de la Fortaleza */
+  /* Garantizar pendiente descendente suave y continua (máx ~14°, sin quiebres bruscos arriba ni abajo) */
   if (fd > FORT_R) {
-    const maxSlopeH = Math.max(8.5, FORT_Y - (fd - FORT_R) * 0.26);
-    if (h > maxSlopeH) h = maxSlopeH;
+    const dOut = fd - FORT_R;
+    const softDrop = Math.sqrt(dOut * dOut + 14.0 * 14.0) - 14.0;
+    const maxSlopeH = -smin(-8.5, -(FORT_Y - softDrop * 0.26), 8.0);
+    const blendIn = smoothstep(0, 20, dOut);
+    const kCap = 5.0 * blendIn * (1 - smoothstep(225, 285, fd));
+    const cap = kCap > 1e-4 ? smin(h, maxSlopeH, kCap) : Math.min(h, maxSlopeH);
+    h = h * (1 - blendIn) + cap * blendIn;
   }
   h = Math.max(0, h);
 
@@ -2721,6 +2726,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     let h = rawTerrainHeight(x, z);
     for (let i = 0; i < _terrainPads.length; i++) {
       const p = _terrainPads[i];
+      if (p.skipRoadSample) continue;
       if (p.baseRef) {
         const sd = signedDistToBase2D(x, z, p.baseRef);
         if (sd <= 0) {
@@ -2750,19 +2756,151 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     return h;
   };
 
-  for (const rt of sampledRoutes) {
+  /* Helper: suavizado longitudinal ponderado por longitud de arco (evita bultos en tramos no uniformes y uniones de anillos) */
+  const smoothHeightsArcLen = (pts, ys, passes, closed) => {
+    const n = ys.length;
+    if (n < 3) return;
+    const ds = new Array(n - 1);
+    for (let i = 0; i < n - 1; i++) {
+      ds[i] = Math.max(0.05, Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].z - pts[i].z));
+    }
+    const m = closed ? n - 1 : n;
+    for (let pass = 0; pass < passes; pass++) {
+      const copy = ys.slice();
+      if (closed && m >= 3) {
+        for (let i = 0; i < m; i++) {
+          const ip = (i - 1 + m) % m;
+          const in_ = (i + 1) % m;
+          const dPrev = ds[ip];
+          const dNext = ds[i];
+          const interp = (copy[ip] * dNext + copy[in_] * dPrev) / (dPrev + dNext);
+          ys[i] = copy[i] * 0.5 + interp * 0.5;
+        }
+        ys[m] = ys[0];
+      } else {
+        for (let i = 1; i < n - 1; i++) {
+          const dPrev = ds[i - 1];
+          const dNext = ds[i];
+          const interp = (copy[i - 1] * dNext + copy[i + 1] * dPrev) / (dPrev + dNext);
+          ys[i] = copy[i] * 0.5 + interp * 0.5;
+        }
+      }
+    }
+  };
+
+  /* Precalcular cotas de rutas y sincronizar nodos compartidos en el Cerro / Villa del Cerro */
+  const routeYArrays = sampledRoutes.map(rt => {
     const pts = rt.samples;
     const ys = pts.map(p => {
       const h = evalBasePadHeight(p.x, p.z);
       return (rt._isModified || rt._isCustom) ? Math.max(WATER_Y + 0.55, h) : h;
     });
-    /* Suavizado longitudinal (5 pasadas) manteniendo fijos los extremos para empalmes exactos */
-    for (let pass = 0; pass < 5; pass++) {
-      const copy = ys.slice();
-      for (let i = 1; i < ys.length - 1; i++) {
-        ys[i] = copy[i - 1] * 0.25 + copy[i] * 0.5 + copy[i + 1] * 0.25;
+    if (rt.name === 'subida_cima_fortaleza' && pts.length >= 2) {
+      const yStart = ys[0];
+      const yEnd = FORT_Y;
+      const totLen = Math.max(0.01, Math.hypot(pts[pts.length - 1].x - pts[0].x, pts[pts.length - 1].z - pts[0].z));
+      for (let i = 0; i < pts.length; i++) {
+        const u = Math.min(1, Math.hypot(pts[i].x - pts[0].x, pts[i].z - pts[0].z) / totLen);
+        ys[i] = yStart + (yEnd - yStart) * smoothstep(0, 1, u);
+      }
+      return ys;
+    }
+    smoothHeightsArcLen(pts, ys, rt.closed ? 12 : 4, !!rt.closed);
+    return ys;
+  });
+
+  /* Sincronizar empalmes exactos de la red del Cerro para que ningún cruce tenga escalones */
+  {
+    const cerroJunctionMap = new Map();
+    const isCerroRoad = (n) => (
+      n === 'anillo_cerro' || n === 'subida_cima_fortaleza' ||
+      n === 'acceso_fortaleza_azul' || n === 'empalme_fortaleza_villa' ||
+      n.startsWith('vc_ns_') || n.startsWith('vc_ew_')
+    );
+    const jKey = (x, z) => `${Math.round(x * 2)},${Math.round(z * 2)}`;
+    for (let r = 0; r < sampledRoutes.length; r++) {
+      const rt = sampledRoutes[r];
+      if (!isCerroRoad(rt.name)) continue;
+      const pts = rt.samples;
+      const ys = routeYArrays[r];
+      for (let i = 0; i < pts.length; i++) {
+        const k = jKey(pts[i].x, pts[i].z);
+        let rec = cerroJunctionMap.get(k);
+        if (!rec) { rec = { sum: 0, cnt: 0, routes: new Set(), refs: [] }; cerroJunctionMap.set(k, rec); }
+        if (!rec.routes.has(r)) {
+          rec.routes.add(r);
+          rec.sum += ys[i];
+          rec.cnt++;
+        }
+        rec.refs.push([r, i]);
       }
     }
+    const pinnedByRoute = sampledRoutes.map(() => new Set());
+    for (const rec of cerroJunctionMap.values()) {
+      if (rec.cnt < 2) continue;
+      const avgY = rec.sum / rec.cnt;
+      for (const [r, i] of rec.refs) {
+        if (sampledRoutes[r].name === 'subida_cima_fortaleza') continue;
+        routeYArrays[r][i] = avgY;
+        pinnedByRoute[r].add(i);
+      }
+    }
+    /* Re-suavizar levemente entre nodos sincronizados manteniendo los cruces exactos */
+    for (let r = 0; r < sampledRoutes.length; r++) {
+      const rt = sampledRoutes[r];
+      const pins = pinnedByRoute[r];
+      if (!pins.size || rt.name === 'subida_cima_fortaleza') continue;
+      const pts = rt.samples;
+      const ys = routeYArrays[r];
+      const n = ys.length;
+      if (n < 3) continue;
+      const ds = new Array(n - 1);
+      for (let i = 0; i < n - 1; i++) {
+        ds[i] = Math.max(0.05, Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].z - pts[i].z));
+      }
+      const m = rt.closed ? n - 1 : n;
+      for (let pass = 0; pass < 4; pass++) {
+        const copy = ys.slice();
+        if (rt.closed && m >= 3) {
+          for (let i = 0; i < m; i++) {
+            if (pins.has(i)) continue;
+            const ip = (i - 1 + m) % m;
+            const in_ = (i + 1) % m;
+            const dPrev = ds[ip], dNext = ds[i];
+            ys[i] = copy[i] * 0.5 + ((copy[ip] * dNext + copy[in_] * dPrev) / (dPrev + dNext)) * 0.5;
+          }
+          ys[m] = ys[0];
+        } else {
+          for (let i = 1; i < n - 1; i++) {
+            if (pins.has(i)) continue;
+            const dPrev = ds[i - 1], dNext = ds[i];
+            ys[i] = copy[i] * 0.5 + ((copy[i - 1] * dNext + copy[i + 1] * dPrev) / (dPrev + dNext)) * 0.5;
+          }
+        }
+      }
+    }
+    /* Re-ajustar inicio de subida_cima_fortaleza al nivel final exacto de anillo_cerro */
+    const subIdx = sampledRoutes.findIndex(rt => rt.name === 'subida_cima_fortaleza');
+    if (subIdx >= 0) {
+      const sPts = sampledRoutes[subIdx].samples;
+      const sYs = routeYArrays[subIdx];
+      const rec0 = cerroJunctionMap.get(jKey(sPts[0].x, sPts[0].z));
+      if (rec0 && rec0.cnt >= 2) {
+        const yStart = rec0.sum / rec0.cnt;
+        const yEnd = FORT_Y;
+        const totLen = Math.max(0.01, Math.hypot(sPts[sPts.length - 1].x - sPts[0].x, sPts[sPts.length - 1].z - sPts[0].z));
+        for (let i = 0; i < sPts.length; i++) {
+          const u = Math.min(1, Math.hypot(sPts[i].x - sPts[0].x, sPts[i].z - sPts[0].z) / totLen);
+          sYs[i] = yStart + (yEnd - yStart) * smoothstep(0, 1, u);
+        }
+      }
+    }
+  }
+
+  for (let _ri = 0; _ri < sampledRoutes.length; _ri++) {
+    const rt = sampledRoutes[_ri];
+    const pts = rt.samples;
+    const ys = routeYArrays[_ri];
     const hw = rt.width * 0.5;
     const hasSidewalk = rt.hasSidewalk !== undefined ? !!rt.hasSidewalk : !SIDEWALK_EXCLUDED_ROUTES.has(rt.name);
     const isVcGrid = vcGridIntactSet.has(rt.name);
@@ -6929,18 +7067,21 @@ export function initWorld(deps) {
   };
 
   /* Cima del Cerro: Fortaleza (punto más alto del mundo) */
-  addLmPad('landmark_fortress', FORT_X, FORT_Z, FORT_R, FORT_R, FORT_Y, 18, false);
+  const _fortPad = addLmPad('landmark_fortress', FORT_X, FORT_Z, FORT_R, FORT_R, FORT_Y, 10, false);
+  if (_fortPad) _fortPad.skipRoadSample = true;
 
   /* Balcón del Cerro: mirador elevado en la ladera alta del Cerro */
   const BALCON_X = 98, BALCON_Z = 56;
   const BALCON_Y = Math.max(16.5, rawTerrainHeight(BALCON_X, BALCON_Z) + 1.5);
-  addLmPad('landmark_balcon', BALCON_X, BALCON_Z, 18, 18, (x, z) => Math.max(16.5, rawTerrainHeight(x, z) + 1.5), 16, true);
+  const _balconPad = addLmPad('landmark_balcon', BALCON_X, BALCON_Z, 18, 18, (x, z) => Math.max(16.5, rawTerrainHeight(x, z) + 1.5), 12, true);
+  if (_balconPad) _balconPad.skipRoadSample = true;
 
   /* Mansión Privada (Villa del Cerro, frente al Norte -Z) y Garage Los Diablos Custom (paralelo a Bulevar Norte, frente al Suroeste) */
   _mansionBaseY = rawTerrainHeight(MANSION_X, MANSION_Z);
   const DEALERSHIP_Y = +(rawTerrainHeight(DEAL_X, DEAL_Z)).toFixed(3);
   _dealershipBaseY = DEALERSHIP_Y;
-  addLmPad('landmark_mansion', MANSION_X, MANSION_Z, 18.5, 18.5, (x, z) => rawTerrainHeight(x, z), 12, false);
+  const _mansionPad = addLmPad('landmark_mansion', MANSION_X, MANSION_Z, 18.5, 18.5, (x, z) => rawTerrainHeight(x, z), 12, false);
+  if (_mansionPad) _mansionPad.skipRoadSample = true;
   const _dealPad = addLmPad('landmark_dealership', DEAL_X, DEAL_Z, 19.0, 19.0, DEALERSHIP_Y, 8, false);
   if (_dealPad && !_objModMap.landmark_dealership) {
     _dealPad.baseRef = { shape: 'rect', x: DEAL_X, z: DEAL_Z, width: 38.0, depth: 38.0, rotY: DEAL_ROT_Y, cornerRadius: 0 };
@@ -6995,11 +7136,13 @@ export function initWorld(deps) {
   /* Terrazas de complejos emblemáticos en Villa del Cerro (cuadrícula Este) */
   const VC_PLAZA_X = 288, VC_PLAZA_Z = -48 + VC_DZ;
   const VC_PLAZA_Y = rawTerrainHeight(VC_PLAZA_X, VC_PLAZA_Z);
-  addLmPad('landmark_plaza_vc', VC_PLAZA_X, VC_PLAZA_Z, 18, 18, (x, z) => rawTerrainHeight(x, z), 12, false);
+  const _vcPlazaPad = addLmPad('landmark_plaza_vc', VC_PLAZA_X, VC_PLAZA_Z, 18, 18, (x, z) => rawTerrainHeight(x, z), 12, false);
+  if (_vcPlazaPad) _vcPlazaPad.skipRoadSample = true;
 
   const VC_CANCHA_X = 336, VC_CANCHA_Z = 96 + VC_DZ;
   const VC_CANCHA_Y = rawTerrainHeight(VC_CANCHA_X, VC_CANCHA_Z);
-  addLmPad('landmark_cancha_vc', VC_CANCHA_X, VC_CANCHA_Z, 18, 18, (x, z) => rawTerrainHeight(x, z), 12, false);
+  const _vcCanchaPad = addLmPad('landmark_cancha_vc', VC_CANCHA_X, VC_CANCHA_Z, 18, 18, (x, z) => rawTerrainHeight(x, z), 12, false);
+  if (_vcCanchaPad) _vcCanchaPad.skipRoadSample = true;
 
   /* Terraza nivelada para la nueva Quinta Calle en U (casa + garage doble + entrada + patio/pileta/quincho) */
   const U_HOUSE_X = 508, U_HOUSE_Z = 144;
@@ -7770,7 +7913,7 @@ export function initWorld(deps) {
     const fD = bounds ? (bounds.z1 - bounds.z0 + 0.08) : 36;
     const gW = bounds ? Math.min(32, fW - 2.0) : 32;
     const gD = bounds ? Math.min(32, fD - 2.0) : 32;
-    foundation(fCx, fCz, fW, fD, by, 3.6, 0xa9a8a2);
+    foundation(fCx, fCz, fW, fD, by, 6.0, 0xa9a8a2);
     B(gW, 0.12, gD, 0x4f9a45, fCx, by + 0.2, fCz, false);
     B(gW, 0.14, 3.4, 0xcfc7b0, fCx, by + 0.2, cz, false);
     B(3.4, 0.14, gD, 0xcfc7b0, cx, by + 0.2, fCz, false);
@@ -7995,7 +8138,7 @@ export function initWorld(deps) {
     const cylM = (r_, h, col, x, y, z, colF, seg = 12) => cyl(r_, h, col, rx(x), y, rz(z), colF, seg);
     const treeM = (x, z, fy) => tree(rx(x), rz(z), fy, 'quinta');
 
-    foundation(cx, cz, 35, 35, by, 4.8, 0xb8ae9c);
+    foundation(cx, cz, 35, 35, by, 7.5, 0xb8ae9c);
     const extWinMat = markShared(new THREE.MeshLambertMaterial({ color: 0xffe8b0, emissive: 0x664c1f }));
     const extLampMat = markShared(new THREE.MeshLambertMaterial({ color: 0xfff4cc, emissive: 0xd9a74a }));
     const evChargerGlow = markShared(new THREE.MeshLambertMaterial({ color: 0x00e5ff, emissive: 0x00b8d4 }));
@@ -8314,36 +8457,37 @@ export function initWorld(deps) {
     /* Borde bajo de seguridad en el fondo del estacionamiento */
     B(0.35, 0.18, 18.2, 0x4b4f58, cx + DEAL_FLOOR_MAX_X - 0.2, by + 0.20, cz + 9.2, false, false);
 
-    /* Colisiones caminables/vehiculares (segmentadas para mantener precisión al rotar el taller) */
-    for (let k = 0; k < 8; k++) {
-      const sx0 = hx - 0.35 + (18.7 / 8) * k;
-      const sx1 = hx - 0.35 + (18.7 / 8) * (k + 1);
-      colliders.push(
-        [sx0, hz - 5.85, sx1, hz - 5.50], /* Pared Norte */
-        [sx0, hz + 5.50, sx1, hz + 5.85]  /* Pared Sur */
-      );
-      const sz0 = hz - 5.85 + (11.7 / 8) * k;
-      const sz1 = hz - 5.85 + (11.7 / 8) * (k + 1);
-      colliders.push([hx + 18.00, sz0, hx + 18.35, sz1]); /* Pared trasera */
-    }
-    for (let k = 0; k < 2; k++) {
-      const n0 = hz - 5.85 + (3.3 / 2) * k, n1 = hz - 5.85 + (3.3 / 2) * (k + 1);
-      const s0 = hz + 2.55 + (3.3 / 2) * k, s1 = hz + 2.55 + (3.3 / 2) * (k + 1);
-      colliders.push(
-        [hx - 0.40, n0, hx + 0.05, n1], /* Frente Norte del portón */
-        [hx - 0.40, s0, hx + 0.05, s1]  /* Frente Sur del portón */
-      );
-    }
+    /* Colisiones caminables/vehiculares (finamente segmentadas <=0.65m para evitar cajas AABB infladas al rotar 48°) */
+    const pushSegCol = (x0, z0, x1, z1, maxLen = 0.65) => {
+      const dx = x1 - x0;
+      const dz = z1 - z0;
+      if (dx >= dz) {
+        const steps = Math.max(1, Math.ceil(dx / maxLen));
+        for (let k = 0; k < steps; k++) {
+          colliders.push([x0 + (dx * k) / steps, z0, x0 + (dx * (k + 1)) / steps, z1]);
+        }
+      } else {
+        const steps = Math.max(1, Math.ceil(dz / maxLen));
+        for (let k = 0; k < steps; k++) {
+          colliders.push([x0, z0 + (dz * k) / steps, x1, z0 + (dz * (k + 1)) / steps]);
+        }
+      }
+    };
+    pushSegCol(hx - 0.35, hz - 5.85, hx + 18.35, hz - 5.50, 0.65); /* Pared Norte */
+    pushSegCol(hx - 0.35, hz + 5.50, hx + 18.35, hz + 5.85, 0.65); /* Pared Sur */
+    pushSegCol(hx + 18.00, hz - 5.85, hx + 18.35, hz + 5.85, 0.65); /* Pared trasera */
+    pushSegCol(hx - 0.40, hz - 5.85, hx + 0.05, hz - 2.55, 0.55);   /* Frente Norte del portón */
+    pushSegCol(hx - 0.40, hz + 2.55, hx + 0.05, hz + 5.85, 0.55);   /* Frente Sur del portón */
     colliders.push(
       [hx + 11.81, hz - 2.08, hx + 12.19, hz - 1.70], /* Columna elevador Norte */
-      [hx + 11.81, hz + 1.70, hx + 12.19, hz + 2.08], /* Columna elevador Sur */
-      [hx + 17.00, hz - 4.00, hx + 18.00, hz + 3.05], /* Banco de trabajo y cajas traseras */
-      [hx + 1.25, hz - 5.45, hx + 4.55, hz - 4.60],  /* Rack cubiertas pared Norte */
-      [hx + 5.90, hz - 5.45, hx + 10.10, hz - 4.35], /* Compresor y tambores pared Norte */
-      [hx + 11.55, hz - 5.45, hx + 14.05, hz - 4.70], /* Estantería pinturas pared Norte */
-      [hx + 2.70, hz + 4.60, hx + 5.50, hz + 5.45],  /* Estantería repuestos pared Sur */
-      [hx + 14.10, hz + 4.45, hx + 16.55, hz + 5.45] /* Mesa soldadura y tubo gas pared Sur */
+      [hx + 11.81, hz + 1.70, hx + 12.19, hz + 2.08]  /* Columna elevador Sur */
     );
+    pushSegCol(hx + 17.00, hz - 4.00, hx + 18.00, hz + 3.05, 0.65); /* Banco de trabajo y cajas traseras */
+    pushSegCol(hx + 1.25, hz - 5.45, hx + 4.55, hz - 4.60, 0.65);   /* Rack cubiertas pared Norte */
+    pushSegCol(hx + 5.90, hz - 5.45, hx + 10.10, hz - 4.35, 0.65);  /* Compresor y tambores pared Norte */
+    pushSegCol(hx + 11.55, hz - 5.45, hx + 14.05, hz - 4.70, 0.65); /* Estantería pinturas pared Norte */
+    pushSegCol(hx + 2.70, hz + 4.60, hx + 5.50, hz + 5.45, 0.65);   /* Estantería repuestos pared Sur */
+    pushSegCol(hx + 14.10, hz + 4.45, hx + 16.55, hz + 5.45, 0.65); /* Mesa soldadura y tubo gas pared Sur */
 
     /* Contenedor 3D del modelo Blender (.glb) */
     const holder = new THREE.Group();
@@ -8993,7 +9137,7 @@ export function initWorld(deps) {
   buildMovableLandmark('landmark_cancha_vc', 'Cancha Villa del Cerro', VC_CANCHA_X, VC_CANCHA_Z, VC_CANCHA_Y, 18, () => {
     const cx = VC_CANCHA_X, cz = VC_CANCHA_Z, by = VC_CANCHA_Y;
     const cb = getVcBlockInnerBounds(2, 9);
-    foundation((cb.x0 + cb.x1) * 0.5, (cb.z0 + cb.z1) * 0.5, (cb.x1 - cb.x0) + 0.08, (cb.z1 - cb.z0) + 0.08, by, 3.4, 0xa9a8a2);
+    foundation((cb.x0 + cb.x1) * 0.5, (cb.z0 + cb.z1) * 0.5, (cb.x1 - cb.x0) + 0.08, (cb.z1 - cb.z0) + 0.08, by, 6.5, 0xa9a8a2);
     B(32, 0.14, 24, 0x2e7d32, cx, by + 0.2, cz, false);
     B(0.18, 0.16, 24, 0xffffff, cx, by + 0.22, cz, false);
     for (const s of [-1, 1]) {

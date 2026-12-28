@@ -493,9 +493,24 @@ export function updateEntities(dt) {
       const wantAimPose = !!(P.cur && input.aiming && !SH.open && !G.busy && !runtime.mOpen && !runtime.phO);
       entCtx._aimPoseT += ((wantAimPose ? 1 : 0) - entCtx._aimPoseT) * (1 - Math.exp(-13 * dt));
       if (entCtx._aimPoseT < 1e-4) entCtx._aimPoseT = 0;
-      const lockL = !!P.cur || hailLockL;
+      if (entCtx._hipFireT > 0) entCtx._hipFireT = Math.max(0, entCtx._hipFireT - dt);
+      if (P.cur && entCtx._recoilWeapon !== P.cur) {
+        entCtx._hipFireT = 0;
+      }
+      const hasAmmoOrInf = G.inside === 10 || P.ammo > 0;
+      const wantReadyPose = !!(
+        P.cur &&
+        (wantAimPose || input.fp || entCtx._hipFireT > 0 || (input.firing && hasAmmoOrInf)) &&
+        !SH.open && !G.busy && !runtime.mOpen && !runtime.phO
+      );
+      const readyRate = wantReadyPose ? 18 : 7.5;
+      entCtx._readyPoseT += ((wantReadyPose ? 1 : 0) - entCtx._readyPoseT) * (1 - Math.exp(-readyRate * dt));
+      if (entCtx._readyPoseT < 1e-4) entCtx._readyPoseT = 0;
+      runtime.weaponReadyT = entCtx._readyPoseT;
+      const isLongGun = P.cur === 'esc' || P.cur === 'ak';
+      const lockL = isLongGun || (!!P.cur && (wantReadyPose || entCtx._readyPoseT > 0.05)) || hailLockL;
       const lockR = !!(
-        P.cur === 'esc' || P.cur === 'ak' ||
+        isLongGun ||
         ((P.cur === 'pist' || P.cur === 'smg') && (wantAimPose || entCtx._aimPoseT > 0.02)) ||
         runtime.eqT > 0 || runtime.phO || P.pc > 0 || runtime.palancaSmokeT > 0
       );
@@ -507,36 +522,39 @@ export function updateEntities(dt) {
       const b = pm.rig.bones;
       if (P.cur) {
         const aT = entCtx._aimPoseT;
-        const aimPitch = (input.fp || aT > 0.01 || input.firing || P.pc > 0) ? cl(input.camPitch || 0, -0.59, 0.66) : 0;
+        const rT = Math.max(entCtx._readyPoseT, aT);
+        const aimPitch = (input.fp || aT > 0.01 || input.firing || entCtx._hipFireT > 0 || P.pc > 0) ? cl(input.camPitch || 0, -0.59, 0.66) : 0;
         const appliedBlenderAim = applyWeaponAim(pm, P.cur, {
           aimT: aT,
+          readyT: rT,
           pitch: aimPitch,
           time: time.elapsed || 0,
           isMoving: movingNow,
-          hipPitch: (input.fp || input.firing) ? 1.0 : 0.0,
+          hipPitch: (input.fp || input.firing || entCtx._hipFireT > 0) ? 1.0 : 0.0,
           fp: !!input.fp
         }, dt);
         if (!appliedBlenderAim) {
           /* Fallback procedural breve mientras carga weapon_aim_anims.glb */
           const lr = (a, b_) => a + (b_ - a) * aT;
+          const lrel = (rel, hip) => rel + (hip - rel) * rT;
           if (P.cur === 'esc' || P.cur === 'ak') {
             const fpAk = !!(input.fp && P.cur === 'ak');
-            b.upperArmL.rotation.set(lr(-0.82, fpAk ? -0.76 : -0.62) - aimPitch * (fpAk ? 0.90 : 0.85), lr(0.14, fpAk ? 0.24 : 0.0), lr(-0.08, fpAk ? -0.22 : 0.02));
-            b.lowerArmL.rotation.set(lr(-0.76, -1.76), 0, lr(0, 0.02));
-            b.handL.rotation.set(lr(0, 0.81), 0, lr(0, -0.16));
-            b.upperArmR.rotation.set(lr(-1.18, fpAk ? -1.52 : -1.38) - aimPitch * (fpAk ? 0.90 : 0.85), lr(-0.62, 0.0), lr(0.16, fpAk ? -0.58 : -0.64));
-            b.lowerArmR.rotation.set(lr(-0.34, -0.26), lr(-0.28, 0), lr(0, -0.26));
-            b.handR.rotation.set(0, 0, 0);
+            b.upperArmL.rotation.set(lr(lrel(-0.14, -0.82), fpAk ? -0.76 : -0.62) - aimPitch * (fpAk ? 0.90 : 0.85) * rT, lr(lrel(1.06, 0.14), fpAk ? 0.24 : 0.0), lr(lrel(-0.14, -0.08), fpAk ? -0.22 : 0.02));
+            b.lowerArmL.rotation.set(lr(lrel(-0.98, -0.76), -1.76), 0, lr(0, 0.02));
+            b.handL.rotation.set(lr(lrel(-0.16, 0), 0.81), lrel(-0.46, 0) * (1 - aT), lr(lrel(0.16, 0), -0.16));
+            b.upperArmR.rotation.set(lr(lrel(-0.32, -1.18), fpAk ? -1.52 : -1.38) - aimPitch * (fpAk ? 0.90 : 0.85) * rT, lr(lrel(-0.32, -0.62), 0.0), lr(lrel(0.10, 0.16), fpAk ? -0.58 : -0.64));
+            b.lowerArmR.rotation.set(lr(lrel(-0.85, -0.34), -0.26), lr(lrel(0, -0.28), 0), lr(0, -0.26));
+            b.handR.rotation.set(lrel(0.14, 0) * (1 - aT), lrel(0.12, 0) * (1 - aT), lrel(0.06, 0) * (1 - aT));
           } else if (P.cur === 'smg') {
             const baseYaw = input.fp ? 0.14 : 0.04;
-            b.upperArmL.rotation.set(lr(-1.42, -0.58) - aimPitch * 0.90, lr(baseYaw, 0.0), lr(0, 0.04));
-            b.lowerArmL.rotation.set(lr(-0.18, -1.78), 0, lr(0, 0.04));
-            b.handL.rotation.set(lr(0, 0.79), 0, lr(0, -0.06));
+            b.upperArmL.rotation.set(lr(lrel(-0.10, -1.42), -0.58) - aimPitch * 0.90 * rT, lr(lrel(0.06, baseYaw), 0.0), lr(lrel(-0.12, 0), 0.04));
+            b.lowerArmL.rotation.set(lr(lrel(-0.28, -0.18), -1.78), 0, lr(0, 0.04));
+            b.handL.rotation.set(lr(lrel(-0.14, 0), 0.79), 0, lr(lrel(-0.06, 0), -0.06));
           } else {
             const baseYaw = input.fp ? 0.14 : 0.04;
-            b.upperArmL.rotation.set(lr(-1.42, -0.82) - aimPitch * 0.90, lr(baseYaw, 0.0), lr(0, 0.05));
-            b.lowerArmL.rotation.set(lr(-0.18, -1.32), 0, lr(0, 0.05));
-            b.handL.rotation.set(lr(0, 0.57), 0, lr(0, -0.08));
+            b.upperArmL.rotation.set(lr(lrel(-0.08, -1.42), -0.82) - aimPitch * 0.90 * rT, lr(lrel(0.04, baseYaw), 0.0), lr(lrel(-0.09, 0), 0.05));
+            b.lowerArmL.rotation.set(lr(lrel(-0.26, -0.18), -1.32), 0, lr(0, 0.05));
+            b.handL.rotation.set(lr(lrel(-0.18, 0), 0.57), 0, lr(lrel(-0.04, 0), -0.08));
           }
           if (aT > 0) {
             const invA = 1 - aT;
@@ -587,6 +605,9 @@ export function updateEntities(dt) {
         resetWeaponRecoil(pm);
         resetShoulderPositions(pm, dt);
         entCtx._recoilWeapon = null;
+        entCtx._readyPoseT = 0;
+        entCtx._hipFireT = 0;
+        runtime.weaponReadyT = 0;
         const wantGuard = !!(P.hold === 'fist' && input.aiming && !(P.pc > 0) && !SH.open && !G.busy && !runtime.mOpen && !runtime.phO && !(runtime.eqT > 0));
         entCtx._guardPoseT += ((wantGuard ? 1 : 0) - entCtx._guardPoseT) * (1 - Math.exp(-16 * dt));
         if (entCtx._guardPoseT < 1e-4) entCtx._guardPoseT = 0;
@@ -607,6 +628,9 @@ export function updateEntities(dt) {
       resetShoulderPositions(pm, dt);
       entCtx._recoilWeapon = null;
       entCtx._aimPoseT = 0;
+      entCtx._readyPoseT = 0;
+      entCtx._hipFireT = 0;
+      runtime.weaponReadyT = 0;
       entCtx._guardPoseT = 0;
     }
     const grabbingBagNow = isLeatherBagGrabActive();

@@ -815,6 +815,7 @@ function handleIncomingEvent(pkt) {
       const rp = _remotes.get(pkt.id);
       if (!rp || rp.inside !== G.inside) break;
       const cur = pkt.cur || 'pist';
+      rp._hipFireT = 0.85;
       if (rp.m) triggerWeaponRecoil(rp.m, cur, !!rp.aiming);
       const len = cur === 'esc' ? 18 : cur === 'ak' ? 42 : 28;
       const yaw = Number.isFinite(pkt.yaw) ? pkt.yaw : Math.atan2(pkt.dx || 0, pkt.dz || 1);
@@ -4019,6 +4020,19 @@ export function updateMultiplayer(dt) {
     const moveSpd = dt > 0.001 ? Math.hypot(rp.x - prevX, rp.z - prevZ) / dt : 0;
     const isMoving = moveSpd > 0.45;
     const isRunning = moveSpd > 5.2;
+    const longGun = rp.cur === 'ak' || rp.cur === 'esc';
+
+    rp._animT = (rp._animT || 0) + dt;
+    if (rp._hipFireT > 0) rp._hipFireT = Math.max(0, rp._hipFireT - dt);
+    const wantAim = hasGun && !!rp.aiming;
+    const wantReady = hasGun && (wantAim || (rp._hipFireT || 0) > 0);
+    rp._aimPoseT = (rp._aimPoseT || 0) + ((wantAim ? 1 : 0) - (rp._aimPoseT || 0)) * (1 - Math.exp(-13 * dt));
+    if (rp._aimPoseT < 1e-4) rp._aimPoseT = 0;
+    rp._readyPoseT = (rp._readyPoseT || 0) + ((wantReady ? 1 : 0) - (rp._readyPoseT || 0)) * (1 - Math.exp(-(wantReady ? 18 : 7.5) * dt));
+    if (rp._readyPoseT < 1e-4) rp._readyPoseT = 0;
+
+    const lockL = longGun || (hasGun && (wantReady || rp._readyPoseT > 0.05));
+    const lockR = longGun || (hasGun && (wantAim || rp._aimPoseT > 0.02));
 
     if (rp.punchT > 0) {
       rp.punchT = Math.max(0, rp.punchT - dt);
@@ -4031,16 +4045,25 @@ export function updateMultiplayer(dt) {
       rp.ph += dt * (isRunning ? 10.5 : 6.4);
       _animWalk.ph = rp.ph;
       _animWalk.speed = cl(moveSpd, 1.5, 9.5);
-      _animWalk.lockArmR = hasGun;
+      _animWalk.lockArmL = lockL;
+      _animWalk.lockArmR = lockR;
       animateHumanoid(rp.m, isRunning ? 'run' : 'walk', _animWalk, dt);
     } else {
       _animIdle.noArm = false;
-      _animIdle.lockArmR = hasGun;
+      _animIdle.lockArmL = lockL;
+      _animIdle.lockArmR = lockR;
       animateHumanoid(rp.m, 'idle', _animIdle, dt);
     }
 
     if (hasGun) {
-      try { applyWeaponAim(rp.m, rp.cur, 0, !!rp.aiming, dt); } catch (_) {}
+      try {
+        applyWeaponAim(rp.m, rp.cur, {
+          aimT: rp._aimPoseT,
+          readyT: Math.max(rp._readyPoseT, rp._aimPoseT),
+          isMoving,
+          time: rp._animT
+        }, dt);
+      } catch (_) {}
     }
 
     if (rp.tag) {

@@ -2598,7 +2598,9 @@ export function updatePhysics(dt) {
             const crestLaunch = spd2d > 8.9 && gVy > 1.5 && groundY < prevY + gVy * simDt - 0.5 * 22.0 * simDt * simDt - 0.12;
             /* Despegue independiente de FPS al coronar el labio de una rampa off-road (pérdida de fuerza normal) */
             const rampCrestLaunch = !isStep && spd2d > 7.5 && gVy > 2.2 && impliedVy < gVy - 22.0 * simDt - 1.6;
-            const ledgeDrop = spd2d > 5.1 && dGround < -0.30;
+            const expectedY = prevY + Math.min(0, gVy) * simDt;
+            const dropFromSlope = groundY - expectedY;
+            const ledgeDrop = spd2d > 5.1 && (isStep ? dGround < -0.30 : dropFromSlope < -0.30);
             if (crestLaunch || rampCrestLaunch || ledgeDrop) {
               v.vy = (crestLaunch || rampCrestLaunch) ? cl(gVy * 0.96, 1.8, 16.0) : 0;
               const nextY = prevY + v.vy * simDt - 0.5 * 22.0 * simDt * simDt;
@@ -3232,7 +3234,11 @@ export function updatePhysics(dt) {
           pm.position.set(P.x, P.y, P.z);
           pm.rotation.y = P.a;
           pm.rotation.x = 0;
-          const lockArmL = !!P.cur || !!(P.hailingBus || (P.hailArmT || 0) > 0.01);
+          const lockArmL = !!(
+            P.cur === 'esc' || P.cur === 'ak' ||
+            (P.cur && (input.aiming || input.firing || input.fp || (runtime.weaponReadyT || 0) > 0.05)) ||
+            P.hailingBus || (P.hailArmT || 0) > 0.01
+          );
           const lockArmR = !!(
             P.cur === 'esc' || P.cur === 'ak' ||
             ((P.cur === 'pist' || P.cur === 'smg') && input.aiming) ||
@@ -3762,14 +3768,17 @@ export function updatePhysics(dt) {
         const camAnchorY = camVeh ? (camVeh.y != null ? camVeh.y : onSlab(camVeh.x, camVeh.z)) : P.y;
         const isTowTrailerCam = !!(camVeh && camVeh._isOffroadTowTruck && GameState.hooks?.isOffroadTrailerAttached?.());
         const isInsideTrailerCam = !!(G.inside < 0 && !SH.open && SH.t <= 0 && GameState.hooks?.isPointInsideOffroadTrailer?.(camAnchorX, camAnchorZ, false));
+        const isMotoCam = !!(camVeh && camVeh.type === 'moto' && !camVeh.bike);
         const baseDist = camVeh
           ? (isTowTrailerCam
             ? 14.2 + 1.6 * _vehZoomT
             : camVeh.type === 'bus'
               ? 10.5 + 1.1 * _vehZoomT
-              : (isInsideTrailerCam && camVeh.type === 'moto')
-                ? 2.65
-                : 4.9 + 0.85 * _vehZoomT)
+              : isMotoCam
+                ? (isInsideTrailerCam ? 2.2 : 2.45 + 0.425 * _vehZoomT)
+                : (isInsideTrailerCam && camVeh.type === 'moto')
+                  ? 2.65
+                  : 4.9 + 0.85 * _vehZoomT)
           : (isInsideTrailerCam ? (1.85 - 0.35 * aimCamK) : (2.5 - 0.65 * aimCamK));
         const backX = -Math.sin(input.camYaw);
         const backZ = -Math.cos(input.camYaw);
@@ -3790,13 +3799,15 @@ export function updatePhysics(dt) {
             ? 5.4
             : camVeh.type === 'bus'
               ? 3.9
-              : (isInsideTrailerCam && camVeh.type === 'moto')
-                ? 1.55
-                : camVeh.type === 'truck'
-                  ? 2.3
-                  : camVeh.type === 'yukon'
-                    ? 2.15
-                    : 2.05)
+              : isMotoCam
+                ? (isInsideTrailerCam ? 1.50 : 1.65)
+                : (isInsideTrailerCam && camVeh.type === 'moto')
+                  ? 1.55
+                  : camVeh.type === 'truck'
+                    ? 2.3
+                    : camVeh.type === 'yukon'
+                      ? 2.15
+                      : 2.05)
           : (isInsideTrailerCam ? (1.50 - 0.15 * aimCamK) : (1.85 - 0.25 * aimCamK));
         const shoulder = camVeh ? 0 : (0.55 + 0.15 * aimCamK);
         const rightX = -Math.cos(input.camYaw) * shoulder;
@@ -3815,7 +3826,7 @@ export function updatePhysics(dt) {
             camZ
           );
           const vehLookY = camVeh
-            ? (isTowTrailerCam ? 2.05 : camVeh.type === 'bus' ? 1.95 : camVeh.type === 'truck' ? 1.48 : camVeh.type === 'yukon' ? 1.42 : 1.38)
+            ? (isTowTrailerCam ? 2.05 : camVeh.type === 'bus' ? 1.95 : isMotoCam ? 1.22 : camVeh.type === 'truck' ? 1.48 : camVeh.type === 'yukon' ? 1.42 : 1.38)
             : (1.55 * PERSON_SCALE);
           _tpLookTmp.set(camAnchorX + rightX, camAnchorY + vehLookY + Math.sin(pitch) * 1.6, camAnchorZ + rightZ);
 
@@ -3935,7 +3946,7 @@ export function updatePhysics(dt) {
   const baseFov = camVeh ? (62 + _vehZoomT * 11) : (62 - 15 * aimCamK);
   const targetFov = baseFov - 24 * e + (P.fx > 0 ? Math.sin(time.last / 600) * 2.5 : 0);
   _curFov += (targetFov - _curFov) * (1 - Math.exp(-8 * dt));
-  const fpFovDelta = (camVeh ? -6 : (-8 + 7 * aimCamK)) * _fpBlend;
+  const fpFovDelta = (camVeh ? (28 - _vehZoomT) : 28) * _fpBlend;
   const finalFov = _curFov + fpFovDelta;
   const targetNear = (isBusRideCam && _fpBlend > 0.5) ? 0.06 : ((_fpBlend > 0.8 && !camVeh && !SH.open && SH.t <= 0 && P.cur === 'ak' && _aimT > 0.05) ? 0.045 : 0.1);
   if (Math.abs(finalFov - Cam.fov) > 0.03 || Math.abs(targetNear - Cam.near) > 1e-4) {

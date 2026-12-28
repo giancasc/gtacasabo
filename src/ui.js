@@ -2023,6 +2023,14 @@ export function getContextAction() {
   if (offroadBoothAct) return offroadBoothAct;
   const v = vehNear();
   const vDist = v ? Math.hypot(v.x - P.x, v.z - P.z) : 999;
+  const nearBag = GameState.hooks?.getNearbyLeatherBag?.();
+  if (nearBag && (!v || nearBag.dist <= vDist)) {
+    return {
+      type: 'leatherBag',
+      label: 'Agarrar bolso',
+      run: () => GameState.hooks?.tryInteractLeatherBag?.()
+    };
+  }
   if (v && v._inTrailer && GameState.hooks?.isOffroadTrailerStolen?.() && vDist <= 2.4) {
     return {
       type: 'stealTrailerBike',
@@ -5686,7 +5694,7 @@ export function updateUI(dt) {
     const showHint = playing && !runtime.phO && !isTouchUIActive() && (
       act.type === 'enterDoor' || act.type === 'exitInterior' ||
       act.type === 'mansionLocked' || act.type === 'mansionKey' ||
-      act.type === 'enterGate' || act.type === 'shop' || act.type === 'dap' || act.type === 'uGarage' || act.type === 'offroadBooth' ||
+      act.type === 'enterGate' || act.type === 'shop' || act.type === 'dap' || act.type === 'leatherBag' || act.type === 'uGarage' || act.type === 'offroadBooth' ||
       act.type === 'offroadTrailerRamp' || act.type === 'stealTrailerBike' ||
       act.type === 'enterPassenger' || act.type === 'exitPassenger' || act.type === 'vehFull' ||
       act.type === 'carjack' || act.type === 'stealPatrol' ||

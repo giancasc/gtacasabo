@@ -205,7 +205,8 @@ export const GameState = {
     hailArmT: 0,
     busRide: null,
     ragdollT: 0,
-    ragdollImmunity: 0
+    ragdollImmunity: 0,
+    hasLeatherBag: false
   },
   SH: { s: null, t: 0, open: 0, pop: 0, ti: 0, cd: 0, cards: 0, txt: '' },
   SEAT: { on: 0, x: 0, y: 1.2 },
@@ -288,6 +289,7 @@ export const GameState = {
     vehs: [],
     npcs: [],
     cashes: [],
+    leatherBags: [],
     cops: [],
     sp: [],
     DOORS: [],
@@ -373,6 +375,9 @@ export const GameState = {
     lastFov: 62
   }
 };
+
+/* Alias semántico para el estado del jugador (comparte referencia exacta con GameState.P) */
+GameState.player = GameState.P;
 
 /* Registrar PR en RDL desde inicio */
 GameState.world.RDL.push(GameState.PR);
@@ -520,6 +525,7 @@ export function resetWorldState() {
   P.want = 0;
   P.ragdollT = 0;
   P.ragdollImmunity = 0;
+  P.hasLeatherBag = false;
   GameState.hooks?.stopAllRagdolls?.();
   if (runtime.pm) {
     runtime.pm.visible = true;
@@ -611,6 +617,7 @@ export function saveSlot(i, sayFn) {
       guns: savedLo ? savedLo.guns : P.guns,
       cur: savedLo ? savedLo.cur : P.cur,
       ammo: savedLo ? savedLo.ammo : P.ammo,
+      hasLeatherBag: !!P.hasLeatherBag,
       T: time.T, dayN: time.dayN, wx: W.ty, prt: PR.st,
       mansion: { hasDoorKey: mansion.hasDoorKey ? 1 : 0, hasKey: mansion.hasKey ? 1 : 0 },
       dealership: {
@@ -647,7 +654,7 @@ export function newGame() {
     x: O + 4 * P_ + 6, z: O + 3 * P_ + 10, y: 0.2, vy: 0, a: 0,
     hp: 100, money: 200, bank: 0, bankTx: [], bat: 0, arm: 0, fx: 0, sp: 0,
     hold: 'fist', veh: null, enteringVeh: null, guns: {}, cur: null, ammo: 0, want: 0,
-    ragdollT: 0, ragdollImmunity: 0
+    ragdollT: 0, ragdollImmunity: 0, hasLeatherBag: false
   });
   for (const k in P.inv) P.inv[k] = 0;
   time.T = 9;
@@ -687,7 +694,7 @@ export function applySave(s, onSlabFn, validWeatherMap) {
     guns: Object.assign({}, s.guns || {}),
     cur: s.cur || null, ammo: s.ammo || 0,
     hold: s.cur || 'fist', enteringVeh: null, want: 0,
-    ragdollT: 0, ragdollImmunity: 0
+    ragdollT: 0, ragdollImmunity: 0, hasLeatherBag: !!s.hasLeatherBag
   });
   input.camYaw = P.a;
   input.camPitch = 0;
@@ -752,6 +759,7 @@ export function applySave(s, onSlabFn, validWeatherMap) {
   GameState.hooks?.syncMansionBoss?.();
   GameState.hooks?.syncDealership?.();
   GameState.hooks?.syncHomeMarker?.();
+  GameState.hooks?.syncPlayerLeatherBag?.();
 }
 
 newMatch();

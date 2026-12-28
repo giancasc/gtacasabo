@@ -18,9 +18,11 @@ import {
 } from './fx.js';
 import { clearWanted, crime, reportCrime } from './police.js';
 import { hurt, ragdollPlayer, stopPlayerRagdoll } from './damage.js';
+import { isLeatherBagGrabActive, updateLeatherBags } from './leatherBag.js';
 import { pickupMansionDoorKey, updatePalancaDealer, updateZombiePlane } from './zombies.js';
 import { updateArmory } from './armory.js';
 import { stepCompanion, stepDap } from './companion.js';
+import { stepAnuelNpc } from './anuelNpc.js';
 import { isNpcOnCall, stepNpcCalls } from './npcCall.js';
 import { idle, punchAnim, shoot, stepEnemyFistHit } from './weapons.js';
 import { catTick, fwTick, mood, stadTick, thief, turTick } from './npcs.js';
@@ -209,7 +211,7 @@ export function updateEntities(dt) {
   for (let i = 0; i < npcs.length; i++) {
     if (!isAuth) break;
     const n = npcs[i];
-    if (runtime.dap?.npc === n || runtime.companion === n || isNpcOnCall(n) || n._offroadControlled || n._introControlled) continue;
+    if (runtime.dap?.npc === n || runtime.companion === n || isNpcOnCall(n) || n._offroadControlled || n._introControlled || n._anuelNpc) continue;
     if (n.raceRival) {
       if (n.raceActive || (n.raceWon && !n.m.visible)) {
         if (n.m.visible) n.m.visible = false;
@@ -607,8 +609,9 @@ export function updateEntities(dt) {
       entCtx._aimPoseT = 0;
       entCtx._guardPoseT = 0;
     }
-    if (runtime.batM) runtime.batM.visible = P.hold === 'bate' && !sit && !pRag && !inDap && !inCarjack;
-    if (runtime.palancaM) runtime.palancaM.visible = (P.hold === 'palanca' || runtime.palancaSmokeT > 0) && !sit && !pRag && !inDap && !inCarjack;
+    const grabbingBagNow = isLeatherBagGrabActive();
+    if (runtime.batM) runtime.batM.visible = P.hold === 'bate' && !sit && !pRag && !inDap && !inCarjack && !grabbingBagNow;
+    if (runtime.palancaM) runtime.palancaM.visible = (P.hold === 'palanca' || runtime.palancaSmokeT > 0) && !sit && !pRag && !inDap && !inCarjack && !grabbingBagNow;
     if (runtime.palancaSmokeT > 0) {
       runtime.palancaSmokeT = Math.max(0, runtime.palancaSmokeT - dt);
       if (!sit && !pRag) {
@@ -683,6 +686,7 @@ export function updateEntities(dt) {
   }
   updateCarjack(dt);
   stepDap(dt);
+  stepAnuelNpc(dt);
   stepCompanion(dt);
   stepNpcCalls(dt);
   updatePalancaDealer(dt);
@@ -741,6 +745,9 @@ export function updateEntities(dt) {
       entCtx._say('+$' + c.v);
     }
   }
+
+  /* Bolsos de cuero soltados por turros */
+  updateLeatherBags(dt);
 
   /* Tráfico NPC recorriendo el mapa (Peugeot, Honda Acty, civiles) + BMX NPC en Explanada/Plaza */
   if (isAuth && !(GameState.intro && GameState.intro.active)) {
@@ -874,6 +881,17 @@ export function updateEntities(dt) {
           if (!tr_.ps[j].visible) continue;
           const p_ = tr_.ps[j].position;
           BlobShadows.add(p_.x, p_.y, p_.z, nShadow, nShadow);
+        }
+      }
+    }
+    const bags = world.leatherBags;
+    if (bags && bags.length) {
+      for (let i = 0; i < bags.length; i++) {
+        const b = bags[i];
+        if (!b || !b.m || !b.m.visible || b.grabLifted) continue;
+        const dxB = b.x - P.x, dzB = b.z - P.z;
+        if (dxB * dxB + dzB * dzB < maxBlobD2) {
+          BlobShadows.add(b.x, b.y, b.z, 0.72, 0.44, b.rotY);
         }
       }
     }

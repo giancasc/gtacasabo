@@ -6,6 +6,7 @@ import { bubble, setF } from '../humanoid.js';
 import { RagdollSystem } from '../ragdoll.js';
 import { entCtx } from './shared.js';
 import { NPC_CRASH_SPARK_COL, cash, spawnSparks } from './fx.js';
+import { maybeDropLeatherBag } from './leatherBag.js';
 import { looseOfficers, reportCrime } from './police.js';
 import { dropMansionDoorKey, hurtZombie } from './zombies.js';
 
@@ -184,6 +185,7 @@ export function hurt(n, vx, vz, fromPlayer = true, dmgAmt = 100, hitOpts = null)
   }
 
   if (n.arr > 0 || n.dead) return;
+  if (n._anuelNpc && ((GameState.runtime && GameState.runtime.dap && GameState.runtime.dap.npc === n) || n._state === 'toss_bag_inside')) return;
   /* Re-impacto / combo aéreo o en caída sobre cuerpos ya en ragdoll */
   if (n.dn > 0 || RagdollSystem.isActive(n.m)) {
     if (RagdollSystem.isActive(n.m)) {
@@ -234,7 +236,7 @@ export function hurt(n, vx, vz, fromPlayer = true, dmgAmt = 100, hitOpts = null)
       setF(n.m, 0);
     }
   });
-  if (Math.random() < 0.65) cash(n.x, n.z, Math.ceil(rnd(5, 45)));
+  if (!n._anuelNpc && Math.random() < 0.65) cash(n.x, n.z, Math.ceil(rnd(5, 45)));
   if (fromPlayer && !n.th) {
     reportCrime(1, 1, 'Agresión');
   }
@@ -358,10 +360,15 @@ export function turHit(tr, g, vx, vz, hitOpts = null) {
       g.vx = 0;
       g.vz = 0;
       g.dn = 0;
+      g._bolsoRolled = false;
       setF(g, 0);
     }
   });
   if (Math.random() < 0.65) cash(g.position.x, g.position.z, Math.ceil(rnd(15, 60)));
+  if (!g._bolsoRolled) {
+    g._bolsoRolled = true;
+    maybeDropLeatherBag(g.position.x, g.position.z);
+  }
   if (!(tr.ang > 0)) entCtx._say('🛵 Turros: ¡Ahora vas a ver, gil!');
   tr.ang = 14;
   if (!h.silentPunchSnd) entCtx._snd('punch');

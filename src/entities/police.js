@@ -8,13 +8,14 @@ import { resetHumanoidPose, setShirtColor } from '../humanoid.js';
 import { RagdollSystem } from '../ragdoll.js';
 import { _policeCtrl, entCtx } from './shared.js';
 import { person, setVehicleShadowFlag, updateVehicleDetailHook } from './builders.js';
-import { patrol } from './vehicleModels.js';
+import { guardiaPatrol, patrol, setPatrolSiren } from './vehicleModels.js';
 import { spawnSparks } from './fx.js';
 import { dmg, hitOfficer, ragdollPlayer } from './damage.js';
 import { buildStreetRoute, offTick } from './npcs.js';
 
 /* ---------- Pools reutilizables (ítem 2.4 + partículas radiales 4.3) ---------- */
 export const patrolPool = [];
+export const guardiaPool = [];
 function acquirePatrol(parent = WORLD_ROOT) {
   let g = patrolPool.pop();
   if (!g) g = patrol();
@@ -22,10 +23,33 @@ function acquirePatrol(parent = WORLD_ROOT) {
   if (g.parent !== parent) parent.add(g);
   return g;
 }
+function acquireGuardia(parent = WORLD_ROOT) {
+  let g = guardiaPool.pop();
+  if (!g) g = guardiaPatrol();
+  g.visible = true;
+  if (g.parent !== parent) parent.add(g);
+  return g;
+}
 export function releasePatrol(g) {
   if (!g) return;
   g.visible = false;
-  patrolPool.push(g);
+  if (g.userData && g.userData.isGuardiaModel) guardiaPool.push(g);
+  else patrolPool.push(g);
+}
+
+function hasActiveGuardia() {
+  const { world } = GameState;
+  for (let i = 0; i < world.cops.length; i++) {
+    if (world.cops[i] && world.cops[i].isGuardia) return true;
+  }
+  for (let i = 0; i < world.vehs.length; i++) {
+    if (world.vehs[i] && world.vehs[i].isGuardia) return true;
+  }
+  return false;
+}
+
+function isCopAggressive(c, want = GameState.P.want) {
+  return !!(c && c.isGuardia && want >= 3);
 }
 
 const officerPool = [];
@@ -141,8 +165,10 @@ export function canOfficerSeePlayer(o, P = GameState.P) {
 
 function anyPoliceSeesPlayer() {
   const { P, world } = GameState;
+  const want = P.want | 0;
   for (let i = 0; i < world.cops.length; i++) {
     const c = world.cops[i];
+    if (c.isGuardia && want < 3) continue;
     if (canCopCarSeePlayer(c, P)) return true;
     if (c.of && canOfficerSeePlayer(c.of, P)) return true;
   }
@@ -293,14 +319,16 @@ export function spawnCop(px, pz, focusX = null, focusZ = null) {
     if (x > 95 && z > 95) return null;
     initA = ax ? (dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (dir > 0 ? 0 : Math.PI);
   }
-  const m = acquirePatrol(WORLD_ROOT);
+  const isGuardia = !hasActiveGuardia();
+  const m = isGuardia ? acquireGuardia(WORLD_ROOT) : acquirePatrol(WORLD_ROOT);
   m.position.set(x, onSlab(x, z), z);
   m.rotation.set(0, initA, 0);
   const c = {
     m, x, z, a: initA, _netId: 'c' + (++_copNetSeq),
+    isGuardia,
     v: 6, vx: Math.sin(initA) * 6, vz: Math.cos(initA) * 6,
     steerAngle: 0, yawVel: 0, roll: 0, rollVel: 0, pitch: 0, pitchVel: 0,
-    r: 1.9, mode: 0, life: rnd(70, 100), tgt: null, of: null, fl: 0, cd: 0,
+    r: isGuardia ? 2.1 : 1.9, mode: 0, life: rnd(70, 100), tgt: null, of: null, fl: 0, cd: 0,
     route: null, routeIdx: 0, routeT: 0,
     stuckT: 0, revT: 0, revSteer: 0, skidT: 0,
     seesPlayer: false, searchPhase: null, searchGoal: null, searchTimer: 0, lkpTimer: 0
@@ -314,19 +342,39 @@ function dispatchPoliceForPlayer(allowSpawn = false) {
   const { P, world } = GameState;
   const ws = getPoliceSearchState();
   const cops = world.cops;
-  const desired = Math.min(3, Math.max(1, P.want | 0));
+  const want = P.want | 0;
+  const desired = Math.min(3, Math.max(1, want));
   const fx = ws.active ? ws.x : P.x;
   const fz = ws.active ? ws.z : P.z;
   let chasing = 0;
   for (let i = 0; i < cops.length; i++) {
     const c = cops[i];
+    if (c.isGuardia && want < 3) continue;
     if (c.mode === 3 || c.mode === 4) {
       chasing++;
       c.life = Math.max(c.life, 60);
     }
   }
+  /* Con 3 estrellas, activar inmediatamente la camioneta de la Guardia Republicana en modo agresivo */
+  if (want >= 3) {
+    for (let i = 0; i < cops.length; i++) {
+      const c = cops[i];
+      if (!c.isGuardia || c.mode !== 0) continue;
+      c.mode = 3;
+      c.tgt = P;
+      c.life = Math.max(c.life, 85);
+      c.searchPhase = ws.spotted ? 'chase' : 'lkp';
+      c.searchGoal = null;
+      c.lkpTimer = 10.0;
+      c.route = null;
+      c.routeT = 0;
+      chasing++;
+      entCtx._say('🚨 ¡La Guardia Republicana entró en persecución!');
+    }
+  }
   for (let i = 0; i < cops.length && chasing < desired; i++) {
     const c = cops[i];
+    if (c.isGuardia && want < 3) continue;
     if (c.mode === 0 && Math.hypot(c.x - fx, c.z - fz) < 220) {
       c.mode = 3;
       c.tgt = P;
@@ -347,12 +395,19 @@ function dispatchPoliceForPlayer(allowSpawn = false) {
     const dist = rnd(62, 108);
     const nc = spawnCop(fx + Math.cos(ang) * dist, fz + Math.sin(ang) * dist, fx, fz);
     if (nc) {
+      if (nc.isGuardia && want < 3) {
+        /* Mantener la Guardia Republicana en patrulla tranquila hasta alcanzar 3★ */
+        continue;
+      }
       nc.mode = 3;
       nc.tgt = P;
-      nc.life = 75;
+      nc.life = nc.isGuardia ? 90 : 75;
       nc.searchPhase = ws.spotted ? 'chase' : 'lkp';
       nc.searchGoal = null;
       nc.lkpTimer = 10.0;
+      if (nc.isGuardia && want >= 3) {
+        entCtx._say('🚨 ¡La Guardia Republicana entró en persecución!');
+      }
       chasing++;
     }
   }
@@ -794,10 +849,13 @@ function copTick(c, dt) {
   /* Validar transiciones de modo */
   if (c.mode === 1 && !(t && t.th === 2 && !(t.arr > 0))) { c.mode = 0; c.tgt = null; c.route = null; }
   if (c.mode === 2 && !c.of) { c.mode = 0; c.route = null; }
-  if ((c.mode === 3 || c.mode === 4) && (P.want <= 0 || G.inside >= 0)) {
+  if ((c.mode === 3 || c.mode === 4) && (P.want <= 0 || G.inside >= 0 || (c.isGuardia && P.want < 3))) {
     c.mode = 0;
     c.tgt = null;
     c.route = null;
+    c.seesPlayer = false;
+    c.searchPhase = null;
+    c.searchGoal = null;
     if (c.of && c.of.chasePlayer) { releaseOfficer(c.of.m); c.of = null; }
   }
   if (c.mode === 4 && !c.of) { c.mode = P.want > 0 ? 3 : 0; c.route = null; }
@@ -847,7 +905,8 @@ function copTick(c, dt) {
     const ctrl = computePoliceSteerAndThrottle(c, goalX, goalZ, maxV, false, false, dt);
     steer = ctrl.steer; throttle = ctrl.throttle; brake = ctrl.brake;
   } else if (c.mode === 3 && P.want > 0) {
-    /* Modo 3: Persecución visual (si algún policía te ve) o Búsqueda por la zona (sin saber tu posición real) */
+    /* Modo 3: Solo la Guardia Republicana se pone agresiva con 3★; las patrullas comunes mantienen persecución estándar */
+    const agg = isCopAggressive(c, P.want);
     const copsList = GameState.world.cops;
     let chaseRank = 0;
     for (let i = 0; i < copsList.length; i++) {
@@ -860,39 +919,34 @@ function copTick(c, dt) {
       /* Contacto visual activo: perseguir la posición reportada por radio (ws.x, ws.z) */
       c.searchPhase = 'chase';
       c.searchGoal = null;
-      maxV = P.want >= 3 ? 30.0 : P.want === 2 ? 25.0 : 20.0;
-      accelRate = P.want >= 3 ? 23.0 : P.want === 2 ? 19.5 : 17.5;
+      maxV = agg ? 32.5 : (P.want >= 2 ? 22.0 : 19.0);
+      accelRate = agg ? 26.0 : 17.5;
 
       const dxT = ws.x - c.x, dzT = ws.z - c.z;
       const distT = Math.hypot(dxT, dzT);
 
       if (c.seesPlayer) {
-        /* Esta patrulla te está viendo directamente: persecución e intercepción táctica */
         c.route = null;
         const tvx = ws.vx || 0;
         const tvz = ws.vz || 0;
         const tSpd = Math.hypot(tvx, tvz);
-        if (P.veh && P.want >= 2 && tSpd > 6.5) {
+        if (P.veh && agg && tSpd > 5.0) {
+          /* Solo la Guardia Republicana en 3★ ejecuta intercepción y maniobra PIT agresiva */
           const pFwdX = tvx / tSpd, pFwdZ = tvz / tSpd;
           const pRightX = pFwdZ, pRightZ = -pFwdX;
-          const role = chaseRank % 3;
-          if (role === 0 && distT < 25) {
+          if (distT < 28) {
             const relSide = ((c.x - ws.x) * pRightX + (c.z - ws.z) * pRightZ) >= 0 ? 1 : -1;
-            const pitLead = cl(distT / 32, 0.10, 0.44);
-            goalX = cl(ws.x + tvx * pitLead - pFwdX * 1.4 + pRightX * relSide * 1.15, wbG.minX, wbG.maxX);
-            goalZ = cl(ws.z + tvz * pitLead - pFwdZ * 1.4 + pRightZ * relSide * 1.15, wbG.minZ, wbG.maxZ);
-            maxV += P.want >= 3 ? 1.8 : 1.2;
-          } else if (role === 1) {
-            const cutLead = cl(distT / 20, 0.22, 1.1);
+            const pitLead = cl(distT / 32, 0.08, 0.42);
+            goalX = cl(ws.x + tvx * pitLead - pFwdX * 1.3 + pRightX * relSide * 1.05, wbG.minX, wbG.maxX);
+            goalZ = cl(ws.z + tvz * pitLead - pFwdZ * 1.3 + pRightZ * relSide * 1.05, wbG.minZ, wbG.maxZ);
+            maxV += 2.2;
+          } else {
+            const cutLead = cl(distT / 20, 0.20, 1.05);
             goalX = cl(ws.x + tvx * cutLead, wbG.minX, wbG.maxX);
             goalZ = cl(ws.z + tvz * cutLead, wbG.minZ, wbG.maxZ);
-          } else {
-            const leadT = cl(distT / 26, 0, 0.8);
-            goalX = cl(ws.x + tvx * leadT, wbG.minX, wbG.maxX);
-            goalZ = cl(ws.z + tvz * leadT, wbG.minZ, wbG.maxZ);
           }
         } else {
-          const leadT = cl(distT / 28, 0, 0.75);
+          const leadT = cl(distT / 28, 0, agg ? 0.85 : 0.65);
           goalX = cl(ws.x + tvx * leadT, wbG.minX, wbG.maxX);
           goalZ = cl(ws.z + tvz * leadT, wbG.minZ, wbG.maxZ);
         }
@@ -913,8 +967,8 @@ function copTick(c, dt) {
       }
     } else {
       /* Sin contacto visual: rastrillar la zona alrededor de la última posición conocida (ws.x, ws.z) */
-      maxV = P.want >= 3 ? 17.5 : P.want === 2 ? 15.5 : 13.5;
-      accelRate = 15.5;
+      maxV = agg ? 19.5 : (P.want >= 2 ? 15.0 : 13.5);
+      accelRate = agg ? 18.0 : 15.5;
 
       if (!c.searchPhase || c.searchPhase === 'chase') {
         c.searchPhase = 'lkp';
@@ -1021,7 +1075,7 @@ function copTick(c, dt) {
       om.rotation.y = Math.atan2(P.x - sx, P.z - sz);
       c.of = {
         m: om, x: sx, z: sz, tgt: P, car: c, t: 0, dn: 0, vx: 0, vz: 0,
-        chasePlayer: true, hitCd: 0.4, shotCd: 0.8, arrestT: 0,
+        chasePlayer: true, isGuardia: !!c.isGuardia, hitCd: 0.4, shotCd: 0.8, arrestT: 0,
         lastX: P.x, lastZ: P.z, lostT: 0, _seesPlayer: true
       };
     }
@@ -1066,13 +1120,13 @@ function copTick(c, dt) {
           v.vz = preVz + nz * imp * 0.72;
           v.vx *= 0.86; v.vz *= 0.86;
           v.v = v.vx * Math.sin(v.a) + v.vz * Math.cos(v.a);
-          /* Efecto PIT: giro sutil cuando una patrulla en 2-3★ impacta el flanco trasero del auto */
-          if (c.mode === 3 && P.want >= 2 && imp > 4.5 && !v.bike) {
+          /* Efecto PIT: solo la Guardia Republicana en 3★ embiste de forma agresiva el flanco trasero */
+          if (c.mode === 3 && isCopAggressive(c, P.want) && imp > 3.5 && !v.bike) {
             const vfX = Math.sin(v.a), vfZ = Math.cos(v.a);
             const relAlong = ((c.x - v.x) * vfX + (c.z - v.z) * vfZ);
-            if (relAlong < 0.2) {
+            if (relAlong < 0.25) {
               const cross = vfX * nz - vfZ * nx;
-              v.yawVel = cl((v.yawVel || 0) + cross * cl(imp * 0.14, 0.35, 1.85), -3.2, 3.2);
+              v.yawVel = cl((v.yawVel || 0) + cross * cl(imp * 0.16, 0.40, 2.05), -3.4, 3.4);
             }
           }
           c.vx = (c.vx || 0) - nx * imp * 0.65;
@@ -1132,11 +1186,9 @@ function copTick(c, dt) {
   if (c.mode > 0) {
     c.fl += dt;
     const f = ((c.fl * 6) | 0) % 2;
-    c.m.l1.color.setHex(f ? 0xff1111 : 0x330000);
-    c.m.l2.color.setHex(f ? 0x000033 : 0x2255ff);
+    setPatrolSiren(c.m, true, f);
   } else {
-    c.m.l1.color.setHex(0x330000);
-    c.m.l2.color.setHex(0x000033);
+    setPatrolSiren(c.m, false, 0);
   }
   if (c.of) offTick(c.of, dt);
 }
@@ -1187,7 +1239,7 @@ export function stealPoliceCar(target) {
       om.rotation.y = Math.atan2(P.x - ex, P.z - ez);
       const ejected = {
         m: om, x: ex, z: ez, tgt: P, car: null, t: 0, dn: 1.4, vx: 0, vz: 0,
-        chasePlayer: true, hitCd: 0.7, shotCd: 1.1, arrestT: 0,
+        chasePlayer: true, isGuardia: !!c.isGuardia, hitCd: 0.7, shotCd: 1.1, arrestT: 0,
         lastX: P.x, lastZ: P.z, lostT: 0, _seesPlayer: false
       };
       hitOfficer(ejected, -sideX, -sideZ, 4.5);
@@ -1211,7 +1263,9 @@ export function stealPoliceCar(target) {
     yawVel: 0,
     steerAngle: 0,
     type: 'patrol',
-    r: 1.9,
+    r: c.isGuardia ? 2.1 : 1.9,
+    isGuardia: !!c.isGuardia,
+    model: c.isGuardia ? 'guardia_republicana_camioneta' : undefined,
     stolenPatrol: true,
     _netId: 'sp' + (++_copNetSeq),
     sirenOn: true,
@@ -1278,6 +1332,12 @@ export function crime(dt) {
     if (G.inside < 0) {
       for (let i = 0; i < world.cops.length; i++) {
         const c = world.cops[i];
+        /* La Guardia Republicana no persigue ni se pone agresiva hasta 3 estrellas */
+        if (c.isGuardia && P.want < 3) {
+          c.seesPlayer = false;
+          if (c.of) c.of._seesPlayer = false;
+          continue;
+        }
         const carSees = canCopCarSeePlayer(c, P);
         c.seesPlayer = carSees;
         if (carSees) {
@@ -1290,6 +1350,9 @@ export function crime(dt) {
             c.searchPhase = 'chase';
             c.searchGoal = null;
             c.route = null;
+            if (c.isGuardia && P.want >= 3) {
+              entCtx._say('🚨 ¡La Guardia Republicana entró en persecución!');
+            }
           }
         }
         if (c.of) {
@@ -1415,13 +1478,11 @@ export function crime(dt) {
     if (w.sirenOn) {
       w.fl = (w.fl || 0) + dt;
       const f = ((w.fl * 6) | 0) % 2;
-      if (w.m.l1) w.m.l1.color.setHex(f ? 0xff1111 : 0x330000);
-      if (w.m.l2) w.m.l2.color.setHex(f ? 0x000033 : 0x2255ff);
+      setPatrolSiren(w.m, true, f);
       const d = Math.hypot(w.x - P.x, w.z - P.z);
       if (d < nearestSirenDist) { nearestSirenDist = d; nearestSiren = w; }
     } else {
-      if (w.m.l1) w.m.l1.color.setHex(0x330000);
-      if (w.m.l2) w.m.l2.color.setHex(0x000033);
+      setPatrolSiren(w.m, false, 0);
     }
     if (w.stolenPatrol && w !== P.veh && stolenCount > 4 && Math.hypot(w.x - P.x, w.z - P.z) > 120) {
       releasePatrol(w.m);

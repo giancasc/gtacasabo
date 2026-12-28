@@ -11,6 +11,10 @@ export { cash, spawnTracer, puff, spawnSparks } from './entities/fx.js';
 export { spawnCop, callCops, patrolNear, stealPoliceCar, COP_VISION, looseOfficers } from './entities/police.js';
 export { dmg, ragdollPlayer, stopPlayerRagdoll, hurt } from './entities/damage.js';
 export { mansionDoorKeyNear, pickupMansionDoorKey } from './entities/zombies.js';
+export {
+  hasPlayerLeatherBag, equipPlayerLeatherBag, removePlayerLeatherBag,
+  tryInteractLeatherBag, getNearbyLeatherBag
+} from './entities/leatherBag.js';
 import './entities/armory.js';
 export { getUniqueNpcCallList, callUniqueNpc, cancelUniqueNpcCall, isNpcCallAllowed } from './entities/npcCall.js';
 export { shoot, punch, cycWeapon } from './entities/weapons.js';

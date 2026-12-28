@@ -91,7 +91,7 @@ export function setF(g, e) {
     }
     return;
   }
-  if (g.rig && (g.rig.skin === 'hoodie_cargo' || g.rig.skin === 'capucha_lentes' || g.rig.skin === 'gian' || g.rig.skin === 'alexandro' || g.rig.skin === 'deiongress' || g.rig.skin === 'portugal' || g.rig.skin === 'pelado' || g.rig.skin === 'steampunk')) {
+  if (g.rig && (g.rig.skin === 'hoodie_cargo' || g.rig.skin === 'capucha_lentes' || g.rig.skin === 'gian' || g.rig.skin === 'alexandro' || g.rig.skin === 'deiongress' || g.rig.skin === 'portugal' || g.rig.skin === 'pelado' || g.rig.skin === 'steampunk' || g.rig.skin === 'anuel')) {
     g.fe = e;
     return;
   }
@@ -1217,6 +1217,100 @@ function mountSteampunkGlb(g) {
   }
 }
 
+/* ---------- Modelo 3D NPC Anuel desde Blender (assets/models/personaje_anuel.glb, 17 huesos) ---------- */
+const ANUEL_GLB_URL = 'assets/models/personaje_anuel.glb?v=1';
+const _anuelGlb = {
+  loading: false,
+  loaded: false,
+  failed: false,
+  parts: null,
+  waiters: []
+};
+
+const ANUEL_MAT_TUNING = {
+  Mat_Anuel_Skin:         { specular: 0x32251c, shininess: 18 },
+  Mat_Anuel_Hair:         { specular: 0x241e1a, shininess: 18 },
+  Mat_Anuel_Beard:        { specular: 0x1e1a16, shininess: 14 },
+  Mat_Anuel_GlassFrame:   { specular: 0xb8bec8, shininess: 86 },
+  Mat_Anuel_GlassLens:    { specular: 0xe6f0fa, shininess: 155 },
+  Mat_Anuel_GlassEmblem:  { specular: 0xfff0c2, shininess: 140, emissive: 0x18140a },
+  Mat_Anuel_IcedSilver:   { specular: 0xffffff, shininess: 160, emissive: 0x22262e },
+  Mat_Anuel_Turtleneck:   { specular: 0x1c1e22, shininess: 10 },
+  Mat_Anuel_PendantHeart: { specular: 0xffd6d6, shininess: 130, emissive: 0x22080a },
+  Mat_Anuel_RoseGold:     { specular: 0xffe0c4, shininess: 145, emissive: 0x1e120c },
+  Mat_Anuel_Jacket:       { specular: 0x22201c, shininess: 12 },
+  Mat_Anuel_JacketSnap:   { specular: 0xd8dce4, shininess: 110 },
+  Mat_Anuel_JacketPatch:  { specular: 0x24211c, shininess: 14 },
+  Mat_Anuel_WatchDial:    { specular: 0xe8f2ff, shininess: 140, emissive: 0x101824 },
+  Mat_Anuel_Jeans:        { specular: 0x1e1c18, shininess: 10 },
+  Mat_Anuel_SneakerSole:  { specular: 0x2e3036, shininess: 22 },
+  Mat_Anuel_SneakerUpper: { specular: 0x3a3e46, shininess: 28 },
+  Mat_Anuel_SneakerPanel: { specular: 0x32363e, shininess: 24 },
+  Mat_Anuel_SneakerLaces: { specular: 0x222428, shininess: 14 }
+};
+
+function convertAnuelGlbMaterial(sm, _hasMorphs, _hasMorphNormals, cache) {
+  const nm = (sm && sm.name) ? sm.name : '';
+  const key = sm ? (sm.uuid + '|' + nm) : 'null';
+  if (cache.has(key)) return cache.get(key);
+
+  const map = sm && sm.map ? sm.map : null;
+  const normalMap = sm && sm.normalMap ? sm.normalMap : null;
+  if (map) {
+    map.colorSpace = THREE.SRGBColorSpace;
+    markShared(map);
+  }
+  if (normalMap) markShared(normalMap);
+
+  const tune = ANUEL_MAT_TUNING[nm] || { specular: 0x22262e, shininess: 16 };
+  const opts = {
+    map,
+    normalMap,
+    color: sm && sm.color ? sm.color.clone() : (map ? 0xffffff : 0xcccccc),
+    specular: tune.specular,
+    shininess: tune.shininess,
+    side: sm && sm.side != null ? sm.side : THREE.FrontSide
+  };
+  if (tune.emissive != null) opts.emissive = tune.emissive;
+  if (sm && sm.emissive && (sm.emissive.r + sm.emissive.g + sm.emissive.b > 0.02)) {
+    opts.emissive = sm.emissive.clone();
+  }
+  const mat = markShared(new THREE.MeshPhongMaterial(opts));
+  mat.name = nm;
+  cache.set(key, mat);
+  return mat;
+}
+
+function mountAnuelGlb(g) {
+  if (!g || !g.rig || !g.rig.anuelGroup) return;
+  const rig = g.rig;
+  if (!_anuelGlb.loaded) {
+    if (_anuelGlb.waiters.indexOf(g) < 0) _anuelGlb.waiters.push(g);
+    loadSkinnedCharacterGlb(_anuelGlb, ANUEL_GLB_URL, convertAnuelGlbMaterial, mountAnuelGlb);
+    return;
+  }
+  if (!rig.anuelMounted) {
+    rig.anuelMounted = true;
+    const parts = _anuelGlb.parts || [];
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      const sm = new THREE.SkinnedMesh(part.geometry, part.material);
+      sm.name = part.name;
+      sm.frustumCulled = false;
+      sm.castShadow = !!(rig.baseOpts && rig.baseOpts.castShadow);
+      sm.receiveShadow = true;
+      sm.bind(rig.skeleton, _IDENTITY_BIND);
+      rig.anuelGroup.add(sm);
+    }
+  }
+  const active = (rig.skin === 'anuel');
+  rig.anuelGroup.visible = active;
+  if (active) {
+    rig.mesh.visible = false;
+    rig.headVisuals.visible = false;
+  }
+}
+
 /* ---------- Clips de animación desde Blender (assets/models/humanoid_anims.glb, compartidos por todos los humanoides) ---------- */
 const HUMANOID_ANIMS_GLB_URL = 'assets/models/humanoid_anims.glb';
 const _animLib = {
@@ -1977,7 +2071,7 @@ function buildHeadVisuals(g, skinCol, o) {
 
 const VALID_HUMANOID_SKINS = new Set([
   'classic', 'hoodie_cargo', 'capucha_lentes',
-  'gian', 'alexandro', 'deiongress', 'portugal', 'pelado', 'steampunk'
+  'gian', 'alexandro', 'deiongress', 'portugal', 'pelado', 'steampunk', 'anuel'
 ]);
 
 function normalizeHumanoidSkin(skin) {
@@ -2076,6 +2170,11 @@ export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts 
   steampunkGroup.visible = false;
   g.add(steampunkGroup);
 
+  const anuelGroup = new THREE.Group();
+  anuelGroup.name = 'AnuelGlbGroup';
+  anuelGroup.visible = false;
+  g.add(anuelGroup);
+
   /* 3. Contenedor de visuales de cabeza clásica */
   const headVisuals = new THREE.Group();
   bones.head.add(headVisuals);
@@ -2108,6 +2207,8 @@ export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts 
     peladoMounted: false,
     steampunkGroup,
     steampunkMounted: false,
+    anuelGroup,
+    anuelMounted: false,
     headVisuals,
     skin: skinId,
     style: classicStyle,
@@ -2138,6 +2239,8 @@ export function createHumanoid(shirtCol, pantsCol, skinCol, parent = null, opts 
     mountPeladoGlb(g);
   } else if (skinId === 'steampunk') {
     mountSteampunkGlb(g);
+  } else if (skinId === 'anuel') {
+    mountAnuelGlb(g);
   } else if (useClassicGlb) {
     mountClassicPlayerGlb(g);
   }
@@ -2179,6 +2282,7 @@ export function setHumanoidSkin(g, skinId) {
   if (rig.portugalGroup) rig.portugalGroup.visible = false;
   if (rig.peladoGroup) rig.peladoGroup.visible = false;
   if (rig.steampunkGroup) rig.steampunkGroup.visible = false;
+  if (rig.anuelGroup) rig.anuelGroup.visible = false;
 
   const glbSkins = {
     hoodie_cargo:   { mounted: 'hoodieCargoMounted',   group: 'hoodieCargoGroup',   mount: mountHoodieCargoGlb },
@@ -2188,7 +2292,8 @@ export function setHumanoidSkin(g, skinId) {
     deiongress:     { mounted: 'deiongressMounted',    group: 'deiongressGroup',    mount: mountDeiongressGlb },
     portugal:       { mounted: 'portugalMounted',      group: 'portugalGroup',      mount: mountPortugalGlb },
     pelado:         { mounted: 'peladoMounted',        group: 'peladoGroup',        mount: mountPeladoGlb },
-    steampunk:      { mounted: 'steampunkMounted',     group: 'steampunkGroup',     mount: mountSteampunkGlb }
+    steampunk:      { mounted: 'steampunkMounted',     group: 'steampunkGroup',     mount: mountSteampunkGlb },
+    anuel:          { mounted: 'anuelMounted',         group: 'anuelGroup',         mount: mountAnuelGlb }
   };
 
   const entry = glbSkins[nextSkin];
@@ -3644,4 +3749,505 @@ export function applyBusHailPose(g, hailW) {
   slerpEulerBone(b.upperArmL, 0, 0, -Math.PI * 0.5, w);
   slerpEulerBone(b.lowerArmL, 0, 0, 0, w);
   slerpEulerBone(b.handL, 0, 0, 0, w);
+}
+
+/* Superpone animación procedural de agarrar bolso del suelo y colgarlo en el hombro izquierdo anatómico (upperArmR, +X) */
+export function applyLeatherBagGrabPose(g, progress, isMoving = false) {
+  if (!g || !g.rig || g.rig.ragdoll) return;
+  const u = cl(progress, 0, 1);
+  if (u <= 1e-4 || u >= 0.9999) return;
+  const b = g.rig.bones;
+  if (!b || !b.spine || !b.chest || !b.upperArmR || !b.lowerArmR || !b.handR) return;
+  if (g.ia) g.ia.comb = 0;
+
+  const pickU = 0.42;
+  const settleU = 0.78;
+
+  /* Peso global suave: entra en los primeros ~18% y sale limpiamente en el último 22% */
+  const fadeIn = es_(u / 0.16);
+  const fadeOut = u <= settleU ? 1 : (1 - es_((u - settleU) / (1 - settleU)));
+  const w = fadeIn * fadeOut;
+  if (w <= 1e-4) return;
+
+  let spineX = 0, spineY = 0, spineZ = 0;
+  let chestX = 0, chestY = 0, chestZ = 0;
+  let headPitch = 0;
+  let uaX = 0, uaY = 0, uaZ = 0;
+  let laX = 0;
+  let handX = 0;
+  let crouchAmt = 0;
+
+  if (u <= pickU) {
+    /* Fase 1: inclinarse hacia adelante y bajar el brazo izquierdo anatómico (+X) a agarrar la correa */
+    const p1 = es_(u / pickU);
+    spineX = 0.44 * p1;
+    spineY = -0.18 * p1;
+    spineZ = -0.07 * p1;
+    chestX = 0.34 * p1;
+    chestY = -0.22 * p1;
+    chestZ = -0.06 * p1;
+    headPitch = -0.22 * p1;
+    uaX = -0.96 * p1;
+    uaY = -0.12 * p1;
+    uaZ = 0.16 * p1;
+    laX = -0.34 * p1;
+    handX = 0.24 * p1;
+    crouchAmt = p1;
+  } else {
+    /* Fase 2: enderezar torso, levantar bolso y pasar la correa sobre el hombro izquierdo */
+    const p2 = es_((u - pickU) / (settleU - pickU));
+    const liftArc = Math.sin(p2 * Math.PI);
+    spineX = 0.44 * (1 - p2) - 0.04 * p2;
+    spineY = -0.18 * (1 - p2) + 0.08 * p2;
+    spineZ = -0.07 * (1 - p2) + 0.04 * p2;
+    chestX = 0.34 * (1 - p2) - 0.03 * p2;
+    chestY = -0.22 * (1 - p2) + 0.10 * p2;
+    chestZ = -0.06 * (1 - p2) + 0.03 * p2;
+    headPitch = -0.22 * (1 - p2);
+
+    /* Brazo izquierdo sube en arco amplio para colgar la correa y acomodarla sobre el hombro */
+    uaX = (-0.96 * (1 - p2) - 0.56 * p2) - 0.88 * liftArc;
+    uaY = (-0.12 * (1 - p2) - 0.14 * p2) - 0.16 * liftArc;
+    uaZ = (0.16 * (1 - p2) + 0.26 * p2) + 0.24 * liftArc;
+    laX = (-0.34 * (1 - p2) - 0.98 * p2) - 0.62 * liftArc;
+    handX = 0.24 * (1 - p2) + 0.12 * p2;
+    crouchAmt = 1 - p2;
+  }
+
+  slerpEulerBone(b.spine, spineX, spineY, spineZ, w * 0.9);
+  slerpEulerBone(b.chest, chestX, chestY, chestZ, w * 0.92);
+  if (b.neck) slerpEulerBone(b.neck, headPitch * 0.45, 0, 0, w * 0.65);
+  if (b.head) slerpEulerBone(b.head, headPitch * 0.55, 0, 0, w * 0.65);
+
+  slerpEulerBone(b.upperArmR, uaX, uaY, uaZ, w);
+  slerpEulerBone(b.lowerArmR, laX, 0, 0, w);
+  slerpEulerBone(b.handR, handX, 0, 0, w);
+
+  /* Flexión suave de rodillas solo cuando está quieto para acompañar el agachado sin pelear con la caminata */
+  if (!isMoving && crouchAmt > 1e-3) {
+    const cw = w * crouchAmt * 0.85;
+    if (b.hips) b.hips.position.y += ((0.88 - 0.085 * crouchAmt) - b.hips.position.y) * cw;
+    if (b.thighL) slerpEulerBone(b.thighL, -0.24 * crouchAmt, 0, -0.04, cw);
+    if (b.shinL)  slerpEulerBone(b.shinL,   0.46 * crouchAmt, 0, 0, cw);
+    if (b.footL)  slerpEulerBone(b.footL,  -0.22 * crouchAmt, 0, 0, cw);
+    if (b.thighR) slerpEulerBone(b.thighR, -0.24 * crouchAmt, 0, 0.04, cw);
+    if (b.shinR)  slerpEulerBone(b.shinR,   0.46 * crouchAmt, 0, 0, cw);
+    if (b.footR)  slerpEulerBone(b.footR,  -0.22 * crouchAmt, 0, 0, cw);
+  }
+}
+
+/* ---------- Animaciones dedicadas del NPC único Anuel y secuencia de entrega del bolso ---------- */
+
+/* Rutina de trabajo mecánico dentro de Los Diablos Custom (ajustar, revisar, manipular herramientas) */
+export function applyAnuelWorkPose(g, timeSec = 0, stationKind = 'workbench', dt = 0.016) {
+  if (!g || !g.rig || g.rig.ragdoll) return;
+  const b = g.rig.bones;
+  if (!b || !b.spine || !b.chest) return;
+  if (g.ia) g.ia.comb = 0;
+
+  const k = 1 - Math.exp(-12 * Math.min(dt || 0.016, 0.05));
+  const t = timeSec || 0;
+  /* Alternar fases entre ajustar/atornillar y revisar la pieza */
+  const cycle = (t % 7.5) / 7.5;
+  const inspectPhase = cycle > 0.68 ? Math.sin(((cycle - 0.68) / 0.32) * Math.PI) : 0;
+  const wrench = Math.sin(t * 6.8) * (1 - inspectPhase * 0.7);
+  const wrench2 = Math.cos(t * 6.8) * (1 - inspectPhase * 0.7);
+  const sway = Math.sin(t * 1.45) * 0.06;
+  const leanExtra = stationKind === 'welding' ? 0.08 : (stationKind === 'paint' ? -0.04 : 0.02);
+
+  if (b.chest.scale.x !== 1 || b.chest.scale.y !== 1 || b.chest.scale.z !== 1) {
+    b.chest.scale.set(1, 1, 1);
+  }
+  b.hips.position.x += (0 - b.hips.position.x) * k;
+  b.hips.position.y += ((0.855 - inspectPhase * 0.015) - b.hips.position.y) * k;
+  b.hips.position.z += (0.03 - b.hips.position.z) * k;
+
+  slerpEulerBone(b.hips, 0.04, sway * 0.5, 0, k);
+  slerpEulerBone(b.spine, 0.16 + leanExtra + wrench * 0.03, sway, 0, k);
+  slerpEulerBone(b.chest, 0.12 + leanExtra * 0.6 + wrench * 0.03, sway * 1.2 + wrench2 * 0.05, 0, k);
+  slerpEulerBone(b.neck, 0.14 - inspectPhase * 0.08, -sway * 0.6 + inspectPhase * 0.18, 0, k);
+  slerpEulerBone(b.head, 0.18 - inspectPhase * 0.10, inspectPhase * 0.22 * Math.sin(t * 2.2), 0, k);
+
+  /* Postura firme frente al banco de trabajo */
+  slerpEulerBone(b.thighL, -0.10, 0, -0.06, k);
+  slerpEulerBone(b.shinL, 0.18, 0, 0, k);
+  slerpEulerBone(b.footL, -0.08, 0, 0, k);
+  slerpEulerBone(b.thighR, 0.08, 0, 0.06, k);
+  slerpEulerBone(b.shinR, 0.14, 0, 0, k);
+  slerpEulerBone(b.footR, -0.06, 0, 0, k);
+
+  /* Brazo derecho anatómico (upperArmL, -X): movimiento rítmico de llave/herramienta */
+  const rArmX = -0.96 - leanExtra * 0.8 + wrench * 0.22 - inspectPhase * 0.28;
+  const rArmY = 0.22 + wrench2 * 0.16 - inspectPhase * 0.14;
+  const rArmZ = -0.10 - Math.abs(wrench) * 0.08;
+  const rElbowX = -1.12 - wrench * 0.34 - inspectPhase * 0.32;
+  slerpEulerBone(b.upperArmL, rArmX, rArmY, rArmZ, k);
+  slerpEulerBone(b.lowerArmL, rElbowX, 0, 0, k);
+  slerpEulerBone(b.handL, 0.18 + wrench2 * 0.28, 0, wrench * 0.25, k);
+
+  /* Brazo izquierdo anatómico (upperArmR, +X): sostiene/estabiliza la pieza sobre el banco */
+  const lArmX = -0.82 - leanExtra * 0.6 - wrench * 0.06 - inspectPhase * 0.18;
+  const lArmY = -0.26 + inspectPhase * 0.12;
+  const lArmZ = 0.10 + inspectPhase * 0.10;
+  const lElbowX = -1.04 + wrench2 * 0.08 - inspectPhase * 0.25;
+  slerpEulerBone(b.upperArmR, lArmX, lArmY, lArmZ, k);
+  slerpEulerBone(b.lowerArmR, lElbowX, 0, 0, k);
+  slerpEulerBone(b.handR, 0.12, -0.15, 0, k);
+}
+
+/* Sostiene el bolso de cuero en la mano derecha anatómica (handL, -X) al caminar o estar quieto */
+export function applyAnuelBagHoldPose(g, isMoving = false, phase = 0, dt = 0.016) {
+  if (!g || !g.rig || g.rig.ragdoll) return;
+  const b = g.rig.bones;
+  if (!b || !b.upperArmL || !b.lowerArmL || !b.handL) return;
+  const k = 1 - Math.exp(-16 * Math.min(dt || 0.016, 0.05));
+  const sway = isMoving ? Math.sin(phase) * 0.09 : Math.sin(phase * 0.5) * 0.02;
+  slerpEulerBone(b.upperArmL, -0.16 + sway, 0.06, -0.16, k);
+  slerpEulerBone(b.lowerArmL, -0.28 - Math.max(0, sway) * 0.25, 0, 0, k);
+  slerpEulerBone(b.handL, 0.14, 0, -0.06, k);
+}
+
+/* Beat 2 (Jugador): sube mano izquierda anatómica (upperArmR, +X) al hombro, se saca el bolso y lo extiende hacia Anuel */
+export function applyPlayerBagHandoffPose(g, progress, dt = 0.016) {
+  if (!g || !g.rig || g.rig.ragdoll) return;
+  const b = g.rig.bones;
+  if (!b) return;
+  if (g.ia) g.ia.comb = 0;
+  const u = cl(progress, 0, 1);
+  const k = 1 - Math.exp(-18 * Math.min(dt || 0.016, 0.05));
+
+  let spX = 0, spY = 0, chX = 0, chY = 0, hdY = 0;
+  let uaRX = 0, uaRY = 0, uaRZ = 0.08, laRX = -0.24, hdRX = 0;
+
+  if (u < 0.34) {
+    /* Sub-fase A: mano izquierda sube al hombro izquierdo a agarrar la correa */
+    const t = es_(u / 0.34);
+    spX = 0.04 * t;
+    spY = 0.10 * t;
+    chY = 0.14 * t;
+    hdY = -0.10 * t;
+    uaRX = -1.18 * t;
+    uaRY = -0.22 * t;
+    uaRZ = 0.08 + 0.46 * t;
+    laRX = -0.24 - 1.56 * t;
+    hdRX = 0.24 * t;
+  } else if (u < 0.68) {
+    /* Sub-fase B: levanta el bolso por encima/fuera del hombro y lo trae adelante */
+    const t = es_((u - 0.34) / 0.34);
+    const arc = Math.sin(t * Math.PI);
+    spX = 0.04 + 0.04 * t;
+    spY = 0.10 * (1 - t) - 0.08 * t;
+    chY = 0.14 * (1 - t) - 0.12 * t;
+    hdY = -0.10 * (1 - t);
+    uaRX = -1.18 - 0.52 * arc + 0.06 * t;
+    uaRY = -0.22 + 0.06 * t;
+    uaRZ = 0.54 * (1 - t) + 0.14 * t + 0.12 * arc;
+    laRX = -1.80 * (1 - t) - 0.56 * t;
+    hdRX = 0.24 * (1 - t) + 0.16 * t;
+  } else {
+    /* Sub-fase C: extiende el brazo izquierdo hacia adelante entregando el bolso a Anuel */
+    const t = es_((u - 0.68) / 0.32);
+    spX = 0.08 + 0.06 * t;
+    spY = -0.08 - 0.08 * t;
+    chX = 0.06 * t;
+    chY = -0.12 - 0.08 * t;
+    hdY = 0.10 * t;
+    uaRX = -1.12 - 0.22 * t;
+    uaRY = -0.16 - 0.10 * t;
+    uaRZ = 0.14 * (1 - t) - 0.06 * t;
+    laRX = -0.56 + 0.30 * t;
+    hdRX = 0.16 + 0.10 * t;
+  }
+
+  b.hips.position.y += (0.87 - b.hips.position.y) * k;
+  slerpEulerBone(b.hips, 0, -spY * 0.3, 0, k);
+  slerpEulerBone(b.spine, spX, spY, 0, k);
+  slerpEulerBone(b.chest, chX, chY, 0, k);
+  slerpEulerBone(b.neck, -spX * 0.4, hdY * 0.5, 0, k);
+  slerpEulerBone(b.head, -0.02, hdY * 0.5, 0, k);
+
+  /* Piernas estables */
+  slerpEulerBone(b.thighL, -0.05, 0, -0.04, k);
+  slerpEulerBone(b.shinL, 0.10, 0, 0, k);
+  slerpEulerBone(b.footL, -0.04, 0, 0, k);
+  slerpEulerBone(b.thighR, 0.06, 0, 0.04, k);
+  slerpEulerBone(b.shinR, 0.08, 0, 0, k);
+  slerpEulerBone(b.footR, -0.05, 0, 0, k);
+
+  /* Brazo izquierdo anatómico (upperArmR, +X) ejecuta la entrega */
+  slerpEulerBone(b.upperArmR, uaRX, uaRY, uaRZ, k);
+  slerpEulerBone(b.lowerArmR, laRX, 0, 0, k);
+  slerpEulerBone(b.handR, hdRX, 0, 0, k);
+
+  /* Brazo derecho anatómico (upperArmL, -X) relajado */
+  slerpEulerBone(b.upperArmL, 0.02, 0, -0.10, k);
+  slerpEulerBone(b.lowerArmL, -0.24, 0, 0, k);
+  slerpEulerBone(b.handL, 0, 0, 0, k);
+}
+
+/* Beat 2-3 (Anuel): extiende mano derecha anatómica (upperArmL, -X) a recibir el bolso y la recoge sosteniéndolo */
+export function applyAnuelReceiveBagPose(g, stage, progress, dt = 0.016) {
+  if (!g || !g.rig || g.rig.ragdoll) return;
+  const b = g.rig.bones;
+  if (!b) return;
+  if (g.ia) g.ia.comb = 0;
+  const u = cl(progress, 0, 1);
+  const k = 1 - Math.exp(-18 * Math.min(dt || 0.016, 0.05));
+
+  let spX = 0, chY = 0, uaLX = 0, uaLY = 0, uaLZ = -0.10, laLX = -0.24, hdLX = 0;
+  if (stage === 'reach') {
+    /* Durante Beat 2: espera atento y a partir de u=0.52 extiende mano derecha a recibir el bolso */
+    const t = es_(cl((u - 0.50) / 0.50, 0, 1));
+    spX = 0.08 * t;
+    chY = 0.14 * t;
+    uaLX = -1.26 * t;
+    uaLY = 0.22 * t;
+    uaLZ = -0.10 + 0.18 * t;
+    laLX = -0.24 - 0.10 * t;
+    hdLX = 0.18 * t;
+  } else {
+    /* Durante Beat 3: toma el bolso y lo recoge a su costado manteniéndolo visiblemente en handL */
+    const t = es_(u);
+    spX = 0.08 * (1 - t);
+    chY = 0.14 * (1 - t);
+    uaLX = -1.26 * (1 - t) + (-0.22) * t;
+    uaLY = 0.22 * (1 - t) + 0.06 * t;
+    uaLZ = 0.08 * (1 - t) + (-0.16) * t;
+    laLX = -0.34 * (1 - t) + (-0.30) * t;
+    hdLX = 0.18 * (1 - t) + 0.14 * t;
+  }
+
+  b.hips.position.y += (0.875 - b.hips.position.y) * k;
+  slerpEulerBone(b.hips, 0, 0, 0, k);
+  slerpEulerBone(b.spine, spX * 0.6, chY * 0.5, 0, k);
+  slerpEulerBone(b.chest, spX * 0.4, chY, 0, k);
+  slerpEulerBone(b.neck, 0.04, -chY * 0.4, 0, k);
+  slerpEulerBone(b.head, 0.05, -chY * 0.3, 0, k);
+
+  slerpEulerBone(b.thighL, -0.04, 0, -0.04, k);
+  slerpEulerBone(b.shinL, 0.08, 0, 0, k);
+  slerpEulerBone(b.footL, -0.04, 0, 0, k);
+  slerpEulerBone(b.thighR, 0.04, 0, 0.04, k);
+  slerpEulerBone(b.shinR, 0.08, 0, 0, k);
+  slerpEulerBone(b.footR, -0.04, 0, 0, k);
+
+  /* Brazo derecho anatómico (upperArmL, -X) recibe y sostiene el bolso */
+  slerpEulerBone(b.upperArmL, uaLX, uaLY, uaLZ, k);
+  slerpEulerBone(b.lowerArmL, laLX, 0, 0, k);
+  slerpEulerBone(b.handL, hdLX, 0, -0.04, k);
+
+  /* Brazo izquierdo anatómico (upperArmR, +X) libre y relajado */
+  slerpEulerBone(b.upperArmR, 0.04, 0, 0.10, k);
+  slerpEulerBone(b.lowerArmR, -0.24, 0, 0, k);
+  slerpEulerBone(b.handR, 0, 0, 0, k);
+}
+
+/* Beat 3 (Jugador): baja su brazo izquierdo ya vacío y espera el pago */
+export function applyPlayerRelaxAfterHandoffPose(g, progress, dt = 0.016) {
+  if (!g || !g.rig || g.rig.ragdoll) return;
+  const b = g.rig.bones;
+  if (!b) return;
+  const t = es_(cl(progress, 0, 1));
+  const k = 1 - Math.exp(-16 * Math.min(dt || 0.016, 0.05));
+
+  b.hips.position.y += (0.875 - b.hips.position.y) * k;
+  slerpEulerBone(b.hips, 0, 0, 0, k);
+  slerpEulerBone(b.spine, 0.10 * (1 - t), -0.10 * (1 - t), 0, k);
+  slerpEulerBone(b.chest, 0.06 * (1 - t), -0.14 * (1 - t), 0, k);
+  slerpEulerBone(b.neck, 0, 0, 0, k);
+  slerpEulerBone(b.head, 0, 0, 0, k);
+
+  slerpEulerBone(b.upperArmR, -1.34 * (1 - t), -0.26 * (1 - t), -0.06 * (1 - t) + 0.08 * t, k);
+  slerpEulerBone(b.lowerArmR, -0.26, 0, 0, k);
+  slerpEulerBone(b.handR, 0.24 * (1 - t), 0, 0, k);
+
+  slerpEulerBone(b.upperArmL, 0.02, 0, -0.10, k);
+  slerpEulerBone(b.lowerArmL, -0.24, 0, 0, k);
+  slerpEulerBone(b.handL, 0, 0, 0, k);
+}
+
+/* Beat 4 (Anuel): mantiene el bolso en handL y con la OTRA mano libre (upperArmR/handR, vacía) hace gesto de entregar plata */
+export function applyAnuelPayEmptyHandPose(g, progress, dt = 0.016) {
+  if (!g || !g.rig || g.rig.ragdoll) return;
+  const b = g.rig.bones;
+  if (!b) return;
+  if (g.ia) g.ia.comb = 0;
+  const u = cl(progress, 0, 1);
+  const k = 1 - Math.exp(-18 * Math.min(dt || 0.016, 0.05));
+
+  let spX = 0, chY = 0, nod = 0;
+  let uaRX = 0.04, uaRY = 0, uaRZ = 0.10, laRX = -0.24, hdRX = 0, hdRY = 0;
+
+  if (u < 0.28) {
+    /* Lleva la mano libre brevemente hacia el bolsillo/cintura */
+    const t = es_(u / 0.28);
+    spX = 0.02 * t;
+    chY = 0.10 * t;
+    uaRX = 0.04 + 0.18 * t;
+    uaRY = -0.18 * t;
+    uaRZ = 0.10 + 0.10 * t;
+    laRX = -0.24 - 0.86 * t;
+    hdRX = 0.10 * t;
+  } else if (u < 0.62) {
+    /* Extiende la mano libre vacía hacia adelante en gesto claro de entrega */
+    const t = es_((u - 0.28) / 0.34);
+    spX = 0.02 + 0.10 * t;
+    chY = 0.10 * (1 - t) - 0.16 * t;
+    nod = 0.12 * t;
+    uaRX = 0.22 + (-1.36 - 0.22) * t;
+    uaRY = -0.18 - 0.06 * t;
+    uaRZ = 0.20 + (-0.06 - 0.20) * t;
+    laRX = -1.10 + (-0.22 - (-1.10)) * t;
+    hdRX = 0.10 + 0.22 * t;
+    hdRY = 0.32 * t;
+  } else if (u < 0.78) {
+    /* Pausa breve en el ápice de la entrega (cuando se acreditan los $2000) */
+    const t = es_((u - 0.62) / 0.16);
+    spX = 0.12 - 0.02 * t;
+    chY = -0.16;
+    nod = 0.12 + Math.sin(t * Math.PI) * 0.12;
+    uaRX = -1.36 + 0.04 * t;
+    uaRY = -0.24;
+    uaRZ = -0.06;
+    laRX = -0.22 - 0.06 * t;
+    hdRX = 0.32;
+    hdRY = 0.32;
+  } else {
+    /* Baja suavemente la mano libre mientras conserva el bolso en la otra */
+    const t = es_((u - 0.78) / 0.22);
+    spX = 0.10 * (1 - t);
+    chY = -0.16 * (1 - t);
+    nod = 0.12 * (1 - t);
+    uaRX = -1.32 * (1 - t) + 0.04 * t;
+    uaRY = -0.24 * (1 - t);
+    uaRZ = -0.06 * (1 - t) + 0.10 * t;
+    laRX = -0.28;
+    hdRX = 0.32 * (1 - t);
+    hdRY = 0.32 * (1 - t);
+  }
+
+  b.hips.position.y += (0.875 - b.hips.position.y) * k;
+  slerpEulerBone(b.hips, 0, -chY * 0.25, 0, k);
+  slerpEulerBone(b.spine, spX * 0.6, chY * 0.5, 0, k);
+  slerpEulerBone(b.chest, spX * 0.5, chY, 0, k);
+  slerpEulerBone(b.neck, nod * 0.5, -chY * 0.35, 0, k);
+  slerpEulerBone(b.head, nod, -chY * 0.25, 0, k);
+
+  slerpEulerBone(b.thighL, -0.04, 0, -0.04, k);
+  slerpEulerBone(b.shinL, 0.08, 0, 0, k);
+  slerpEulerBone(b.footL, -0.04, 0, 0, k);
+  slerpEulerBone(b.thighR, 0.04, 0, 0.04, k);
+  slerpEulerBone(b.shinR, 0.08, 0, 0, k);
+  slerpEulerBone(b.footR, -0.04, 0, 0, k);
+
+  /* Mano derecha anatómica (handL) SIGUE sosteniendo el bolso */
+  slerpEulerBone(b.upperArmL, -0.20, 0.06, -0.16, k);
+  slerpEulerBone(b.lowerArmL, -0.30, 0, 0, k);
+  slerpEulerBone(b.handL, 0.14, 0, -0.06, k);
+
+  /* Mano izquierda anatómica (handR, VACÍA) realiza el gesto de entregar */
+  slerpEulerBone(b.upperArmR, uaRX, uaRY, uaRZ, k);
+  slerpEulerBone(b.lowerArmR, laRX, 0, 0, k);
+  slerpEulerBone(b.handR, hdRX, hdRY, 0, k);
+}
+
+/* Beat 4 (Jugador): extiende mano derecha anatómica (handL) a recibir el pago */
+export function applyPlayerReceivePayPose(g, progress, dt = 0.016) {
+  if (!g || !g.rig || g.rig.ragdoll) return;
+  const b = g.rig.bones;
+  if (!b) return;
+  const u = cl(progress, 0, 1);
+  const k = 1 - Math.exp(-16 * Math.min(dt || 0.016, 0.05));
+
+  let reach = 0;
+  if (u >= 0.30 && u < 0.64) reach = es_((u - 0.30) / 0.34);
+  else if (u >= 0.64 && u < 0.80) reach = 1;
+  else if (u >= 0.80) reach = 1 - es_((u - 0.80) / 0.20);
+
+  b.hips.position.y += (0.875 - b.hips.position.y) * k;
+  slerpEulerBone(b.hips, 0, 0, 0, k);
+  slerpEulerBone(b.spine, 0.06 * reach, 0.08 * reach, 0, k);
+  slerpEulerBone(b.chest, 0.04 * reach, 0.10 * reach, 0, k);
+  slerpEulerBone(b.neck, 0.04 * reach, 0, 0, k);
+  slerpEulerBone(b.head, 0.08 * reach, 0, 0, k);
+
+  slerpEulerBone(b.upperArmL, -1.16 * reach, 0.18 * reach, -0.10 + 0.14 * reach, k);
+  slerpEulerBone(b.lowerArmL, -0.26 - 0.16 * reach, 0, 0, k);
+  slerpEulerBone(b.handL, 0.24 * reach, -0.24 * reach, 0, k);
+
+  slerpEulerBone(b.upperArmR, 0.02, 0, 0.10, k);
+  slerpEulerBone(b.lowerArmR, -0.24, 0, 0, k);
+  slerpEulerBone(b.handR, 0, 0, 0, k);
+}
+
+/* Beat 6 (Anuel): frente a la puerta de Casa de Anuel, levanta el brazo derecho (handL) y lanza el bolso hacia adentro */
+export function applyAnuelBagTossPose(g, progress, dt = 0.016) {
+  if (!g || !g.rig || g.rig.ragdoll) return;
+  const b = g.rig.bones;
+  if (!b) return;
+  if (g.ia) g.ia.comb = 0;
+  const u = cl(progress, 0, 1);
+  const k = 1 - Math.exp(-20 * Math.min(dt || 0.016, 0.05));
+
+  let spX = 0, chY = 0, hdX = 0;
+  let uaLX = -0.20, uaLY = 0.06, uaLZ = -0.16, laLX = -0.30, hdLX = 0.14;
+
+  if (u < 0.30) {
+    /* Preparación: echa ligeramente el brazo hacia atrás y abajo */
+    const t = es_(u / 0.30);
+    spX = -0.07 * t;
+    chY = -0.18 * t;
+    hdX = -0.04 * t;
+    uaLX = -0.20 + (0.46 - (-0.20)) * t;
+    uaLY = 0.06 - 0.14 * t;
+    uaLZ = -0.16 - 0.12 * t;
+    laLX = -0.30 - 0.24 * t;
+    hdLX = 0.14 - 0.10 * t;
+  } else if (u < 0.64) {
+    /* Lanzamiento: levanta el brazo en arco amplio hacia adelante y arriba arrojando el bolso hacia adentro de la casa */
+    const raw = (u - 0.30) / 0.34;
+    const t = 1 - Math.pow(1 - raw, 2.4);
+    spX = -0.07 + (0.18 - (-0.07)) * t;
+    chY = -0.18 + (0.24 - (-0.18)) * t;
+    hdX = -0.04 - 0.10 * t;
+    uaLX = 0.46 + (-2.38 - 0.46) * t;
+    uaLY = -0.08 + (0.18 - (-0.08)) * t;
+    uaLZ = -0.28 + (-0.08 - (-0.28)) * t;
+    laLX = -0.54 + (-0.14 - (-0.54)) * t;
+    hdLX = 0.04 + 0.26 * t;
+  } else {
+    /* Remate y bajada relajada del brazo ya vacío */
+    const t = es_((u - 0.64) / 0.36);
+    spX = 0.18 * (1 - t);
+    chY = 0.24 * (1 - t);
+    hdX = -0.14 * (1 - t);
+    uaLX = -2.38 * (1 - t) + 0.02 * t;
+    uaLY = 0.18 * (1 - t);
+    uaLZ = -0.08 * (1 - t) + (-0.10) * t;
+    laLX = -0.14 * (1 - t) + (-0.24) * t;
+    hdLX = 0.30 * (1 - t);
+  }
+
+  b.hips.position.y += ((0.875 - Math.max(0, spX) * 0.12) - b.hips.position.y) * k;
+  slerpEulerBone(b.hips, 0, -chY * 0.25, 0, k);
+  slerpEulerBone(b.spine, spX * 0.6, chY * 0.45, 0, k);
+  slerpEulerBone(b.chest, spX * 0.5, chY, 0, k);
+  slerpEulerBone(b.neck, hdX * 0.5, -chY * 0.35, 0, k);
+  slerpEulerBone(b.head, hdX, -chY * 0.25, 0, k);
+
+  slerpEulerBone(b.thighL, -0.10, 0, -0.05, k);
+  slerpEulerBone(b.shinL, 0.16, 0, 0, k);
+  slerpEulerBone(b.footL, -0.06, 0, 0, k);
+  slerpEulerBone(b.thighR, 0.12, 0, 0.05, k);
+  slerpEulerBone(b.shinR, 0.14, 0, 0, k);
+  slerpEulerBone(b.footR, -0.08, 0, 0, k);
+
+  slerpEulerBone(b.upperArmL, uaLX, uaLY, uaLZ, k);
+  slerpEulerBone(b.lowerArmL, laLX, 0, 0, k);
+  slerpEulerBone(b.handL, hdLX, 0, 0, k);
+
+  /* Brazo libre de contrapeso */
+  slerpEulerBone(b.upperArmR, 0.18 * Math.sin(u * Math.PI), 0, 0.18, k);
+  slerpEulerBone(b.lowerArmR, -0.35, 0, 0, k);
+  slerpEulerBone(b.handR, 0, 0, 0, k);
 }

@@ -180,11 +180,12 @@ export function offTick(o, dt) {
     o.m.rotation.y = Math.atan2(dx, dz);
     o.m.rotation.x = 0;
 
+    const copAgg = !!(o.isGuardia && P.want >= 3);
     const stopRange = P.want >= 2 ? 11.5 : 0.96;
     const shouldStrafe = copArmed && !P.veh && l <= stopRange && l > 3.5 && !(o.punchT > 0);
     const copMoving = (l > stopRange && !(o.punchT > 0)) || shouldStrafe;
     if (l > stopRange && !(o.punchT > 0)) {
-      const spd = P.want >= 3 ? 6.4 : 5.8;
+      const spd = copAgg ? 6.8 : 5.8;
       o.x += (dx / l) * spd * dt;
       o.z += (dz / l) * spd * dt;
       hit(o, 0.5);
@@ -193,13 +194,13 @@ export function offTick(o, dt) {
       o.ph = (o.ph || 0) + dt * 10.5;
       animateHumanoid(o.m, 'run', { ph: o.ph, speed: spd, lockArmL: copArmed, lockArmR: copArmed }, dt);
     } else if (shouldStrafe) {
-      /* Desplazamiento táctico lateral a 2-3★ para no quedar estático en tiroteos a pie */
+      /* Desplazamiento táctico lateral (más agresivo para Guardia Republicana en 3★) */
       o._strafeT = (o._strafeT || 0) - dt;
       if (o._strafeT <= 0) {
         o._strafeDir = (o._strafeDir || 1) * -1;
         o._strafeT = rnd(1.1, 2.2);
       }
-      const strafeSpd = P.want >= 3 ? 2.5 : 1.9;
+      const strafeSpd = copAgg ? 2.6 : 1.9;
       const sx = (-dz / l) * (o._strafeDir || 1);
       const sz = (dx / l) * (o._strafeDir || 1);
       const backPush = l < 6.5 ? -0.45 : 0;
@@ -270,7 +271,7 @@ export function offTick(o, dt) {
         if (l < 36 && o.shotCd <= 0) {
           const los = rayWall(o.x, o.z, dx / l, dz / l, l, 1.2) >= l - 1.2;
           if (los) {
-            o.shotCd = P.want >= 3 ? 0.95 : 1.45;
+            o.shotCd = copAgg ? 0.78 : 1.45;
             triggerWeaponRecoil(o.m, 'pist', true);
             const copYaw = Math.atan2(dx, dz);
             const copOrigin = SCRATCH.v1.set(
@@ -280,7 +281,7 @@ export function offTick(o, dt) {
             );
             const tgtY = P.veh ? (P.y + 0.95) : (P.y + 1.22 * PERSON_SCALE);
             const tgtPos = SCRATCH.v2.set(P.x, tgtY, P.z);
-            const spread = P.want >= 3 ? 0.032 : 0.048;
+            const spread = copAgg ? 0.026 : 0.048;
             fireEnemyBullet(copOrigin, tgtPos, o, 'cop_pist', spread);
             if (GameState.hooks?.onShoot) GameState.hooks.onShoot('pist');
             else entCtx._snd('shot');
@@ -424,6 +425,7 @@ export function turTick(tr, dt) {
       g.dn = Math.max(0, g.dn - dt);
       continue;
     }
+    if (g._bolsoRolled) g._bolsoRolled = false;
     const gy = onSlab(g.position.x, g.position.z);
     g.rotation.x = 0;
     g.position.y = gy;
@@ -514,7 +516,7 @@ export function catTick(dt) {
 export function mood(n, dt) {
   const { P, world } = GameState;
   const g = n.m;
-  if (!g.fm && g.rig?.skin !== 'hoodie_cargo' && g.rig?.skin !== 'capucha_lentes' && g.rig?.skin !== 'gian' && g.rig?.skin !== 'alexandro' && g.rig?.skin !== 'deiongress' && g.rig?.skin !== 'portugal' && g.rig?.skin !== 'pelado' && g.rig?.skin !== 'steampunk') return;
+  if (!g.fm && g.rig?.skin !== 'hoodie_cargo' && g.rig?.skin !== 'capucha_lentes' && g.rig?.skin !== 'gian' && g.rig?.skin !== 'alexandro' && g.rig?.skin !== 'deiongress' && g.rig?.skin !== 'portugal' && g.rig?.skin !== 'pelado' && g.rig?.skin !== 'steampunk' && g.rig?.skin !== 'anuel') return;
   const d = Math.hypot(n.x - P.x, n.z - P.z);
   if (d > 45) return;
   let e;

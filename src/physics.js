@@ -6,6 +6,7 @@ import { getOffroadBermInfo } from './offroadCircuitData.js';
 import { collideViceParking } from './viceParking.js';
 import { collideTerminalCerroComplex } from './terminalCerroComplex.js';
 import { collideFortaleza } from './fortaleza.js';
+import { collideCasaAnuel } from './casaAnuel.js';
 import { hitStreetlights, collideVehicleWithStreetlights } from './streetlights.js';
 import { animateHumanoid } from './humanoid.js';
 import { RagdollSystem } from './ragdoll.js';
@@ -1228,6 +1229,7 @@ export function hit(o, r) {
     if (collideViceParking(o, r)) h = true;
     if (collideTerminalCerroComplex(o, r)) h = true;
     if (collideFortaleza(o, r)) h = true;
+    if (collideCasaAnuel(o, r)) h = true;
     const mp = GameState.world.mansionPos;
     const mX = mp ? mp.x : MX;
     const mZ = mp ? mp.z : MZ;
@@ -3504,7 +3506,8 @@ export function updatePhysics(dt) {
             || (pm.rig.skin === 'deiongress' && pm.rig.deiongressMounted)
             || (pm.rig.skin === 'portugal' && pm.rig.portugalMounted)
             || (pm.rig.skin === 'pelado' && pm.rig.peladoMounted)
-            || (pm.rig.skin === 'steampunk' && pm.rig.steampunkMounted);
+            || (pm.rig.skin === 'steampunk' && pm.rig.steampunkMounted)
+            || (pm.rig.skin === 'anuel' && pm.rig.anuelMounted);
           if (pm.rig.headVisuals && !hasActiveGlb) {
             pm.rig.headVisuals.visible = !fpOnFoot;
           }

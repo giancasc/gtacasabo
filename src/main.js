@@ -35,6 +35,7 @@ function handlePlayerFaint() {
   P.enteringVeh = null;
   P.hailingBus = false;
   P.hailArmT = 0;
+  GameState.hooks?.cancelLeatherBagGrab?.(false);
   GameState.hooks?.cancelBusRideImmediate?.(false);
   GameState.hooks?.cancelPassengerImmediate?.(false);
   if (GameState.hooks?.forceDetachPlayerVehicle) {

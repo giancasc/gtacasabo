@@ -35,7 +35,7 @@ const MAX_HP_BY_TYPE = {
 };
 
 const VEHICLE_LABELS = {
-  car: 'Auto Deportivo', car_sport: 'Peugeot 208 WRX', patrol: 'Patrullero',
+  car: 'Auto Deportivo', car_sport: 'Peugeot 208 WRX', patrol: 'Citroën C-Elysée Policía',
   lambo: 'Mercedes-AMG CLE / Lambo', huracan: 'Lamborghini Huracán',
   electric: 'Superauto Eléctrico', yukon: 'Brabus G 800 SUV',
   bentley: 'Bentley Continental GT', rolls: 'Rolls-Royce',

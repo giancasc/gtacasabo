@@ -108,6 +108,12 @@ function getVehicleHeadlightSpec(w) {
   if (t === 'canam_outlander_1000') {
     return { single: false, frontZ: 1.06, headX: 0.34, headY: 0.82, xenon: true };
   }
+  if (t === 'patrol') {
+    if (w.isGuardia) {
+      return { single: false, frontZ: 2.58, headX: 0.72, headY: 0.94, xenon: true };
+    }
+    return { single: false, frontZ: 2.16, headX: 0.60, headY: 0.60, xenon: true };
+  }
   return { single: false, frontZ: 2.12, headX: 0.65, headY: 0.74, xenon: false };
 }
 

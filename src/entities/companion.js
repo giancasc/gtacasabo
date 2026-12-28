@@ -12,6 +12,7 @@ import { hitOfficer, hurt, turHit } from './damage.js';
 import { looseOfficers } from './police.js';
 import { resetNpcCalls } from './npcCall.js';
 import { hurtZombie } from './zombies.js';
+import { canDapAnuel, getAnuelDapPrompt, startAnuelDap, stepAnuelDapExchange } from './anuelNpc.js';
 
 const _handA = new THREE.Vector3();
 const _handB = new THREE.Vector3();
@@ -227,7 +228,8 @@ export function dapActionNear() {
     const n = world.npcs[i];
     const isRaceRival = !!(n && n.raceRival && !n.raceWon && !n.raceActive && !n.dead && n.hp > 0);
     const isOffroadRival = !!(n && n.offroadRival && !n.raceActive && !n.dead && n.hp > 0);
-    if (!isUniqueDapNpc(n) && !isRaceRival && !isOffroadRival) continue;
+    const isAnuel = !!(n && n._anuelNpc && canDapAnuel(n));
+    if (!isUniqueDapNpc(n) && !isRaceRival && !isOffroadRival && !isAnuel) continue;
     if (n.dn > 0 || RagdollSystem.isActive(n.m)) continue;
     const isComp = runtime.companion === n;
     if (!isComp && getNpcInside(n) !== G.inside) continue;
@@ -252,6 +254,13 @@ export function dapActionNear() {
       type: 'dap',
       label: '🫱 DAP · Correr por ' + (best.raceCarLabel || 'su auto'),
       run: () => startDap(best)
+    };
+  }
+  if (best._anuelNpc) {
+    return {
+      type: 'dap',
+      label: getAnuelDapPrompt(best) || '🫱 DAP · ANUEL',
+      run: () => startAnuelDap(best)
     };
   }
   const name = getNpcDisplayName(best).toUpperCase();
@@ -369,6 +378,10 @@ export function stepDap(dt) {
   const { G, P, SH, runtime } = GameState;
   const d = runtime.dap;
   if (!d) return;
+  if (d.anuelExchange) {
+    stepAnuelDapExchange(dt);
+    return;
+  }
   const pm = runtime.pm;
   const n = d.npc;
   if (!pm || !n || !n.m || G.paused || G.busy || SH.open || P.veh || P.carjack || P.ragdollT > 0 || RagdollSystem.isActive(pm) || n.dn > 0 || RagdollSystem.isActive(n.m)) {

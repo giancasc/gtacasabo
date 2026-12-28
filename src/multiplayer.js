@@ -15,8 +15,8 @@ import { person } from './entities/builders.js';
 import {
   bentleyCar, bike, bmwM1Car, buggyBajaCar, bus, canamOutlanderQuad, car, cle53Car, slR129Car,
   corvetteCar, dragonMoto, electricCar, fordRaptorCar, gsxrMoto, hondaActyCar, hondaCrf450Moto,
-  huracanCar, kamikazeMoto, ktm450Moto, lamboCar, moto, paganiCar, patrol, porscheDakarCar,
-  rollsCar, saveiroCar, spawnVeh, supermotoMoto, toyotaHiluxCar, truck, yamahaRaptorQuad, yukonCar
+  huracanCar, kamikazeMoto, ktm450Moto, lamboCar, moto, paganiCar, patrol, guardiaPatrol, porscheDakarCar,
+  rollsCar, saveiroCar, setPatrolSiren, spawnVeh, supermotoMoto, toyotaHiluxCar, truck, yamahaRaptorQuad, yukonCar
 } from './entities/vehicleModels.js';
 import { looseOfficers } from './entities/police.js';
 import { spawnDirectionalBlood, spawnSparks, spawnTracer } from './entities/fx.js';
@@ -1692,6 +1692,7 @@ function npcAnimCode(n) {
   if (n._comp && (n._comp.state === 'seated' || n._comp.state === 'exitOpenDoor')) return 6;
   if (n.punchT > 0) return 4;
   if (n.th || (n._mansionBoss && n.aggro) || (n._comp && (n._comp.state === 'walkDoor' || n._comp.state === 'fight'))) return 2;
+  if (n._anuelNpc) return (n._state === 'working' || n._state === 'toss_bag_inside' || n._pauseT > 0) ? 0 : 1;
   if ((n._gianNpc || n._alexandroNpc || n._deiongressNpc || n._portugalNpc || n._terminalWaiter) && (n.pauseT > 0 || (n.pace || 0) <= 0.2)) return 0;
   if (n._mansionBoss && !n.aggro) return 1;
   return 1;
@@ -1758,11 +1759,12 @@ function captureWorldSync() {
     if (!c) continue;
     const cid = c._netId || ('c' + i);
     const o = c.of;
+    const gFlag = c.isGuardia ? 1 : 0;
     if (o) {
       const ost = o.dn > 0 ? 3 : o.punchT > 0 ? 4 : 2;
-      cops.push([cid, r2(c.x), r2(c.z), r3(c.a), r2(c.v || 0), r2(c.steerAngle || 0), c.mode > 0 ? 1 : 0, 1, r2(o.x), r2(o.z), r3(o.m ? o.m.rotation.y : 0), ost, r2(o.ph || 0)]);
+      cops.push([cid, r2(c.x), r2(c.z), r3(c.a), r2(c.v || 0), r2(c.steerAngle || 0), c.mode > 0 ? 1 : 0, 1, r2(o.x), r2(o.z), r3(o.m ? o.m.rotation.y : 0), ost, r2(o.ph || 0), gFlag]);
     } else {
-      cops.push([cid, r2(c.x), r2(c.z), r3(c.a), r2(c.v || 0), r2(c.steerAngle || 0), c.mode > 0 ? 1 : 0, 0]);
+      cops.push([cid, r2(c.x), r2(c.z), r3(c.a), r2(c.v || 0), r2(c.steerAngle || 0), c.mode > 0 ? 1 : 0, 0, gFlag]);
     }
   }
 
@@ -1867,11 +1869,12 @@ function applyWorldSync(ws, snap = false) {
       const cid = row[0];
       alive.add(cid);
       let sc = _syncedCops.get(cid);
+      const isGuardiaRow = row[7] ? !!(row[13] | 0) : !!(row[8] | 0);
       if (!sc) {
-        const pm = markNoPerfCull(patrol());
+        const pm = markNoPerfCull(isGuardiaRow ? guardiaPatrol() : patrol());
         pm.rotation.order = 'YXZ';
         sc = {
-          id: cid, m: pm, ofM: null,
+          id: cid, m: pm, ofM: null, isGuardia: isGuardiaRow,
           x: +row[1] || 0, z: +row[2] || 0, a: +row[3] || 0, v: +row[4] || 0, sa: +row[5] || 0, sr: row[6] | 0,
           tx: +row[1] || 0, tz: +row[2] || 0, ta: +row[3] || 0, tv: +row[4] || 0, tsa: +row[5] || 0,
           hOf: row[7] | 0,
@@ -2291,12 +2294,10 @@ function stepSyncedWorld(dt, snap = false) {
       sc.m.rotation.set(0, sc.a, 0);
       if (sc.sr) {
         sc.fl = (sc.fl || 0) + dt * 10;
-        const red = ((sc.fl | 0) & 1) === 0;
-        if (sc.m.l1) sc.m.l1.color.setHex(red ? 0xff1744 : 0x330000);
-        if (sc.m.l2) sc.m.l2.color.setHex(red ? 0x000033 : 0x2979ff);
+        const phase = ((sc.fl | 0) & 1) === 0 ? 1 : 0;
+        setPatrolSiren(sc.m, true, phase);
       } else {
-        if (sc.m.l1) sc.m.l1.color.setHex(0x330000);
-        if (sc.m.l2) sc.m.l2.color.setHex(0x000033);
+        setPatrolSiren(sc.m, false, 0);
       }
       try { updateVehicleWheels({ m: sc.m, x: sc.x, z: sc.z, a: sc.a, v: sc.v, steerAngle: sc.sa, type: 'patrol' }, dt, distP < 42, false); } catch (_) {}
     }

@@ -34,6 +34,11 @@ import {
 import {
   buildFortaleza, fortalezaSurfaceY, updateFortalezaDynamic, FORTALEZA_CONFIG
 } from './fortaleza.js';
+import {
+  CASA_ANUEL_CONFIG, buildWireFence, makeWireFenceTexture,
+  buildCasaAnuel, buildCasaAnuelFence, casaAnuelSurfaceY,
+  updateCasaAnuelNightGlow, isPointInCasaAnuelLot
+} from './casaAnuel.js';
 import { initWeather, updateWeather, getWeatherState } from './weather.js';
 import {
   OFFROAD_PENINSULA_POLY, OFFROAD_GRAVEL_ROAD, OFFROAD_FENCE_PTS,
@@ -108,6 +113,8 @@ export const worldRefs = {
   offroadCircuitGroup: null,
   offroadTrafficLight: null,
   offroadLights: [],
+  casaAnuel: null,
+  casaAnuelFenceGroup: null,
   armoryLights: [],
   armory: null,
   terminalLights: [],
@@ -1251,6 +1258,10 @@ export function onSlab(x, z, refY = null) {
   /* Complejo 3D Terminal del Cerro + Zona Alta (+1.2 m) + Gradas + Escalera + Azotea Hospital */
   const tcY = terminalCerroComplexSurfaceY(x, z, refY);
   if (tcY !== null) return tcY;
+
+  /* Casa de Anuel (pórtico / escalones / terrazas caminables si se definen en casa_anuel.json) */
+  const caY = casaAnuelSurfaceY(x, z, refY);
+  if (caY !== null) return caY;
 
   /* Piso y rampa del tráiler Off-Road cuando la rampa está abierta */
   const trY = GameState.hooks?.getOffroadTrailerFloorY?.(x, z, refY);
@@ -5349,7 +5360,6 @@ function buildLosDiablosGravelPath(gravelTex) {
 
 /* ===== CIRCUITO OFF-ROAD CASABÓ: PISTA DE TIERRA, PEDREGULLO, 7 RAMPAS, CERCA DE ALAMBRE, ARCO Y CASETA ===== */
 let _offroadDirtTex = null;
-let _offroadWireTex = null;
 
 function makeOffroadDirtTexture() {
   if (_offroadDirtTex) return _offroadDirtTex;
@@ -5404,42 +5414,6 @@ function makeOffroadDirtTexture() {
   tex.anisotropy = 4;
   _offroadDirtTex = markShared(tex);
   return _offroadDirtTex;
-}
-
-function makeWireFenceTexture() {
-  if (_offroadWireTex) return _offroadWireTex;
-  const cv = document.createElement('canvas');
-  cv.width = 256;
-  cv.height = 256;
-  const g = cv.getContext('2d');
-  g.clearRect(0, 0, 256, 256);
-  /* Malla romboidal de alambre tejido galvanizado */
-  g.strokeStyle = 'rgba(188,198,206,0.78)';
-  g.lineWidth = 2.4;
-  const step = 32;
-  for (let k = -256; k <= 512; k += step) {
-    g.beginPath();
-    g.moveTo(k, 0);
-    g.lineTo(k + 256, 256);
-    g.stroke();
-    g.beginPath();
-    g.moveTo(k, 256);
-    g.lineTo(k + 256, 0);
-    g.stroke();
-  }
-  /* Brillo sutil superior/inferior de borde de tejido */
-  g.strokeStyle = 'rgba(218,226,232,0.85)';
-  g.lineWidth = 3.5;
-  g.beginPath();
-  g.moveTo(0, 6); g.lineTo(256, 6);
-  g.moveTo(0, 250); g.lineTo(256, 250);
-  g.stroke();
-  const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  _offroadWireTex = markShared(tex);
-  return _offroadWireTex;
 }
 
 function makeOffroadBannerTexture(title, subtitle, bgTop, bgBot, accent) {
@@ -5945,120 +5919,14 @@ function buildOffroadCircuitVisuals(gravelTex, addColliders = true) {
   /* 4. Cerca de alambre perimetral (it_4) con postes instanciados, 4 alambres tensores, tejido y portón abierto en it_2 */
   {
     const fPts = OFFROAD_FENCE_PTS;
-    const postData = [];
-    const meshPos = [];
-    const meshUv = [];
-    const meshIdx = [];
-    const wirePos = [];
-    const wireIdx = [];
-    const wireHeights = [0.42, 0.88, 1.34, 1.82];
-    const fenceTopH = 1.92;
-    const fenceBotH = 0.06;
-
-    for (let i = 0; i < fPts.length; i++) {
-      const [px, pz] = fPts[i];
-      const py = getTerrainHeight(px, pz);
-      postData.push({ x: px, y: py - 0.30, z: pz, sx: 0.14, sy: 2.32, sz: 0.14, c: i % 3 === 0 ? 0x5d4635 : 0x6e5642 });
-    }
-
-    for (let i = 0; i < fPts.length - 1; i++) {
-      const [ax, az] = fPts[i];
-      const [bx, bz] = fPts[i + 1];
-      const dx = bx - ax;
-      const dz = bz - az;
-      const segLen = Math.hypot(dx, dz);
-      if (segLen < 0.2) continue;
-      const ay = getTerrainHeight(ax, az);
-      const by = getTerrainHeight(bx, bz);
-
-      /* Panel translúcido de tejido romboidal entre postes */
-      const mb = meshPos.length / 3;
-      const uLen = segLen / 2.2;
-      meshPos.push(
-        ax, ay + fenceBotH, az,
-        bx, by + fenceBotH, bz,
-        bx, by + fenceTopH, bz,
-        ax, ay + fenceTopH, az
-      );
-      meshUv.push(0, 0, uLen, 0, uLen, 1, 0, 1);
-      meshIdx.push(mb, mb + 1, mb + 2, mb, mb + 2, mb + 3);
-
-      /* 4 hilos horizontales de alambre galvanizado tensado */
-      for (let wi = 0; wi < wireHeights.length; wi++) {
-        const wh = wireHeights[wi];
-        const wb = wirePos.length / 3;
-        wirePos.push(
-          ax, ay + wh - 0.018, az,
-          bx, by + wh - 0.018, bz,
-          bx, by + wh + 0.018, bz,
-          ax, ay + wh + 0.018, az
-        );
-        wireIdx.push(wb, wb + 1, wb + 2, wb, wb + 2, wb + 3);
-      }
-
-      /* Colisionadores compactos siguiendo exactamente la curva de la cerca (salteando la entrada abierta) */
-      if (addColliders) {
-        const subSteps = Math.max(2, Math.ceil(segLen / 2.2));
-        for (let k = 0; k < subSteps; k++) {
-          const t = (k + 0.5) / subSteps;
-          const cx = ax + dx * t;
-          const cz = az + dz * t;
-          const cy = ay + (by - ay) * t;
-          colliders.push([cx - 0.55, cz - 0.55, cx + 0.55, cz + 0.55, cy + 2.3]);
-        }
-      }
-    }
-
-    if (postData.length) {
-      const pMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
-      const pInst = new THREE.InstancedMesh(UNIT_BOX_GROUND, pMat, postData.length);
-      const dm = SCRATCH.dummy;
-      const clTmp = SCRATCH.col;
-      dm.rotation.set(0, 0, 0);
-      for (let i = 0; i < postData.length; i++) {
-        const o = postData[i];
-        dm.position.set(o.x, o.y, o.z);
-        dm.scale.set(o.sx, o.sy, o.sz);
-        dm.updateMatrix();
-        pInst.setMatrixAt(i, dm.matrix);
-        pInst.setColorAt(i, clTmp.set(o.c));
-      }
-      pInst.castShadow = true;
-      pInst.receiveShadow = true;
-      pInst.frustumCulled = false;
-      grp.add(pInst);
-    }
-
-    if (meshPos.length) {
-      const mGeo = new THREE.BufferGeometry();
-      mGeo.setAttribute('position', new THREE.Float32BufferAttribute(meshPos, 3));
-      mGeo.setAttribute('uv', new THREE.Float32BufferAttribute(meshUv, 2));
-      mGeo.setIndex(meshIdx);
-      mGeo.computeVertexNormals();
-      const mMat = new THREE.MeshLambertMaterial({
-        map: wireTex,
-        transparent: true,
-        opacity: 0.72,
-        alphaTest: 0.14,
-        side: THREE.DoubleSide
-      });
-      const mMesh = new THREE.Mesh(mGeo, mMat);
-      mMesh.userData.ignoreBullets = true;
-      grp.add(mMesh);
-    }
-
-    if (wirePos.length) {
-      const wGeo = new THREE.BufferGeometry();
-      wGeo.setAttribute('position', new THREE.Float32BufferAttribute(wirePos, 3));
-      wGeo.setIndex(wireIdx);
-      wGeo.computeVertexNormals();
-      const wMesh = new THREE.Mesh(
-        wGeo,
-        new THREE.MeshLambertMaterial({ color: 0xa2adb5, side: THREE.DoubleSide })
-      );
-      wMesh.userData.ignoreBullets = true;
-      grp.add(wMesh);
-    }
+    buildWireFence({
+      points: fPts,
+      getHeight: getTerrainHeight,
+      targetGroup: grp,
+      colliders,
+      addColliders,
+      wireTex
+    });
 
     /* Portón de establo de madera (dos grandes hojas ya abiertas, sin físicas) en la entrada de pedregullo */
     const [gx0, gz0] = fPts[0];
@@ -6578,6 +6446,7 @@ export function rebuildRoadsAndTerrain() {
   );
   buildLosDiablosGravelPath(_cachedRoadTex.gravel);
   buildOffroadCircuitVisuals(_cachedRoadTex.gravel, false);
+  buildCasaAnuelFence({ WORLD_ROOT, getTerrainHeight, addColliders: false, worldRefs });
   const ov = getMapOverrides();
   const objMod = (ov && ov.objects && ov.objects.modified) || {};
   const objDel = new Set((ov && ov.objects && ov.objects.deleted) || []);
@@ -7156,6 +7025,19 @@ export function initWorld(deps) {
     false
   );
 
+  /* Terraza nivelada para Casa de Anuel (it_8, esquina NO del predio cercado it_7) */
+  const CASA_ANUEL_Y = +(rawTerrainHeight(CASA_ANUEL_CONFIG.x, CASA_ANUEL_CONFIG.z) + CASA_ANUEL_CONFIG.padLift).toFixed(3);
+  addLmPad(
+    CASA_ANUEL_CONFIG.id,
+    CASA_ANUEL_CONFIG.x,
+    CASA_ANUEL_CONFIG.z,
+    CASA_ANUEL_CONFIG.padRx,
+    CASA_ANUEL_CONFIG.padRz,
+    CASA_ANUEL_Y,
+    CASA_ANUEL_CONFIG.padBlend,
+    false
+  );
+
   /* Plazoleta circular nivelada de Parque Carlos Vaz Ferreira (meseta circular suave en la ladera) */
   _vazPlazaY = +(rawTerrainHeight(VAZ_PLAZA_X, VAZ_PLAZA_Z)).toFixed(3);
   const _vazPlazaPad = addPad(VAZ_PLAZA_X, VAZ_PLAZA_Z, VAZ_PLAZA_R, VAZ_PLAZA_R, _vazPlazaY, 12, false);
@@ -7173,6 +7055,7 @@ export function initWorld(deps) {
   const sampledRoutes = buildCurvedRoadsAndTerrain(as, gr, swCurb, swTile);
   buildLosDiablosGravelPath(gravel);
   buildOffroadCircuitVisuals(gravel, true);
+  buildCasaAnuelFence({ WORLD_ROOT, getTerrainHeight, addColliders: true, worldRefs });
   LM.push({ n: 'Circuito Off-Road', x: OFFROAD_BOOTH_SPOT.x, z: OFFROAD_BOOTH_SPOT.z });
   rebuildStreetLampMeshes(sampledRoutes.streetLampSites || [], _objModMap, _objDelSet);
   rebuildConcreteBases();
@@ -11681,6 +11564,29 @@ export function initWorld(deps) {
       }),
       { fixedY: VICE_PARKING_Y, height: 19 }
     );
+
+    /* Casa de Anuel (mansión 3D Blender PBR en it_8 dentro del predio cercado it_7) */
+    buildMovableLandmark(
+      CASA_ANUEL_CONFIG.id,
+      'Casa de Anuel',
+      CASA_ANUEL_CONFIG.x,
+      CASA_ANUEL_CONFIG.z,
+      CASA_ANUEL_Y,
+      24,
+      () => buildCasaAnuel({
+        cx: CASA_ANUEL_CONFIG.x,
+        cz: CASA_ANUEL_CONFIG.z,
+        baseY: CASA_ANUEL_Y,
+        attachAsyncLandmarkMesh,
+        WORLD_ROOT,
+        GraphicsController,
+        updateWorldChunks,
+        LM,
+        sp,
+        worldRefs
+      }),
+      { fixedY: CASA_ANUEL_Y, height: 14 }
+    );
   }
 
   /* ===== 5. DISTRIBUCIÓN ORGÁNICA DE CASAS Y KIOSCOS SIGUIENDO LAS RUTAS CURVAS ===== */
@@ -11705,6 +11611,8 @@ export function initWorld(deps) {
     }
     /* No invadir el camino de pedregullo de acceso a Los Diablos Custom */
     if (isNearDealershipGravel(x, z, Math.max(hw, hd) + 1.5)) return false;
+    /* No invadir el predio cercado de Casa de Anuel (it_7 / it_8) */
+    if (isPointInCasaAnuelLot(x, z, Math.max(hw, hd) + 2.5)) return false;
     /* No invadir la calzada ni las veredas 3D de ninguna calle curva */
     const rq = queryRoad(x, z);
     const roadClear = rq.hasSidewalk ? 2.7 : 1.8;
@@ -11965,6 +11873,7 @@ export function initWorld(deps) {
       if (p.baseRef ? (signedDistToBase2D(tx, tz, p.baseRef) < 2.0) : (Math.abs(tx - p.x) < p.rx + 2 && Math.abs(tz - p.z) < p.rz + 2)) { blocked = true; break; }
     }
     if (!blocked && isNearDealershipGravel(tx, tz, 2.2)) blocked = true;
+    if (!blocked && isPointInCasaAnuelLot(tx, tz, 2.5)) blocked = true;
     if (blocked) continue;
     for (let j = 0; j < placedLots.length; j++) {
       const o = placedLots[j];
@@ -11997,6 +11906,7 @@ export function initWorld(deps) {
       if (p.baseRef ? (signedDistToBase2D(tx, tz, p.baseRef) < 2.2) : (Math.abs(tx - p.x) < p.rx + 2.2 && Math.abs(tz - p.z) < p.rz + 2.2)) { blocked = true; break; }
     }
     if (!blocked && isNearDealershipGravel(tx, tz, 2.4)) blocked = true;
+    if (!blocked && isPointInCasaAnuelLot(tx, tz, 2.5)) blocked = true;
     if (blocked) continue;
     for (let j = 0; j < placedLots.length; j++) {
       const o = placedLots[j];
@@ -13649,6 +13559,7 @@ export function updateWorld(dt) {
   updateViceParkingNightGlow(1 - k);
   updateTerminalCerroNightGlow(1 - k);
   updateFortalezaDynamic(dt, 1 - k, isOut);
+  updateCasaAnuelNightGlow(1 - k);
   updateOffroadTrafficLight();
 
   if ((_worldFrame++ & 3) === 0 && isOut) {

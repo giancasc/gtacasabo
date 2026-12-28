@@ -29,14 +29,20 @@ import {
   MAX_RED_FX, MAX_SPARKS, RED_LIFE, RED_POS, SL, SM, SP_LIFE, SP_POS, cash, muzzleSprite, redGeo,
   releaseFirework, releaseTracer, smg, spGeo, spawnDirectionalBlood, spawnSparks
 } from './fx.js';
-import { looseOfficers, patrolPool, releaseOfficer, releasePatrol, reportCrime } from './police.js';
+import { guardiaPool, looseOfficers, patrolPool, releaseOfficer, releasePatrol, reportCrime } from './police.js';
 import {
   handleBulletHitHumanoid, handleBulletHitPlayer, handleBulletHitReceptionist,
   handleVehicleExplosion, ragdollPlayer, stopPlayerRagdoll
 } from './damage.js';
+import {
+  cancelLeatherBagGrab, clearLeatherBags, equipPlayerLeatherBag, getNearbyLeatherBag,
+  hasPlayerLeatherBag, isLeatherBagGrabActive, removePlayerLeatherBag, syncPlayerLeatherBag,
+  tryInteractLeatherBag
+} from './leatherBag.js';
 import { enterZombiePlane, exitZombiePlane, hidePalancaDealer, syncMansionBossState } from './zombies.js';
 import { armoryActionNear, handleBulletHitArmoryVendor } from './armory.js';
 import { dapActionNear, resetCompanion } from './companion.js';
+import { initAnuelNpc, resetAnuelNpc } from './anuelNpc.js';
 import {
   EXPLANADA_BMX_SPAWN, attachCarjackApi, attachExhaustFlame, initNpcBmxAI, initNpcPeugeotAI, pickRandomNpcPeugeotSpawn,
   resetNpcBmx, resetNpcPeugeot, resetTrafficVehicles, spawnCirculatingTraffic
@@ -57,6 +63,14 @@ export function initEntities(deps) {
   GameState.hooks.hidePalancaDealer = hidePalancaDealer;
   GameState.hooks.armoryActionNear = armoryActionNear;
   GameState.hooks.dapActionNear = dapActionNear;
+  GameState.hooks.getNearbyLeatherBag = getNearbyLeatherBag;
+  GameState.hooks.tryInteractLeatherBag = tryInteractLeatherBag;
+  GameState.hooks.hasPlayerLeatherBag = hasPlayerLeatherBag;
+  GameState.hooks.equipPlayerLeatherBag = equipPlayerLeatherBag;
+  GameState.hooks.removePlayerLeatherBag = removePlayerLeatherBag;
+  GameState.hooks.isLeatherBagGrabActive = isLeatherBagGrabActive;
+  GameState.hooks.cancelLeatherBagGrab = cancelLeatherBagGrab;
+  GameState.hooks.syncPlayerLeatherBag = syncPlayerLeatherBag;
   GameState.hooks.onEnterZombiePlane = enterZombiePlane;
   GameState.hooks.onExitZombiePlane = exitZombiePlane;
   GameState.hooks.ragdollPlayer = ragdollPlayer;
@@ -73,6 +87,7 @@ export function initEntities(deps) {
     if (!GameState.runtime.pm) return;
     RagdollSystem.stop(GameState.runtime.pm);
     setHumanoidSkin(GameState.runtime.pm, skinId);
+    syncPlayerLeatherBag();
   };
 
   /* Inicializar motor balístico 3D unificado */
@@ -692,6 +707,9 @@ export function initEntities(deps) {
     runtime.portugalNpc = portugalNpc;
   }
 
+  /* NPC único "Anuel" (assets/models/personaje_anuel.glb) en la zona de Casa de Anuel y Los Diablos Custom */
+  initAnuelNpc();
+
   /* Billetes iniciales */
   for (let n = 0; n < 10; n++) cash(rnd(-150, 150), O + (1 + n % 6) * P_ + 7.5, Math.ceil(rnd(5, 40)));
 
@@ -775,7 +793,7 @@ export function initEntities(deps) {
     }
     for (let i = world.npcs.length - 1; i >= 0; i--) {
       const n = world.npcs[i];
-      if (n._mansionBoss) continue;
+      if (n._mansionBoss || n._anuelNpc) continue;
       if (n.th || n.arr > 0) { n.th = 0; n.arr = 0; n.loot = 0; resetShirtColor(n.m); }
       RagdollSystem.stop(n.m);
       resetHumanoidPose(n.m);
@@ -792,6 +810,7 @@ export function initEntities(deps) {
       }
       setF(n.m, 0);
     }
+    resetAnuelNpc();
     for (const f of world.FW) releaseFirework(f);
     world.FW.length = 0;
     world.FQ.length = 0;
@@ -829,12 +848,15 @@ export function initEntities(deps) {
       GameState.fx.reticle = false;
       GameState.fx.reticleLock = false;
     }
+    clearLeatherBags();
     for (const tr_ of world.TUR) {
       tr_.ang = 0; tr_.said = 0;
       tr_.ps.forEach(g => {
         RagdollSystem.stop(g);
         resetHumanoidPose(g);
         g.dn = 0;
+        g.hp = 85;
+        g._bolsoRolled = false;
         if (g.hx !== undefined) g.position.set(g.hx, onSlab(g.hx, g.hz), g.hz);
       });
     }
@@ -995,6 +1017,12 @@ export function initEntities(deps) {
       if (pf) {
         setVehicleDetail(patrolPool[i], false);
         setVehicleShadowFlag({ m: patrolPool[i] }, false);
+      }
+    }
+    for (let i = 0; i < guardiaPool.length; i++) {
+      if (pf) {
+        setVehicleDetail(guardiaPool[i], false);
+        setVehicleShadowFlag({ m: guardiaPool[i] }, false);
       }
     }
   });

@@ -2911,25 +2911,527 @@ export function bike() {
   return g;
 }
 
+export const CITROEN_POLICIA_MODEL_URL = 'assets/models/citroen_policia.glb';
+export const citroenPolicia = { tpl: null, list: [], clips: null };
+
+export const GUARDIA_REPUBLICANA_MODEL_URL = 'assets/models/guardia_republicana_camioneta.glb';
+export const guardiaRepublicana = { tpl: null, list: [], clips: null };
+
+export function setPatrolSiren(g, on, phase = 0) {
+  if (!g) return;
+  const key = on ? (phase ? 2 : 1) : 0;
+  if (g._sirenState === key) return;
+  g._sirenState = key;
+
+  const isGuardia = !!(g.userData && g.userData.guardiaRepublicana);
+
+  /* Low-poly fallback roof lights */
+  if (on) {
+    if (isGuardia) {
+      if (g.l1) g.l1.color.setHex(phase ? 0xff2a32 : 0x480c10);
+      if (g.l2) g.l2.color.setHex(phase ? 0x0c2458 : 0x3898ff);
+    } else {
+      if (g.l1) g.l1.color.setHex(phase ? 0x3898ff : 0x0c2458);
+      if (g.l2) g.l2.color.setHex(phase ? 0x0c2458 : 0x3898ff);
+    }
+  } else {
+    if (g.l1) g.l1.color.setHex(isGuardia ? 0x6a1016 : 0x102860);
+    if (g.l2) g.l2.color.setHex(0x102860);
+  }
+
+  /* High-detail LED lightbar domes (alternating strobe: red/blue for Guardia, blue/blue for Citroën) */
+  if (g._balizaL) {
+    if (isGuardia) {
+      if (on) {
+        g._balizaL.color.setHex(phase ? 0xff3b42 : 0x5c0e14);
+        g._balizaL.emissive.setHex(phase ? 0xff1e26 : 0x260608);
+        g._balizaL.emissiveIntensity = phase ? 2.2 : 0.14;
+      } else {
+        g._balizaL.color.setHex(0xd81822);
+        g._balizaL.emissive.setHex(0x52080c);
+        g._balizaL.emissiveIntensity = 0.14;
+      }
+    } else {
+      if (on) {
+        g._balizaL.color.setHex(phase ? 0x4ca8ff : 0x0e2a66);
+        g._balizaL.emissive.setHex(phase ? 0x1e84ff : 0x071436);
+        g._balizaL.emissiveIntensity = phase ? 2.1 : 0.14;
+      } else {
+        g._balizaL.color.setHex(0x1558e8);
+        g._balizaL.emissive.setHex(0x0a2c78);
+        g._balizaL.emissiveIntensity = 0.14;
+      }
+    }
+  }
+  if (g._balizaR) {
+    if (on) {
+      g._balizaR.color.setHex(phase ? 0x0e2a66 : 0x4ca8ff);
+      g._balizaR.emissive.setHex(phase ? 0x071436 : 0x1e84ff);
+      g._balizaR.emissiveIntensity = phase ? 0.14 : 2.1;
+    } else {
+      g._balizaR.color.setHex(isGuardia ? 0x1258e8 : 0x1558e8);
+      g._balizaR.emissive.setHex(0x0a2c78);
+      g._balizaR.emissiveIntensity = 0.14;
+    }
+  }
+}
+
+export function useCitroenPolicia(g) {
+  if (!citroenPolicia.tpl || g.userData.citroenPolicia) return;
+  g.userData.citroenPolicia = 1;
+  wrapLowPoly(g);
+  const inst = citroenPolicia.tpl.clone();
+  g._balizaL = null;
+  g._balizaR = null;
+  inst.traverse(o => {
+    if (!o.isMesh || !o.material) return;
+    const nm = o.material.name || '';
+    if (nm === 'Mat_Baliza_Blue_L') {
+      const m = o.material.clone();
+      g._balizaL = m;
+      o.material = m;
+    } else if (nm === 'Mat_Baliza_Blue_R') {
+      const m = o.material.clone();
+      g._balizaR = m;
+      o.material = m;
+    }
+  });
+  attachGlbDetail(g, inst, 1.52, 1.8, citroenPolicia.clips);
+  g._sirenState = -1;
+  setPatrolSiren(g, false, 0);
+}
+
+export function applyCitroenPoliciaModel(url = CITROEN_POLICIA_MODEL_URL, targetLength = 4.43) {
+  if (!url || !THREE.GLTFLoader || citroenPolicia.tpl) return;
+  const loader = new THREE.GLTFLoader();
+  loader.load(url, gl => {
+    const root = gl.scene;
+    const matMap = new Map();
+    const convertMat = sm => {
+      if (!sm) return M(0x3a4048);
+      if (matMap.has(sm)) return matMap.get(sm);
+      const nm = sm.name || '';
+      if (sm.map) { sm.map.colorSpace = THREE.SRGBColorSpace; markShared(sm.map); }
+      if (sm.emissiveMap) { sm.emissiveMap.colorSpace = THREE.SRGBColorSpace; markShared(sm.emissiveMap); }
+
+      let m;
+      if (nm === 'Mat_Headlight_LED') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xf6f8ff, emissive: 0xfff3d4, emissiveIntensity: 0.0,
+          specular: 0xffffff, shininess: 125, side: THREE.FrontSide
+        });
+        m.name = nm;
+        m.userData = { nc: false };
+        markShared(m);
+        _nightFrontMats.push(m);
+        matMap.set(sm, m);
+        return m;
+      }
+      if (nm === 'Mat_Taillight_Red') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xb01218, emissive: 0xe61418, emissiveIntensity: 0.0,
+          specular: 0xff7070, shininess: 112, side: THREE.FrontSide
+        });
+        m.name = nm;
+        m.userData = { nc: false };
+        markShared(m);
+        _nightBackMats.push(m);
+        matMap.set(sm, m);
+        return m;
+      }
+      if (nm === 'Mat_Baliza_Blue_L' || nm === 'Mat_Baliza_Blue_R') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x1558e8, emissive: 0x0a2c78, emissiveIntensity: 0.14,
+          specular: 0xaed4ff, shininess: 130, side: THREE.FrontSide
+        });
+        m.name = nm;
+        m.userData = { nc: false };
+        markShared(m);
+        matMap.set(sm, m);
+        return m;
+      }
+      if (nm === 'Mat_TintedGlass') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x121e28, specular: 0x90b8d8, shininess: 128,
+          transparent: true, opacity: 0.50, depthWrite: false, side: THREE.DoubleSide
+        });
+        m.name = nm;
+        m.userData = { nc: true };
+        markShared(m);
+        matMap.set(sm, m);
+        return m;
+      }
+      if (nm === 'Mat_Headlight_Glass') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xd8e8f6, specular: 0xffffff, shininess: 135,
+          transparent: true, opacity: 0.24, depthWrite: false, side: THREE.DoubleSide
+        });
+        m.name = nm;
+        m.userData = { nc: true };
+        markShared(m);
+        matMap.set(sm, m);
+        return m;
+      }
+      if (nm === 'Mat_Body_Police') {
+        m = new THREE.MeshPhongMaterial({
+          map: sm.map || null, color: 0xffffff,
+          specular: 0x808a96, shininess: 96, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_Chrome') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xdce2e8, specular: 0xffffff, shininess: 145, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_RimSilver') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xbcc3cb, specular: 0xdfe6ee, shininess: 98, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_Steel') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x8a929a, specular: 0xd0d8e0, shininess: 90, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_GlossBlack' || nm === 'Mat_Baliza_Center') {
+        m = new THREE.MeshPhongMaterial({
+          color: nm === 'Mat_GlossBlack' ? 0x101216 : 0x2c3848,
+          specular: 0x626c7a, shininess: 112, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_SecurityPanel') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x9bb0b4, specular: 0x708084, shininess: 56, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_TireRubber' || nm === 'Mat_DarkRecess' || nm === 'Mat_InteriorCharcoal') {
+        const col = nm === 'Mat_InteriorCharcoal' ? 0x24282e : nm === 'Mat_TireRubber' ? 0x1a1b1e : 0x0e1013;
+        m = new THREE.MeshPhongMaterial({
+          color: col, specular: 0x20242a, shininess: 14, side: THREE.FrontSide
+        });
+      } else {
+        m = new THREE.MeshPhongMaterial({
+          map: sm.map || null,
+          color: sm.map ? 0xffffff : (sm.color ? sm.color.getHex() : 0x22262c),
+          specular: 0x48505a, shininess: 48, side: THREE.FrontSide
+        });
+      }
+      m.name = nm;
+      m.userData = { nc: false };
+      markShared(m);
+      matMap.set(sm, m);
+      return m;
+    };
+
+    root.traverse(o => {
+      if (!o.isMesh) return;
+      markShared(o.geometry);
+      o.material = Array.isArray(o.material) ? o.material.map(convertMat) : convertMat(o.material);
+      const isGlass = !Array.isArray(o.material) && o.material.userData && o.material.userData.nc;
+      o.castShadow = !isGlass;
+      o.receiveShadow = true;
+    });
+
+    /* Mantener los domos izquierdo/derecho de la baliza sin fusionar para poder alternarlos */
+    for (const sName of ['Siren_Left', 'Siren_Right']) {
+      const sObj = root.getObjectByName(sName);
+      if (sObj) sObj.userData.keepSeparate = true;
+    }
+
+    root.updateMatrixWorld(true);
+    let bb = new THREE.Box3().setFromObject(root);
+    const sz = bb.getSize(new THREE.Vector3());
+    const refLen = sz.z > 0.01 ? sz.z : Math.max(sz.x, 0.01);
+    root.scale.multiplyScalar(targetLength / refLen);
+    root.updateMatrixWorld(true);
+    bb = new THREE.Box3().setFromObject(root);
+    root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+
+    const w = new THREE.Group();
+    w.add(root);
+    const entries = [];
+    for (const wn of ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR']) {
+      const obj = root.getObjectByName(wn);
+      if (obj) {
+        entries.push({
+          spin: [obj],
+          isFront: wn === 'Wheel_FL' || wn === 'Wheel_FR'
+        });
+      }
+    }
+    if (entries.length) rigWheelObjects(w, entries);
+    optimizeGlbMeshes(w);
+    citroenPolicia.clips = gl.animations || [];
+    citroenPolicia.tpl = w;
+    citroenPolicia.list.forEach(useCitroenPolicia);
+    citroenPolicia.list.length = 0;
+  }, undefined, e => console.warn('Citroen Policia GLB load error:', e));
+}
+
 export function patrol() {
   const g = new THREE.Group();
-  bx(g, 1.9, 0.75, 4.2, 0xf5f5f5, 0, 0.7, 0, null, true);
-  bx(g, 1.92, 0.3, 2.2, 0x1a237e, 0, 0.7, 0, null, false);
-  bx(g, 1.6, 0.65, 2.1, 0x223344, 0, 1.4, -0.2, GL, false);
-  g.l1 = new THREE.MeshBasicMaterial({ color: 0x330000 });
-  g.l2 = new THREE.MeshBasicMaterial({ color: 0x000033 });
-  bx(g, 0.5, 0.18, 0.35, 0, -0.4, 1.8, -0.2, g.l1, false).userData.keep = 1;
-  bx(g, 0.5, 0.18, 0.35, 0, 0.4, 1.8, -0.2, g.l2, false).userData.keep = 1;
+  bx(g, 1.88, 0.72, 4.35, 0xf2f4f7, 0, 0.68, 0, null, true);
+  bx(g, 1.90, 0.28, 2.55, 0x152557, 0, 0.70, 0, null, false);
+  bx(g, 1.56, 0.62, 2.05, 0x223344, 0, 1.32, -0.15, GL, false);
+  g.l1 = new THREE.MeshBasicMaterial({ color: 0x102860 });
+  g.l2 = new THREE.MeshBasicMaterial({ color: 0x102860 });
+  bx(g, 0.48, 0.14, 0.28, 0, -0.34, 1.70, -0.05, g.l1, false);
+  bx(g, 0.48, 0.14, 0.28, 0, 0.34, 1.70, -0.05, g.l2, false);
   for (const s of [-1, 1]) {
-    bx(g, 0.4, 0.25, 0.1, 0, s * 0.6, 0.75, 2.1, hl, false);
-    bx(g, 0.4, 0.25, 0.1, 0, s * 0.6, 0.75, -2.1, tailMat, false);
-    wheel(g, s * 1, 1.3);
-    wheel(g, s * 1, -1.3);
+    bx(g, 0.38, 0.22, 0.1, 0, s * 0.60, 0.70, 2.18, hl, false);
+    bx(g, 0.38, 0.22, 0.1, 0, s * 0.60, 0.72, -2.18, tailMat, false);
+    wheel(g, s * 0.92, 1.30, 0.31);
+    wheel(g, s * 0.92, -1.28, 0.31);
   }
   g.rotation.order = 'YXZ';
   WORLD_ROOT.add(g);
   wrapLowPoly(g);
-  return peuAdd(g, 'patrol');
+  citroenPolicia.tpl ? useCitroenPolicia(g) : citroenPolicia.list.push(g);
+  return g;
+}
+
+export function useGuardiaRepublicana(g) {
+  if (!guardiaRepublicana.tpl || g.userData.guardiaRepublicanaLoaded) return;
+  g.userData.guardiaRepublicanaLoaded = 1;
+  g.userData.guardiaRepublicana = 1;
+  wrapLowPoly(g);
+  const inst = guardiaRepublicana.tpl.clone();
+  g._balizaL = null;
+  g._balizaR = null;
+  inst.traverse(o => {
+    if (!o.isMesh || !o.material) return;
+    const nm = o.material.name || '';
+    if (nm === 'Mat_Baliza_Red_L') {
+      const m = o.material.clone();
+      g._balizaL = m;
+      o.material = m;
+    } else if (nm === 'Mat_Baliza_Blue_R') {
+      const m = o.material.clone();
+      g._balizaR = m;
+      o.material = m;
+    }
+  });
+  attachGlbDetail(g, inst, 1.52, 1.8, guardiaRepublicana.clips);
+  g._sirenState = -1;
+  setPatrolSiren(g, false, 0);
+}
+
+export function applyGuardiaRepublicanaModel(url = GUARDIA_REPUBLICANA_MODEL_URL, targetLength = 5.26) {
+  if (!url || !THREE.GLTFLoader || guardiaRepublicana.tpl) return;
+  const loader = new THREE.GLTFLoader();
+  loader.load(url, gl => {
+    const root = gl.scene;
+    const matMap = new Map();
+    const convertMat = sm => {
+      if (!sm) return M(0x3a4048);
+      if (matMap.has(sm)) return matMap.get(sm);
+      const nm = sm.name || '';
+      if (sm.map) { sm.map.colorSpace = THREE.SRGBColorSpace; markShared(sm.map); }
+      if (sm.emissiveMap) { sm.emissiveMap.colorSpace = THREE.SRGBColorSpace; markShared(sm.emissiveMap); }
+
+      let m;
+      if (nm === 'Mat_Headlight_LED') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xf6f9ff, emissive: 0xfff8ee, emissiveIntensity: 0.0,
+          specular: 0xffffff, shininess: 125, side: THREE.FrontSide
+        });
+        m.name = nm;
+        m.userData = { nc: false };
+        markShared(m);
+        _nightFrontMats.push(m);
+        matMap.set(sm, m);
+        return m;
+      }
+      if (nm === 'Mat_Taillight_Red') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xa81016, emissive: 0xe41218, emissiveIntensity: 0.0,
+          specular: 0xff7070, shininess: 112, side: THREE.FrontSide
+        });
+        m.name = nm;
+        m.userData = { nc: false };
+        markShared(m);
+        _nightBackMats.push(m);
+        matMap.set(sm, m);
+        return m;
+      }
+      if (nm === 'Mat_Baliza_Red_L') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xd81822, emissive: 0x52080c, emissiveIntensity: 0.14,
+          specular: 0xffa8b0, shininess: 132, side: THREE.FrontSide
+        });
+        m.name = nm;
+        m.userData = { nc: false };
+        markShared(m);
+        matMap.set(sm, m);
+        return m;
+      }
+      if (nm === 'Mat_Baliza_Blue_R') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x1258e8, emissive: 0x0a2c78, emissiveIntensity: 0.14,
+          specular: 0xaed4ff, shininess: 132, side: THREE.FrontSide
+        });
+        m.name = nm;
+        m.userData = { nc: false };
+        markShared(m);
+        matMap.set(sm, m);
+        return m;
+      }
+      if (nm === 'Mat_WindowMeshGrate') {
+        if (sm.map) {
+          sm.map.wrapS = THREE.RepeatWrapping;
+          sm.map.wrapT = THREE.RepeatWrapping;
+        }
+        m = new THREE.MeshPhongMaterial({
+          map: sm.map || null, color: 0xffffff,
+          specular: 0x3a4048, shininess: 32,
+          alphaTest: 0.42, transparent: false, side: THREE.DoubleSide
+        });
+        m.name = nm;
+        m.userData = { nc: false };
+        markShared(m);
+        matMap.set(sm, m);
+        return m;
+      }
+      if (nm === 'Mat_TintedGlass') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x162028, specular: 0x90b8d8, shininess: 128,
+          transparent: true, opacity: 0.56, depthWrite: false, side: THREE.DoubleSide
+        });
+        m.name = nm;
+        m.userData = { nc: true };
+        markShared(m);
+        matMap.set(sm, m);
+        return m;
+      }
+      if (nm === 'Mat_Headlight_Glass') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xe8f0f6, specular: 0xffffff, shininess: 135,
+          transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide
+        });
+        m.name = nm;
+        m.userData = { nc: true };
+        markShared(m);
+        matMap.set(sm, m);
+        return m;
+      }
+      if (nm === 'Mat_Body_GuardiaRepublicana') {
+        m = new THREE.MeshPhongMaterial({
+          map: sm.map || null, color: 0xffffff,
+          specular: 0x808a96, shininess: 98, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_Chrome') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xdce2e8, specular: 0xffffff, shininess: 145, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_BrushedSilver') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xc6cdd5, specular: 0xe6edf4, shininess: 112, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_RimSilver') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xc0c7cf, specular: 0xdfe6ee, shininess: 98, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_Steel') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x8a929a, specular: 0xd0d8e0, shininess: 90, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_Baliza_Center') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xdce4ee, emissive: 0xeef4ff, emissiveIntensity: 0.25,
+          specular: 0xffffff, shininess: 120, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_TurnAmber') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xe88b14, specular: 0xffd088, shininess: 85, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_LicensePlate') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xdfe3e8, specular: 0x88929a, shininess: 48, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_BlackSteel') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x121418, specular: 0x4e5662, shininess: 72, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mat_TireRubber' || nm === 'Mat_DarkRecess' || nm === 'Mat_Bedliner' || nm === 'Mat_InteriorCharcoal') {
+        const col = nm === 'Mat_InteriorCharcoal' ? 0x24272d : nm === 'Mat_TireRubber' ? 0x1a1b1e : nm === 'Mat_Bedliner' ? 0x141619 : 0x0c0e11;
+        m = new THREE.MeshPhongMaterial({
+          color: col, specular: 0x20242a, shininess: 14, side: THREE.FrontSide
+        });
+      } else {
+        m = new THREE.MeshPhongMaterial({
+          map: sm.map || null,
+          color: sm.map ? 0xffffff : (sm.color ? sm.color.getHex() : 0x1a1d22),
+          specular: 0x48505a, shininess: 44, side: THREE.FrontSide
+        });
+      }
+      m.name = nm;
+      m.userData = { nc: false };
+      markShared(m);
+      matMap.set(sm, m);
+      return m;
+    };
+
+    root.traverse(o => {
+      if (!o.isMesh) return;
+      markShared(o.geometry);
+      o.material = Array.isArray(o.material) ? o.material.map(convertMat) : convertMat(o.material);
+      const isGlass = !Array.isArray(o.material) && o.material.userData && o.material.userData.nc;
+      o.castShadow = !isGlass;
+      o.receiveShadow = true;
+    });
+
+    /* Mantener los domos izquierdo/derecho de la baliza sin fusionar para poder alternarlos (rojo/azul) */
+    for (const sName of ['Siren_Left', 'Siren_Right']) {
+      const sObj = root.getObjectByName(sName);
+      if (sObj) sObj.userData.keepSeparate = true;
+    }
+
+    root.updateMatrixWorld(true);
+    let bb = new THREE.Box3().setFromObject(root);
+    const sz = bb.getSize(new THREE.Vector3());
+    const refLen = sz.z > 0.01 ? sz.z : Math.max(sz.x, 0.01);
+    root.scale.multiplyScalar(targetLength / refLen);
+    root.updateMatrixWorld(true);
+    bb = new THREE.Box3().setFromObject(root);
+    root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+
+    const w = new THREE.Group();
+    w.add(root);
+    const entries = [];
+    for (const wn of ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR']) {
+      const obj = root.getObjectByName(wn);
+      if (obj) {
+        entries.push({
+          spin: [obj],
+          isFront: wn === 'Wheel_FL' || wn === 'Wheel_FR'
+        });
+      }
+    }
+    if (entries.length) rigWheelObjects(w, entries);
+    optimizeGlbMeshes(w);
+    guardiaRepublicana.clips = gl.animations || [];
+    guardiaRepublicana.tpl = w;
+    guardiaRepublicana.list.forEach(useGuardiaRepublicana);
+    guardiaRepublicana.list.length = 0;
+  }, undefined, e => console.warn('Guardia Republicana GLB load error:', e));
+}
+
+export function guardiaPatrol() {
+  const g = new THREE.Group();
+  g.userData.guardiaRepublicana = 1;
+  g.userData.isGuardiaModel = 1;
+  bx(g, 1.92, 0.80, 5.15, 0xf3f5f8, 0, 0.78, 0, null, true);
+  bx(g, 1.94, 0.28, 4.95, 0x111214, 0, 0.92, 0, null, false);
+  bx(g, 1.68, 0.66, 2.05, 0x223344, 0, 1.48, 0.25, GL, false);
+  g.l1 = new THREE.MeshBasicMaterial({ color: 0x6a1016 });
+  g.l2 = new THREE.MeshBasicMaterial({ color: 0x102860 });
+  bx(g, 0.50, 0.14, 0.28, 0, 0.34, 1.88, 0.02, g.l1, false);
+  bx(g, 0.50, 0.14, 0.28, 0, -0.34, 1.88, 0.02, g.l2, false);
+  for (const s of [-1, 1]) {
+    bx(g, 0.40, 0.22, 0.1, 0, s * 0.64, 0.88, 2.58, hl, false);
+    bx(g, 0.36, 0.38, 0.1, 0, s * 0.78, 0.92, -2.56, tailMat, false);
+    wheel(g, s * 0.88, 1.60, 0.38);
+    wheel(g, s * 0.88, -1.55, 0.38);
+  }
+  g.rotation.order = 'YXZ';
+  WORLD_ROOT.add(g);
+  wrapLowPoly(g);
+  guardiaRepublicana.tpl ? useGuardiaRepublicana(g) : guardiaRepublicana.list.push(g);
+  return g;
 }
 
 /* ---------- Spawns y utilidades de entidades ---------- */

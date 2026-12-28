@@ -3908,6 +3908,8 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
           if (Math.abs(fx - MANSION_X) < MANSION_FENCE_R + 0.65 && Math.abs(fz - MANSION_Z) < MANSION_FENCE_R + 0.65) continue;
           /* Dejar libres esquinas, cebras y cruces de otras calles */
           if (hitsOtherAsphalt(fx, fz, rt.name, i, rt.hasSidewalk ? 4.4 : 2.2, false, segCount)) continue;
+          const rqLamp = queryRoad(fx, fz);
+          if (rqLamp.halfW > 0 && rqLamp.dist < rqLamp.halfW + 0.20) continue;
           if (isLampTooClose(fx, fz, isAvenueLamp ? 10.2 : 12.0)) continue;
 
           regLampPos(fx, fz);
@@ -7108,6 +7110,56 @@ export function initWorld(deps) {
     return wPick(def.palette);
   };
 
+  const findNearestFreeSpotOffRoad = (x, z, colR) => {
+    const rq0 = queryRoad(x, z);
+    const onStreetMargin = Math.max(0.9, colR + 0.35);
+    if (!(rq0.halfW > 0 && rq0.dist < rq0.halfW + onStreetMargin)) {
+      return { x, z, moved: false };
+    }
+
+    const radii = [2, 4, 6, 8, 10, 13, 16, 20, 25, 30, 36];
+    const angles = 16;
+    const minBX = WORLD_BOUNDS.minX + 4;
+    const maxBX = WORLD_BOUNDS.maxX - 4;
+    const minBZ = WORLD_BOUNDS.minZ + 4;
+    const maxBZ = WORLD_BOUNDS.maxZ - 4;
+
+    const overlapsCollider = (cx, cz, margin) => {
+      for (let i = 0; i < colliders.length; i++) {
+        const c = colliders[i];
+        if (cx + margin > c[0] && cx - margin < c[2] && cz + margin > c[1] && cz - margin < c[3]) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const search = (relaxed) => {
+      for (let ri = 0; ri < radii.length; ri++) {
+        const r = radii[ri];
+        for (let ai = 0; ai < angles; ai++) {
+          const ang = (ai / angles) * Math.PI * 2;
+          const cx = x + Math.cos(ang) * r;
+          const cz = z + Math.sin(ang) * r;
+          if (cx < minBX || cx > maxBX || cz < minBZ || cz > maxBZ) continue;
+          const rq = queryRoad(cx, cz);
+          const clearance = relaxed
+            ? (rq.halfW + 1.0 + colR)
+            : (rq.halfW + (rq.hasSidewalk ? 3.2 : 1.8) + colR);
+          if (rq.halfW > 0 && rq.dist < clearance) continue;
+          if (getTerrainHeight(cx, cz) <= WATER_Y + 0.35) continue;
+          if (Math.hypot(cx - FORT_X, cz - FORT_Z) <= FORT_R + 2) continue;
+          if (Math.abs(cx - MANSION_X) < MANSION_FENCE_R + 1 && Math.abs(cz - MANSION_Z) < MANSION_FENCE_R + 1) continue;
+          if (overlapsCollider(cx, cz, colR + 0.8)) continue;
+          return { x: cx, z: cz, moved: true };
+        }
+      }
+      return null;
+    };
+
+    return search(false) || search(true) || { x, z, moved: false };
+  };
+
   const placeTree = (modelId, x, z, opts = null) => {
     const def = resolveTreeDef(modelId);
     const isCustom = !!(opts && opts.isCustom);
@@ -7137,6 +7189,16 @@ export function initWorld(deps) {
     const id = (opts && opts.id) || ('tree_' + (_treeSeq++));
     const isDel = !isCustom && _objDelSet.has(id);
     const mod = !isCustom ? _objModMap[id] : null;
+    let movedOffRoad = false;
+    if (!isCustom && !mod) {
+      const colR = (def.colliderRadius || 0.4) * baseScale;
+      const spot = findNearestFreeSpotOffRoad(x, z, colR);
+      if (spot.moved) {
+        x = spot.x;
+        z = spot.z;
+        movedOffRoad = true;
+      }
+    }
     const halfW = def.width * 0.5;
     const halfD = def.depth * 0.5;
     const rad = Math.max(halfW, halfD) * 0.85;
@@ -7158,7 +7220,7 @@ export function initWorld(deps) {
     const fdy = (mod && Number.isFinite(+mod.dy)) ? +mod.dy : ((opts && +opts.dy) || 0);
     const frot = (mod && Number.isFinite(+mod.rotY)) ? +mod.rotY : origRotY;
     const fsc = (mod && Number.isFinite(+mod.scale)) ? +mod.scale : baseScale;
-    const ty = (forcedY != null && !mod ? forcedY : getTerrainHeight(fx, fz)) + fdy;
+    const ty = (forcedY != null && !mod && !movedOffRoad ? forcedY : getTerrainHeight(fx, fz)) + fdy;
 
     if (!isDel && def.colliderRadius > 0) {
       const colR = def.colliderRadius * fsc;
@@ -11990,7 +12052,11 @@ export function initWorld(deps) {
   }
 
   /* Faroles de plazas, parques, Rambla y terminales integrados al sistema funcional de alumbrado de Montevideo */
-  buildPlazaAndLandmarkPoles(pl, lp, _objModMap, _objDelSet);
+  const filteredPl = pl.filter((p) => {
+    const rqP = queryRoad(p.x, p.z);
+    return !(rqP.halfW > 0 && rqP.dist < rqP.halfW + 0.20);
+  });
+  buildPlazaAndLandmarkPoles(filteredPl, lp, _objModMap, _objDelSet);
 
   const _editableRockRecords = [];
   for (let i = 0; i < rocks.length; i++) {

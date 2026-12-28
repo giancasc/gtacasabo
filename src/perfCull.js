@@ -93,14 +93,14 @@ function scan(scene, vehs) {
 
   items = [];
   const walk = o => {
-    if (skip.has(o) || o.rig) return;
+    if (!o || skip.has(o) || o.rig || (o.userData && o.userData.noPerfCull)) return;
     if (o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh && o.geometry) {
       if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
       const s = o.geometry.boundingSphere;
       if (s) {
         const size = s.radius * o.matrixWorld.getMaxScaleOnAxis();
         if (size > 0 && size < MAX_STATIC_RADIUS) {
-                    const thresh = Math.max(20, size / RATIO) + size;
+          const thresh = Math.max(20, size / RATIO) + size;
           items.push({ o, c: s.center, t2: thresh * thresh });
         }
       }
@@ -122,11 +122,28 @@ export function cullScene(scene, vehs, cam) {
     }
   }
   const cx = cam.position.x, cy = cam.position.y, cz = cam.position.z;
+  let writeIdx = 0;
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
-    if (!it.o.visible) continue;
-    _tmpCenter.copy(it.c).applyMatrix4(it.o.matrixWorld);
+    const o = it.o;
+    if (!o) continue;
+    let p = o;
+    let inScene = false;
+    let optedOut = false;
+    let vis = true;
+    while (p) {
+      if (p.userData && p.userData.noPerfCull) { optedOut = true; break; }
+      if (!p.visible) vis = false;
+      if (p === scene) { inScene = true; break; }
+      p = p.parent;
+    }
+    if (!inScene || optedOut) continue;
+    if (writeIdx !== i) items[writeIdx] = it;
+    writeIdx++;
+    if (!vis) continue;
+    _tmpCenter.copy(it.c).applyMatrix4(o.matrixWorld);
     const dx = _tmpCenter.x - cx, dy = _tmpCenter.y - cy, dz = _tmpCenter.z - cz;
-    if (dx * dx + dy * dy + dz * dz > it.t2) hide(it.o);
+    if (dx * dx + dy * dy + dz * dz > it.t2) hide(o);
   }
+  if (writeIdx !== items.length) items.length = writeIdx;
 }

@@ -6,7 +6,7 @@ import {
 } from './state.js';
 import {
   R, S, Cam, WORLD_ROOT, INTERIORS_ROOT, hemi, sun, plight, iL, sk, cD, cN, cS,
-  M, winMat, lampMat, hl, peuGlow, rg, markShared, disposeObj,
+  M, winMat, lampMat, hl, peuGlow, rg, markShared, disposeObj, disposeMaterial,
   UNIT_BOX, UNIT_BOX_GROUND, UNIT_CYL, UNIT_CYL_6, UNIT_SPH, UNIT_CONE,
   GraphicsController, FrustumCull, onGraphicsApply, mkPoints, GPU
 } from './graphics.js';
@@ -153,6 +153,14 @@ const _worldChunkMap = new Map();
 const _landmarkCullList = [];
 const _landmarkInstMat = markShared(new THREE.MeshLambertMaterial({ color: 0xffffff }));
 const _UNIT_CYL_18 = markShared(new THREE.CylinderGeometry(1, 1, 1, 18));
+
+function disposeDiscardedMaterials(mats) {
+  if (!mats) return;
+  const seenTex = new Set();
+  for (const m of mats) {
+    disposeMaterial(m, seenTex);
+  }
+}
 const _lmBox = new THREE.Box3();
 const _lmSphere = new THREE.Sphere();
 
@@ -2912,7 +2920,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
   tGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
   /* Dividir el terreno (260x250 quads) en 5x5=25 tiles con frustum culling individual y normales sin costuras */
-  const terrainMat = markShared(new THREE.MeshLambertMaterial({ map: grTex, vertexColors: true }));
+  const terrainMat = new THREE.MeshLambertMaterial({ map: grTex, vertexColors: true });
   const terrainGroup = new THREE.Group();
   terrainGroup.userData.ignoreBullets = true;
   const uvAttr = tGeo.attributes.uv;
@@ -3006,7 +3014,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     uFogNear:  { value: 50 },
     uFogFar:   { value: 250 }
   };
-  const seaWaterMat = markShared(GPU ? seaNodeMaterial(seaWaterUniforms) : new THREE.ShaderMaterial({
+  const seaWaterMat = GPU ? seaNodeMaterial(seaWaterUniforms) : new THREE.ShaderMaterial({
     uniforms: seaWaterUniforms,
     transparent: true,
     depthWrite: false,
@@ -3090,7 +3098,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
         #include <colorspace_fragment>
       }
     `
-  }));
+  });
   worldRefs.seaWaterUniforms = seaWaterUniforms;
 
   const seaWaterMesh = new THREE.Mesh(
@@ -4756,7 +4764,7 @@ function buildCurvedRoadsAndTerrain(asTex, grTex, swCurbTex, swTileTex) {
     curbGeo.setAttribute('position', new THREE.Float32BufferAttribute(curbPos, 3));
     curbGeo.setIndex(curbIdx);
     curbGeo.computeVertexNormals();
-    const curbMesh = new THREE.Mesh(curbGeo, markShared(new THREE.MeshLambertMaterial({ color: 0x8f8c84 })));
+    const curbMesh = new THREE.Mesh(curbGeo, M(0x8f8c84));
     curbMesh.receiveShadow = true;
     rtGroup.add(curbMesh);
   }
@@ -5723,9 +5731,9 @@ function buildOffroadCircuitVisuals(gravelTex, addColliders = true) {
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1
     });
-    const redMat = markShared(new THREE.MeshLambertMaterial({ color: 0xe53935 }));
-    const whiteMat = markShared(new THREE.MeshLambertMaterial({ color: 0xf5f5f5 }));
-    const orangeFlagMat = markShared(new THREE.MeshLambertMaterial({ color: 0xff6d00, side: THREE.DoubleSide }));
+    const redMat = M(0xe53935);
+    const whiteMat = M(0xf5f5f5);
+    const orangeFlagMat = new THREE.MeshLambertMaterial({ color: 0xff6d00, side: THREE.DoubleSide });
 
     for (let ri = 0; ri < OFFROAD_RAMPS.length; ri++) {
       const r = OFFROAD_RAMPS[ri];
@@ -6002,7 +6010,7 @@ function buildOffroadCircuitVisuals(gravelTex, addColliders = true) {
     }
 
     if (postData.length) {
-      const pMat = markShared(new THREE.MeshLambertMaterial({ color: 0xffffff }));
+      const pMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
       const pInst = new THREE.InstancedMesh(UNIT_BOX_GROUND, pMat, postData.length);
       const dm = SCRATCH.dummy;
       const clTmp = SCRATCH.col;
@@ -6046,7 +6054,7 @@ function buildOffroadCircuitVisuals(gravelTex, addColliders = true) {
       wGeo.computeVertexNormals();
       const wMesh = new THREE.Mesh(
         wGeo,
-        markShared(new THREE.MeshLambertMaterial({ color: 0xa2adb5, side: THREE.DoubleSide }))
+        new THREE.MeshLambertMaterial({ color: 0xa2adb5, side: THREE.DoubleSide })
       );
       wMesh.userData.ignoreBullets = true;
       grp.add(wMesh);
@@ -6062,9 +6070,9 @@ function buildOffroadCircuitVisuals(gravelTex, addColliders = true) {
     const gateMidZ = (gz0 + gz1) * 0.5;
     const gateMidY = Math.max(gy0, gy1);
     const gateAng = Math.atan2(gx1 - gx0, gz1 - gz0);
-    const gatePostMat = markShared(new THREE.MeshLambertMaterial({ color: 0x4e342e }));
-    const barnTrimMat = markShared(new THREE.MeshLambertMaterial({ color: 0x3e2723 }));
-    const barnIronMat = markShared(new THREE.MeshLambertMaterial({ color: 0x1e2228 }));
+    const gatePostMat = M(0x4e342e);
+    const barnTrimMat = M(0x3e2723);
+    const barnIronMat = M(0x1e2228);
     for (const [px, py, pz] of [[gx0, gy0, gz0], [gx1, gy1, gz1]]) {
       const pier = new THREE.Mesh(UNIT_BOX_GROUND, gatePostMat);
       pier.scale.set(0.45, 5.2, 0.45);
@@ -6107,9 +6115,9 @@ function buildOffroadCircuitVisuals(gravelTex, addColliders = true) {
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.wrapS = THREE.RepeatWrapping;
       tex.wrapT = THREE.RepeatWrapping;
-      return markShared(tex);
+      return tex;
     })();
-    const barnPanelMat = markShared(new THREE.MeshLambertMaterial({ map: barnWoodTex }));
+    const barnPanelMat = new THREE.MeshLambertMaterial({ map: barnWoodTex });
 
     /* Dos grandes hojas de establo montadas en los postes del marco, abiertas hacia adentro (~104°), sin colisión */
     const leafW = Math.min(7.6, gateSpan * 0.47);
@@ -6199,9 +6207,9 @@ function buildOffroadCircuitVisuals(gravelTex, addColliders = true) {
 
     const spanHalf = OFFROAD_TRACK_WIDTH * 0.5 + 1.55; /* 6.8 m a cada lado: 100% fuera de la pista */
     const archH = 6.4;
-    const timberMat = markShared(new THREE.MeshLambertMaterial({ color: 0x5d4037 }));
-    const trussMat = markShared(new THREE.MeshLambertMaterial({ color: 0x263238 }));
-    const lampGlowMat = markShared(new THREE.MeshBasicMaterial({ color: 0xffe082 }));
+    const timberMat = M(0x5d4037);
+    const trussMat = M(0x263238);
+    const lampGlowMat = new THREE.MeshBasicMaterial({ color: 0xffe082 });
 
     for (const side of [-1, 1]) {
       const lx = side * spanHalf;
@@ -6219,7 +6227,7 @@ function buildOffroadCircuitVisuals(gravelTex, addColliders = true) {
       archGrp.add(cap);
 
       /* Pila de cubiertas decorativa en la base de cada torre */
-      const tireMat = markShared(new THREE.MeshLambertMaterial({ color: 0x1b1e22 }));
+      const tireMat = M(0x1b1e22);
       for (let ti = 0; ti < 2; ti++) {
         const tire = new THREE.Mesh(UNIT_CYL_6, tireMat);
         tire.scale.set(0.95, 0.34, 0.95);
@@ -6242,9 +6250,9 @@ function buildOffroadCircuitVisuals(gravelTex, addColliders = true) {
     topBeam.castShadow = true;
     archGrp.add(topBeam);
 
-    const tlHousingMat = markShared(new THREE.MeshLambertMaterial({ color: 0x1e242b }));
-    const tlTrimMat = markShared(new THREE.MeshLambertMaterial({ color: 0x455a64 }));
-    const tlRimMat = markShared(new THREE.MeshLambertMaterial({ color: 0x111418 }));
+    const tlHousingMat = M(0x1e242b);
+    const tlTrimMat = M(0x455a64);
+    const tlRimMat = M(0x111418);
     const tlY = archH - 0.72;
 
     for (const sx of [-1.12, 1.12]) {
@@ -6294,11 +6302,11 @@ function buildOffroadCircuitVisuals(gravelTex, addColliders = true) {
       transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide
     });
 
-    const lensGeo = markShared(new THREE.CylinderGeometry(0.25, 0.25, 0.06, 18));
+    const lensGeo = new THREE.CylinderGeometry(0.25, 0.25, 0.06, 18);
     lensGeo.rotateX(Math.PI / 2);
-    const rimGeo = markShared(new THREE.CylinderGeometry(0.31, 0.31, 0.05, 16));
+    const rimGeo = new THREE.CylinderGeometry(0.31, 0.31, 0.05, 16);
     rimGeo.rotateX(Math.PI / 2);
-    const haloGeo = markShared(new THREE.PlaneGeometry(0.95, 0.95));
+    const haloGeo = new THREE.PlaneGeometry(0.95, 0.95);
 
     const redHalos = [];
     const yellowHalos = [];
@@ -6389,7 +6397,7 @@ function buildOffroadCircuitVisuals(gravelTex, addColliders = true) {
     grp.add(archGrp);
 
     /* Marcas sutiles de grilla de largada en los 8 cajones */
-    const gridMarkMat = markShared(new THREE.MeshBasicMaterial({ color: 0xf5f5f5, transparent: true, opacity: 0.72, side: THREE.DoubleSide }));
+    const gridMarkMat = new THREE.MeshBasicMaterial({ color: 0xf5f5f5, transparent: true, opacity: 0.72, side: THREE.DoubleSide });
     for (let gi = 0; gi < OFFROAD_GRID_SLOTS.length; gi++) {
       const gs = OFFROAD_GRID_SLOTS[gi];
       const gy = getTerrainHeight(gs.x, gs.z) + 0.085;
@@ -6413,12 +6421,12 @@ function buildOffroadCircuitVisuals(gravelTex, addColliders = true) {
     boothGrp.position.set(bs.x, by, bs.z);
     boothGrp.rotation.y = bs.a; /* +Z local mira hacia el frente del kiosco (Oeste hacia el camino de pedregullo) */
 
-    const woodDark = markShared(new THREE.MeshLambertMaterial({ color: 0x4e342e }));
-    const woodMid = markShared(new THREE.MeshLambertMaterial({ color: 0x795548 }));
-    const roofMat = markShared(new THREE.MeshLambertMaterial({ color: 0x37474f }));
-    const accentMat = markShared(new THREE.MeshLambertMaterial({ color: 0xff5722 }));
-    const tireMat = markShared(new THREE.MeshLambertMaterial({ color: 0x1d2024 }));
-    const glowMat = markShared(new THREE.MeshBasicMaterial({ color: 0xffe082 }));
+    const woodDark = M(0x4e342e);
+    const woodMid = M(0x795548);
+    const roofMat = M(0x37474f);
+    const accentMat = M(0xff5722);
+    const tireMat = M(0x1d2024);
+    const glowMat = new THREE.MeshBasicMaterial({ color: 0xffe082 });
 
     /* Tarima base */
     const deck = new THREE.Mesh(UNIT_BOX_GROUND, woodDark);
@@ -8440,7 +8448,7 @@ export function initWorld(deps) {
               opaqueItems.push({ geom, color: sm && sm.color ? sm.color.clone() : new THREE.Color(0xffffff) });
             }
           });
-          for (const om of origMats) om.dispose();
+          disposeDiscardedMaterials(origMats);
 
           if (opaqueItems.length) {
             const g = markShared(mergeColoredGeometries(opaqueItems));
@@ -8559,7 +8567,7 @@ export function initWorld(deps) {
               opaqueItems.push({ geom, color: sm && sm.color ? sm.color.clone() : new THREE.Color(0xffffff) });
             }
           });
-          for (const om of origMats) om.dispose();
+          disposeDiscardedMaterials(origMats);
 
           if (opaqueItems.length) {
             const g = markShared(mergeColoredGeometries(opaqueItems));
@@ -8657,10 +8665,10 @@ export function initWorld(deps) {
     /* Helper para construir una caja de munición 3D */
     const makeAmmoBoxMesh = (scale = 1) => {
       const grp = new THREE.Group();
-      const bodyMat = markShared(new THREE.MeshLambertMaterial({ color: 0x3b4d2b }));
-      const lidMat = markShared(new THREE.MeshLambertMaterial({ color: 0x2f3e22 }));
-      const bandMat = markShared(new THREE.MeshLambertMaterial({ color: 0xd9a72e }));
-      const brassMat = markShared(new THREE.MeshLambertMaterial({ color: 0xc59b32 }));
+      const bodyMat = M(0x3b4d2b);
+      const lidMat = M(0x2f3e22);
+      const bandMat = M(0xd9a72e);
+      const brassMat = M(0xc59b32);
 
       const body = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.26, 0.24), bodyMat);
       body.position.y = 0.13;
@@ -8837,7 +8845,7 @@ export function initWorld(deps) {
                 opaqueItems.push({ geom, color: sm && sm.color ? sm.color.clone() : new THREE.Color(0x222222) });
               }
             });
-            for (const om of origMats) om.dispose();
+            disposeDiscardedMaterials(origMats);
 
             const root = new THREE.Group();
             if (opaqueItems.length) {
@@ -10365,19 +10373,12 @@ export function initWorld(deps) {
       );
 
       const convertGlbMaterial = (origMat) => {
-        if (!origMat) return markShared(new THREE.MeshLambertMaterial({ color: 0xdddddd }));
+        if (!origMat) return M(0xdddddd);
         const nm = origMat.name || '';
         const isLed = /Mat_LED_/i.test(nm);
         const isWinGlow = /Mat_Win_WarmCurtain/i.test(nm);
         const isGlass = /Mat_Glass_/i.test(nm);
         const isWater = /Mat_Pool_Water/i.test(nm);
-        if (origMat.map) {
-          origMat.map.colorSpace = THREE.SRGBColorSpace;
-          origMat.map.anisotropy = 4;
-          origMat.map.wrapS = THREE.RepeatWrapping;
-          origMat.map.wrapT = THREE.RepeatWrapping;
-          origMat.map.needsUpdate = true;
-        }
         if (isLed) {
           const em = origMat.emissive && (origMat.emissive.r + origMat.emissive.g + origMat.emissive.b > 0.05)
             ? origMat.emissive.clone() : new THREE.Color(0xffe0a0);
@@ -10395,6 +10396,14 @@ export function initWorld(deps) {
             color: origMat.color ? origMat.color.clone() : new THREE.Color(frost ? 0xb8d6e6 : 0x162938),
             transparent: true, opacity: frost ? 0.72 : 0.44, depthWrite: false, side: THREE.DoubleSide
           }));
+        }
+        if (origMat.map) {
+          origMat.map.colorSpace = THREE.SRGBColorSpace;
+          origMat.map.anisotropy = 4;
+          origMat.map.wrapS = THREE.RepeatWrapping;
+          origMat.map.wrapT = THREE.RepeatWrapping;
+          origMat.map.needsUpdate = true;
+          markShared(origMat.map);
         }
         const lm = markShared(new THREE.MeshLambertMaterial({
           color: origMat.map ? new THREE.Color(0xffffff) : (origMat.color ? origMat.color.clone() : new THREE.Color(0xffffff)),
@@ -10414,7 +10423,7 @@ export function initWorld(deps) {
         const loader = new THREE.GLTFLoader();
         const matCache = new Map();
         const getCachedMat = (orig) => {
-          if (!orig) return convertGlbMaterial(null);
+          if (!orig) return M(0xdddddd);
           if (matCache.has(orig.uuid)) return matCache.get(orig.uuid);
           const nm = convertGlbMaterial(orig);
           matCache.set(orig.uuid, nm);
@@ -10426,10 +10435,16 @@ export function initWorld(deps) {
           gl => {
             const root = gl.scene;
             const toAdd = [];
+            const origMats = new Set();
             root.traverse(o => {
               if (!o.isMesh || !o.geometry) return;
               const nm = o.name || '';
               const origMat = Array.isArray(o.material) ? o.material[0] : o.material;
+              if (Array.isArray(o.material)) {
+                for (let k = 0; k < o.material.length; k++) if (o.material[k]) origMats.add(o.material[k]);
+              } else if (origMat) {
+                origMats.add(origMat);
+              }
               const matNm = (origMat && origMat.name) || '';
               const isTransp = /Glass|Water/i.test(matNm);
               const isLed = /Mat_LED_/i.test(matNm);
@@ -10441,6 +10456,7 @@ export function initWorld(deps) {
               if (/pool_water/i.test(nm)) uState.poolWater = o;
               toAdd.push(o);
             });
+            disposeDiscardedMaterials(origMats);
             uHolder.add(root);
             for (let i = 0; i < toAdd.length; i++) {
               attachAsyncLandmarkMesh('landmark_u_house', toAdd[i], toAdd[i].castShadow);
@@ -10458,6 +10474,7 @@ export function initWorld(deps) {
           gl => {
             const root = gl.scene;
             const panels = new Array(6).fill(null);
+            const origMats = new Set();
             root.traverse(o => {
               if (!o.isObject3D) return;
               const m = /^GaragePanel_(\d)$/.exec(o.name || '');
@@ -10467,8 +10484,10 @@ export function initWorld(deps) {
               }
               if (o.isMesh) {
                 if (Array.isArray(o.material)) {
+                  for (let k = 0; k < o.material.length; k++) if (o.material[k]) origMats.add(o.material[k]);
                   o.material = o.material.map(getCachedMat);
                 } else {
+                  if (o.material) origMats.add(o.material);
                   o.material = getCachedMat(o.material);
                 }
                 o.castShadow = true;
@@ -10476,6 +10495,7 @@ export function initWorld(deps) {
                 o.userData.noBatch = true;
               }
             });
+            disposeDiscardedMaterials(origMats);
             /* Reparentar paneles (o sus grupos padre multi-material) a doorGroup */
             for (let i = 0; i < panels.length; i++) {
               if (!panels[i]) continue;
@@ -10928,7 +10948,7 @@ export function initWorld(deps) {
           const fz = pcz + Math.sin(fa) * 1.68;
           const bush = new THREE.Mesh(
             new THREE.DodecahedronGeometry(0.36, 0),
-            markShared(new THREE.MeshLambertMaterial({ color: (f & 1) ? 0x3b7832 : 0x49883b }))
+            M((f & 1) ? 0x3b7832 : 0x49883b)
           );
           bush.scale.set(1.15, 0.65, 1.15);
           bush.position.set(fx, plazaTopY + 0.62, fz);
@@ -10936,7 +10956,7 @@ export function initWorld(deps) {
           WORLD_ROOT.add(bush);
           const bloom = new THREE.Mesh(
             new THREE.DodecahedronGeometry(0.18, 0),
-            markShared(new THREE.MeshLambertMaterial({ color: flowerCols[f % flowerCols.length] }))
+            M(flowerCols[f % flowerCols.length])
           );
           bloom.position.set(fx, plazaTopY + 0.80, fz);
           WORLD_ROOT.add(bloom);
@@ -11374,7 +11394,7 @@ export function initWorld(deps) {
         }
 
         /* 5C. Sendas peatonales (cebras) en Av. Carlos María Ramírez (Egipto y Ala Corta), Ramón Tabárez (Glorieta/BROU) y Turquía */
-        const makeZebra = (cx, cz, w, d, rotY = 0) => {
+        const tcZebraMat = (() => {
           const cv = document.createElement('canvas');
           cv.width = 256; cv.height = 128;
           const g = cv.getContext('2d');
@@ -11382,13 +11402,16 @@ export function initWorld(deps) {
           for (let sx = 12; sx < 244; sx += 34) g.fillRect(sx, 10, 18, 108);
           const tex = markShared(new THREE.CanvasTexture(cv));
           tex.colorSpace = THREE.SRGBColorSpace;
+          return markShared(new THREE.MeshBasicMaterial({
+            map: tex, transparent: true, depthWrite: false,
+            polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
+          }));
+        })();
+        const makeZebra = (cx, cz, w, d, rotY = 0) => {
           const geo = new THREE.PlaneGeometry(w, d);
           geo.rotateX(-Math.PI / 2);
           if (rotY) geo.rotateY(rotY);
-          const m = new THREE.Mesh(geo, markShared(new THREE.MeshBasicMaterial({
-            map: tex, transparent: true, depthWrite: false,
-            polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
-          })));
+          const m = new THREE.Mesh(geo, tcZebraMat);
           m.position.set(cx, baseY + 0.025, cz);
           m.renderOrder = 2;
           WORLD_ROOT.add(m);
@@ -11447,7 +11470,7 @@ export function initWorld(deps) {
                   opaqueItems.push({ geom, color: sm && sm.color ? sm.color.clone() : new THREE.Color(0xffffff) });
                 }
               });
-              for (const om of origMats) om.dispose();
+              disposeDiscardedMaterials(origMats);
 
               if (opaqueItems.length) {
                 const g = markShared(mergeColoredGeometries(opaqueItems));
@@ -12121,6 +12144,7 @@ export function initWorld(deps) {
   const barkMat = markShared(new THREE.MeshLambertMaterial({ map: bark }));
   const foliageMat = markShared(new THREE.MeshLambertMaterial({ map: foliage }));
   const rockFlatMat = markShared(new THREE.MeshLambertMaterial({ flatShading: true }));
+  const customRockFlatMat = markShared(new THREE.MeshLambertMaterial({ color: 0x6e685c, flatShading: true }));
   inst(UNIT_BOX_GROUND, sl, wallTexMat, false);
   inst(UNIT_BOX_GROUND, hb.filter(h => !h.isGlb), wallTexMat);
   inst(UNIT_BOX_GROUND, doorMats, null, false);
@@ -12294,8 +12318,7 @@ export function initWorld(deps) {
     } else if (kind === 'rock') {
       labelName = 'Roca';
       radius = 2.2; halfW = 1.9; halfD = 1.9; height = 1.8;
-      const rM = new THREE.Mesh(UNIT_SPH, rockFlatMat);
-      rM.material = markShared(new THREE.MeshLambertMaterial({ color: 0x6e685c, flatShading: true }));
+      const rM = new THREE.Mesh(UNIT_SPH, customRockFlatMat);
       rM.scale.set(2.1, 1.2, 1.9);
       rM.position.y = 0.25;
       rM.userData.editableId = id;
@@ -12442,7 +12465,7 @@ export function initWorld(deps) {
               opaqueItems.push({ geom, color: oc });
             }
           }
-          for (const om of origMats) om.dispose();
+          disposeDiscardedMaterials(origMats);
 
           /* Armar hasta 4 partes fusionadas por modelo (de 9-10 -> 3-4) */
           const parts = [];
@@ -12657,7 +12680,7 @@ export function initWorld(deps) {
               receive: true
             });
           }
-          for (const om of origMats) om.dispose();
+          disposeDiscardedMaterials(origMats);
 
           worldRefs.treeTemplates[def.id] = { parts };
 
@@ -13240,34 +13263,44 @@ export function initWorld(deps) {
             gl => {
               const root = gl.scene;
               root.position.set(cfg.worldX, 0, cfg.worldZ);
-              root.traverse(o => {
-                if (!o.isMesh) return;
-                markShared(o.geometry);
-                const mats = Array.isArray(o.material) ? o.material : [o.material];
-                const conv = mats.map(sm => {
-                  if (!sm) return M(0xcccccc);
-                  const nm = sm.name || '';
-                  const hasEm = (sm.emissive && (sm.emissive.r + sm.emissive.g + sm.emissive.b > 0.05)) ||
-                                /Emissive|Glow/i.test(nm);
-                  if (hasEm) {
-                    const emCol = (sm.emissive && (sm.emissive.r + sm.emissive.g + sm.emissive.b > 0.05))
-                      ? sm.emissive.clone()
-                      : (sm.color ? sm.color.clone() : new THREE.Color(0xffe8c2));
-                    return markShared(new THREE.MeshBasicMaterial({ color: emCol }));
-                  }
+              const origMats = new Set();
+              const convCache = new Map();
+              const convertInteriorMat = sm => {
+                if (!sm) return M(0xcccccc);
+                origMats.add(sm);
+                if (convCache.has(sm.uuid)) return convCache.get(sm.uuid);
+                const nm = sm.name || '';
+                const hasEm = (sm.emissive && (sm.emissive.r + sm.emissive.g + sm.emissive.b > 0.05)) ||
+                              /Emissive|Glow/i.test(nm);
+                let out;
+                if (hasEm) {
+                  const emCol = (sm.emissive && (sm.emissive.r + sm.emissive.g + sm.emissive.b > 0.05))
+                    ? sm.emissive.clone()
+                    : (sm.color ? sm.color.clone() : new THREE.Color(0xffe8c2));
+                  out = markShared(new THREE.MeshBasicMaterial({ color: emCol }));
+                } else {
                   const isTransGlass = sm.transparent || (sm.opacity != null && sm.opacity < 0.95);
-                  return markShared(new THREE.MeshLambertMaterial({
+                  out = markShared(new THREE.MeshLambertMaterial({
                     color: sm.color ? sm.color.clone() : new THREE.Color(0xffffff),
                     transparent: isTransGlass,
                     opacity: isTransGlass ? sm.opacity : 1.0,
                     depthWrite: !isTransGlass,
                     side: isTransGlass ? THREE.DoubleSide : (sm.side || THREE.FrontSide)
                   }));
-                });
+                }
+                convCache.set(sm.uuid, out);
+                return out;
+              };
+              root.traverse(o => {
+                if (!o.isMesh) return;
+                markShared(o.geometry);
+                const mats = Array.isArray(o.material) ? o.material : [o.material];
+                const conv = mats.map(convertInteriorMat);
                 o.material = Array.isArray(o.material) ? conv : conv[0];
                 o.castShadow = false;
                 o.receiveShadow = false;
               });
+              disposeDiscardedMaterials(origMats);
               grp.add(root);
               GraphicsController.markDirty();
               invalidatePerfCull();

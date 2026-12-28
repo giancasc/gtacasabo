@@ -1,5 +1,6 @@
 /* ===== src/viceParking.js — Estacionamiento Vice City (4 plantas, rampas zig-zag, Stunt Jump, barreras y neón) ===== */
 import { GameState } from './state.js';
+import { isShared, disposeMaterial, MATERIAL_TEXTURE_KEYS } from './graphics.js';
 
 export const VICE_PARKING_CONFIG = {
   id: 'landmark_vice_parking',
@@ -408,9 +409,47 @@ export function buildViceParking(ctx) {
         });
         for (const fixture of lightFixturesToRemove) {
           if (fixture.parent) fixture.parent.remove(fixture);
-          fixture.traverse(child => {
-            if (child.isMesh && child.geometry) child.geometry.dispose();
+        }
+        if (lightFixturesToRemove.length) {
+          const keptGeos = new Set();
+          const keptMats = new Set();
+          const keptTex = new Set();
+          root.traverse(o => {
+            if (!o.isMesh) return;
+            if (o.geometry) keptGeos.add(o.geometry);
+            if (o.material) {
+              const list = Array.isArray(o.material) ? o.material : [o.material];
+              for (let i = 0; i < list.length; i++) {
+                const m = list[i];
+                if (!m) continue;
+                keptMats.add(m);
+                for (let k = 0; k < MATERIAL_TEXTURE_KEYS.length; k++) {
+                  const tex = m[MATERIAL_TEXTURE_KEYS[k]];
+                  if (tex) keptTex.add(tex);
+                }
+              }
+            }
           });
+          for (const fixture of lightFixturesToRemove) {
+            fixture.traverse(child => {
+              if (child.isInstancedMesh && !isShared(child) && typeof child.dispose === 'function') {
+                child.dispose();
+              }
+              if (child.geometry && !isShared(child.geometry) && !keptGeos.has(child.geometry)) {
+                keptGeos.add(child.geometry);
+                child.geometry.dispose();
+              }
+              if (child.material) {
+                const list = Array.isArray(child.material) ? child.material : [child.material];
+                for (let i = 0; i < list.length; i++) {
+                  const m = list[i];
+                  if (!m || isShared(m) || keptMats.has(m)) continue;
+                  keptMats.add(m);
+                  disposeMaterial(m, keptTex);
+                }
+              }
+            });
+          }
         }
 
         root.traverse(o => {

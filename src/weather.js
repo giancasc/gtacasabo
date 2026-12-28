@@ -36,6 +36,8 @@ let _onSkyDirty = null;
 let _initialized = false;
 let _resetHooked = false;
 
+let _cloudGeo = null;
+let _cloudTex = null;
 let _cloudMesh = null;
 let _cloudMat = null;
 let _clouds = [];
@@ -162,19 +164,24 @@ function buildClouds(worldRefs) {
     worldRefs.cls.length = 0;
   }
 
-  const geo = buildCloudGeo();
-  const tex = makeCloudTexture();
-  _cloudMat = markShared(new THREE.MeshBasicMaterial({
-    map: tex,
-    color: 0xffffff,
-    transparent: true,
-    opacity: 0.42,
-    depthWrite: false,
-    fog: false,
-    side: THREE.DoubleSide
-  }));
+  if (!_cloudGeo) _cloudGeo = buildCloudGeo();
+  if (!_cloudTex) _cloudTex = makeCloudTexture();
+  if (!_cloudMat) {
+    _cloudMat = markShared(new THREE.MeshBasicMaterial({
+      map: _cloudTex,
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+      fog: false,
+      side: THREE.DoubleSide
+    }));
+  } else {
+    _cloudMat.color.setHex(0xffffff);
+    _cloudMat.opacity = 0.42;
+  }
 
-  _cloudMesh = new THREE.InstancedMesh(geo, _cloudMat, CLOUD_COUNT);
+  _cloudMesh = new THREE.InstancedMesh(_cloudGeo, _cloudMat, CLOUD_COUNT);
   _cloudMesh.frustumCulled = false;
   _cloudMesh.renderOrder = -20;
 
@@ -212,6 +219,7 @@ function buildRain() {
   if (_rainLines) {
     disposeObj(_rainLines);
     _rainLines = null;
+    _rainMat = null;
   }
   _rainPos = new Float32Array(RAIN_MAX * 2 * 3);
   _rainDrop = new Float32Array(RAIN_MAX * 4);

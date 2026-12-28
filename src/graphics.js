@@ -150,6 +150,50 @@ export function rg(a, b, srgb = true) {
   return t;
 }
 
+export const MATERIAL_TEXTURE_KEYS = [
+  'map',
+  'emissiveMap',
+  'normalMap',
+  'roughnessMap',
+  'metalnessMap',
+  'alphaMap',
+  'aoMap',
+  'bumpMap',
+  'specularMap',
+  'lightMap',
+  'displacementMap',
+  'envMap',
+  'clearcoatMap',
+  'clearcoatNormalMap',
+  'clearcoatRoughnessMap',
+  'sheenColorMap',
+  'sheenRoughnessMap',
+  'transmissionMap',
+  'thicknessMap',
+  'specularColorMap',
+  'specularIntensityMap',
+  'iridescenceMap',
+  'iridescenceThicknessMap',
+  'anisotropyMap',
+  'gradientMap',
+  'matcap'
+];
+
+export function disposeMaterial(mat, disposedTex = null) {
+  if (!mat || isShared(mat)) return;
+  const seenTex = disposedTex || new Set();
+  for (let i = 0; i < MATERIAL_TEXTURE_KEYS.length; i++) {
+    const key = MATERIAL_TEXTURE_KEYS[i];
+    const tex = mat[key];
+    if (!tex || typeof tex.dispose !== 'function') continue;
+    if (key === 'envMap' && tex === S.environment) continue;
+    if (isShared(tex) || seenTex.has(tex)) continue;
+    seenTex.add(tex);
+    tex.dispose();
+  }
+  if (typeof mat.dispose === 'function') mat.dispose();
+}
+
 /* Limpieza segura de recursos GPU en remociones temporales (ítem 2.4) */
 export function disposeObj(obj) {
   if (!obj) return;
@@ -157,17 +201,24 @@ export function disposeObj(obj) {
     GameState.hooks.onDisposeObject(obj);
   }
   if (obj.parent) obj.parent.remove(obj);
+  const disposedGeos = new Set();
+  const disposedMats = new Set();
+  const disposedTex = new Set();
   obj.traverse(o => {
-    if (o.geometry && !isShared(o.geometry)) {
+    if (o.isInstancedMesh && !isShared(o) && typeof o.dispose === 'function') {
+      o.dispose();
+    }
+    if (o.geometry && !isShared(o.geometry) && !disposedGeos.has(o.geometry)) {
+      disposedGeos.add(o.geometry);
       o.geometry.dispose();
     }
     if (o.material) {
       const list = Array.isArray(o.material) ? o.material : [o.material];
-      for (const m of list) {
-        if (m && !isShared(m)) {
-          if (m.map && !isShared(m.map)) m.map.dispose();
-          m.dispose();
-        }
+      for (let i = 0; i < list.length; i++) {
+        const m = list[i];
+        if (!m || isShared(m) || disposedMats.has(m)) continue;
+        disposedMats.add(m);
+        disposeMaterial(m, disposedTex);
       }
     }
   });

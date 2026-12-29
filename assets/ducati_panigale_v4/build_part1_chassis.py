@@ -457,14 +457,14 @@ def create_materials():
     mats['Mat_Dark_Cavity'] = make_simple_mat("Dark_Intake_Cavity", "#090A0C", metallic=0.05, roughness=0.72)
     mats['Mat_Grip_Rubber'] = make_simple_mat("Handlebar_Grip_Rubber", "#111214", metallic=0.0, roughness=0.82)
 
-    # 13) Smoked Double-Bubble Windscreen & Lights
+    # 13) Smoked Double-Bubble Windscreen & Lights (clean glossy alpha for fast EEVEE + Three.js glTF!)
     mats['Mat_Windscreen'] = make_simple_mat(
-        "Smoked_Windscreen", "#1A1E26", metallic=0.0, roughness=0.05,
-        coat=0.9, coat_rough=0.02, transmission=0.82, ior=1.49, alpha=0.55
+        "Smoked_Windscreen", "#161B24", metallic=0.10, roughness=0.05,
+        coat=0.95, coat_rough=0.02, transmission=0.0, ior=1.49, alpha=0.46
     )
     mats['Mat_Headlight_Glass'] = make_simple_mat(
-        "Headlight_Lens_Glass", "#DCE4F0", metallic=0.0, roughness=0.04,
-        coat=0.8, transmission=0.88, ior=1.50
+        "Headlight_Lens_Glass", "#DCE6F4", metallic=0.05, roughness=0.04,
+        coat=0.90, transmission=0.0, ior=1.50, alpha=0.28
     )
     mats['Mat_LED_DRL'] = make_simple_mat(
         "Ducati_White_DRL", "#FFFFFF", metallic=0.0, roughness=0.10,

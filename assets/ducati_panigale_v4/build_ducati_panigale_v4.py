@@ -55,25 +55,14 @@ def setup_studio(col_studio):
             pass
     scene.view_settings.exposure = 0.05
 
-    # Clean light-grey photographic cyclorama for camera + rich studio reflection environment
+    # Clean studio world (fast single-node world compatible with EEVEE on Intel HD 500)
     world = scene.world or bpy.data.worlds.new("DucatiStudioWorld")
     scene.world = world
-    world.use_nodes = True
     nt = world.node_tree
-    nt.nodes.clear()
-    out = nt.nodes.new('ShaderNodeOutputWorld')
-    mix = nt.nodes.new('ShaderNodeMixShader')
-    lp = nt.nodes.new('ShaderNodeLightPath')
-    bg_cam = nt.nodes.new('ShaderNodeBackground')
-    bg_cam.inputs['Color'].default_value = (0.86, 0.87, 0.89, 1.0)
-    bg_cam.inputs['Strength'].default_value = 1.0
-    bg_env = nt.nodes.new('ShaderNodeBackground')
-    bg_env.inputs['Color'].default_value = (0.50, 0.53, 0.58, 1.0)
-    bg_env.inputs['Strength'].default_value = 0.78
-    nt.links.new(lp.outputs['Is Camera Ray'], mix.inputs['Fac'])
-    nt.links.new(bg_env.outputs['Background'], mix.inputs[1])
-    nt.links.new(bg_cam.outputs['Background'], mix.inputs[2])
-    nt.links.new(mix.outputs['Shader'], out.inputs['Surface'])
+    bg = nt.nodes.get("Background")
+    if bg:
+        bg.inputs['Color'].default_value = (0.76, 0.78, 0.82, 1.0)
+        bg.inputs['Strength'].default_value = 0.65
 
     # Subtle studio shadow-catcher floor plane at Z = 0.0 (excluded from GLB export!)
     bpy.ops.mesh.primitive_plane_add(size=14.0, location=(0.0, 0.0, 0.0))
@@ -198,19 +187,19 @@ def render_verification_views(out_dir):
     """Render 4 crisp studio verification views with fast Blender 5.3 EEVEE."""
     scene = bpy.context.scene
     scene.render.engine = 'BLENDER_EEVEE'
-    scene.render.resolution_x = 960
-    scene.render.resolution_y = 640
+    scene.render.resolution_x = 800
+    scene.render.resolution_y = 540
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = 'PNG'
 
     if hasattr(scene, 'eevee'):
         ee = scene.eevee
         if hasattr(ee, 'taa_render_samples'):
-            ee.taa_render_samples = 16
+            ee.taa_render_samples = 8
         if hasattr(ee, 'use_raytracing'):
             ee.use_raytracing = False
         if hasattr(ee, 'use_gtao'):
-            ee.use_gtao = True
+            ee.use_gtao = False
         if hasattr(ee, 'use_shadows'):
             ee.use_shadows = True
 
@@ -229,7 +218,7 @@ def render_verification_views(out_dir):
         cam.rotation_euler = (tgt - loc).to_track_quat('-Z', 'Y').to_euler()
         scene.render.filepath = os.path.join(out_dir, fname)
         bpy.ops.render.render(write_still=True)
-        print(f"Rendered {fname}")
+        print(f"Rendered {fname}", flush=True)
 
     # Restore hero camera
     cam.location = Vector((-2.95, -2.30, 1.10))

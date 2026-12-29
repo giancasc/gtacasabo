@@ -195,24 +195,33 @@ def save_and_export():
 
 
 def render_verification_views(out_dir):
-    """Render 4 high-craft Cycles studio verification views."""
+    """Render 4 crisp studio verification views with fast Blender 5.3 EEVEE."""
     scene = bpy.context.scene
-    scene.render.engine = 'CYCLES'
-    scene.cycles.device = 'CPU'
-    scene.cycles.samples = 24
-    scene.cycles.use_denoising = True
-    scene.render.resolution_x = 1024
-    scene.render.resolution_y = 680
+    scene.render.engine = 'BLENDER_EEVEE'
+    scene.render.resolution_x = 960
+    scene.render.resolution_y = 640
+    scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = 'PNG'
 
+    if hasattr(scene, 'eevee'):
+        ee = scene.eevee
+        if hasattr(ee, 'taa_render_samples'):
+            ee.taa_render_samples = 16
+        if hasattr(ee, 'use_raytracing'):
+            ee.use_raytracing = False
+        if hasattr(ee, 'use_gtao'):
+            ee.use_gtao = True
+        if hasattr(ee, 'use_shadows'):
+            ee.use_shadows = True
+
     cam = scene.camera
-    cam.data.lens = 68.0
+    cam.data.lens = 64.0
 
     views = [
-        ("view_hero34.png", Vector((-3.10, -2.45, 1.12)), Vector((0.0,  0.02, 0.56))),
-        ("view_side.png",   Vector((-4.35,  0.04, 0.58)), Vector((0.0,  0.04, 0.56))),
-        ("view_front.png",  Vector(( 0.00, -3.75, 0.68)), Vector((0.0,  0.00, 0.58))),
-        ("view_rear.png",   Vector(( 2.40,  2.85, 1.05)), Vector((0.0,  0.08, 0.58))),
+        ("view_hero34.png", Vector((-3.05, -2.40, 1.10)), Vector((0.0,  0.02, 0.56))),
+        ("view_side.png",   Vector((-4.25,  0.04, 0.58)), Vector((0.0,  0.04, 0.56))),
+        ("view_front.png",  Vector(( 0.00, -3.55, 0.68)), Vector((0.0,  0.00, 0.58))),
+        ("view_rear.png",   Vector(( 2.45,  2.80, 1.05)), Vector((0.0,  0.06, 0.58))),
     ]
     os.makedirs(out_dir, exist_ok=True)
     for fname, loc, tgt in views:

@@ -58,8 +58,10 @@ def setup_studio(col_studio):
     # Clean studio world (fast single-node world compatible with EEVEE on Intel HD 500)
     world = scene.world or bpy.data.worlds.new("DucatiStudioWorld")
     scene.world = world
+    if hasattr(world, "use_nodes") and not world.use_nodes:
+        world.use_nodes = True
     nt = world.node_tree
-    bg = nt.nodes.get("Background")
+    bg = nt.nodes.get("Background") if nt else None
     if bg:
         bg.inputs['Color'].default_value = (0.76, 0.78, 0.82, 1.0)
         bg.inputs['Strength'].default_value = 0.65

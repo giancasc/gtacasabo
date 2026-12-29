@@ -11,7 +11,7 @@ import { onSlab, exitNow, inn, out, dNear, xNear, gateNear, mansionKeyNear, sync
 import { enterVehicle, exitVehicle, jump, } from './physics.js';
 import { getVehicleDisplayName, npcVehNear, tryStartCarjack } from './entities/carjack.js';
 import {
-  punch, cycWeapon, spawnCop, shirt, patrolNear, stealPoliceCar, mansionDoorKeyNear, pickupMansionDoorKey,
+  punch, cycWeapon, spawnCop, shirt, patrolNear, stealPoliceCar, mansionDoorKeyNear, pickupMansionDoorKey, anuelGarageKeyNear, pickupAnuelGarageKey,
   getUniqueNpcCallList, callUniqueNpc, cancelUniqueNpcCall, isNpcCallAllowed, COP_VISION, looseOfficers
 } from './entities.js';
 import {
@@ -1941,10 +1941,14 @@ export function getContextAction() {
     return { type: 'cancelEnter', label: 'CANCELAR', run: () => { P.enteringVeh = null; } };
   }
   const ugAct = GameState.hooks?.uGarageActionNear?.();
+  const anuelGarAct = GameState.hooks?.anuelGarageActionNear?.();
   const offroadBoothAct = GameState.hooks?.offroadBoothActionNear?.();
   if (P.veh) {
     if (ugAct) {
       return { type: 'uGarage', label: ugAct.label + ' · [F] SALIR', run: ugAct.run };
+    }
+    if (anuelGarAct) {
+      return { type: anuelGarAct.type, label: anuelGarAct.label + ' · [F] SALIR', run: anuelGarAct.run };
     }
     if (offroadBoothAct) {
       return { type: 'offroadBooth', label: offroadBoothAct.label + ' · [F] SALIR', run: offroadBoothAct.run };
@@ -1952,6 +1956,7 @@ export function getContextAction() {
     return { type: 'exitVehicle', label: 'SALIR', run: exitVehicle };
   }
   if (ugAct && ugAct.dist < 5.6) return ugAct;
+  if (anuelGarAct && anuelGarAct.dist < 5.0) return anuelGarAct;
   if (xNear()) return { type: 'exitInterior', label: 'SALIR', run: out };
   const doorKey = mansionDoorKeyNear();
   if (doorKey) {
@@ -1960,6 +1965,16 @@ export function getContextAction() {
       label: '🗝️ AGARRAR LLAVE',
       run: () => {
         pickupMansionDoorKey();
+      }
+    };
+  }
+  const anuelKey = anuelGarageKeyNear();
+  if (anuelKey) {
+    return {
+      type: 'anuelGarageKey',
+      label: '🗝️ AGARRAR LLAVE DEL GARAGE',
+      run: () => {
+        pickupAnuelGarageKey();
       }
     };
   }
@@ -2122,7 +2137,7 @@ export function getContextAction() {
     }
     return {
       type: 'enterVehicle',
-      label: (v.isSupermoto ? '🏍️ SUPERMOTO 450' : v.isGsxr ? '🏍️ GSX-R ROSA' : v.type === 'bus' ? '🚌 ENTRAR' : v.type === 'lambo' ? '🏎️ ENTRAR' : v.type === 'huracan' ? '🏎️ HURACÁN' : v.type === 'pagani' ? '🏎️ PAGANI ZONDA' : v.type === 'bmw_m1' ? '🏎️ BMW M1' : v.type === 'corvette' ? '🏎️ CORVETTE C5' : v.type === 'bentley' ? '🚘 BENTLEY' : v.type === 'rolls' ? '🚘 ROLLS-ROYCE' : v.type === 'saveiro' ? '🛻 SAVEIRO G5' : v.type === 'cle53' ? '🚘 CLE 53 COUPE' : v.type === 'sl_r129' ? '🚘 SL R129 ROSA' : v.type === 'electric' ? '⚡ ENTRAR' : v.type === 'patrol' ? '🚔 ENTRAR' : 'ENTRAR'),
+      label: (v.isDucati ? '🏍️ DUCATI PANIGALE V4 S' : v.isSupermoto ? '🏍️ SUPERMOTO 450' : v.isGsxr ? '🏍️ GSX-R ROSA' : v.type === 'bus' ? '🚌 ENTRAR' : v.type === 'lambo' ? '🏎️ ENTRAR' : v.type === 'huracan' ? '🏎️ HURACÁN' : v.type === 'pagani' ? '🏎️ PAGANI ZONDA' : v.type === 'bmw_m1' ? '🏎️ BMW M1' : v.type === 'corvette' ? '🏎️ CORVETTE C5' : v.type === 'bentley' ? '🚘 BENTLEY' : v.type === 'rolls' ? '🚘 ROLLS-ROYCE' : v.type === 'saveiro' ? '🛻 SAVEIRO G5' : v.type === 'cle53' ? '🚘 CLE 53 COUPE' : v.type === 'sl_r129' ? '🚘 SL R129 ROSA' : v.type === 'electric' ? '⚡ ENTRAR' : v.type === 'patrol' ? '🚔 ENTRAR' : 'ENTRAR'),
       run: () => enterVehicle(v)
     };
   }
@@ -3357,7 +3372,7 @@ export function drawMM() {
         ? ((Math.floor(performance.now() / 160) & 1) ? '#ff1744' : '#ffea00')
         : isBus
           ? (v.busColor || '#4caf50')
-          : v.npcDriven ? '#e040fb' : v.isGsxr ? '#f48fb1' : v.type === 'lambo' ? '#ff6d00' : v.type === 'huracan' ? '#ffd54f' : v.type === 'pagani' ? '#9e9e9e' : v.type === 'bmw_m1' ? '#ec407a' : v.type === 'sl_r129' ? '#f06292' : v.type === 'corvette' ? '#d8dee9' : v.type === 'saveiro' ? '#ffffff' : v.type === 'rolls' ? '#e2e8f0' : v.type === 'cle53' ? '#cbd5e1' : v.type === 'electric' ? '#00e5ff' : v.type === 'patrol' ? '#2979ff' : '#fdd835';
+          : v.npcDriven ? '#e040fb' : v.isDucati ? '#e53935' : v.isGsxr ? '#f48fb1' : v.type === 'lambo' ? '#ff6d00' : v.type === 'huracan' ? '#ffd54f' : v.type === 'pagani' ? '#9e9e9e' : v.type === 'bmw_m1' ? '#ec407a' : v.type === 'sl_r129' ? '#f06292' : v.type === 'corvette' ? '#d8dee9' : v.type === 'saveiro' ? '#ffffff' : v.type === 'rolls' ? '#e2e8f0' : v.type === 'cle53' ? '#cbd5e1' : v.type === 'electric' ? '#00e5ff' : v.type === 'patrol' ? '#2979ff' : '#fdd835';
       const sz = (isBus || v.npcDriven) ? (isBus ? 6 : 5) : 4;
       c.fillRect(_pt.x - sz / 2, _pt.y - sz / 2, sz, sz);
       if (isBus && v.busLine) {
@@ -4005,7 +4020,7 @@ export function drawMap() {
         ? ((Math.floor(performance.now() / 160) & 1) ? '#ff1744' : '#ffea00')
         : isBus
           ? (v.busColor || '#4caf50')
-          : v.npcDriven ? '#e040fb' : v.isGsxr ? '#f48fb1' : v.type === 'lambo' ? '#ff6d00' : v.type === 'huracan' ? '#ffd54f' : v.type === 'pagani' ? '#9e9e9e' : v.type === 'bmw_m1' ? '#ec407a' : v.type === 'sl_r129' ? '#f06292' : v.type === 'corvette' ? '#d8dee9' : v.type === 'saveiro' ? '#ffffff' : v.type === 'rolls' ? '#e2e8f0' : v.type === 'cle53' ? '#cbd5e1' : v.type === 'electric' ? '#00e5ff' : v.type === 'patrol' ? '#2979ff' : '#fdd835';
+          : v.npcDriven ? '#e040fb' : v.isDucati ? '#e53935' : v.isGsxr ? '#f48fb1' : v.type === 'lambo' ? '#ff6d00' : v.type === 'huracan' ? '#ffd54f' : v.type === 'pagani' ? '#9e9e9e' : v.type === 'bmw_m1' ? '#ec407a' : v.type === 'sl_r129' ? '#f06292' : v.type === 'corvette' ? '#d8dee9' : v.type === 'saveiro' ? '#ffffff' : v.type === 'rolls' ? '#e2e8f0' : v.type === 'cle53' ? '#cbd5e1' : v.type === 'electric' ? '#00e5ff' : v.type === 'patrol' ? '#2979ff' : '#fdd835';
       const sz = (isBus || v.npcDriven) ? (isBus ? 8 : 6) : 4;
       g.fillRect(px - sz / 2, pz - sz / 2, sz, sz);
       if (isBus && v.busLine) {
@@ -4498,6 +4513,7 @@ export function initUI() {
   GameState.hooks.onFaint = triggerFaintTransition;
   GameState.hooks.fade = fade;
   GameState.hooks.say = say;
+  GameState.hooks.onLockedDoor = () => snd('locked');
 
   /* Cachear nodos principales */
   Object.assign(D, {
@@ -5614,7 +5630,7 @@ export function updateUI(dt) {
   }
 
   const totalMins = (time.T * 60) | 0;
-  const clkKey = totalMins + '|' + (GameState.mansion.hasDoorKey ? 1 : 0) + '|' + (GameState.mansion.hasKey ? 1 : 0) + '|' + (P.bat ? 1 : 0) + '|' + (P.fx | 0) + '|' + (P.cur || '') + ':' + P.ammo + '|' + (P.sp | 0);
+  const clkKey = totalMins + '|' + (GameState.mansion.hasDoorKey ? 1 : 0) + '|' + (GameState.mansion.hasKey ? 1 : 0) + '|' + (GameState.anuelGarage && GameState.anuelGarage.hasKey ? 1 : 0) + '|' + (P.bat ? 1 : 0) + '|' + (P.fx | 0) + '|' + (P.cur || '') + ':' + P.ammo + '|' + (P.sp | 0);
   if (_lastClkKey !== clkKey) {
     _lastClkKey = clkKey;
     const hh = String((totalMins / 60) | 0).padStart(2, '0');
@@ -5624,6 +5640,7 @@ export function updateUI(dt) {
       '🕒 ' + hh + ':' + mm +
       (GameState.mansion.hasDoorKey ? ' 🗝️' : '') +
       (GameState.mansion.hasKey ? ' 🔑⚡' : '') +
+      (GameState.anuelGarage && GameState.anuelGarage.hasKey ? ' 🗝️🏍️' : '') +
       (P.bat ? ' 🏏' : '') +
       (P.fx > 0 ? ' 🌿' + (P.fx | 0) + 's' : '') +
       (P.cur ? ' 🔫' + P.ammo : '') +
@@ -5694,6 +5711,7 @@ export function updateUI(dt) {
     const showHint = playing && !runtime.phO && !isTouchUIActive() && (
       act.type === 'enterDoor' || act.type === 'exitInterior' ||
       act.type === 'mansionLocked' || act.type === 'mansionKey' ||
+      act.type === 'anuelGarage' || act.type === 'anuelGarageLocked' || act.type === 'anuelGarageKey' ||
       act.type === 'enterGate' || act.type === 'shop' || act.type === 'dap' || act.type === 'leatherBag' || act.type === 'uGarage' || act.type === 'offroadBooth' ||
       act.type === 'offroadTrailerRamp' || act.type === 'stealTrailerBike' ||
       act.type === 'enterPassenger' || act.type === 'exitPassenger' || act.type === 'vehFull' ||

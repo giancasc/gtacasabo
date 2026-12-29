@@ -195,64 +195,59 @@ def generate_tire_bump(tex_dir):
 
 def generate_livery_textures(tex_dir):
     """
-    2025/2026 Ducati Panigale V4 S side-projected livery map.
+    2025/2026 Ducati Panigale V4 S side-projected livery maps (Left +X and Right -X)
+    so text reads cleanly left-to-right from BOTH sides of the motorcycle!
     UV bounds match build_part1_chassis.py:
       U = (Y - (-0.95)) / (1.05 - (-0.95))  => U=0 front nose, U=1 rear tail
       V = (Z - 0.10) / (1.10 - 0.10)        => V=0 bottom belly, V=1 top windscreen
-    Note: image row 0 is V=1 (top), row H-1 is V=0 (bottom).
     """
     w, h = 2048, 1024
-    # Base: Ducati Rosso Corsa (#C60B16)
-    img = np.zeros((h, w, 4), dtype=np.uint8)
-    img[:, :, 0] = 200
-    img[:, :, 1] = 12
-    img[:, :, 2] = 20
-    img[:, :, 3] = 255
+    uu = np.linspace(0.0, 1.0, w)[None, :]
+    vv = np.linspace(1.0, 0.0, h)[:, None]
 
-    # Roughness map (glossy clearcoat red vs satin black lower chin/accents)
-    rough = np.full((h, w, 4), 48, dtype=np.uint8)
+    # Shared Roughness map (glossy clearcoat red vs satin black lower chin)
+    rough = np.full((h, w, 4), 44, dtype=np.uint8)
     rough[:, :, 3] = 255
 
-    uu = np.linspace(0.0, 1.0, w)[None, :]
-    vv = np.linspace(1.0, 0.0, h)[:, None]  # top row is V=1.0
-
-    # 1) Satin-Black Sculpted Lower Belly Pan / Chin Scoop (sweeps cleanly up at rear!)
-    # Y in [-0.55 .. +0.35] => U in [0.20 .. 0.65], Z below ~0.275 rising gently forward/aft
     belly_line = 0.175 + 0.035 * np.sin(np.clip((uu - 0.18) / 0.48, 0.0, 1.0) * math.pi)
-    # Slight upward sweep near front wheel arch
     belly_line = belly_line + 0.035 * np.exp(-(((uu - 0.24) / 0.08) ** 2))
     is_belly = (vv < belly_line) & (uu > 0.14) & (uu < 0.72)
-    img[is_belly] = [24, 25, 28, 255]
-    rough[is_belly, :3] = 125
-
-    # 2) Subtle Satin-Silver / White Accent Pinstripe along the red/black belly separation
     is_stripe = (np.abs(vv - belly_line) < 0.0045) & (uu > 0.20) & (uu < 0.64)
-    img[is_stripe] = [232, 234, 238, 255]
-    rough[is_stripe, :3] = 65
+    rough[is_belly, :3] = 128
+    rough[is_stripe, :3] = 62
 
-    # 3) Sleek Italian Tricolore micro-ribbon accent on upper fairing cheek (subtle factory touch)
-    tr_mask = (uu > 0.28) & (uu < 0.38)
-    tr_slope = 0.565 + (uu - 0.28) * 0.22
+    tr_mask = (uu > 0.27) & (uu < 0.39)
+    tr_slope = 0.575 + (uu - 0.27) * 0.20
     g_band = tr_mask & (vv > tr_slope + 0.005) & (vv <= tr_slope + 0.011)
     w_band = tr_mask & (vv > tr_slope - 0.001) & (vv <= tr_slope + 0.005)
     r_band = tr_mask & (vv > tr_slope - 0.007) & (vv <= tr_slope - 0.001)
-    img[g_band] = [18, 138, 56, 255]
-    img[w_band] = [245, 246, 248, 255]
-    img[r_band] = [215, 16, 26, 255]
 
-    # 4) Crisp White "DUCATI" wordmark on upper-mid fairing (Y around -0.45..-0.18 => U=0.25..0.385, Z around 0.63 => V=0.53)
-    # Row y_px = int((1.0 - V) * h)
-    draw_text(img, "DUCATI", x0=490, y0=468, scale_x=6.8, scale_y=6.2, color=(244, 246, 248, 255), italic_skew=0.22)
-    # "PANIGALE V4 S" crisp smaller line directly below on mid-fairing
-    draw_text(img, "PANIGALE V4 S", x0=496, y0=524, scale_x=2.7, scale_y=2.6, color=(236, 238, 242, 255), italic_skew=0.20)
+    for side_tag, mirror in [("L", False), ("R", True)]:
+        img = np.zeros((h, w, 4), dtype=np.uint8)
+        img[:, :, 0] = 202
+        img[:, :, 1] = 10
+        img[:, :, 2] = 18
+        img[:, :, 3] = 255
 
-    # 5) Subtle white "DUCATI" crest on lower black belly pan
-    draw_text(img, "DUCATI", x0=680, y0=866, scale_x=5.0, scale_y=4.4, color=(225, 228, 232, 255), italic_skew=0.20)
+        img[is_belly] = [22, 23, 27, 255]
+        img[is_stripe] = [234, 236, 240, 255]
+        img[g_band] = [18, 138, 56, 255]
+        img[w_band] = [245, 246, 248, 255]
+        img[r_band] = [215, 16, 26, 255]
 
-    # 6) Subtle "V4 S" badge on upper tail cowl (Y around +0.55..+0.70 => U=0.75..0.82, Z around 0.90 => V=0.80)
-    draw_text(img, "V4 S", x0=1510, y0=195, scale_x=4.2, scale_y=3.8, color=(244, 246, 248, 255), italic_skew=0.22)
+        # Keep italic_skew positive for both sides: when mirror_x=True flips U -> -U,
+        # positive skew still leans the top of letters forward/right on screen!
+        draw_text(img, "DUCATI", x0=490, y0=460, scale_x=6.8, scale_y=6.2,
+                  color=(246, 248, 250, 255), italic_skew=0.22, mirror_x=mirror)
+        draw_text(img, "PANIGALE V4 S", x0=496, y0=516, scale_x=2.7, scale_y=2.6,
+                  color=(236, 238, 242, 255), italic_skew=0.20, mirror_x=mirror)
+        draw_text(img, "DUCATI", x0=680, y0=866, scale_x=5.0, scale_y=4.4,
+                  color=(228, 230, 236, 255), italic_skew=0.20, mirror_x=mirror)
+        draw_text(img, "V4 S", x0=1510, y0=195, scale_x=4.2, scale_y=3.8,
+                  color=(246, 248, 250, 255), italic_skew=0.22, mirror_x=mirror)
 
-    save_rgba_png(img, os.path.join(tex_dir, "ducati_livery_albedo.png"))
+        save_rgba_png(img, os.path.join(tex_dir, f"ducati_livery_albedo_{side_tag}.png"))
+
     save_rgba_png(rough, os.path.join(tex_dir, "ducati_livery_roughness.png"))
 
 

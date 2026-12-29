@@ -4,13 +4,14 @@ export { bx, wheel, person, mkHead, shirt, setVehicleDetail } from './entities/b
 export {
   car, electricCar, applyElectricCarModel, lamboCar, applyLamboModel, bentleyCar, applyBentleyModel,
   rollsCar, applyRollsModel, saveiroCar, applySaveiroModel, cle53Car, applyCle53Model, paganiCar, applyPaganiModel, bmwM1Car, applyBmwM1Model,
-  corvetteCar, applyCorvetteModel, huracanCar, applyHuracanModel, kamikazeMoto, applyKamikazeModel, dragonMoto, applyDragonModel, gsxrMoto, applyGsxrModel, moto, truck, bus, bike, patrol, spawnVeh
+  corvetteCar, applyCorvetteModel, huracanCar, applyHuracanModel, kamikazeMoto, applyKamikazeModel, dragonMoto, applyDragonModel, gsxrMoto, applyGsxrModel, ducatiMoto, applyDucatiModel, moto, truck, bus, bike, patrol, spawnVeh
 } from './entities/vehicleModels.js';
 export { loadVehicleModels } from './entities/vehicleLoader.js';
 export { cash, spawnTracer, puff, spawnSparks } from './entities/fx.js';
 export { spawnCop, callCops, patrolNear, stealPoliceCar, COP_VISION, looseOfficers } from './entities/police.js';
 export { dmg, ragdollPlayer, stopPlayerRagdoll, hurt } from './entities/damage.js';
 export { mansionDoorKeyNear, pickupMansionDoorKey } from './entities/zombies.js';
+export { anuelGarageKeyNear, pickupAnuelGarageKey } from './entities/anuelNpc.js';
 export {
   hasPlayerLeatherBag, equipPlayerLeatherBag, removePlayerLeatherBag,
   tryInteractLeatherBag, getNearbyLeatherBag

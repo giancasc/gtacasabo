@@ -2660,6 +2660,7 @@ function lerpR(bone, ax, ay, az, blend = _lk) {
 
 export function animateHumanoid(g, mode, params, dt = 0.016) {
   if (!g || !g.rig || g.rig.ragdoll) return;
+  clearLeatherBagHoldOffset(g);
   const b = g.rig.bones;
   const p = params || {};
   const k = 1 - Math.exp(-18 * Math.min(dt, 0.05));
@@ -3991,6 +3992,76 @@ export function applyLeatherBagGrabPose(g, progress, isMoving = false) {
     if (b.shinR)  slerpEulerBone(b.shinR,   0.46 * crouchAmt, 0, 0, cw);
     if (b.footR)  slerpEulerBone(b.footR,  -0.22 * crouchAmt, 0, 0, cw);
   }
+}
+
+/* ---------- Pose de sostener bolso en el hombro izquierdo anatómico (upperArmR, +X) ----------
+   Cuando el jugador lleva el bolso quieto o caminando (no corriendo), levanta el codo hacia
+   afuera (+Z en espacio del pecho) preservando exactamente el ángulo del antebrazo en espacio
+   del pecho para que parezca que agarra/acomoda la bolsa en vez de atravesarla. */
+const _BAG_HOLD_Z_AXIS = new THREE.Vector3(0, 0, 1);
+const _BAG_HOLD_ELBOW_LIFT = 0.68; // ~39° hacia afuera/arriba
+const _bagHoldLiftQ = new THREE.Quaternion();
+const _bagHoldOrigUaQ = new THREE.Quaternion();
+const _bagHoldForeQ = new THREE.Quaternion();
+const _bagHoldInvQ = new THREE.Quaternion();
+
+function clearLeatherBagHoldOffset(g) {
+  const st = g && g._bagHold;
+  if (!st || !st.applied) return;
+  st.applied = false;
+  const b = g.rig && g.rig.bones;
+  if (!b || !b.upperArmR || !b.lowerArmR) return;
+  /* Preservar orientación actual del antebrazo en espacio del pecho y deshacer la elevación del codo */
+  _bagHoldForeQ.copy(b.upperArmR.quaternion).multiply(b.lowerArmR.quaternion);
+  _bagHoldInvQ.copy(st.liftQ).invert();
+  b.upperArmR.quaternion.premultiply(_bagHoldInvQ);
+  _bagHoldInvQ.copy(b.upperArmR.quaternion).invert();
+  b.lowerArmR.quaternion.copy(_bagHoldInvQ).multiply(_bagHoldForeQ);
+}
+
+export function applyLeatherBagHoldPose(g, active, dt = 0.016) {
+  if (!g || !g.rig || g.rig.ragdoll) {
+    if (g && g._bagHold) {
+      g._bagHold.applied = false;
+      g._bagHold.w = 0;
+    }
+    return;
+  }
+  const b = g.rig.bones;
+  if (!b || !b.upperArmR || !b.lowerArmR) return;
+
+  let st = g._bagHold;
+  if (!st) {
+    st = { w: 0, applied: false, liftQ: new THREE.Quaternion() };
+    g._bagHold = st;
+  }
+
+  /* Deshacer la elevación previa si no pasó por animateHumanoid en este frame (evita acumulación) */
+  clearLeatherBagHoldOffset(g);
+
+  const target = active ? 1 : 0;
+  const rate = active ? 12 : 14;
+  st.w += (target - st.w) * (1 - Math.exp(-rate * Math.min(dt || 0.016, 0.05)));
+  if (st.w < 1e-4) {
+    st.w = 0;
+    return;
+  }
+
+  const s = st.w * st.w * (3 - 2 * st.w);
+  _bagHoldLiftQ.setFromAxisAngle(_BAG_HOLD_Z_AXIS, _BAG_HOLD_ELBOW_LIFT * s);
+  st.liftQ.copy(_bagHoldLiftQ);
+  st.applied = true;
+
+  /* Guardar orientación actual del antebrazo en espacio del pecho */
+  _bagHoldOrigUaQ.copy(b.upperArmR.quaternion);
+  _bagHoldForeQ.copy(_bagHoldOrigUaQ).multiply(b.lowerArmR.quaternion);
+
+  /* Levantar el codo hacia afuera (+Z en espacio del pecho) */
+  b.upperArmR.quaternion.premultiply(_bagHoldLiftQ);
+
+  /* Compensar el antebrazo para mantener exactamente su ángulo en espacio del pecho */
+  _bagHoldInvQ.copy(b.upperArmR.quaternion).invert();
+  b.lowerArmR.quaternion.copy(_bagHoldInvQ).multiply(_bagHoldForeQ);
 }
 
 /* ---------- Animaciones dedicadas del NPC único Anuel y secuencia de entrega del bolso ---------- */

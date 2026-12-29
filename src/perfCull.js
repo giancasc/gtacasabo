@@ -90,6 +90,7 @@ function scan(scene, vehs) {
     if (world.TR) for (let i = 0; i < world.TR.length; i++) if (world.TR[i] && world.TR[i].m) skip.add(world.TR[i].m);
   }
   if (runtime && runtime.mansionKeyDrop && runtime.mansionKeyDrop.m) skip.add(runtime.mansionKeyDrop.m);
+  if (runtime && runtime.anuelKeyDrop && runtime.anuelKeyDrop.m) skip.add(runtime.anuelKeyDrop.m);
 
   items = [];
   const walk = o => {

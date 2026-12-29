@@ -202,59 +202,82 @@ def build_nose_fairing_and_lights(col, mats):
             ws_half = pchip([(0.28, 0.0), (0.42, 0.36), (0.68, 0.46), (1.00, 0.52)], tu_m)
             if tu_m > 0.30 and av_m < ws_half:
                 continue
-            # 2) Signature 2025/2026 Panigale V4 twin wide horizontal recessed headlight cutouts!
-            #    Leaves a crisp painted red center nose bridge (av_m < 0.14) between left & right eyes!
-            eye_u = (tu_m - 0.12) / 0.088
-            eye_v = (av_m - 0.46) / 0.28
-            if (eye_u * eye_u + eye_v * eye_v) < 0.88 and av_m > 0.13:
+            # 2) Clean wide lower front visor opening under the predatory red eyebrow (no jagged corners!)
+            if tu_m < 0.13 and av_m < 0.72:
                 continue
             bm.faces.new((grid[i][j], grid[i + 1][j], grid[i + 1][j + 1], grid[i][j + 1]))
 
-    smooth_open_boundaries(bm, iters=3, factor=0.45)
+    smooth_open_boundaries(bm, iters=4, factor=0.45)
     ob_nose = finish_mesh(bm, "Nose_Fairing", col, mat=mats['Mat_Ducati_Red'], smooth=True)
     apply_subsurf_solidify(ob_nose, thick=0.006, sub_levels=1, apply_uv_after=False)
 
-    # --- Recessed Dark Headlight Cavity, Central Chin Ram-Air Scoop, Twin Projectors & Double-V LED DRLs ---
+    # --- Sculpted Recessed Dark Headlight Visor, Central Red Nose Divider, Twin Projectors & Double-V LED DRLs ---
     bm_hl = bmesh.new()
-    # 0: Dark Intake/Headlight Cavity, 1: White LED DRL, 2: Clear Lens Glass, 3: Carbon Chin Lip
-    mat_hl = [mats['Mat_Dark_Cavity'], mats['Mat_LED_DRL'], mats['Mat_Headlight_Glass'], mats['Mat_Carbon']]
+    # 0: Dark Intake/Headlight Cavity, 1: White LED DRL, 2: Gloss Dark Projector Optic, 3: Carbon Chin Lip, 4: Ducati Red Bridge
+    mat_hl = [mats['Mat_Dark_Cavity'], mats['Mat_LED_DRL'], mats['Mat_Headlight_Glass'], mats['Mat_Carbon'], mats['Mat_Ducati_Red']]
 
-    # Dark inner nose cavity backing plate + central under-nose MotoGP ram-air intake scoop
-    add_box(bm_hl, (0.0, -0.785, 0.725), (0.38, 0.18, 0.11), rot_euler=(-0.12, 0, 0), bevel=0.015, mat_idx=0)
-    # Carbon lower chin spoiler / ram-air splitter right under nose beak
-    add_box(bm_hl, (0.0, -0.845, 0.655), (0.28, 0.14, 0.018), rot_euler=(-0.08, 0, 0), bevel=0.004, mat_idx=3)
+    # Contoured dark inner headlight visor curved cleanly INSIDE the nose width (never poking out sides!)
+    visor_pts = [
+        (-0.185, -0.785, 0.728),
+        (-0.125, -0.842, 0.732),
+        ( 0.000, -0.868, 0.735),
+        ( 0.125, -0.842, 0.732),
+        ( 0.185, -0.785, 0.728),
+    ]
+    create_tube_along_points(bm_hl, visor_pts, [(0.026, 0.056), (0.030, 0.068), (0.032, 0.072), (0.030, 0.068), (0.026, 0.056)],
+                             segs=16, mat_idx=0)
+    # Upper dark inner cowl seal closing the arch cleanly up under the red nose brow (zero see-through gap!)
+    seal_pts = [
+        (-0.160, -0.780, 0.795),
+        (-0.085, -0.822, 0.808),
+        ( 0.000, -0.838, 0.812),
+        ( 0.085, -0.822, 0.808),
+        ( 0.160, -0.780, 0.795),
+    ]
+    create_tube_along_points(bm_hl, seal_pts, [(0.024, 0.038), (0.028, 0.044), (0.030, 0.046), (0.028, 0.044), (0.024, 0.038)],
+                             segs=12, mat_idx=0)
+    # Sleek painted Ducati Red central beak bridge splitting the twin headlight eyes cleanly from brow to chin!
+    bridge_pts = [
+        (0.0, -0.870, 0.828),
+        (0.0, -0.898, 0.782),
+        (0.0, -0.896, 0.734),
+        (0.0, -0.880, 0.690),
+    ]
+    create_tube_along_points(bm_hl, bridge_pts, [(0.032, 0.018), (0.024, 0.017), (0.018, 0.015), (0.014, 0.012)], segs=10, mat_idx=4)
+    # Sleek tapered carbon lower chin ram-air splitter tucked under nose beak
+    chin_pts = [
+        (-0.145, -0.775, 0.668),
+        (-0.085, -0.850, 0.662),
+        ( 0.000, -0.875, 0.660),
+        ( 0.085, -0.850, 0.662),
+        ( 0.145, -0.775, 0.668),
+    ]
+    create_tube_along_points(bm_hl, chin_pts, [(0.010, 0.008), (0.014, 0.009), (0.016, 0.009), (0.014, 0.009), (0.010, 0.008)],
+                             segs=10, mat_idx=3)
 
     for s in (-1, 1):
-        # Twin recessed LED projector barrels inside dark eye sockets
-        add_cylinder(bm_hl, (s * 0.088, -0.855, 0.732), (s * 0.082, -0.805, 0.736), 0.022, 0.020, segs=18, cap=True, mat_idx=2)
-        add_cylinder(bm_hl, (s * 0.142, -0.822, 0.738), (s * 0.136, -0.775, 0.742), 0.020, 0.018, segs=18, cap=True, mat_idx=2)
+        # Twin sleek dark-gloss LED projector lenses recessed cleanly inside each eye socket
+        add_cylinder(bm_hl, (s * 0.072, -0.870, 0.720), (s * 0.068, -0.835, 0.722), 0.020, 0.018, segs=18, cap=True, mat_idx=2)
+        add_cylinder(bm_hl, (s * 0.128, -0.844, 0.724), (s * 0.122, -0.810, 0.726), 0.018, 0.016, segs=18, cap=True, mat_idx=2)
 
-        # SIGNATURE 2025/2026 PANIGALE V4 DOUBLE-V WHITE LED DRL EYEBROW STRIPS!
-        # Upper outer swept eyebrow blade
+        # SIGNATURE 2025/2026 PANIGALE V4 DOUBLE-V WHITE LED DRL EYEBROW BLADES!
+        # Bold razor-sharp upper swept eyebrow blade right beneath the red nose brow
         drl_outer = [
-            (s * 0.036, -0.902, 0.748),
-            (s * 0.082, -0.888, 0.758),
-            (s * 0.140, -0.855, 0.770),
-            (s * 0.194, -0.808, 0.786),
+            (s * 0.026, -0.896, 0.736),
+            (s * 0.074, -0.884, 0.746),
+            (s * 0.132, -0.854, 0.758),
+            (s * 0.182, -0.808, 0.772),
         ]
-        create_tube_along_points(bm_hl, drl_outer, [(0.0055, 0.0040)] * 4, segs=10, mat_idx=1)
+        create_tube_along_points(bm_hl, drl_outer, [(0.0062, 0.0044)] * 4, segs=10, mat_idx=1)
 
-        # Secondary crisp lower inner V-slash DRL blade (the hallmark Double-V 7th-Gen signature!)
+        # Crisp lower inner V-slash DRL blade completing the unmistakable 2025 Panigale V4 glare!
         drl_inner = [
-            (s * 0.042, -0.900, 0.728),
-            (s * 0.088, -0.885, 0.716),
-            (s * 0.138, -0.858, 0.726),
-            (s * 0.184, -0.818, 0.746),
+            (s * 0.032, -0.892, 0.706),
+            (s * 0.082, -0.878, 0.698),
+            (s * 0.134, -0.850, 0.708),
+            (s * 0.176, -0.812, 0.726),
         ]
-        create_tube_along_points(bm_hl, drl_inner, [(0.0048, 0.0036)] * 4, segs=10, mat_idx=1)
-
-        # Smoked/clear flush aerodynamic lens fairing over each headlight eye
-        lens_pts = [
-            (s * 0.040, -0.905, 0.735),
-            (s * 0.115, -0.875, 0.744),
-            (s * 0.192, -0.812, 0.764),
-        ]
-        create_tube_along_points(bm_hl, lens_pts, [(0.010, 0.022), (0.012, 0.028), (0.008, 0.018)], segs=10, mat_idx=2)
+        create_tube_along_points(bm_hl, drl_inner, [(0.0052, 0.0038)] * 4, segs=10, mat_idx=1)
 
     ob_hl = finish_mesh(bm_hl, "Headlights_And_DoubleV_DRL", col, mat=mat_hl, smooth=True)
     return ob_nose, ob_hl
@@ -319,27 +342,27 @@ def build_integrated_biplane_winglets(col, mats):
         f1.material_index = mat_idx
 
     for s in (-1, 1):
-        # Upper primary Ducati Red wing element (flowing straight out of upper nose cheek!)
+        # Upper primary Ducati Red wing element (flowing flush out of upper nose cheek!)
         build_airfoil_wing(
-            side=s, root_y=-0.775, root_z=0.715,
-            span=0.118, sweep_y=0.145, drop_z=-0.042,
-            chord_root=0.165, chord_tip=0.095, thick=0.011, mat_idx=0
+            side=s, root_y=-0.765, root_z=0.708,
+            span=0.105, sweep_y=0.140, drop_z=-0.036,
+            chord_root=0.175, chord_tip=0.105, thick=0.014, mat_idx=0
         )
-        # Lower secondary biplane Ducati Red wing element tucked gracefully beneath!
+        # Lower secondary biplane Ducati Red wing element tucked cleanly beneath!
         build_airfoil_wing(
-            side=s, root_y=-0.735, root_z=0.642,
-            span=0.104, sweep_y=0.130, drop_z=-0.022,
-            chord_root=0.145, chord_tip=0.088, thick=0.010, mat_idx=0
+            side=s, root_y=-0.725, root_z=0.646,
+            span=0.095, sweep_y=0.125, drop_z=-0.018,
+            chord_root=0.155, chord_tip=0.095, thick=0.012, mat_idx=0
         )
         # Sculpted vertical wingtip endplate joining upper & lower biplane wings cleanly!
         end_pts = [
-            (s * 0.326, -0.600, 0.678),
-            (s * 0.328, -0.585, 0.648),
-            (s * 0.314, -0.578, 0.618),
+            (s * 0.314, -0.595, 0.674),
+            (s * 0.316, -0.580, 0.650),
+            (s * 0.305, -0.575, 0.625),
         ]
-        create_tube_along_points(bm, end_pts, [(0.006, 0.048), (0.006, 0.050), (0.006, 0.044)], segs=10, mat_idx=0)
+        create_tube_along_points(bm, end_pts, [(0.007, 0.048), (0.007, 0.050), (0.007, 0.044)], segs=10, mat_idx=0)
         # Inner dark carbon aero splitter vane inside the biplane channel
-        add_box(bm, (s * 0.275, -0.635, 0.660), (0.005, 0.095, 0.058), rot_euler=(0.12, s * 0.08, -s * 0.22), bevel=0.001, mat_idx=1)
+        add_box(bm, (s * 0.268, -0.630, 0.662), (0.006, 0.098, 0.056), rot_euler=(0.12, s * 0.08, -s * 0.22), bevel=0.001, mat_idx=1)
 
     ob = finish_mesh(bm, "Integrated_Biplane_Winglets", col, mat=mat_list, smooth=True)
     apply_subsurf_solidify(ob, thick=0.0, sub_levels=1, apply_uv_after=False)
@@ -485,7 +508,7 @@ def build_side_fairings_and_belly(col, mats):
         for v, co in moves.items():
             v.co = co
 
-    ob = finish_mesh(bm, "Side_Fairings_BellyPan", col, mat=mats['Mat_Ducati_Livery'], smooth=True)
+    ob = finish_mesh(bm, "Side_Fairings_BellyPan", col, mat=mats['Mat_Ducati_Livery_Pair'], smooth=True)
     apply_subsurf_solidify(ob, thick=0.006, sub_levels=1, apply_uv_after=True)
 
     # Dark inner louvered heat-extractor fins tucked inside the shark-gill cutouts
@@ -595,13 +618,22 @@ def build_fuel_tank(col, mats):
         bx, by = math.cos(th) * 0.039, math.sin(th) * 0.039
         add_cylinder(bm_acc, cap_c + Vector((bx, by, 0.004)), cap_c + Vector((bx, by, 0.0085)), 0.0032, 0.0032, segs=6, cap=True, mat_idx=1)
 
-    # Black race tank grip pads hugging concave knee pockets
+    # Satin-black sculpted under-tank / airbox side infill panels bridging tank, frame & seat seamlessly!
     for s in (-1, 1):
-        add_box(bm_acc, (s * 0.148, 0.015, 0.835), (0.010, 0.185, 0.072),
-                rot_euler=(-0.18, s * 0.16, -s * 0.18), bevel=0.003, mat_idx=2)
+        infill_pts = [
+            (s * 0.135, -0.26, 0.765),
+            (s * 0.138, -0.06, 0.742),
+            (s * 0.118,  0.12, 0.755),
+            (s * 0.105,  0.26, 0.775),
+        ]
+        create_tube_along_points(bm_acc, infill_pts, [(0.016, 0.036), (0.018, 0.042), (0.018, 0.040), (0.015, 0.030)],
+                                 segs=10, mat_idx=0)
+        # Flush black race tank grip pads hugging concave knee pockets cleanly
+        add_box(bm_acc, (s * 0.126, 0.040, 0.832), (0.012, 0.145, 0.056),
+                rot_euler=(-0.22, s * 0.24, -s * 0.26), bevel=0.004, mat_idx=2)
 
     ob_acc = finish_mesh(bm_acc, "Fuel_Tank_Cap_And_Grips", col,
-                         mat=[mats['Mat_Frame_Dark'], mats['Mat_Alloy_Bright'], mats['Mat_Grip_Rubber']], smooth=True)
+                         mat=[mats['Mat_Plastic_Black'], mats['Mat_Alloy_Bright'], mats['Mat_Grip_Rubber']], smooth=True)
     return ob_tank, ob_acc
 
 
@@ -712,7 +744,7 @@ def build_seat_and_tail(col, mats):
     bm_t.faces.new(list(reversed(spine_rings[0])))
     bm_t.faces.new(spine_rings[-1])
 
-    ob_tail = finish_mesh(bm_t, "Solo_Tail_Hollow_Cowl", col, mat=mats['Mat_Ducati_Livery'], smooth=True)
+    ob_tail = finish_mesh(bm_t, "Solo_Tail_Hollow_Cowl", col, mat=mats['Mat_Ducati_Livery_Pair'], smooth=True)
     apply_subsurf_solidify(ob_tail, thick=0.0, sub_levels=1, apply_uv_after=True)
 
     # --- C) Tail Undertail Tray, Full-Width Split Twin-Blade Red LED Taillight & Fender Eliminator ---

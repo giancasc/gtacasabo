@@ -9,6 +9,7 @@ import { NPC_CRASH_SPARK_COL, cash, spawnSparks } from './fx.js';
 import { maybeDropLeatherBag } from './leatherBag.js';
 import { looseOfficers, reportCrime } from './police.js';
 import { dropMansionDoorKey, hurtZombie } from './zombies.js';
+import { clearAnuelBagOnDeath, dropAnuelGarageKey } from './anuelNpc.js';
 
 /* ---------- Daño y combate (3.2 + 4.3) ---------- */
 export function dmg(n) {
@@ -185,7 +186,67 @@ export function hurt(n, vx, vz, fromPlayer = true, dmgAmt = 100, hitOpts = null)
   }
 
   if (n.arr > 0 || n.dead) return;
-  if (n._anuelNpc && ((GameState.runtime && GameState.runtime.dap && GameState.runtime.dap.npc === n) || n._state === 'toss_bag_inside')) return;
+  if (n._anuelNpc) {
+    if ((GameState.runtime && GameState.runtime.dap && GameState.runtime.dap.npc === n) || n._state === 'toss_bag_inside') return;
+    n.hp = (n.hp == null ? 100 : n.hp) - dmgAmt;
+    if (n.hp > 0) {
+      const dur = isUppercut ? 2.1 : (fromCar ? 2.4 : 1.5);
+      n.dn = Math.max(n.dn || 0, dur);
+      n.vx = vx;
+      n.vz = vz;
+      setF(n.m, 4);
+      RagdollSystem.trigger(n.m, {
+        vx,
+        vy,
+        vz,
+        hitZone,
+        nodeA: o.nodeA,
+        nodeB: o.nodeB,
+        segT: o.segT,
+        isUppercut,
+        fromCar,
+        duration: dur,
+        stayDown: false,
+        onRecover: (_g, ex, ez) => {
+          n.x = ex;
+          n.z = ez;
+          n.vx = 0;
+          n.vz = 0;
+          n.dn = 0;
+          setF(n.m, 0);
+        }
+      });
+      const spX = o.pointX != null ? o.pointX : n.x;
+      const spY = o.pointY != null ? o.pointY : (onSlab(n.x, n.z) + 1.2 * PERSON_SCALE);
+      const spZ = o.pointZ != null ? o.pointZ : n.z;
+      spawnSparks(spX, spY, spZ, 12, fromCar ? NPC_CRASH_SPARK_COL : 0xffd54a);
+      entCtx._say('🎤 Anuel: ¡Real hasta la muerte! (' + Math.max(1, Math.ceil(n.hp)) + ' HP)');
+      return;
+    }
+    n.dead = 1;
+    n.dn = 99;
+    n.vx = vx;
+    n.vz = vz;
+    clearAnuelBagOnDeath(n);
+    setF(n.m, 4);
+    RagdollSystem.trigger(n.m, {
+      vx,
+      vy: Math.max(vy, 2.8),
+      vz,
+      hitZone,
+      nodeA: o.nodeA,
+      nodeB: o.nodeB,
+      segT: o.segT,
+      isUppercut,
+      fromCar,
+      duration: 99,
+      stayDown: true
+    });
+    dropAnuelGarageKey(n.x, n.z);
+    if (fromPlayer) reportCrime(2, 2, 'Ataque a Anuel');
+    entCtx._say('💀 ¡Mataste a Anuel! Agarrá la llave del garage que soltó.');
+    return;
+  }
   /* Re-impacto / combo aéreo o en caída sobre cuerpos ya en ragdoll */
   if (n.dn > 0 || RagdollSystem.isActive(n.m)) {
     if (RagdollSystem.isActive(n.m)) {

@@ -189,15 +189,15 @@ def render_verification_views(out_dir):
     """Render 4 crisp studio verification views with fast Blender 5.3 EEVEE."""
     scene = bpy.context.scene
     scene.render.engine = 'BLENDER_EEVEE'
-    scene.render.resolution_x = 800
-    scene.render.resolution_y = 540
+    scene.render.resolution_x = 768
+    scene.render.resolution_y = 512
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = 'PNG'
 
     if hasattr(scene, 'eevee'):
         ee = scene.eevee
         if hasattr(ee, 'taa_render_samples'):
-            ee.taa_render_samples = 8
+            ee.taa_render_samples = 6
         if hasattr(ee, 'use_raytracing'):
             ee.use_raytracing = False
         if hasattr(ee, 'use_gtao'):

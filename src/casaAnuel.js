@@ -339,11 +339,262 @@ let _walkableSurfaces = [];  // [x0, z0, x1, z1, y] en coordenadas locales del G
 let _emissiveMats = [];      // { mat, baseIntensity, isAccent }
 let _fenceGroup = null;
 
+/* Estado del doble garage funcional de Casa de Anuel (2 portones seccionales sincronizados) */
+const _garage = {
+  gate: null,
+  bayPanels: [],   // array de { centerX, panels: [Group...] }
+  ledMat: null,
+  prog: 0,
+  wantOpen: false
+};
+
+/* Parámetros de guía seccional para los 2 portones de cedro + vidrio (z=+7.05 hacia interior -Z) */
+const AG_Y_BASE = 0.14;
+const AG_PANEL_H = 0.725;
+const AG_Y_CURVE = 2.74;
+const AG_R = 0.44;
+const AG_ARC = 0.5 * Math.PI * AG_R;
+const AG_S1 = AG_Y_CURVE - AG_Y_BASE;
+const AG_S2 = AG_S1 + AG_ARC;
+const AG_Z_FRONT = 7.05;
+const AG_TRAVEL = 3.05;
+
+export function getCasaAnuelDucatiSpawn() {
+  const ca = GameState.world && GameState.world.casaAnuel;
+  const cx = ca ? ca.x : _cx;
+  const cz = ca ? ca.z : _cz;
+  const baseY = ca ? ca.baseY : _baseY;
+  return {
+    x: cx - 8.30,
+    z: cz + 1.40,
+    y: baseY + 0.14,
+    a: 0
+  };
+}
+
 function buildFallbackColliders() {
-  /* Caja sólida síncrona desde frame 0 cubriendo la huella de la mansión (~30 m x 20 m) hasta cargar casa_anuel.json */
+  /* Colisionadores síncronos desde frame 0 con doble garage hueco para que la Ducati spawnee adentro sin expulsión */
   return [
-    [-15.2, -10.2, 15.2, 10.2, -2.5, 11.5]
+    [-14.80, -7.60, -14.35, 7.25, -3.0, 4.35],   // Pared Oeste garage
+    [-6.25, -7.60, -5.80, 7.25, -3.0, 4.35],     // Pared Este garage
+    [-14.80, -7.60, -5.80, -6.40, -3.0, 4.35],   // Fondo Norte garage + banco
+    [-14.80, 6.88, -14.00, 7.28, -3.0, 4.35],    // Pilar Oeste
+    [-10.58, 6.88, -10.02, 7.28, -3.0, 4.35],    // Pilar central
+    [-6.60, 6.88, -5.80, 7.28, -3.0, 4.35],      // Pilar Este
+    [-14.80, -7.60, -5.80, 7.25, 3.12, 4.35],    // Dintel y techo garage
+    [-5.80, -8.40, 14.40, 6.22, -3.0, 4.35],     // Planta baja casa principal
+    [-15.20, -8.40, 14.60, 8.00, 4.35, 10.90]    // Planta alta
   ];
+}
+
+function buildFallbackWalkables() {
+  return [
+    [-14.45, -6.50, -6.15, 7.25, 0.14],          // Piso interior doble garage
+    [-14.80, 7.20, -5.80, 10.20, 0.08]           // Rampa entrada garage
+  ];
+}
+
+function poseAnuelGarageDoors(prog, isMoving = false) {
+  _garage.prog = prog;
+  for (let b = 0; b < _garage.bayPanels.length; b++) {
+    const bay = _garage.bayPanels[b];
+    const panels = bay.panels;
+    for (let i = 0; i < panels.length; i++) {
+      const p = panels[i];
+      if (!p) continue;
+      const s = (i + 0.5) * AG_PANEL_H + prog * AG_TRAVEL;
+      let ty, tz, rx;
+      if (s <= AG_S1) {
+        ty = AG_Y_BASE + s;
+        tz = AG_Z_FRONT;
+        rx = 0;
+      } else if (s <= AG_S2) {
+        const u = (s - AG_S1) / AG_ARC;
+        const ang = u * 0.5 * Math.PI;
+        ty = AG_Y_CURVE + AG_R * Math.sin(ang);
+        tz = (AG_Z_FRONT - AG_R) + AG_R * Math.cos(ang);
+        rx = -ang;
+      } else {
+        const d = s - AG_S2;
+        ty = AG_Y_CURVE + AG_R;
+        tz = (AG_Z_FRONT - AG_R) - d;
+        rx = -0.5 * Math.PI;
+      }
+      p.position.set(bay.centerX, ty, tz);
+      p.rotation.set(rx, 0, 0);
+    }
+  }
+  if (_garage.ledMat) {
+    if (isMoving) _garage.ledMat.color.setHex(0xffab00);
+    else if (prog > 0.5) _garage.ledMat.color.setHex(0x00e676);
+    else _garage.ledMat.color.setHex(0xff2d2d);
+  }
+}
+
+function buildAnuelGarageDoors(holder) {
+  _garage.bayPanels = [];
+  _garage.prog = 0;
+  _garage.wantOpen = false;
+
+  const doorRoot = new THREE.Group();
+  doorRoot.name = 'casaAnuelGarageDoors';
+  doorRoot.userData.noBatch = true;
+  doorRoot.userData.noPerfCull = true;
+  holder.add(doorRoot);
+
+  const cedarMat = markShared(new THREE.MeshLambertMaterial({ color: 0x8d5b34 }));
+  const trimMat = markShared(new THREE.MeshLambertMaterial({ color: 0x1b1e23 }));
+  const glassMat = markShared(new THREE.MeshPhongMaterial({
+    color: 0xaec4d4,
+    emissive: 0x1b242c,
+    emissiveIntensity: 0.35,
+    specular: 0xffffff,
+    shininess: 110,
+    transparent: true,
+    opacity: 0.78
+  }));
+
+  const bays = [
+    { x0: -13.97, x1: -10.63 },
+    { x0: -9.97,  x1: -6.63 }
+  ];
+
+  for (let b = 0; b < bays.length; b++) {
+    const { x0, x1 } = bays[b];
+    const bw = x1 - x0;
+    const centerX = 0.5 * (x0 + x1);
+    const panels = [];
+    for (let s = 0; s < 4; s++) {
+      const grp = new THREE.Group();
+      /* Panel principal horizontal de cedro (lado izquierdo ~80%) */
+      const woodW = bw - 0.62;
+      const woodMesh = new THREE.Mesh(UNIT_BOX_GROUND, cedarMat);
+      woodMesh.scale.set(woodW, AG_PANEL_H - 0.04, 0.09);
+      woodMesh.position.set(-0.30, -(AG_PANEL_H - 0.04) * 0.5, 0);
+      woodMesh.castShadow = true;
+      woodMesh.receiveShadow = true;
+      grp.add(woodMesh);
+
+      /* Marco oscuro horizontal entre secciones */
+      const seamMesh = new THREE.Mesh(UNIT_BOX_GROUND, trimMat);
+      seamMesh.scale.set(bw, 0.04, 0.10);
+      seamMesh.position.set(0, -AG_PANEL_H * 0.5, 0);
+      grp.add(seamMesh);
+
+      /* Columna vertical de vidrio esmerilado en el borde derecho */
+      const glassMesh = new THREE.Mesh(UNIT_BOX_GROUND, glassMat);
+      glassMesh.scale.set(0.50, AG_PANEL_H - 0.10, 0.07);
+      glassMesh.position.set(bw * 0.5 - 0.30, -(AG_PANEL_H - 0.10) * 0.5, 0.005);
+      grp.add(glassMesh);
+
+      doorRoot.add(grp);
+      panels.push(grp);
+    }
+    _garage.bayPanels.push({ centerX, panels });
+  }
+
+  /* LED indicador en el teclado del pilar central */
+  const ledMat = markShared(new THREE.MeshBasicMaterial({ color: 0xff2d2d }));
+  _garage.ledMat = ledMat;
+  const ledMesh = new THREE.Mesh(UNIT_BOX_GROUND, ledMat);
+  ledMesh.scale.set(0.09, 0.04, 0.025);
+  ledMesh.position.set(-10.30, 1.56, 7.31);
+  ledMesh.userData.noBatch = true;
+  doorRoot.add(ledMesh);
+
+  poseAnuelGarageDoors(0, false);
+
+  /* Registrar compuerta en GameState.world.gates para animación fluida con updateGates */
+  const gates = GameState.world && GameState.world.gates;
+  if (Array.isArray(gates)) {
+    for (let i = gates.length - 1; i >= 0; i--) {
+      if (gates[i] && gates[i].id === 'anuel_garage_sectional') gates.splice(i, 1);
+    }
+    const gObj = {
+      id: 'anuel_garage_sectional',
+      kind: 'anuel_garage_sectional',
+      hx: _cx - 14.00,
+      hz: _cz + AG_Z_FRONT,
+      dir: 1,
+      len: 7.42,
+      halfT: 0.14,
+      ang: 0,
+      omega: 0,
+      prog: 0,
+      wantOpen: false,
+      moving: false,
+      gateCx: _cx - 10.30,
+      gateCz: _cz + AG_Z_FRONT,
+      m: doorRoot,
+      applyPose: poseAnuelGarageDoors
+    };
+    gates.push(gObj);
+    _garage.gate = gObj;
+  }
+}
+
+export function setAnuelGarageOpen(open, instant = false) {
+  const g = _garage.gate;
+  const want = !!open;
+  _garage.wantOpen = want;
+  if (GameState.anuelGarage) GameState.anuelGarage.open = want ? 1 : 0;
+  if (!g) return;
+  const changed = (!!g.wantOpen !== want);
+  g.wantOpen = want;
+  if (instant) {
+    g.prog = want ? 1 : 0;
+    g.moving = false;
+    poseAnuelGarageDoors(g.prog, false);
+    return;
+  }
+  if (changed) {
+    GameState.hooks?.onGarageMotor?.(want);
+  }
+}
+
+export function toggleAnuelGarage() {
+  if (!_garage.gate) return false;
+  setAnuelGarageOpen(!_garage.gate.wantOpen, false);
+  return true;
+}
+
+export function resetAnuelGarage() {
+  setAnuelGarageOpen(false, true);
+}
+
+export function anuelGarageActionNear() {
+  if (!_active || !_garage.gate || GameState.G.inside >= 0) return null;
+  const P = GameState.P;
+  const doorX = _cx - 10.30;
+  const doorZ = _cz + AG_Z_FRONT;
+  const dist = Math.hypot(P.x - doorX, P.z - doorZ);
+  /* También permitir abrir/cerrar desde adentro del garage cuando estás subido a la Ducati */
+  const insideGarage = (P.x > _cx - 14.5 && P.x < _cx - 6.0 && P.z > _cz - 7.0 && P.z < _cz + 7.5);
+  const maxD = P.veh ? 12.5 : 6.8;
+  if (!insideGarage && dist > maxD) return null;
+
+  const hasKey = !!(GameState.anuelGarage && GameState.anuelGarage.hasKey);
+  if (!hasKey) {
+    return {
+      type: 'anuelGarageLocked',
+      dist,
+      label: '🔒 GARAGE DE ANUEL (SIN LLAVE)',
+      run: () => {
+        GameState.hooks?.onLockedDoor?.();
+        GameState.hooks?.say?.('🔒 El garage de Anuel está cerrado. Conseguí la llave eliminando a Anuel.');
+      }
+    };
+  }
+  const isOpen = !!_garage.gate.wantOpen;
+  return {
+    type: 'anuelGarage',
+    dist,
+    label: isOpen ? '🚪 CERRAR GARAGE DE ANUEL' : '🗝️ ABRIR GARAGE DE ANUEL',
+    run: () => {
+      toggleAnuelGarage();
+      GameState.hooks?.say?.(isOpen ? '🔽 Cerrando el doble garage de Anuel...' : '🔼 Abriendo el doble garage de Anuel...');
+    }
+  };
 }
 
 function normalizeColliderEntry(entry) {
@@ -454,6 +705,26 @@ export function collideCasaAnuel(o, r) {
     }
   }
 
+  /* Portones del doble garage cerrados: bloquean paso de jugador y vehículos hasta que se abran (prog >= 0.62) */
+  if (_garage.prog < 0.62 && ly + actorH > 0.05 && ly < 3.10) {
+    const gx0 = -14.04 - r;
+    const gz0 = 6.86 - r;
+    const gx1 = -6.56 + r;
+    const gz1 = 7.24 + r;
+    if (curLx > gx0 && curLx < gx1 && curLz > gz0 && curLz < gz1) {
+      const dL = curLx - gx0;
+      const dR = gx1 - curLx;
+      const dN = curLz - gz0;
+      const dS = gz1 - curLz;
+      const m = Math.min(dL, dR, dN, dS);
+      if (m === dL) curLx = gx0;
+      else if (m === dR) curLx = gx1;
+      else if (m === dN) curLz = gz0;
+      else curLz = gz1;
+      hit = true;
+    }
+  }
+
   if (hit) {
     o.x = _cx + curLx;
     o.z = _cz + curLz;
@@ -530,7 +801,7 @@ export function buildCasaAnuel(ctx) {
   _cfg.x = cx;
   _cfg.z = cz;
   _colliders3D = buildFallbackColliders();
-  _walkableSurfaces = [];
+  _walkableSurfaces = buildFallbackWalkables();
   _emissiveMats = [];
   _active = true;
 
@@ -543,6 +814,12 @@ export function buildCasaAnuel(ctx) {
     fencePts: CASA_ANUEL_FENCE_PTS,
     gateGap: _cfg.gateGap
   };
+
+  GameState.hooks = GameState.hooks || {};
+  GameState.hooks.anuelGarageActionNear = anuelGarageActionNear;
+  GameState.hooks.setAnuelGarageOpen = setAnuelGarageOpen;
+  GameState.hooks.toggleAnuelGarage = toggleAnuelGarage;
+  GameState.hooks.resetAnuelGarage = resetAnuelGarage;
 
   /* Cargar metadatos exactos exportados desde Blender si existen */
   if (typeof fetch === 'function') {
@@ -575,6 +852,8 @@ export function buildCasaAnuel(ctx) {
   holder.position.set(cx, baseY, cz);
   WORLD_ROOT.add(holder);
   if (worldRefs) worldRefs.casaAnuel = holder;
+
+  buildAnuelGarageDoors(holder);
 
   const loadGlb = (tries = 0) => {
     if (typeof THREE.GLTFLoader === 'undefined') {

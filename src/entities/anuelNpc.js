@@ -1,7 +1,7 @@
 /* ===== src/entities/anuelNpc.js — NPC único "Anuel": patrulla en Casa de Anuel / Los Diablos Custom, rutina de taller y secuencia completa de 6 beats con bolso ===== */
 import { GameState, PERSON_SCALE, cl, es_, rnd } from '../state.js';
-import { FrustumCull, WORLD_ROOT } from '../graphics.js';
-import { onSlab } from '../world.js';
+import { FrustumCull, UNIT_BOX, WORLD_ROOT, markShared } from '../graphics.js';
+import { label, onSlab } from '../world.js';
 import { hit } from '../physics.js';
 import { CASA_ANUEL_CONFIG } from '../casaAnuel.js';
 import {
@@ -646,9 +646,124 @@ function beginLeaveHouseSteps(n) {
 export function canDapAnuel(n) {
   if (!n || !n._anuelNpc || !n.m) return false;
   if (GameState.G.inside >= 0) return false;
-  if (n.dn > 0 || RagdollSystem.isActive(n.m)) return false;
+  if (n.dead || n.dn > 0 || RagdollSystem.isActive(n.m)) return false;
   if (n._state === 'exchange' || n._state === 'deliver_bag_to_house' || n._state === 'toss_bag_inside') return false;
   return true;
+}
+
+/* ---------- Llave 3D del Garage de Anuel (soltada cuando Anuel muere) ---------- */
+export function clearAnuelBagOnDeath(n) {
+  clearAnuelBagProps(n || _anuel);
+}
+
+export function dropAnuelGarageKey(x, z) {
+  const { P, runtime, anuelGarage } = GameState;
+  const kd = runtime.anuelKeyDrop;
+  if (!kd || (anuelGarage && anuelGarage.hasKey)) return;
+  const baseY = onSlab(x, z);
+  let dx = x - P.x;
+  let dz = z - P.z;
+  const len = Math.hypot(dx, dz);
+  if (len > 0.05) {
+    dx /= len;
+    dz /= len;
+  } else {
+    const ang = rnd(0, Math.PI * 2);
+    dx = Math.cos(ang);
+    dz = Math.sin(ang);
+  }
+  kd.x = x;
+  kd.z = z;
+  kd.y = baseY + 1.25;
+  kd.vx = dx * 3.5;
+  kd.vz = dz * 3.5;
+  kd.vy = 4.5;
+  kd.spin = 0;
+  kd.landed = 0;
+  kd.pickupCd = 0.85;
+  kd.active = 1;
+  kd.m.position.set(kd.x, kd.y, kd.z);
+  kd.m.visible = true;
+  if (kd.lb) {
+    kd.lb.position.set(kd.x, kd.y + 1.15, kd.z);
+    kd.lb.visible = true;
+  }
+  spawnSparks(x, baseY + 1.1, z, 18, 0xff4040);
+}
+
+export function anuelGarageKeyNear() {
+  const { P, G, runtime, anuelGarage } = GameState;
+  const kd = runtime.anuelKeyDrop;
+  if (G.inside >= 0 || P.veh || (anuelGarage && anuelGarage.hasKey) || !kd || !kd.active || !kd.landed || kd.pickupCd > 0) return null;
+  return Math.hypot(kd.x - P.x, kd.z - P.z) < 2.8 ? kd : null;
+}
+
+export function pickupAnuelGarageKey() {
+  const { runtime, anuelGarage } = GameState;
+  const kd = runtime.anuelKeyDrop;
+  if (!kd || !kd.active || (anuelGarage && anuelGarage.hasKey)) return false;
+  kd.active = 0;
+  kd.landed = 0;
+  kd.pickupCd = 0;
+  kd.vx = 0;
+  kd.vy = 0;
+  kd.vz = 0;
+  kd.m.visible = false;
+  if (kd.lb) kd.lb.visible = false;
+  if (anuelGarage) anuelGarage.hasKey = 1;
+  entCtx._snd('keyPickup');
+  spawnSparks(kd.x, onSlab(kd.x, kd.z) + 0.9, kd.z, 20, 0xffd54a);
+  entCtx._say('🗝️ ¡Agarraste la llave del garage de Anuel! Abrí el doble garage de su casa.');
+  return true;
+}
+
+function updateAnuelGarageKey(dt) {
+  const { G, P, runtime, time } = GameState;
+  const kd = runtime.anuelKeyDrop;
+  const out2 = G.inside < 0;
+  if (!kd) return;
+  if (!kd.active || !out2) {
+    if (kd.m) kd.m.visible = false;
+    if (kd.lb) kd.lb.visible = false;
+    return;
+  }
+  kd.m.visible = true;
+  if (kd.lb) kd.lb.visible = true;
+  kd.spin = (kd.spin || 0) + dt * 3.1;
+  kd.m.rotation.y = kd.spin;
+  if (kd.pickupCd > 0) kd.pickupCd = Math.max(0, kd.pickupCd - dt);
+  if (!kd.landed) {
+    kd.vy -= 15 * dt;
+    kd.x += kd.vx * dt;
+    kd.z += kd.vz * dt;
+    kd.y += kd.vy * dt;
+    hit(kd, 0.35);
+    const gy = onSlab(kd.x, kd.z) + 0.55;
+    if (kd.y <= gy) {
+      kd.y = gy;
+      if (Math.abs(kd.vy) > 1.5) {
+        kd.vy = -kd.vy * 0.42;
+        kd.vx *= 0.45;
+        kd.vz *= 0.45;
+        spawnSparks(kd.x, gy, kd.z, 6, 0xffd54a);
+      } else {
+        kd.vy = 0;
+        kd.vx = 0;
+        kd.vz = 0;
+        kd.landed = 1;
+      }
+    }
+    kd.m.position.set(kd.x, kd.y, kd.z);
+    if (kd.lb) kd.lb.position.set(kd.x, kd.y + 1.15, kd.z);
+  } else {
+    const groundY = onSlab(kd.x, kd.z) + 0.55;
+    const bob = Math.sin(time.last * 0.004) * 0.14;
+    kd.m.position.set(kd.x, groundY + 0.22 + bob, kd.z);
+    if (kd.lb) kd.lb.position.set(kd.x, groundY + 1.35 + bob * 0.5, kd.z);
+    if (!P.veh && kd.pickupCd <= 0 && Math.hypot(kd.x - P.x, kd.z - P.z) < 1.25) {
+      pickupAnuelGarageKey();
+    }
+  }
 }
 
 export function getAnuelDapPrompt(n) {
@@ -1072,8 +1187,25 @@ export function stepAnuelNpc(dt) {
   const isAuth = GameState.hooks?.isWorldAuthority ? GameState.hooks.isWorldAuthority() : true;
   if (!isAuth) return;
 
-  /* Actualizar arco de lanzamiento del bolso aunque Anuel ya haya cambiado de estado */
+  /* Actualizar arco de lanzamiento del bolso y llave del garage */
   stepBagTossArc(n, dt);
+  updateAnuelGarageKey(dt);
+
+  /* Si Anuel murió, mantener cuerpo en el suelo hasta que el jugador recoja la llave */
+  if (n.dead) {
+    const hasKey = !!(GameState.anuelGarage && GameState.anuelGarage.hasKey);
+    if (hasKey) {
+      n.m.visible = false;
+    } else {
+      n.m.visible = G.inside < 0;
+      if (RagdollSystem.isActive(n.m)) {
+        const pPos = RagdollSystem.getPelvisPos(n.m);
+        n.x = pPos.x;
+        n.z = pPos.z;
+      }
+    }
+    return;
+  }
 
   /* Si está en medio del intercambio de dap/bolso, stepAnuelDapExchange lo controla */
   if (runtime.dap && runtime.dap.npc === n) {
@@ -1479,6 +1611,8 @@ export function initAnuelNpc() {
     ph: 0,
     pauseT: 0,
     dn: 0,
+    dead: 0,
+    hp: 100,
     vx: 0,
     vz: 0,
     _anuelNpc: 1,
@@ -1510,6 +1644,50 @@ export function initAnuelNpc() {
   world.npcs.push(anuelNpc);
   runtime.anuelNpc = anuelNpc;
   _anuel = anuelNpc;
+
+  /* Objeto 3D de la llave del doble garage de Casa de Anuel (dorada con llavero rojo Ducati) */
+  if (!runtime.anuelKeyDrop) {
+    const kg = new THREE.Group();
+    const kInner = new THREE.Group();
+    kInner.rotation.x = -0.35;
+    kInner.scale.setScalar(1.28);
+    const kGold = markShared(new THREE.MeshBasicMaterial({ color: 0xffd54f }));
+    const kRedFob = markShared(new THREE.MeshBasicMaterial({ color: 0xe01020 }));
+    const kHead = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.06, 8, 18), kGold);
+    kHead.position.z = -0.22;
+    kInner.add(kHead);
+    const kFob = new THREE.Mesh(UNIT_BOX, kRedFob);
+    kFob.scale.set(0.18, 0.06, 0.24);
+    kFob.position.z = -0.44;
+    kInner.add(kFob);
+    const kStem = new THREE.Mesh(UNIT_BOX, kGold);
+    kStem.scale.set(0.09, 0.07, 0.52);
+    kStem.position.z = 0.16;
+    kInner.add(kStem);
+    const kTooth1 = new THREE.Mesh(UNIT_BOX, kGold);
+    kTooth1.scale.set(0.08, 0.14, 0.08);
+    kTooth1.position.set(0, -0.09, 0.26);
+    kInner.add(kTooth1);
+    const kTooth2 = new THREE.Mesh(UNIT_BOX, kGold);
+    kTooth2.scale.set(0.08, 0.18, 0.08);
+    kTooth2.position.set(0, -0.11, 0.38);
+    kInner.add(kTooth2);
+    kg.add(kInner);
+    const kHalo = new THREE.Mesh(
+      new THREE.TorusGeometry(0.64, 0.045, 8, 24),
+      markShared(new THREE.MeshBasicMaterial({ color: 0xff5252, transparent: true, opacity: 0.85 }))
+    );
+    kHalo.rotation.x = Math.PI / 2;
+    kg.add(kHalo);
+    kg.visible = false;
+    WORLD_ROOT.add(kg);
+    const klb = label('🗝️ LLAVE DEL GARAGE DE ANUEL', sx, 1.85, sz, 0.45, WORLD_ROOT);
+    klb.visible = false;
+    runtime.anuelKeyDrop = {
+      m: kg, lb: klb, x: sx, y: 0, z: sz, vx: 0, vy: 0, vz: 0, spin: 0, landed: 0, pickupCd: 0, active: 0
+    };
+  }
+
   installAnuelDebugHook();
   return anuelNpc;
 }
@@ -1533,8 +1711,19 @@ export function resetAnuelNpc() {
   n.hx = n.x;
   n.hz = n.z;
   n.dn = 0;
+  n.dead = 0;
+  n.hp = 100;
   n.vx = 0;
   n.vz = 0;
+  const kd = GameState.runtime && GameState.runtime.anuelKeyDrop;
+  if (kd) {
+    kd.active = 0;
+    kd.landed = 0;
+    kd.pickupCd = 0;
+    kd.vx = kd.vy = kd.vz = 0;
+    if (kd.m) kd.m.visible = false;
+    if (kd.lb) kd.lb.visible = false;
+  }
   n.ph = 0;
   n.m.visible = true;
   n.m.position.set(n.x, onSlab(n.x, n.z), n.z);

@@ -215,6 +215,7 @@ export const GameState = {
   W: { ty: 'sol', cl: 0, rn: 0, w: 0, fg: 0, tt: 0, fl: 0, lt: 0 },
   MV: { g: [], nn: 0, np: 0, ann: 0, done: 0, lg: 0 },
   mansion: { hasDoorKey: 0, hasKey: 0 },
+  anuelGarage: { hasKey: 0, open: 0 },
   dealership: { owned: { yk: 0, lambo: 0, huracan: 0 }, robbed: 0, alarmT: 0 },
   home: { assigned: 0, x: 0, z: 0, houseX: 0, houseZ: 0, outA: 0, modelId: 'casa_08', label: 'Mi Casa' },
   debt: { active: 0, item: 'iPhone 19', totalCuotas: 12, cuotaAmount: 7000, paidCuotas: 0, paperGiven: 0 },
@@ -471,6 +472,11 @@ export function resetWorldState() {
   W.fl = 0;
   mansion.hasDoorKey = 0;
   mansion.hasKey = 0;
+  if (GameState.anuelGarage) {
+    GameState.anuelGarage.hasKey = 0;
+    GameState.anuelGarage.open = 0;
+  }
+  GameState.hooks?.resetAnuelGarage?.();
   runtime.tT = 150;
   runtime.cT = 5;
   runtime.mt = 0;
@@ -620,6 +626,10 @@ export function saveSlot(i, sayFn) {
       hasLeatherBag: !!P.hasLeatherBag,
       T: time.T, dayN: time.dayN, wx: W.ty, prt: PR.st,
       mansion: { hasDoorKey: mansion.hasDoorKey ? 1 : 0, hasKey: mansion.hasKey ? 1 : 0 },
+      anuelGarage: {
+        hasKey: GameState.anuelGarage && GameState.anuelGarage.hasKey ? 1 : 0,
+        open: GameState.anuelGarage && GameState.anuelGarage.open ? 1 : 0
+      },
       dealership: {
         yk: GameState.dealership.owned.yk ? 1 : 0,
         lambo: GameState.dealership.owned.lambo ? 1 : 0,
@@ -721,6 +731,11 @@ export function applySave(s, onSlabFn, validWeatherMap) {
   if (s.mansion && typeof s.mansion === 'object') {
     GameState.mansion.hasDoorKey = s.mansion.hasDoorKey ? 1 : 0;
     GameState.mansion.hasKey = s.mansion.hasKey ? 1 : 0;
+  }
+  if (s.anuelGarage && typeof s.anuelGarage === 'object') {
+    GameState.anuelGarage.hasKey = s.anuelGarage.hasKey ? 1 : 0;
+    GameState.anuelGarage.open = s.anuelGarage.open ? 1 : 0;
+    GameState.hooks?.setAnuelGarageOpen?.(!!GameState.anuelGarage.open, true);
   }
   if (s.dealership && typeof s.dealership === 'object') {
     GameState.dealership.owned.yk = s.dealership.yk ? 1 : 0;

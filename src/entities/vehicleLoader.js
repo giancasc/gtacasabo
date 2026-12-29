@@ -4,9 +4,9 @@ import { M, hl, markShared, peuGlow, tailMat } from '../graphics.js';
 import { _nightBackMats, _nightFrontMats, entCtx } from './shared.js';
 import { attachGlbDetail, optimizeGlbMeshes, rigWheelObjects, splitMeshByPredicate } from './builders.js';
 import {
-  BENTLEY_MODEL_URL, BMW_M1_MODEL_URL, CLE53_MODEL_URL, SL_R129_MODEL_URL, CORVETTE_MODEL_URL, DRAGON_MODEL_URL, ELECTRIC_MODEL_URL, GSXR_MODEL_URL, SUPERMOTO_MODEL_URL, HONDA_ACTY_MODEL_URL, HONDA_ACTY_SPEC, HURACAN_MODEL_URL, KAMIKAZE_MODEL_URL, LAMBO_MODEL_URL, PAGANI_MODEL_URL, ROLLS_MODEL_URL, SAVEIRO_MODEL_URL,
+  BENTLEY_MODEL_URL, BMW_M1_MODEL_URL, CLE53_MODEL_URL, SL_R129_MODEL_URL, CORVETTE_MODEL_URL, DRAGON_MODEL_URL, DUCATI_MODEL_URL, ELECTRIC_MODEL_URL, GSXR_MODEL_URL, SUPERMOTO_MODEL_URL, HONDA_ACTY_MODEL_URL, HONDA_ACTY_SPEC, HURACAN_MODEL_URL, KAMIKAZE_MODEL_URL, LAMBO_MODEL_URL, PAGANI_MODEL_URL, ROLLS_MODEL_URL, SAVEIRO_MODEL_URL,
   PORSCHE_DAKAR_MODEL_URL, BUGGY_BAJA_MODEL_URL, FORD_RAPTOR_MODEL_URL, TOYOTA_HILUX_MODEL_URL, YAMAHA_RAPTOR_MODEL_URL, CANAM_OUTLANDER_MODEL_URL, KTM_450_MODEL_URL, HONDA_CRF450_MODEL_URL, CITROEN_POLICIA_MODEL_URL, GUARDIA_REPUBLICANA_MODEL_URL,
-  applyBentleyModel, applyBmwM1Model, applyCle53Model, applySlR129Model, applyCorvetteModel, applyDragonModel, applyElectricCarModel, applyGsxrModel, applySupermotoModel, applyHuracanModel, applyKamikazeModel, applyLamboModel, applyPaganiModel, applyRollsModel, applySaveiroModel,
+  applyBentleyModel, applyBmwM1Model, applyCle53Model, applySlR129Model, applyCorvetteModel, applyDragonModel, applyDucatiModel, applyElectricCarModel, applyGsxrModel, applySupermotoModel, applyHuracanModel, applyKamikazeModel, applyLamboModel, applyPaganiModel, applyRollsModel, applySaveiroModel,
   applyPorscheDakarModel, applyBuggyBajaModel, applyFordRaptorModel, applyToyotaHiluxModel, applyYamahaRaptorModel, applyCanamOutlanderModel, applyKtm450Model, applyHondaCrf450Model, applyCitroenPoliciaModel, applyGuardiaRepublicanaModel, bmx,
   cutcsa, hondaActy, peu, pickup, setVehGlbTemplate, useBikeModel, useBus, useHondaActy, usePeu, usePickup, useVespa, vespa
 } from './vehicleModels.js';
@@ -337,6 +337,11 @@ export function loadVehicleModels() {
     /* Suzuki GSX-R Rosa con llamas plateadas (Cancha azul de la Playa del Cerro) */
     if (GSXR_MODEL_URL) {
       applyGsxrModel(GSXR_MODEL_URL);
+    }
+
+    /* Ducati Panigale V4 S (estacionada dentro del doble garage de Casa de Anuel) */
+    if (DUCATI_MODEL_URL) {
+      applyDucatiModel(DUCATI_MODEL_URL);
     }
 
     /* Supermoto 450 Negro Mate (P1 del Vice Parking) */

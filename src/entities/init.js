@@ -10,6 +10,7 @@ import {
 } from '../graphics.js';
 import { label, onSlab, spot } from '../world.js';
 import { VICE_PARKING_SPAWNS } from '../viceParking.js';
+import { getCasaAnuelDucatiSpawn } from '../casaAnuel.js';
 import { OFFROAD_PADDOCK_VEHICLES } from '../offroadCircuitData.js';
 import { getMapOverrides } from '../mapOverrides.js';
 import {
@@ -25,6 +26,7 @@ import {
 } from './builders.js';
 import { bike, moto, spawnVeh, yukonCar } from './vehicleModels.js';
 import { loadVehicleModels } from './vehicleLoader.js';
+import { initFpArms } from './fpArms.js';
 import {
   MAX_RED_FX, MAX_SPARKS, RED_LIFE, RED_POS, SL, SM, SP_LIFE, SP_POS, cash, muzzleSprite, redGeo,
   releaseFirework, releaseTracer, smg, spGeo, spawnDirectionalBlood, spawnSparks
@@ -338,6 +340,18 @@ export function initEntities(deps) {
   const gsxr = spawnVeh('gsxr', VICE_PARKING_SPAWNS.gsxr.x, VICE_PARKING_SPAWNS.gsxr.z, VICE_PARKING_SPAWNS.gsxr.a);
   applyParkingPose(gsxr, VICE_PARKING_SPAWNS.gsxr);
   runtime.gsxr = gsxr;
+  /* Ducati Panigale V4 S (2025/2026) estacionada dentro del doble garage de Casa de Anuel */
+  const ducatiSpawn = getCasaAnuelDucatiSpawn();
+  const ducati = spawnVeh('ducati', ducatiSpawn.x, ducatiSpawn.z, ducatiSpawn.a);
+  ducati.y = ducatiSpawn.y;
+  ducati._vy = ducatiSpawn.y;
+  ducati.vy = 0;
+  ducati._placed = false;
+  if (ducati.m) {
+    ducati.m.position.set(ducatiSpawn.x, ducatiSpawn.y, ducatiSpawn.z);
+    ducati.m.rotation.set(0, ducatiSpawn.a, 0);
+  }
+  runtime.ducati = ducati;
   /* Supermoto 450 Negro Mate estacionada en planta baja (P1) del Vice Parking */
   const supermoto = spawnVeh('supermoto', VICE_PARKING_SPAWNS.supermoto.x, VICE_PARKING_SPAWNS.supermoto.z, VICE_PARKING_SPAWNS.supermoto.a);
   applyParkingPose(supermoto, VICE_PARKING_SPAWNS.supermoto);
@@ -449,6 +463,7 @@ export function initEntities(deps) {
       ['veh_pagani', runtime.pagani],
       ['veh_bmw_m1', runtime.bmw_m1],
       ['veh_gsxr', runtime.gsxr],
+      ['veh_ducati', runtime.ducati],
       ['veh_supermoto', runtime.supermoto],
       ['veh_corvette', runtime.corvette],
       ['veh_kamikaze', runtime.kamikaze],
@@ -952,6 +967,27 @@ export function initEntities(deps) {
     if (runtime.gsxr) {
       applyParkingPose(runtime.gsxr, VICE_PARKING_SPAWNS.gsxr);
     }
+    if (runtime.ducati) {
+      const ds = getCasaAnuelDucatiSpawn();
+      const gyD = onSlab(ds.x, ds.z);
+      runtime.ducati.x = ds.x;
+      runtime.ducati.z = ds.z;
+      runtime.ducati.y = gyD;
+      runtime.ducati._vy = gyD;
+      runtime.ducati.vy = 0;
+      runtime.ducati.a = ds.a;
+      runtime.ducati.v = 0;
+      runtime.ducati.vx = 0;
+      runtime.ducati.vz = 0;
+      runtime.ducati.roll = 0;
+      runtime.ducati.pitch = 0;
+      runtime.ducati.airborne = false;
+      runtime.ducati._placed = false;
+      if (runtime.ducati.m) {
+        runtime.ducati.m.position.set(ds.x, gyD, ds.z);
+        runtime.ducati.m.rotation.set(0, ds.a, 0);
+      }
+    }
     if (runtime.supermoto) {
       applyParkingPose(runtime.supermoto, VICE_PARKING_SPAWNS.supermoto);
     }
@@ -1031,4 +1067,5 @@ export function initEntities(deps) {
   });
 
   if (!GameState.O.perf) loadVehicleModels();
+  initFpArms();
 }

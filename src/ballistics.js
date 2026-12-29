@@ -1119,6 +1119,7 @@ function testSegmentAllTargets(p0, p1, opts, outHit) {
       const n = npcs[i];
       if (!n || !n.m || !n.m.visible || n.arr > 0) continue;
       if (n._mansionBoss && n.dead && mansion.hasDoorKey) continue;
+    if (n._anuelNpc && n.dead && GameState.anuelGarage && GameState.anuelGarage.hasKey) continue;
       const isRag = RagdollSystem.isActive(n.m);
       if (!includeRagdoll && (n.dn > 0 || isRag || n.dead)) continue;
       let cx = n.x, cy = 0, cz = n.z;

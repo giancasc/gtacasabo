@@ -156,7 +156,7 @@ function testMeleeSegmentAllTargets(p0, p1, strikeRad) {
   const npcs = world.npcs;
   for (let i = 0; i < npcs.length; i++) {
     const n = npcs[i];
-    if (n.arr > 0 || (n._mansionBoss && n.dead && mansion.hasDoorKey)) continue;
+    if (n.arr > 0 || (n._mansionBoss && n.dead && mansion.hasDoorKey) || (n._anuelNpc && n.dead && GameState.anuelGarage && GameState.anuelGarage.hasKey)) continue;
     tryHumanoid('npc', n, null, n.m, n.x, n.z);
   }
 

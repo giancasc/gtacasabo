@@ -14,7 +14,7 @@ import { RagdollSystem } from './ragdoll.js';
 import { person } from './entities/builders.js';
 import {
   bentleyCar, bike, bmwM1Car, buggyBajaCar, bus, canamOutlanderQuad, car, cle53Car, slR129Car,
-  corvetteCar, dragonMoto, electricCar, fordRaptorCar, gsxrMoto, hondaActyCar, hondaCrf450Moto,
+  corvetteCar, dragonMoto, ducatiMoto, electricCar, fordRaptorCar, gsxrMoto, hondaActyCar, hondaCrf450Moto,
   huracanCar, kamikazeMoto, ktm450Moto, lamboCar, moto, paganiCar, patrol, guardiaPatrol, porscheDakarCar,
   rollsCar, saveiroCar, setPatrolSiren, spawnVeh, supermotoMoto, toyotaHiluxCar, truck, yamahaRaptorQuad, yukonCar
 } from './entities/vehicleModels.js';
@@ -440,6 +440,7 @@ function getVehicleNetKey(v) {
   if (v.isKtm450) return 'ktm_450_sxf';
   if (v.isCrf450) return 'honda_crf450_rally';
   if (v.isSupermoto) return 'supermoto';
+  if (v.isDucati) return 'ducati';
   if (v.isGsxr) return 'gsxr';
   if (v.isDragon) return 'dragon';
   if (v.isKamikaze) return 'kamikaze';
@@ -457,6 +458,7 @@ function createRemoteVehicleMesh(vehKey) {
   let isKamikaze = false;
   let isDragon = false;
   let isGsxr = false;
+  let isDucati = false;
   let isSupermoto = false;
   let isKtm450 = false;
   let isCrf450 = false;
@@ -468,6 +470,7 @@ function createRemoteVehicleMesh(vehKey) {
     case 'kamikaze': g = kamikazeMoto(); effType = 'moto'; isKamikaze = true; break;
     case 'dragon': g = dragonMoto(); effType = 'moto'; isDragon = true; break;
     case 'gsxr': g = gsxrMoto(); effType = 'moto'; isGsxr = true; break;
+    case 'ducati': g = ducatiMoto(); effType = 'moto'; isDucati = true; break;
     case 'supermoto': g = supermotoMoto(); effType = 'moto'; isSupermoto = true; break;
     case 'ktm_450_sxf': g = ktm450Moto(); effType = 'moto'; isKtm450 = true; break;
     case 'honda_crf450_rally': g = hondaCrf450Moto(); effType = 'moto'; isCrf450 = true; break;
@@ -509,6 +512,7 @@ function createRemoteVehicleMesh(vehKey) {
     isKamikaze,
     isDragon,
     isGsxr,
+    isDucati,
     isSupermoto,
     isKtm450,
     isCrf450,
@@ -3889,7 +3893,7 @@ export function updateMultiplayer(dt) {
         const remoteLean = isTwoWheelMoto
           ? cl((v.roll || 0) / 0.85, -1, 1) * es_(cl((Math.abs(v.v || 0) - 9) / 21, 0, 1))
           : 0;
-        animateHumanoid(rp.m, isMoto ? 'sit_moto' : 'sit_car', { steer: v.steerAngle || 0, wheelie: v.wp || 0, sport: !!(v.isKamikaze || v.isDragon || v.isGsxr), lean: remoteLean }, dt);
+        animateHumanoid(rp.m, isMoto ? 'sit_moto' : 'sit_car', { steer: v.steerAngle || 0, wheelie: v.wp || 0, sport: !!(v.isKamikaze || v.isDragon || v.isGsxr || v.isDucati), lean: remoteLean }, dt);
         if (rp.tag) {
           rp.tag.visible = true;
           rp.tag.position.set(v.x, drawY + (v.type === 'bus' ? 3.7 : isMoto ? 2.3 : 2.55), v.z);

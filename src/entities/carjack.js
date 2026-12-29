@@ -149,6 +149,7 @@ export function getVehicleDisplayName(v) {
   if (key === 'toyota_hilux_dakar') return 'Toyota Hilux 4x4 Dakar';
   if (key === 'yamaha_raptor_700') return 'Yamaha Raptor 700R';
   if (key === 'canam_outlander_1000') return 'Can-Am Outlander 1000';
+  if (key === 'ducati' || v.isDucati) return 'Ducati Panigale V4 S';
   if (key === 'ktm_450_sxf' || v.isKtm450) return 'KTM 450 SX-F';
   if (key === 'honda_crf450_rally' || v.isCrf450) return 'Honda CRF450 Rally';
   if (v.type === 'honda_acty' || v.type === 'acty' || v.isActy || v.modelId === 'honda_acty') return 'Honda Acty';
@@ -833,7 +834,7 @@ export function updateCarjack(dt) {
     pm.scale.setScalar(lerp(pm.rig?.baseScale || PERSON_SCALE, info.driverScale, k));
     pm.rotation.set(seatPose.pitch * k, P.a, seatPose.roll * k);
     if (isTwoWheel(v)) {
-      animateHumanoid(pm, 'sit_moto', { steer: 0, sport: !!(v.isKamikaze || v.isDragon || v.isGsxr) }, simDt);
+      animateHumanoid(pm, 'sit_moto', { steer: 0, sport: !!(v.isKamikaze || v.isDragon || v.isGsxr || v.isDucati) }, simDt);
     } else {
       animateHumanoid(pm, 'clip', { clip: info.armSide === 'R' ? 'CarEnterR' : 'CarEnterL', t: u * 0.43 }, simDt);
     }

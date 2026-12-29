@@ -3,7 +3,7 @@ import { GameState, PERSON_SCALE, cl, es_, rnd } from '../state.js';
 import { M, UNIT_BOX, WORLD_ROOT, disposeObj, markShared } from '../graphics.js';
 import { onSlab } from '../world.js';
 import { hit } from '../physics.js';
-import { BONE_INDEX, applyLeatherBagGrabPose } from '../humanoid.js';
+import { BONE_INDEX, applyLeatherBagGrabPose, applyLeatherBagHoldPose } from '../humanoid.js';
 import { RagdollSystem } from '../ragdoll.js';
 
 export const LEATHER_BAG_MODEL_URL = 'assets/models/bolso_cuero.glb';
@@ -318,55 +318,6 @@ function upgradePendingBags() {
   }
 }
 
-/* Elimina las asas cortas superiores ("mini correa" rígida hacia arriba) y sus herrajes sin tocar el cuerpo ni la correa larga */
-function stripMiniCarryHandles(mesh) {
-  const geo = mesh.geometry;
-  if (!geo || !geo.attributes || !geo.attributes.position) return;
-  const matName = !Array.isArray(mesh.material) && mesh.material ? (mesh.material.name || '') : '';
-  if (matName !== 'Mat_Leather_Chestnut' && matName !== 'Mat_Metal_Hardware') return;
-
-  const pos = geo.attributes.position;
-  const idx = geo.index;
-  const triCount = idx ? Math.floor(idx.count / 3) : Math.floor(pos.count / 3);
-  const kept = [];
-  let removed = 0;
-
-  for (let t = 0; t < triCount; t++) {
-    const a = idx ? idx.getX(t * 3) : t * 3;
-    const b = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
-    const c = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
-    const cx = (pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3;
-    const cy = (pos.getY(a) + pos.getY(b) + pos.getY(c)) / 3;
-    const cz = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3;
-    const ax = Math.abs(cx);
-    const az = Math.abs(cz);
-
-    let drop = false;
-    if (matName === 'Mat_Leather_Chestnut') {
-      /* Dos asas cortas verticales, sus 4 cuellos base y la abrazadera superior (Y∈[0.288, 0.418], |X|≤0.117) */
-      drop = ax < 0.135 && cy > 0.283 && cy < 0.435;
-    } else if (matName === 'Mat_Metal_Hardware') {
-      /* 2 broches metálicos de la abrazadera + 4 anillas rectangulares que sostenían las asas cortas */
-      const isSnap = ax < 0.06 && cy > 0.39 && cy < 0.42;
-      const isRing = ax > 0.075 && ax < 0.135 && cy > 0.268 && cy < 0.305 && az > 0.028 && az < 0.058;
-      drop = isSnap || isRing;
-    }
-
-    if (drop) {
-      removed++;
-    } else {
-      kept.push(a, b, c);
-    }
-  }
-
-  if (removed > 0) {
-    const useU32 = pos.count > 65535;
-    geo.setIndex(useU32 ? new THREE.Uint32BufferAttribute(kept, 1) : new THREE.Uint16BufferAttribute(kept, 1));
-    geo.computeBoundingBox();
-    geo.computeBoundingSphere();
-  }
-}
-
 export function ensureLeatherBagTemplate(tries = 0) {
   if (_loadState === 'ready' || _loadState === 'loading') return;
   if (typeof THREE.GLTFLoader === 'undefined') {
@@ -382,7 +333,6 @@ export function ensureLeatherBagTemplate(tries = 0) {
       const matCache = new Map();
       root.traverse(o => {
         if (!o.isMesh) return;
-        stripMiniCarryHandles(o);
         markShared(o.geometry);
         if (Array.isArray(o.material)) {
           o.material = o.material.map(m => convertBagMaterial(m, matCache));
@@ -757,7 +707,32 @@ export function updateLeatherBags(dt) {
   }
 
   stepLeatherBagGrab(dt);
+  const pm = GameState.runtime && GameState.runtime.pm;
+  if (pm) {
+    applyLeatherBagHoldPose(pm, shouldApplyLeatherBagHoldPose(), dt);
+  }
   syncWornBagVisibility();
+}
+
+function shouldApplyLeatherBagHoldPose() {
+  const { G, P, SH, SEAT, input, runtime } = GameState;
+  const pm = runtime && runtime.pm;
+  if (!pm || !P.hasLeatherBag || _wornBagSuppressed || _grab.active) return false;
+  if (P.veh || P.enteringVeh || P.exitingVeh || P.passenger || P.busRide || P.carjack || P.doorAction) return false;
+  if (P.hp <= 0 || (GameState.fx && GameState.fx.fainting) || P.ragdollT > 0 || RagdollSystem.isActive(pm)) return false;
+  if (SH.open || G.busy || SEAT.on || runtime.mOpen || runtime.phO || runtime.dap || P.pc > 0) return false;
+  if (runtime.eqT > 0 || runtime.palancaSmokeT > 0) return false;
+  if (GameState.intro && GameState.intro.active) return false;
+  if (GameState.hooks?.isOffroadConfrontationActive?.()) return false;
+  if (P.y > onSlab(P.x, P.z, P.y) + 0.10) return false;
+  if (P.cur === 'esc' || P.cur === 'ak') return false;
+  if ((P.cur === 'pist' || P.cur === 'smg') && input.aiming) return false;
+  if (P.hold === 'fist' && input.aiming) return false;
+  if (input.fp) return false;
+  const moveSpd = Math.hypot(P.vx || 0, P.vz || 0);
+  const isRun = (input.run || P.sp > 0) && moveSpd > 5.2;
+  if (isRun) return false;
+  return true;
 }
 
 export function clearLeatherBags() {

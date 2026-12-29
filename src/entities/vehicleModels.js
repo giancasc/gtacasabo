@@ -2313,6 +2313,206 @@ export function applyGsxrModel(url, targetLen = 2.05) {
   }, undefined, e => console.warn('GSX-R Pink Moto GLB load error:', e));
 }
 
+/* Ducati Panigale V4 S (7ª gen 2025/2026 — estacionada dentro del doble garage de Casa de Anuel) */
+export const DUCATI_MODEL_URL = 'assets/models/ducati_panigale_v4.glb';
+export const ducatiStore = { tpl: null, list: [] };
+
+export function useDucati(g) {
+  if (!ducatiStore.tpl || g.userData.ducati) return;
+  g.userData.ducati = 1;
+  attachGlbDetail(g, ducatiStore.tpl.clone());
+}
+
+export function ducatiMoto() {
+  const g = new THREE.Group();
+  g.userData.vehicleType = 'moto';
+  g.userData.isDucati = true;
+  /* Fallback low-poly rojo Ducati mientras carga assets/models/ducati_panigale_v4.glb */
+  bx(g, 0.46, 0.56, 1.98, 0xc80a15, 0, 0.70, 0.02, null, true);
+  bx(g, 0.34, 0.22, 0.68, 0x16181c, 0, 0.88, 0.14, null, false);
+  bx(g, 0.32, 0.16, 0.66, 0xc80a15, 0, 0.94, -0.62, null, false);
+  bx(g, 0.66, 0.06, 0.08, 0x181a1e, 0, 0.96, 0.52, null, false);
+  bx(g, 0.24, 0.12, 0.08, 0xffffff, 0, 0.74, 0.88, hl, false);
+  wheel(g, 0, 0.74, 0.302);
+  wheel(g, 0, -0.74, 0.320);
+  wrapLowPoly(g);
+  ducatiStore.tpl ? useDucati(g) : ducatiStore.list.push(g);
+  return g;
+}
+
+export function applyDucatiModel(url, targetLen = 2.09) {
+  if (!url || !THREE.GLTFLoader || ducatiStore.tpl) return;
+  const loader = new THREE.GLTFLoader();
+  loader.load(url, gl => {
+    const root = gl.scene;
+    const matMap = new Map();
+    const convertMat = sm => {
+      if (!sm) return M(0xc80a15);
+      if (matMap.has(sm)) return matMap.get(sm);
+      const nm = sm.name || '';
+      if (sm.map) { sm.map.colorSpace = THREE.SRGBColorSpace; markShared(sm.map); }
+      if (sm.emissiveMap) { sm.emissiveMap.colorSpace = THREE.SRGBColorSpace; markShared(sm.emissiveMap); }
+
+      if (nm === 'Ducati_White_DRL') {
+        const m = new THREE.MeshPhongMaterial({
+          color: 0xffffff, emissive: 0xf4f9ff, emissiveIntensity: 1.65,
+          specular: 0xffffff, shininess: 150, side: THREE.FrontSide
+        });
+        m.name = nm;
+        markShared(m); matMap.set(sm, m); return m;
+      }
+      if (nm === 'Ducati_Red_LED_Tail') {
+        const m = new THREE.MeshPhongMaterial({
+          color: 0xff1824, emissive: 0xff141e, emissiveIntensity: 1.35,
+          specular: 0xffffff, shininess: 140, side: THREE.FrontSide
+        });
+        m.name = nm;
+        markShared(m); matMap.set(sm, m); return m;
+      }
+      if (nm === 'Mirror_Amber_Signal') {
+        const m = new THREE.MeshPhongMaterial({
+          color: 0xff9818, emissive: 0xff8810, emissiveIntensity: 0.95,
+          specular: 0xffe0a0, shininess: 120, side: THREE.FrontSide
+        });
+        m.name = nm;
+        markShared(m); matMap.set(sm, m); return m;
+      }
+      if (nm === 'Ducati_TFT_69') {
+        const m = new THREE.MeshPhongMaterial({
+          map: sm.map || null,
+          color: 0xffffff,
+          emissive: 0xffffff,
+          emissiveMap: sm.map || null,
+          emissiveIntensity: 0.95,
+          specular: 0xd0e8ff,
+          shininess: 120,
+          side: THREE.FrontSide
+        });
+        m.name = nm;
+        markShared(m); matMap.set(sm, m); return m;
+      }
+      if (nm === 'Smoked_Windscreen') {
+        const m = new THREE.MeshPhongMaterial({
+          color: 0x10141c, specular: 0xffffff, shininess: 155,
+          transparent: true, opacity: 0.50, depthWrite: false, side: THREE.DoubleSide
+        });
+        m.name = nm;
+        m.userData = { nc: true };
+        markShared(m); matMap.set(sm, m); return m;
+      }
+
+      let m;
+      if (nm === 'Ducati_Livery_Red_L' || nm === 'Ducati_Livery_Red_R') {
+        m = new THREE.MeshPhongMaterial({
+          map: sm.map || null,
+          color: sm.map ? 0xffffff : 0xc80a15,
+          specular: 0xffc6ca,
+          shininess: 138,
+          side: THREE.DoubleSide
+        });
+      } else if (nm === 'Ducati_Rosso_Corsa' || nm === 'Ducati_Rim_Stripe_Red') {
+        m = new THREE.MeshPhongMaterial({
+          color: nm === 'Ducati_Rim_Stripe_Red' ? 0xf21422 : 0xc80a15,
+          specular: 0xffc6ca, shininess: 140, side: THREE.DoubleSide
+        });
+      } else if (nm === 'Ducati_Carbon_Fiber') {
+        if (sm.map) { sm.map.wrapS = sm.map.wrapT = THREE.RepeatWrapping; }
+        m = new THREE.MeshPhongMaterial({
+          map: sm.map || null,
+          color: sm.map ? 0xffffff : 0x202228,
+          specular: 0x707888, shininess: 92, side: THREE.DoubleSide
+        });
+      } else if (nm === 'Ohlins_Anodized_Gold' || nm === 'Ohlins_TiN_Stanchion') {
+        m = new THREE.MeshPhongMaterial({
+          color: nm === 'Ohlins_TiN_Stanchion' ? 0xe5bc3c : 0xd8a224,
+          specular: 0xfff2a8, shininess: 148, side: THREE.FrontSide
+        });
+      } else if (nm === 'Ohlins_Spring_Yellow') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xf4c800, specular: 0xfff4a8, shininess: 105, side: THREE.FrontSide
+        });
+      } else if (nm === 'Ducati_Cast_Aluminum' || nm === 'CNC_Billet_Silver' || nm === 'Brake_Rotor_Steel') {
+        m = new THREE.MeshPhongMaterial({
+          color: nm === 'CNC_Billet_Silver' ? 0xd0d6de : 0xb0b8c2,
+          specular: 0xffffff, shininess: 128, side: THREE.FrontSide
+        });
+      } else if (nm === 'Mirror_Chrome') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0xeef4fa, specular: 0xffffff, shininess: 160, side: THREE.FrontSide
+        });
+      } else if (nm === 'Desmo_Magnesium_Bronze' || nm === 'Titanium_Exhaust') {
+        m = new THREE.MeshPhongMaterial({
+          color: nm === 'Titanium_Exhaust' ? 0xb4a694 : 0x6c5e4e,
+          specular: 0xffe8cc, shininess: 118, side: THREE.FrontSide
+        });
+      } else if (nm === 'Brembo_Hypure_Titanium') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x727882, specular: 0xe6ecf4, shininess: 115, side: THREE.FrontSide
+        });
+      } else if (nm === 'Pirelli_Supercorsa_Tire' || nm === 'Handlebar_Grip_Rubber' || nm === 'Alcantara_Race_Seat') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x131418, specular: 0x262a32, shininess: 20, side: THREE.FrontSide
+        });
+      } else if (nm === 'Dark_Intake_Cavity') {
+        m = new THREE.MeshPhongMaterial({
+          color: 0x090a0d, specular: 0x1c1e24, shininess: 22, side: THREE.FrontSide
+        });
+      } else if (nm === 'Forged_Rim_Black' || nm === 'Ducati_Frame_Anthracite' || nm === 'Desmo_Engine_Black' || nm === 'Satin_Black_Plastic' || nm === 'Brake_Carrier_Black') {
+        m = new THREE.MeshPhongMaterial({
+          color: nm === 'Ducati_Frame_Anthracite' ? 0x282c34 : 0x17191f,
+          specular: 0x58606e, shininess: 68, side: THREE.FrontSide
+        });
+      } else {
+        m = new THREE.MeshPhongMaterial({
+          map: sm.map || null,
+          color: sm.map ? 0xffffff : (sm.color ? sm.color.getHex() : 0xc80a15),
+          specular: 0xffd0d4, shininess: 90, side: THREE.FrontSide
+        });
+      }
+      m.name = nm;
+      m.userData = m.userData || { nc: false };
+      markShared(m);
+      matMap.set(sm, m);
+      return m;
+    };
+    root.traverse(o => {
+      if (!o.isMesh) return;
+      markShared(o.geometry);
+      o.material = Array.isArray(o.material) ? o.material.map(convertMat) : convertMat(o.material);
+      const isGlass = !Array.isArray(o.material) && o.material.userData && o.material.userData.nc;
+      o.castShadow = !isGlass;
+      o.receiveShadow = true;
+    });
+    root.updateMatrixWorld(true);
+    let bb = new THREE.Box3().setFromObject(root);
+    let sz = bb.getSize(new THREE.Vector3());
+    if (sz.x > sz.z * 1.15) {
+      root.rotation.y = Math.PI / 2;
+      root.updateMatrixWorld(true);
+      bb = new THREE.Box3().setFromObject(root);
+      sz = bb.getSize(new THREE.Vector3());
+    }
+    const refLen = sz.z > 0.01 ? sz.z : Math.max(sz.x, 0.01);
+    const scaleFactor = targetLen / refLen;
+    root.scale.multiplyScalar(scaleFactor);
+    root.updateMatrixWorld(true);
+    bb = new THREE.Box3().setFromObject(root);
+    root.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+    const w = new THREE.Group();
+    w.add(root);
+    const wf = root.getObjectByName('Wheel_F');
+    const wr = root.getObjectByName('Wheel_R');
+    const gEntries = [];
+    if (wf) gEntries.push({ spin: [wf], isFront: true, radius: 0.302 * scaleFactor });
+    if (wr) gEntries.push({ spin: [wr], isFront: false, radius: 0.320 * scaleFactor });
+    if (gEntries.length) rigWheelObjects(w, gEntries);
+    optimizeGlbMeshes(w);
+    ducatiStore.tpl = w;
+    ducatiStore.list.forEach(useDucati);
+    ducatiStore.list.length = 0;
+  }, undefined, e => console.warn('Ducati Panigale V4 S GLB load error:', e));
+}
+
 export const vespa = { tpl: null, list: [] };
 
 /* Supermoto 450 Negro Mate (Hinson, estacionada en P1 del Vice Parking) */
@@ -3439,16 +3639,18 @@ export function spawnVeh(t, x, z, a, opts = null) {
   const isKamikaze = t === 'kamikaze';
   const isDragon = t === 'dragon';
   const isGsxr = t === 'gsxr';
+  const isDucati = t === 'ducati';
   const isSupermoto = t === 'supermoto';
   const isKtm450 = t === 'ktm_450_sxf';
   const isCrf450 = t === 'honda_crf450_rally';
   const isActy = t === 'honda_acty';
   const isQuad = t === 'yamaha_raptor_700' || t === 'canam_outlander_1000';
-  const isMotoVariant = isKamikaze || isDragon || isGsxr || isSupermoto || isKtm450 || isCrf450;
+  const isMotoVariant = isKamikaze || isDragon || isGsxr || isDucati || isSupermoto || isKtm450 || isCrf450;
   const effType = isMotoVariant ? 'moto' : t;
   const g = isKtm450 ? ktm450Moto()
     : isCrf450 ? hondaCrf450Moto()
     : isSupermoto ? supermotoMoto()
+    : isDucati ? ducatiMoto()
     : isGsxr ? gsxrMoto()
     : isDragon ? dragonMoto()
     : isKamikaze ? kamikazeMoto()
@@ -3494,6 +3696,7 @@ export function spawnVeh(t, x, z, a, opts = null) {
   if (isKamikaze) { v.isKamikaze = true; v.model = 'kamikaze'; }
   if (isDragon) { v.isDragon = true; v.model = 'dragon'; }
   if (isGsxr) { v.isGsxr = true; v.model = 'gsxr'; }
+  if (isDucati) { v.isDucati = true; v.model = 'ducati'; }
   if (isSupermoto) { v.isSupermoto = true; v.model = 'supermoto'; }
   if (isKtm450) { v.isKtm450 = true; v.model = 'ktm_450_sxf'; }
   if (isCrf450) { v.isCrf450 = true; v.model = 'honda_crf450_rally'; }

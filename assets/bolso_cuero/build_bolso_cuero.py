@@ -23,7 +23,7 @@ ASSET_DIR = os.path.join(ROOT_DIR, "assets", "bolso_cuero")
 TEX_DIR = os.path.join(ASSET_DIR, "textures")
 BLEND_PATH = os.path.join(ASSET_DIR, "bolso_cuero.blend")
 GLB_PATH = os.path.join(ROOT_DIR, "assets", "models", "bolso_cuero.glb")
-ARTIFACT_DIR = r"C:\Users\pc\.gemini\antigravity\brain\e5d15bd1-9656-433a-9e3e-47312967bcb2"
+ARTIFACT_DIR = os.environ.get("BOLSO_RENDER_DIR", r"C:\Users\pc\.gemini\antigravity\brain\e5d15bd1-9656-433a-9e3e-47312967bcb2")
 TURNAROUND_PATH = os.path.join(ARTIFACT_DIR, "turnaround_bolso_cuero.png")
 DETAIL_PATH = os.path.join(ARTIFACT_DIR, "detail_bolso_cuero.png")
 
@@ -945,12 +945,10 @@ def build_end_slip_pockets(bm, uv_layer, mat_cognac):
             _set_face_uv(f, uv_layer, ((0.2, 0.02), (0.4, 0.02), (0.4, 0.05), (0.2, 0.05)))
 
 
-def build_vertical_straps_and_rings(bm, uv_layer, mat_chestnut, mat_metal):
+def build_vertical_straps(bm, uv_layer, mat_chestnut, mat_metal):
     """
-    5. 4 Vertical Chestnut Straps (flush against body!) + Riveted Upper Tabs + 4 Crisp Rectangular Metal Rings.
+    5. 4 Vertical Chestnut Straps (flush against body!) + Riveted Upper Tabs (sin anillas ni asas cortas superiores).
     """
-    ring_anchors = {}
-
     for side_y in (-1.0, 1.0):
         for side_x in (-1.0, 1.0):
             x_pos = side_x * STRAP_X
@@ -975,7 +973,7 @@ def build_vertical_straps_and_rings(bm, uv_layer, mat_chestnut, mat_metal):
             add_ribbon(bm, uv_layer, c_pts, w_dirs, t_dirs, STRAP_W, 0.0042,
                        mat_chestnut, v_scale=4.2, cap_ends=True, smooth_bevel=True)
 
-            # Flush Riveted Leather Tab folded around bottom bar of rectangular metal ring
+            # Flush Riveted Leather Upper Tab finishing cleanly on top shoulder of body
             tab_pts, tab_w, tab_t = [], [], []
             for k in range(6):
                 fk = 0.72 + 0.28 * (k / 5.0)
@@ -996,120 +994,6 @@ def build_vertical_straps_and_rings(bm, uv_layer, mat_chestnut, mat_metal):
             n_riv = body_surface_normal(x_pos, s_riv, include_zipper_groove=False)
             add_rivet_dome(bm, uv_layer, p_riv + n_riv * 0.0078, n_riv,
                            radius=0.0040, height=0.0024, mat_idx=mat_metal, segs=8)
-
-            # Rectangular Metal Keeper Ring (clearly visible above tab, matching VISTA FRONTAL!)
-            p_top = tab_pts[-1]
-            n_top = tab_t[-1]
-            tang_up = (tab_pts[-1] - tab_pts[-3]).normalized()
-            # Tilt ring gently upright so the ring face is super legible in Front view
-            ring_up = (tang_up * 0.65 + Vector((0.0, 0.0, 1.0)) * 0.35).normalized()
-            ring_h = 0.025
-            ring_w = STRAP_W + 0.008
-            ring_center = p_top + ring_up * (ring_h * 0.44) + n_top * 0.0006
-            add_rounded_rect_ring(
-                bm, uv_layer, ring_center,
-                x_axis=Vector((1.0, 0.0, 0.0)),
-                y_axis=ring_up,
-                width=ring_w, height=ring_h,
-                corner_r=0.0044, wire_r=0.0026, mat_idx=mat_metal, n_sides=6
-            )
-
-            ring_top_bar = ring_center + ring_up * (ring_h * 0.5)
-            ring_anchors[(side_y, side_x)] = (ring_top_bar, ring_up, n_top)
-
-    return ring_anchors
-
-
-def build_handles_and_grip_wrap(bm, uv_layer, ring_anchors, mat_chestnut, mat_metal):
-    """
-    6. Twin Arched Rolled Leather Handles (A-frame in VISTA LATERAL, clean tapered loop into metal rings)
-       + Padded Leather Grip Wrap with 2 small round metal snap buttons.
-    """
-    handle_apex_z = 0.402
-    handle_r = 0.0080
-
-    for side_y in (-1.0, 1.0):
-        p_left, t_left, n_left = ring_anchors[(side_y, -1.0)]
-        p_right, t_right, n_right = ring_anchors[(side_y, +1.0)]
-
-        n_seg = 22
-        pts, radii = [], []
-        for k in range(n_seg + 1):
-            u = k / n_seg
-            ang = u * math.pi
-            x_lin = p_left.x + (p_right.x - p_left.x) * u
-            x_belly = -math.sin(ang * 2.0) * 0.011
-            x = x_lin + x_belly
-
-            z_base = p_left.z * (1.0 - u) + p_right.z * u
-            z = z_base + (handle_apex_z - z_base) * (math.sin(ang) ** 0.72)
-
-            y_base = p_left.y * (1.0 - u) + p_right.y * u
-            y_peak = side_y * 0.0092
-            y = y_base + (y_peak - y_base) * (math.sin(ang) ** 0.78)
-
-            pts.append(Vector((x, y, z)))
-            end_pinch = 0.82 + 0.18 * min(1.0, min(u, 1.0 - u) / 0.14)
-            radii.append(handle_r * end_pinch)
-
-        add_tube(bm, uv_layer, pts, radii, mat_chestnut, n_sides=8, closed_loop=False,
-                 u_range=(0.28, 0.72), v_scale=5.5, cap_ends=True, smooth=True)
-
-        # Clean tapered stitched leather loop wrapping around each ring's top metal bar (NOT boxy!)
-        for p_bar, t_bar, n_bar in ((p_left, t_left, n_left), (p_right, t_right, n_right)):
-            c_pts = [
-                p_bar + Vector((0.0, 0.0, -0.004)),
-                p_bar + Vector((0.0, -side_y * 0.001, 0.004)),
-                p_bar + Vector((0.0, -side_y * 0.004, 0.014)),
-                p_bar + Vector((0.0, -side_y * 0.007, 0.022)),
-            ]
-            c_w = [Vector((1.0, 0.0, 0.0))] * 4
-            c_t = [Vector((0.0, side_y, 0.25)).normalized()] * 4
-            add_ribbon(bm, uv_layer, c_pts, c_w, c_t,
-                       [0.024, 0.025, 0.020, 0.016], [0.0085, 0.0105, 0.0115, 0.010],
-                       mat_chestnut, v_scale=4.5, cap_ends=True, smooth_bevel=True)
-
-    # Padded Leather Handle Grip Wrap clasping BOTH handles at top center
-    nw = 10
-    ns_w = 14
-    wrap_half_x = 0.056
-    pts_w, uvs_w = [], []
-    for k in range(ns_w):
-        ang = (2.0 * math.pi * k) / ns_w
-        row_p, row_u = [], []
-        for j in range(nw + 1):
-            fj = j / nw
-            x = -wrap_half_x + 2.0 * wrap_half_x * fj
-            arch_z = handle_apex_z - 0.006 * ((x / wrap_half_x) ** 2)
-            plump = 1.0 + 0.08 * math.sin(fj * math.pi)
-            ry, rz = 0.0205 * plump, 0.0148 * plump
-            flap = 0.0018 * math.exp(-(((ang - 3.6) % (2.0 * math.pi)) / 0.5) ** 2)
-            row_p.append(Vector((x, (ry + flap) * math.cos(ang), arch_z + (rz + flap) * math.sin(ang))))
-            row_u.append((fj, (k / ns_w) * 0.50))
-        pts_w.append(row_p)
-        uvs_w.append(row_u)
-    uvs_w.append([(u, 0.50) for (u, _) in uvs_w[0]])
-
-    verts_w, _ = add_quad_grid(bm, uv_layer, pts_w, uvs_w, mat_chestnut, close_u=True, smooth=True)
-    for j_end, rev in ((0, True), (nw, False)):
-        ring_end = [verts_w[k][j_end] for k in range(ns_w)]
-        if rev:
-            ring_end.reverse()
-        try:
-            fc = bm.faces.new(ring_end)
-            fc.material_index = mat_chestnut
-            fc.smooth = False
-            for lp in fc.loops:
-                lp[uv_layer].uv = (0.5, 0.5)
-        except ValueError:
-            pass
-
-    # 2 Small Round Metal Snap Buttons on front face of grip wrap
-    for sx in (-0.036, +0.036):
-        z_snap = handle_apex_z - 0.006 * ((sx / wrap_half_x) ** 2) + 0.0065
-        add_rivet_dome(bm, uv_layer, Vector((sx, -0.0185, z_snap)),
-                       Vector((0.0, -0.88, 0.48)).normalized(),
-                       radius=0.0038, height=0.0022, mat_idx=mat_metal, segs=8)
 
 
 def build_top_zipper(bm, uv_layer, mat_chestnut, mat_tape, mat_metal):
@@ -1463,8 +1347,7 @@ def build_bolso_cuero():
     build_bottom_corner_patches(bm, uv_layer, MAT_CHESTNUT)
     build_front_back_slip_pockets(bm, uv_layer, MAT_COGNAC)
     build_end_slip_pockets(bm, uv_layer, MAT_COGNAC)
-    ring_anchors = build_vertical_straps_and_rings(bm, uv_layer, MAT_CHESTNUT, MAT_METAL)
-    build_handles_and_grip_wrap(bm, uv_layer, ring_anchors, MAT_CHESTNUT, MAT_METAL)
+    build_vertical_straps(bm, uv_layer, MAT_CHESTNUT, MAT_METAL)
     build_top_zipper(bm, uv_layer, MAT_CHESTNUT, MAT_TAPE, MAT_METAL)
     strap_hooks = build_side_drings_and_hooks(bm, uv_layer, MAT_CHESTNUT, MAT_METAL)
     build_shoulder_strap_and_pad(bm, uv_layer, strap_hooks, MAT_CHESTNUT, MAT_METAL)

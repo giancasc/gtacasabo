@@ -28,6 +28,7 @@ import { idle, punchAnim, shoot, stepEnemyFistHit } from './weapons.js';
 import { catTick, fwTick, mood, stadTick, thief, turTick } from './npcs.js';
 import { stepNpcBmx, stepTrafficVehicles } from './traffic.js';
 import { stepBusSystem } from './busSystem.js';
+import { updateFpArms } from './fpArms.js';
 import { cancelCarjack, stepEjectedDriver, updateCarjack } from './carjack.js';
 import { updateVehicleLights } from './vehicleLights.js';
 
@@ -924,4 +925,5 @@ export function updateEntities(dt) {
     BlobShadows.begin();
     BlobShadows.commit();
   }
+  updateFpArms(dt);
 }

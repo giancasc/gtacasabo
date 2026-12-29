@@ -517,6 +517,7 @@ def build_foundation_and_terrace(b_stone, b_concrete, b_travertine, b_metal,
     add_walkable(-5.8, 6.2, 5.4, 9.4, TERRACE_Y)     # Grand entrance portico landing
     add_walkable(5.4, 5.8, 14.7, 9.7, TERRACE_Y)     # Front-east pool terrace deck
     add_walkable(-14.8, 7.2, -5.8, 10.2, 0.08)       # Garage driveway apron
+    add_walkable(-14.45, -6.50, -6.15, 7.25, 0.14)   # Hollow 2-car garage interior floor
 
     # Planter box colliders & pool perimeter railing colliders
     add_collider(-5.8, 8.6, -4.3, 10.1, GROUND_Y, 1.35)
@@ -528,40 +529,61 @@ def build_foundation_and_terrace(b_stone, b_concrete, b_travertine, b_metal,
 # ==============================================================================
 #  2. Ground Floor (2-Car Garage, Grand Portico, Stone Feature Tower, Glass Pavilion)
 # ==============================================================================
-def build_ground_floor(b_stucco, b_stone, b_wood, b_metal, b_glass, b_interior, b_bronze, b_light):
+def build_ground_floor(b_stucco, b_stone, b_wood, b_metal, b_glass, b_interior, b_bronze, b_light, b_concrete):
     y0 = TERRACE_Y
     y1 = FLOOR2_Y
 
-    # --- A. West Wing: Attached 2-Car Luxury Garage (x in [-14.8, -5.8], z in [-7.6, +7.2]) ---
-    gy0 = 0.12
-    # Main garage structural mass (recessed slightly at front doors)
-    b_stucco.add_box(-14.8, gy0, -7.6, -5.8, y1, 6.90)
-    # Front garage wing piers framing the two wide car bays (stop cleanly at y=3.05 under lintel)
-    b_stucco.add_box(-14.8, gy0, 6.90, -14.05, 3.05, 7.25)   # west corner pier
+    # --- A. West Wing: Attached Functional Hollow 2-Car Luxury Garage (x in [-14.8, -5.8], z in [-7.6, +7.25]) ---
+    gy0 = 0.14
+    ceil_y = 3.92
+    # Polished concrete interior garage floor slab (seamless with driveway apron y=0.14)
+    b_concrete.add_box(-14.78, -0.02, -7.58, -5.82, gy0, 7.16)
+    # Hollow perimeter garage walls & ceiling slab (0.42 m thick)
+    b_stucco.add_box(-14.80, gy0, -7.60, -14.38, y1, 6.90)   # West outer wall
+    b_stucco.add_box(-6.22, gy0, -7.60, -5.80, y1, 6.90)     # East shared wall (towards house)
+    b_stucco.add_box(-14.38, gy0, -7.60, -6.22, y1, -7.18)   # North back wall
+    b_stucco.add_box(-14.80, ceil_y, -7.60, -5.80, y1, 6.90) # Garage ceiling slab under 2nd floor
+    # Front garage wing piers framing the two wide open car bays (stop cleanly at y=3.05 under lintel)
+    b_stucco.add_box(-14.80, gy0, 6.90, -14.05, 3.05, 7.25)  # west corner pier
     b_stucco.add_box(-10.55, gy0, 6.90, -10.05, 3.05, 7.25)  # center mullion pier
     b_stucco.add_box(-6.55, gy0, 6.90, -5.80, 3.05, 7.25)    # east garage pier
-    b_stucco.add_box(-14.8, 3.05, 6.90, -5.80, y1, 7.25)     # lintel header above doors
-    # Dark stone base wainscot on garage piers
+    b_stucco.add_box(-14.80, 3.05, 6.90, -5.80, y1, 7.25)    # lintel header above doors
+    # Dark stone base wainscot on exterior garage piers & west wall
     b_stone.add_box(-14.85, gy0, -7.65, -14.75, 1.35, 7.28)
     b_stone.add_box(-14.85, gy0, 7.20, -14.02, 1.35, 7.28)
     b_stone.add_box(-10.58, gy0, 7.20, -10.02, 1.35, 7.28)
     b_stone.add_box(-6.58, gy0, 7.20, -5.78, 1.35, 7.28)
+    # Interior dark stone baseboard trim along garage walls
+    b_stone.add_box(-14.38, gy0, -7.18, -14.30, 0.55, 6.90)
+    b_stone.add_box(-6.30, gy0, -7.18, -6.22, 0.55, 6.90)
+    b_stone.add_box(-14.38, gy0, -7.18, -6.22, 0.55, -7.10)
 
-    # Two modern cedar-slat & frosted-glass luxury garage doors
-    for gx0, gx1 in [(-14.02, -10.58), (-10.02, -6.58)]:
-        # Dark aluminum perimeter door frame
-        b_metal.add_box(gx0, gy0, 6.94, gx1, 3.05, 7.08)
-        # Warm cedar horizontal slatted door panels (4 horizontal sections)
-        for s in range(4):
-            sy0 = gy0 + 0.04 + s * 0.72
-            sy1 = sy0 + 0.68
-            b_wood.add_box(gx0 + 0.06, sy0, 7.02, gx1 - 0.65, sy1, 7.12)
-            # Frosted-glass vertical lite column on right edge of each garage door
-            b_glass.add_box(gx1 - 0.58, sy0 + 0.04, 7.04, gx1 - 0.10, sy1 - 0.04, 7.10)
-            b_metal.add_box(gx1 - 0.62, sy0, 7.03, gx1 - 0.06, sy0 + 0.04, 7.12)
-        # Warm soffit downlight centered over each garage bay
+    # Open perimeter door jamb frames + overhead sectional tracks (dynamic animated doors are built in casaAnuel.js!)
+    for gx0, gx1 in [(-14.05, -10.55), (-10.05, -6.55)]:
+        b_metal.add_box(gx0, gy0, 6.92, gx0 + 0.08, 3.05, 7.10)   # left jamb
+        b_metal.add_box(gx1 - 0.08, gy0, 6.92, gx1, 3.05, 7.10)   # right jamb
+        b_metal.add_box(gx0, 2.97, 6.92, gx1, 3.05, 7.10)         # top header
+        # Overhead sectional ceiling guide tracks running back inside garage
+        b_metal.add_box(gx0 + 0.04, 3.24, 2.80, gx0 + 0.11, 3.31, 6.92)
+        b_metal.add_box(gx1 - 0.11, 3.24, 2.80, gx1 - 0.04, 3.31, 6.92)
+        # Warm exterior soffit downlight centered over each garage bay
         gcx = 0.5 * (gx0 + gx1)
         b_light.add_box(gcx - 0.18, 3.02, 7.10, gcx + 0.18, 3.05, 7.20)
+        # Architectural linear ceiling LED showroom strip inside each garage bay
+        b_light.add_box(gcx - 0.12, ceil_y - 0.05, -4.80, gcx + 0.12, ceil_y, 4.60)
+
+    # Luxury built-in garage workbench, dark aluminum tool cabinets & under-cabinet LED along back North wall
+    b_metal.add_box(-13.85, gy0, -7.14, -6.75, 0.94, -6.48)       # lower cabinet bank
+    b_stone.add_box(-13.90, 0.94, -7.16, -6.70, 1.01, -6.42)      # polished dark stone countertop
+    b_metal.add_box(-13.85, 2.02, -7.14, -6.75, 2.86, -6.68)      # upper wall storage cabinets
+    b_bronze.add_box(-13.60, 0.80, -6.48, -6.95, 0.84, -6.45)     # bronze drawer trim pulls
+    b_light.add_box(-13.70, 1.97, -7.02, -6.90, 2.02, -6.94)      # warm under-cabinet LED strip
+    # Interior cedar door on East wall leading to main house
+    b_metal.add_box(-6.28, gy0, -4.45, -6.20, 2.38, -3.35)
+    b_wood.add_box(-6.26, gy0 + 0.02, -4.38, -6.21, 2.32, -3.42)
+    b_bronze.add_box(-6.30, 1.02, -3.60, -6.25, 1.38, -3.55)
+    # Wall-mounted garage keypad housing on center pier (dynamic LED added in casaAnuel.js)
+    b_metal.add_box(-10.38, 1.38, 7.24, -10.22, 1.66, 7.30)
 
     # Architectural wall sconces on garage piers
     add_wall_sconce(b_metal, b_light, -14.42, 2.25, 7.25, 'z', +1)
@@ -619,8 +641,14 @@ def build_ground_floor(b_stucco, b_stone, b_wood, b_metal, b_glass, b_interior, 
         lz = 4.6 + i * 0.22
         b_wood.add_box(14.42, y0 + 0.05, lz - 0.03, 14.62, y1 - 0.10, lz + 0.03)
 
-    # Ground-floor colliders (split by wing so front portico landing & pool deck stay walkable)
-    add_collider(-14.8, -7.6, -5.8, 7.25, FOUND_Y, FLOOR2_Y)    # West 2-car garage wing
+    # Ground-floor colliders (hollow double garage walls + front piers so both bays are drive-in!)
+    add_collider(-14.80, -7.60, -14.35, 7.25, FOUND_Y, FLOOR2_Y)  # Garage west wall
+    add_collider(-6.25, -7.60, -5.80, 7.25, FOUND_Y, FLOOR2_Y)    # Garage east wall
+    add_collider(-14.80, -7.60, -5.80, -6.40, FOUND_Y, FLOOR2_Y)  # Garage north back wall + workbench
+    add_collider(-14.80, 6.88, -14.00, 7.28, FOUND_Y, FLOOR2_Y)   # Garage front west pier
+    add_collider(-10.58, 6.88, -10.02, 7.28, FOUND_Y, FLOOR2_Y)   # Garage front center mullion pier
+    add_collider(-6.60, 6.88, -5.80, 7.28, FOUND_Y, FLOOR2_Y)     # Garage front east pier
+    add_collider(-14.80, -7.60, -5.80, 7.25, 3.12, FLOOR2_Y)      # Garage lintel & ceiling slab
     add_collider(-5.8, -8.4, 1.8, 6.22, FOUND_Y, FLOOR2_Y)      # Central lobby core
     add_collider(1.8, -8.4, 5.4, 7.60, FOUND_Y, PARAPET_Y)      # Double-height stone feature tower
     add_collider(5.4, -8.4, 14.4, 5.82, FOUND_Y, FLOOR2_Y)      # East glass living pavilion
@@ -917,7 +945,7 @@ def build_casa_anuel():
     # Build all architectural assemblies
     build_foundation_and_terrace(b_stone, b_concrete, b_travertine, b_metal,
                                  b_glass, b_water, b_wood, b_cushion, b_foliage, b_light)
-    build_ground_floor(b_stucco, b_stone, b_wood, b_metal, b_glass, b_interior, b_bronze, b_light)
+    build_ground_floor(b_stucco, b_stone, b_wood, b_metal, b_glass, b_interior, b_bronze, b_light, b_concrete)
     build_second_floor(b_stucco, b_stone, b_wood, b_metal, b_glass, b_interior, b_travertine, b_light)
     build_rear_facade(b_stone, b_metal, b_glass, b_interior, b_light)
     build_rooftop_terrace(b_stucco, b_stone, b_travertine, b_wood, b_metal,

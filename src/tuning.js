@@ -45,7 +45,7 @@ const VEHICLE_LABELS = {
   honda_acty: 'Honda Acty Kei Truck', truck: 'Camioneta Pickup',
   bus: 'Ómnibus CUTCSA', moto: 'Moto', bike: 'Bicicleta BMX',
   kamikaze: 'Moto Kamikaze', dragon: 'Moto Dragon',
-  gsxr: 'Suzuki GSX-R', supermoto: 'Supermoto',
+  gsxr: 'Suzuki GSX-R', ducati: 'Ducati Panigale V4 S', supermoto: 'Supermoto',
   porsche_911_dakar: 'Porsche 911 Dakar', buggy_baja: 'Buggy Baja Tubular',
   ford_f150_raptor: 'Ford F-150 Raptor', toyota_hilux_dakar: 'Toyota Hilux 4x4 Dakar',
   yamaha_raptor_700: 'Yamaha Raptor 700R', canam_outlander_1000: 'Can-Am Outlander 1000',
@@ -170,6 +170,7 @@ function getVehicleKey(v) {
   if (v.bike) return 'bike';
   if (v.model) return String(v.model);
   if (v.isSupermoto) return 'supermoto';
+  if (v.isDucati) return 'ducati';
   if (v.isGsxr) return 'gsxr';
   if (v.isDragon) return 'dragon';
   if (v.isKamikaze) return 'kamikaze';
@@ -183,7 +184,7 @@ function getVehicleLabel(v) {
 }
 
 function isTwoWheel(v) {
-  return !!(v && (v.bike || v.type === 'moto' || v.isKamikaze || v.isDragon || v.isGsxr || v.isSupermoto));
+  return !!(v && (v.bike || v.type === 'moto' || v.isKamikaze || v.isDragon || v.isGsxr || v.isDucati || v.isSupermoto));
 }
 
 function supportsSpoiler(v) {

@@ -34,6 +34,9 @@ function getVehicleHeadlightSpec(w) {
     if (w.isSupermoto) {
       return { single: true, frontZ: 0.72, headX: 0, headY: 0.90, xenon: true };
     }
+    if (w.isDucati) {
+      return { single: false, frontZ: 0.90, headX: 0.11, headY: 0.74, xenon: true };
+    }
     if (w.isGsxr) {
       return { single: true, frontZ: 0.84, headX: 0, headY: 0.80, xenon: true };
     }

@@ -155,14 +155,23 @@ def finish_mesh(bm, name, col, mat=None, smooth=True, location=(0, 0, 0)):
     return ob
 
 
-def apply_side_livery_uv(ob):
-    """Assign world-space side-projection UVs (U=Y, V=Z) for crisp Ducati side livery."""
+def apply_side_livery_uv(ob, split_lr_materials=True):
+    """
+    Assign world-space side-projection UVs (U=Y, V=Z) for crisp Ducati side livery.
+    When split_lr_materials=True and ob has [Mat_Ducati_Livery_L, Mat_Ducati_Livery_R],
+    assigns material slot 0 for left (+X) faces and slot 1 for right (-X) faces so
+    text reads cleanly left-to-right from BOTH sides!
+    """
     me = ob.data
     if not me.uv_layers:
         me.uv_layers.new(name="UVMap")
     uv_layer = me.uv_layers.active.data
     mw = ob.matrix_world
+    can_split = split_lr_materials and len(ob.data.materials) >= 2
     for poly in me.polygons:
+        if can_split:
+            wc = mw @ poly.center
+            poly.material_index = 0 if wc.x >= 0.0 else 1
         for li in poly.loop_indices:
             v = mw @ me.vertices[me.loops[li].vertex_index].co
             u = (v.y - UV_Y_MIN) / (UV_Y_MAX - UV_Y_MIN)
@@ -327,24 +336,26 @@ def create_materials():
         coat=0.92, coat_rough=0.04, specular=0.60
     )
 
-    # 2) Ducati Rosso Corsa Side Livery (albedo + roughness map for red fairing + black belly + white decals)
-    mat_liv = bpy.data.materials.new("Ducati_Livery_Red")
-    mat_liv.use_nodes = True
-    nt = mat_liv.node_tree
-    bsdf = nt.nodes.get("Principled BSDF")
-    tex_alb = nt.nodes.new("ShaderNodeTexImage")
-    tex_alb.image = load_image(os.path.join(TEX_DIR, "ducati_livery_albedo.png"), 'sRGB')
-    tex_alb.extension = 'EXTEND'
-    tex_rgh = nt.nodes.new("ShaderNodeTexImage")
-    tex_rgh.image = load_image(os.path.join(TEX_DIR, "ducati_livery_roughness.png"), 'Non-Color')
-    tex_rgh.extension = 'EXTEND'
-    nt.links.new(tex_alb.outputs['Color'], bsdf.inputs['Base Color'])
-    nt.links.new(tex_rgh.outputs['Color'], bsdf.inputs['Roughness'])
-    set_in(bsdf, "Metallic", 0.10)
-    set_in(bsdf, "Coat Weight", 0.85)
-    set_in(bsdf, "Coat Roughness", 0.04)
-    set_in(bsdf, "Specular IOR Level", 0.58)
-    mats['Mat_Ducati_Livery'] = mat_liv
+    # 2) Ducati Rosso Corsa Side Livery (Left +X and Right -X for non-mirrored typography on both sides!)
+    for side_tag in ("L", "R"):
+        mat_liv = bpy.data.materials.new(f"Ducati_Livery_Red_{side_tag}")
+        mat_liv.use_nodes = True
+        nt = mat_liv.node_tree
+        bsdf = nt.nodes.get("Principled BSDF")
+        tex_alb = nt.nodes.new("ShaderNodeTexImage")
+        tex_alb.image = load_image(os.path.join(TEX_DIR, f"ducati_livery_albedo_{side_tag}.png"), 'sRGB')
+        tex_alb.extension = 'EXTEND'
+        tex_rgh = nt.nodes.new("ShaderNodeTexImage")
+        tex_rgh.image = load_image(os.path.join(TEX_DIR, "ducati_livery_roughness.png"), 'Non-Color')
+        tex_rgh.extension = 'EXTEND'
+        nt.links.new(tex_alb.outputs['Color'], bsdf.inputs['Base Color'])
+        nt.links.new(tex_rgh.outputs['Color'], bsdf.inputs['Roughness'])
+        set_in(bsdf, "Metallic", 0.10)
+        set_in(bsdf, "Coat Weight", 0.88)
+        set_in(bsdf, "Coat Roughness", 0.04)
+        set_in(bsdf, "Specular IOR Level", 0.58)
+        mats[f'Mat_Ducati_Livery_{side_tag}'] = mat_liv
+    mats['Mat_Ducati_Livery_Pair'] = [mats['Mat_Ducati_Livery_L'], mats['Mat_Ducati_Livery_R']]
 
     # 3) Matte/Satin Twill Carbon Fiber
     mat_carb = bpy.data.materials.new("Ducati_Carbon_Fiber")
@@ -426,9 +437,9 @@ def create_materials():
     set_in(bsdf, "Coat Weight", 0.8)
     mats['Mat_TFT_Screen'] = mat_tft
 
-    # 7) Forged Aluminum Rims (Satin Black) + Ducati Red Pinstripe
+    # 7) Forged Aluminum Rims (Satin Black) + Bright Ducati Red Pinstripe
     mats['Mat_Rim_Black'] = make_simple_mat("Forged_Rim_Black", "#16181D", metallic=0.82, roughness=0.28, coat=0.25)
-    mats['Mat_Rim_Stripe'] = make_simple_mat("Ducati_Rim_Stripe_Red", "#E00E1B", metallic=0.08, roughness=0.20, coat=0.6)
+    mats['Mat_Rim_Stripe'] = make_simple_mat("Ducati_Rim_Stripe_Red", "#F21422", metallic=0.04, roughness=0.18, coat=0.75)
 
     # 8) Cast Aluminum Frame & Hollow Symmetrical Swingarm (signature 2025 V4 raw satin silver-grey aluminum!)
     mats['Mat_Cast_Alum'] = make_simple_mat("Ducati_Cast_Aluminum", "#A8B0BA", metallic=0.88, roughness=0.30, specular=0.55)
@@ -457,14 +468,16 @@ def create_materials():
     mats['Mat_Dark_Cavity'] = make_simple_mat("Dark_Intake_Cavity", "#090A0C", metallic=0.05, roughness=0.72)
     mats['Mat_Grip_Rubber'] = make_simple_mat("Handlebar_Grip_Rubber", "#111214", metallic=0.0, roughness=0.82)
 
-    # 13) Smoked Double-Bubble Windscreen & Lights (clean glossy alpha for fast EEVEE + Three.js glTF!)
+    # 13) Smoked Double-Bubble Windscreen & Lights (smooth BLENDED alpha — no stipple/dither noise!)
     mats['Mat_Windscreen'] = make_simple_mat(
-        "Smoked_Windscreen", "#161B24", metallic=0.10, roughness=0.05,
-        coat=0.95, coat_rough=0.02, transmission=0.0, ior=1.49, alpha=0.46
+        "Smoked_Windscreen", "#10141C", metallic=0.12, roughness=0.04,
+        coat=0.95, coat_rough=0.02, transmission=0.0, ior=1.49, alpha=0.52
     )
+    if hasattr(mats['Mat_Windscreen'], 'surface_render_method'):
+        mats['Mat_Windscreen'].surface_render_method = 'BLENDED'
     mats['Mat_Headlight_Glass'] = make_simple_mat(
-        "Headlight_Lens_Glass", "#DCE6F4", metallic=0.05, roughness=0.04,
-        coat=0.90, transmission=0.0, ior=1.50, alpha=0.28
+        "Headlight_Lens_Glass", "#1C2430", metallic=0.25, roughness=0.05,
+        coat=0.95, transmission=0.0, ior=1.50, alpha=1.0
     )
     mats['Mat_LED_DRL'] = make_simple_mat(
         "Ducati_White_DRL", "#FFFFFF", metallic=0.0, roughness=0.10,
@@ -544,13 +557,13 @@ def build_wheel(col, mats, is_front=True):
     ]
     add_lathe_x(bm, 0.0, 0.0, prof_rim, segs=48, mat_idx=1, close_loop=True)
 
-    # 3) Signature Thin Ducati Red Rim Lip Pinstripe on both sides!
+    # 3) Signature Crisp Ducati Red Rim Lip Pinstripe on both sides (clearly visible on outer rim flange!)
     for s in (-1, 1):
         st_prof = [
-            (s * (rim_hw + 0.001),  rim_r - 0.002),
-            (s * (rim_hw + 0.0015), rim_r - 0.008),
-            (s * (rim_hw - 0.002),  rim_r - 0.008),
-            (s * (rim_hw - 0.002),  rim_r - 0.002),
+            (s * (rim_hw + 0.0020), rim_r + 0.002),
+            (s * (rim_hw + 0.0025), rim_r - 0.011),
+            (s * (rim_hw - 0.0030), rim_r - 0.011),
+            (s * (rim_hw - 0.0030), rim_r + 0.002),
         ]
         add_lathe_x(bm, 0.0, 0.0, st_prof, segs=48, mat_idx=2, close_loop=True)
 
@@ -786,20 +799,20 @@ def build_frame_and_swingarm(col, mats):
         ]
         create_tube_along_points(bm, piv_pts, [(0.018, 0.030), (0.022, 0.042), (0.018, 0.028)], segs=10, mat_idx=0)
 
-        # Lightweight dark cast-aluminum rear trellis/monocoque subframe supporting solo tail
+        # Lightweight dark cast-aluminum rear subframe tucked neatly into solo tail undertail!
         sub_top = [
-            (s * 0.122, 0.14, 0.655),
-            (s * 0.115, 0.36, 0.745),
-            (s * 0.088, 0.62, 0.840),
-            (s * 0.058, 0.84, 0.905),
+            (s * 0.118, 0.14, 0.655),
+            (s * 0.106, 0.36, 0.745),
+            (s * 0.080, 0.60, 0.835),
+            (s * 0.054, 0.78, 0.892),
         ]
-        create_tube_along_points(bm, sub_top, [(0.014, 0.020), (0.013, 0.018), (0.011, 0.015), (0.009, 0.012)], segs=8, mat_idx=1)
+        create_tube_along_points(bm, sub_top, [(0.014, 0.020), (0.013, 0.018), (0.011, 0.014), (0.008, 0.011)], segs=8, mat_idx=1)
         sub_bot = [
-            (s * 0.128, 0.19, 0.505),
-            (s * 0.112, 0.42, 0.665),
-            (s * 0.086, 0.66, 0.815),
+            (s * 0.122, 0.19, 0.505),
+            (s * 0.104, 0.42, 0.675),
+            (s * 0.080, 0.62, 0.828),
         ]
-        create_tube_along_points(bm, sub_bot, 0.012, segs=8, mat_idx=1)
+        create_tube_along_points(bm, sub_bot, 0.011, segs=8, mat_idx=1)
 
     # --- B) 2025/2026 Panigale V4 SIGNATURE: Hollow Symmetrical Double-Sided Swingarm! ---
     # Cross-pivot hub

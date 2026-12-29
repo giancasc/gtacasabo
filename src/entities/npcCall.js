@@ -224,7 +224,7 @@ function findSafeSpotNearTarget(tx, tz, minR = 2.0, maxR = 4.2) {
 
 function getVehicleMaxSpeed(v) {
   if (!v) return 14;
-  if (v.isDragon || v.isKamikaze || v.isGsxr) return 26;
+  if (v.isDragon || v.isKamikaze || v.isGsxr || v.isDucati) return 26;
   if (v.type === 'lambo' || v.type === 'huracan' || v.type === 'pagani' || v.type === 'bmw_m1' || v.type === 'corvette' || v.type === 'electric') return 24;
   if (v.type === 'cle53' || v.type === 'sl_r129' || v.type === 'saveiro' || v.type === 'rolls' || v.type === 'bentley') return 20;
   if (v.type === 'bus' || v.type === 'truck') return 14;
@@ -1007,7 +1007,7 @@ function stepSingleCall(n, dt) {
     n.m.scale.setScalar((1 + (geo.spec.baseScale - 1) * k) * PERSON_SCALE);
     if (n.lb) n.lb.visible = false;
     if (c.isMoto) {
-      animateHumanoid(n.m, 'sit_moto', { steer: 0, sport: !!(v.isKamikaze || v.isDragon || v.isGsxr) }, dt);
+      animateHumanoid(n.m, 'sit_moto', { steer: 0, sport: !!(v.isKamikaze || v.isDragon || v.isGsxr || v.isDucati) }, dt);
     } else {
       animateHumanoid(n.m, 'clip', { clip: c.armSide === 'R' ? 'CarEnterR' : 'CarEnterL', t: u * 0.43 }, dt);
     }
